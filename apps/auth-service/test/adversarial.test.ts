@@ -50,7 +50,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
         method: "POST",
         url: "/api/v1/auth/employee/login",
         payload: {
-          org_id: "ZX-ORG-4B8T-9M2K-7Y4X",
+          org_id: "org.4b8t9m2k7y4x@zolexora.com",
           user_id_or_email: "dispatcher@zolexora.com",
           password: "CorporateSecurePass123!",
         },
@@ -522,10 +522,10 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       }
     });
 
-    const kycUser = "ZX-8K9M-4P2W-7Y3X";
+    const kycUser = "u8k9m4p2w7y3x@zolexora.com";
     const kycHeaders = () => ({
       authorization: `Bearer ${testTokens().signJwt({ uid: kycUser, zolexora_id: kycUser, role: "user" })}`,
-      "x-organisation-id": "ZX-ORG-4B8T-9M2K-7Y4X",
+      "x-organisation-id": "org.4b8t9m2k7y4x@zolexora.com",
     });
     const MAGIC: Record<string, number[]> = {
       "application/pdf": [0x25, 0x50, 0x44, 0x46, 0x2d],
@@ -674,7 +674,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       const tokenBefore = tokenService.signJwt({
         uid,
         email: `${uid}@zolexora.com`,
-        zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+        zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
         iat: 1000,
         exp: 9999999999,
       });
@@ -703,7 +703,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       const tokenAfter = tokenService.signJwt({
         uid,
         email: `${uid}@zolexora.com`,
-        zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+        zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
         iat: Math.floor(Date.now() / 1000) + 10,
         exp: Math.floor(Date.now() / 1000) + 3600,
       });
@@ -726,7 +726,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       const futureToken = tokenService.signJwt({
         uid,
         email: `${uid}@zolexora.com`,
-        zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+        zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
         iat: now + 600, // 10 minutes in the future (> 300s)
         exp: now + 3600,
       });
@@ -750,7 +750,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       const futureToken = tokenService.signJwt({
         uid,
         email: `${uid}@zolexora.com`,
-        zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+        zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
         iat: now + 301, // strictly > 300s
         exp: now + 3600,
       });
@@ -773,7 +773,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       const token10 = tokenService.signJwt({
         uid,
         email: `${uid}@zolexora.com`,
-        zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+        zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
         iat: now + 10,
         exp: now + 3600,
       });
@@ -790,7 +790,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       const token300 = tokenService.signJwt({
         uid,
         email: `${uid}@zolexora.com`,
-        zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+        zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
         iat: now + 300,
         exp: now + 3600,
       });

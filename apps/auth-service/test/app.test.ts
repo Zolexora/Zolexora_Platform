@@ -79,7 +79,7 @@ describe("apps/auth-service integration tests", () => {
   it("POST /api/v1/auth/employee/create with webmail returns 400 AUTH_WEBMAIL_DOMAIN_FORBIDDEN", async () => {
     const res = await app.inject({
       method: "POST",
-      url: "/api/v1/organizations/ZX-ORG-4B8T-9M2K-7Y4X/invites",
+      url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
           headers: orgAdminAuth(),
       payload: { kind: "employee", email: "dispatcher@gmail.com" },
     });
@@ -102,11 +102,11 @@ describe("apps/auth-service integration tests", () => {
   });
 
   it("Storage endpoints work as specified", async () => {
-    const zxId = "ZX-8K9M-4P2W-7Y3X";
-    const orgId = "ZX-ORG-4B8T-9M2K-7Y4X";
+    const zxId = "u8k9m4p2w7y3x@zolexora.com";
+    const orgId = "org.4b8t9m2k7y4x@zolexora.com";
     const tokens = testTokens();
     const userAuth = { authorization: `Bearer ${tokens.signJwt({ uid: zxId, zolexora_id: zxId, role: "user" })}` };
-    const adminAuth = { authorization: `Bearer ${tokens.signJwt({ uid: "emp_admin_1", zolexora_id: "ZX-4B8T-9M2K-7Y4X", org_id: orgId, role: "admin" })}` };
+    const adminAuth = { authorization: `Bearer ${tokens.signJwt({ uid: "emp_admin_1", zolexora_id: "u4b8t9m2k7y4x@zolexora.com", org_id: orgId, role: "admin" })}` };
     const png = `data:image/png;base64,${Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString("base64")}`;
     const pdf = `data:application/pdf;base64,${Buffer.from("%PDF-1.4\n").toString("base64")}`;
 

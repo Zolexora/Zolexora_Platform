@@ -304,11 +304,11 @@ export function ZolexoraAuthProvider({
       setError(null);
       setLoading(true);
       try {
-        // Canonical Crockford Base32 Org ID validation
-        const orgId = params.org_id.trim().toUpperCase();
+        // Canonical Zolexora handle validation
+        const orgId = params.org_id.trim().toLowerCase();
         if (!isValidZolexoraOrgId(orgId)) {
           throw new Error(
-            `Invalid Zolexora Org ID format: "${params.org_id}". Expected ZX-ORG-XXXX-XXXX-XXXX`
+            `Invalid Zolexora Org ID format: "${params.org_id}". Expected <userid>@zolexora.com`
           );
         }
 

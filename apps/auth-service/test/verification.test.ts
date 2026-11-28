@@ -54,7 +54,7 @@ describe("Verification", () => {
   beforeEach(async () => {
     repo = new InMemoryAuthRepository();
     app = await buildTestApp(repo);
-    org = (await inject("POST", "/api/v1/organizations", owner(), { pan: COMPANY_PAN, legal_name: COMPANY, email: "accounts@meena.example" })).json().organization.zolexora_org_id;
+    org = (await inject("POST", "/api/v1/organizations", owner(), { pan: COMPANY_PAN, legal_name: COMPANY, email: "accounts@meena.example", userid: "meena.textiles" })).json().organization.zolexora_org_id;
   });
   afterEach(() => app.close());
 
@@ -153,7 +153,7 @@ describe("Verification", () => {
 
     it("registration follows the rulebook: a company needs its CIN and incorporation certificate", async () => {
       expect((await inject("POST", v("/registration"), owner(), { document_ids: [await doc("incorporation_certificate")] })).statusCode).toBe(400);
-      const other = await doc("incorporation_certificate", "ZX-ORG-9Z8Y-7X6W-5V4U");
+      const other = await doc("incorporation_certificate", "org.9z8y7x6w5v4u@zolexora.com");
       expect((await inject("POST", v("/registration"), owner(), { cin: "U17110MH2015PTC123456", document_ids: [other] })).json().code).toBe("VERIFICATION_BAD_DOCUMENT");
       expect((await inject("POST", v("/registration"), owner(), { cin: "U17110MH2015PTC123456", document_ids: [await doc("udyam")] })).json().code).toBe("VERIFICATION_BAD_DOCUMENT");
       const ok = (await inject("POST", v("/registration"), owner(), { cin: "U17110MH2015PTC123456", document_ids: [await doc("incorporation_certificate")] })).json().verification;
@@ -161,14 +161,14 @@ describe("Verification", () => {
     });
 
     it("a proprietor needs any two different registration documents", async () => {
-      const prop = (await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.manager), { pan: "ABCPE1234F", legal_name: "Meena Store", has_business_registration: true })).json().organization.zolexora_org_id;
+      const prop = (await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.manager), { pan: "ABCPE1234F", legal_name: "Meena Store", has_business_registration: true, userid: "meena.store" })).json().organization.zolexora_org_id;
       const url = `/api/v1/organizations/${prop}/verification/registration`;
       const one = await inject("POST", url, userAuth(PEOPLE.manager), { document_ids: [await doc("udyam", prop), await doc("udyam", prop)] });
       expect(one.json().code).toBe("VERIFICATION_DOCUMENTS_REQUIRED");
       const two = await inject("POST", url, userAuth(PEOPLE.manager), { document_ids: [await doc("udyam", prop), await doc("fssai", prop)] });
       expect(two.json().verification.status).toBe("pending");
       // An individual has no registration check at all.
-      const ind = (await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.manager), { pan: "ABCPE1234F", legal_name: "Meena", has_business_registration: false })).json().organization.zolexora_org_id;
+      const ind = (await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.manager), { pan: "ABCPE1234F", legal_name: "Meena", has_business_registration: false, userid: "meena.indiv" })).json().organization.zolexora_org_id;
       expect((await inject("POST", `/api/v1/organizations/${ind}/verification/registration`, userAuth(PEOPLE.manager), {})).json().code).toBe("VERIFICATION_NOT_REQUIRED");
     });
 

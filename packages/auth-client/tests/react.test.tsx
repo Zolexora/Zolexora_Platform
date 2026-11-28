@@ -199,7 +199,7 @@ describe("Milestone 5: React Hooks & Provider (react.test.tsx)", () => {
     });
   });
 
-  it("Track 2 orgSignIn authenticates employee with valid ZX-ORG ID", async () => {
+  it("Track 2 orgSignIn authenticates employee with valid org handle", async () => {
     const mockFetch = vi.fn(async (url: any) => {
       if (String(url).includes("/api/v1/auth/employee/login")) {
         return new Response(
@@ -207,20 +207,20 @@ describe("Milestone 5: React Hooks & Provider (react.test.tsx)", () => {
             success: true,
             customToken: "custom_jwt_track2",
             claims: {
-              zolexora_id: "ZX-8K9M-4P2W-7Y3X",
-              org_id: "ZX-ORG-4B8T-9M2K-7Y4X",
+              zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
+              org_id: "org.4b8t9m2k7y4x@zolexora.com",
               role: "dispatcher",
               product: "zolexora-tms",
               permissions: ["loads:read", "loads:assign"],
             },
             user: {
               uid: "emp_123",
-              zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+              zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
               email: "dispatcher@corp.com",
               status: "active",
             },
             org: {
-              zolexora_org_id: "ZX-ORG-4B8T-9M2K-7Y4X",
+              zolexora_org_id: "org.4b8t9m2k7y4x@zolexora.com",
               name: "TMS Fleet",
               role: "dispatcher",
             },
@@ -240,7 +240,7 @@ describe("Milestone 5: React Hooks & Provider (react.test.tsx)", () => {
 
     await act(async () => {
       const res = await result.current.orgSignIn({
-        org_id: "ZX-ORG-4B8T-9M2K-7Y4X",
+        org_id: "org.4b8t9m2k7y4x@zolexora.com",
         user_id_or_email: "dispatcher@corp.com",
         password: "SecurePassword123!",
       });
@@ -249,7 +249,7 @@ describe("Milestone 5: React Hooks & Provider (react.test.tsx)", () => {
     });
 
     expect(result.current.isAuthenticated).toBe(true);
-    expect(result.current.org?.org_id).toBe("ZX-ORG-4B8T-9M2K-7Y4X");
+    expect(result.current.org?.org_id).toBe("org.4b8t9m2k7y4x@zolexora.com");
     expect(result.current.role).toBe("dispatcher");
   });
 

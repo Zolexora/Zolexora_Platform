@@ -11,10 +11,10 @@ describe("Milestone 4: Storage KYC Unit Tests (Upload, MIME, RBAC, Signed URLs)"
   let repo: InMemoryAuthRepository;
   let tokenService: TokenService;
 
-  const docOwnerId = "ZX-8K9M-4P2W-7Y3X";
+  const docOwnerId = "u8k9m4p2w7y3x@zolexora.com";
   const otherUserId = "ZX-3R7V-9Q1B-5M8K";
-  const docOrgId = "ZX-ORG-4B8T-9M2K-7Y4X";
-  const otherOrgId = "ZX-ORG-9L2K-5V8P-3W7X";
+  const docOrgId = "org.4b8t9m2k7y4x@zolexora.com";
+  const otherOrgId = "org.9l2k5v8p3w7x@zolexora.com";
 
   let ownerToken: string;
   let otherUserToken: string;

@@ -128,24 +128,24 @@ describe("TokenService Unit Test Suite", () => {
   });
 
   it("10. Minting helpers generate valid JWT tokens with appropriate claims", () => {
-    const userToken = tokenService.mintUserCustomToken("usr_1", "ZX-8K9M-4P2W-7Y3X", "usr_1@example.com");
+    const userToken = tokenService.mintUserCustomToken("usr_1", "u8k9m4p2w7y3x@zolexora.com", "usr_1@example.com");
     const userDecoded = tokenService.verifyAndDecode(userToken);
     expect(userDecoded.valid).toBe(true);
     expect(userDecoded.payload?.type).toBe("user");
 
     const empToken = tokenService.mintEmployeeCustomToken("emp_1", {
-      zolexora_id: "ZX-8K9M-4P2W-7Y3X",
-      org_id: "ZX-ORG-1234-5678-9012",
+      zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
+      org_id: "org.123456789012@zolexora.com",
       role: "driver",
       permissions: ["trips:read"],
     }, "emp_1@example.com");
     const empDecoded = tokenService.verifyAndDecode(empToken);
     expect(empDecoded.valid).toBe(true);
     expect(empDecoded.payload?.type).toBe("employee");
-    expect(empDecoded.payload?.org_id).toBe("ZX-ORG-1234-5678-9012");
+    expect(empDecoded.payload?.org_id).toBe("org.123456789012@zolexora.com");
 
     const adminToken = tokenService.mintAdminCustomToken("adm_1", {
-      zolexora_id: "ZX-8K9M-4P2W-7Y3X",
+      zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
       role: "superadmin",
       permissions: ["*"],
     }, "adm_1@example.com");

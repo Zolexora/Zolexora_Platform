@@ -15,7 +15,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
   let repo: InMemoryAuthRepository;
 
   const VALID_TURNSTILE = TURNSTILE.VALID_TOKEN;
-  const VALID_ORG = "ZX-ORG-4B8T-9M2K-7Y4X";
+  const VALID_ORG = "org.4b8t9m2k7y4x@zolexora.com";
   const VALID_EMP_PASS = "CorporateSecurePass123!";
   const VALID_ADMIN_PASS = "MasterSuperadminSecret2026!";
 
@@ -78,11 +78,11 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
   // TRACK 2: Canonical Org ID Normalization, Crockford Chars, 20 Webmail Domains
   // =========================================================================
   describe("Track 2: Organization-Scoped Employee Probes", () => {
-    it("T2-ADV-01: Accepts lowercase and mixed-case Org ID and normalizes to uppercase in claims", async () => {
+    it("T2-ADV-01: Accepts org handle in any case and normalizes to lowercase in claims", async () => {
       const variants = [
-        "zx-org-4b8t-9m2k-7y4x", // all lowercase
-        "Zx-OrG-4b8T-9M2k-7Y4x", // mixed case
-        "ZX-org-4B8T-9m2k-7Y4X", // alternating case
+        "org.4b8t9m2k7y4x@zolexora.com",         // already lowercase (canonical)
+        "Org.4B8T9M2K7Y4X@zolexora.com",           // mixed case
+        "ORG.4B8T9M2K7Y4X@ZOLEXORA.COM",           // all uppercase
       ];
 
       for (const orgVariant of variants) {
@@ -106,25 +106,18 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
       }
     });
 
-    it("T2-ADV-02: Strictly rejects forbidden Crockford Base32 characters (0, O, 1, I, o, i) in Org ID", async () => {
+    it("T2-ADV-02: Strictly rejects malformed org handles (missing @zolexora.com, too short, invalid chars)", async () => {
       const forbiddenProbes = [
-        "ZX-ORG-0B8T-9M2K-7Y4X", // '0' in segment 1
-        "ZX-ORG-4B8T-9M0K-7Y4X", // '0' in segment 2
-        "ZX-ORG-4B8T-9M2K-7Y0X", // '0' in segment 3
-        "ZX-ORG-OB8T-9M2K-7Y4X", // 'O' in segment 1
-        "ZX-ORG-4BOT-9M2K-7Y4X", // 'O' in segment 1
-        "ZX-ORG-4B8T-9MOK-7Y4X", // 'O' in segment 2
-        "ZX-ORG-4B8T-9M2K-7YOX", // 'O' in segment 3
-        "ZX-ORG-1B8T-9M2K-7Y4X", // '1' in segment 1
-        "ZX-ORG-4B8T-9M1K-7Y4X", // '1' in segment 2
-        "ZX-ORG-4B8T-9M2K-7Y1X", // '1' in segment 3
-        "ZX-ORG-IB8T-9M2K-7Y4X", // 'I' in segment 1
-        "ZX-ORG-4BIT-9M2K-7Y4X", // 'I' in segment 1
-        "ZX-ORG-4B8T-9MIK-7Y4X", // 'I' in segment 2
-        "ZX-ORG-4B8T-9M2K-7YIX", // 'I' in segment 3
-        // Lowercase forbidden characters
-        "ZX-ORG-4Bot-9M2K-7Y4X", // 'o'
-        "ZX-ORG-4Bit-9M2K-7Y4X", // 'i'
+        "ZX-ORG-4B8T-9M2K-7Y4X",   // old legacy format
+        "org.abc",                    // missing @zolexora.com
+        "not-a-handle",              // no domain
+        "ab@zolexora.com",           // too short (< 3 chars before @)
+        "@zolexora.com",             // no userid
+        "org@evil.com",              // wrong domain
+        "org.test@zolexora.org",     // wrong TLD
+        "o@zolexora.com",            // 1-char userid (too short)
+        "has space@zolexora.com",    // space forbidden
+        "has+plus@zolexora.com",     // + forbidden
       ];
 
       for (const probe of forbiddenProbes) {
@@ -143,7 +136,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
         expect(res.statusCode).toBe(400);
         const data = res.json();
         expect(data.code).toBe("AUTH_INVALID_ORG_ID_FORMAT");
-        expect(data.message).toContain("Expected ZX-ORG-XXXX-XXXX-XXXX");
+        expect(data.message).toContain("Expected <userid>@zolexora.com");
       }
     });
 
@@ -154,7 +147,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
         // Lowercase
         const resLower = await app.inject({
           method: "POST",
-          url: "/api/v1/organizations/ZX-ORG-4B8T-9M2K-7Y4X/invites",
+          url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
           headers: orgAdminAuth(),
           payload: { kind: "employee", email: `employee@${domain}` },
         });
@@ -164,7 +157,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
         // Uppercase
         const resUpper = await app.inject({
           method: "POST",
-          url: "/api/v1/organizations/ZX-ORG-4B8T-9M2K-7Y4X/invites",
+          url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
           headers: orgAdminAuth(),
           payload: { kind: "employee", email: `EMPLOYEE@${domain.toUpperCase()}` },
         });
@@ -175,7 +168,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
         const mixed = domain.slice(0, 2).toUpperCase() + domain.slice(2);
         const resMixed = await app.inject({
           method: "POST",
-          url: "/api/v1/organizations/ZX-ORG-4B8T-9M2K-7Y4X/invites",
+          url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
           headers: orgAdminAuth(),
           payload: { kind: "employee", email: `user@${mixed}` },
         });
@@ -188,7 +181,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
       // 1. Subdomain evasion (e.g. user@mail.gmail.com)
       const resSubdomain = await app.inject({
         method: "POST",
-        url: "/api/v1/organizations/ZX-ORG-4B8T-9M2K-7Y4X/invites",
+        url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
           headers: orgAdminAuth(),
         payload: { kind: "employee", email: "user@mail.gmail.com" },
       });
@@ -198,7 +191,7 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
       // 2. Legitimate corporate domain with 'gmail' in the name (must NOT be blocked)
       const resLegit = await app.inject({
         method: "POST",
-        url: "/api/v1/organizations/ZX-ORG-4B8T-9M2K-7Y4X/invites",
+        url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
           headers: orgAdminAuth(),
         payload: { kind: "employee", email: "contact@notgmail.com" },
       });

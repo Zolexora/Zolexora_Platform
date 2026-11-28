@@ -1,14 +1,15 @@
 import { describe, it, expect } from "vitest";
 import {
-  generateZolexoraId,
+  formatZolexoraHandle,
+  generatePartnerZolexoraId,
+  generateZolexoraHandle,
+  isValidZolexoraHandle,
   isValidZolexoraId,
   normalizeZolexoraId,
-  generateZolexoraOrgId,
   isValidZolexoraOrgId,
   normalizeZolexoraOrgId,
-  ZOLEXORA_ID_REGEX,
-  ZOLEXORA_ORG_ID_REGEX,
-  CROCKFORD_BASE32_ALPHABET,
+  ZOLEXORA_HANDLE_REGEX,
+  ZOLEXORA_PARTNER_HANDLE_REGEX,
 } from "../src/zolexora-id";
 import {
   validateCorporateEmail,
@@ -20,146 +21,65 @@ import {
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-describe("Adversarial Challenge: Crockford Base32 ID Validators & Generators", () => {
-  const forbiddenChars = ["0", "O", "o", "1", "I", "i"];
-
-  // =========================================================================
-  // 1. Forbidden Characters (0, O, 1, I) Injection Matrix
-  // =========================================================================
-  describe("Forbidden Character Injection Matrix (0, O, 1, I, o, i)", () => {
-    it("rejects forbidden characters at every single position in User IDs (144 probes)", () => {
-      // Canonical template: ZX-AAAA-AAAA-AAAA (12 character slots across 3 segments)
-      const baseChunks = ["AAAA", "AAAA", "AAAA"];
-
-      for (const char of forbiddenChars) {
-        for (let segIdx = 0; segIdx < 3; segIdx++) {
-          for (let charIdx = 0; charIdx < 4; charIdx++) {
-            const chunks = ["AAAA", "AAAA", "AAAA"];
-            const chunkChars = chunks[segIdx]!.split("");
-            chunkChars[charIdx] = char;
-            chunks[segIdx] = chunkChars.join("");
-            const testId = `ZX-${chunks.join("-")}`;
-
-            // Must return false
-            expect(isValidZolexoraId(testId), `Failed to reject User ID with '${char}' at segment ${segIdx}, char ${charIdx}: ${testId}`).toBe(false);
-
-            // Normalization must throw
-            expect(() => normalizeZolexoraId(testId), `Failed to throw on normalizing User ID with '${char}': ${testId}`).toThrow();
-          }
-        }
-      }
-    });
-
-    it("rejects forbidden characters at every single position in Org IDs (144 probes)", () => {
-      for (const char of forbiddenChars) {
-        for (let segIdx = 0; segIdx < 3; segIdx++) {
-          for (let charIdx = 0; charIdx < 4; charIdx++) {
-            const chunks = ["AAAA", "AAAA", "AAAA"];
-            const chunkChars = chunks[segIdx]!.split("");
-            chunkChars[charIdx] = char;
-            chunks[segIdx] = chunkChars.join("");
-            const testOrgId = `ZX-ORG-${chunks.join("-")}`;
-
-            // Must return false
-            expect(isValidZolexoraOrgId(testOrgId), `Failed to reject Org ID with '${char}' at segment ${segIdx}, char ${charIdx}: ${testOrgId}`).toBe(false);
-
-            // Normalization must throw
-            expect(() => normalizeZolexoraOrgId(testOrgId), `Failed to throw on normalizing Org ID with '${char}': ${testOrgId}`).toThrow();
-          }
-        }
-      }
-    });
-
-    it("rejects bulk and alternating forbidden characters", () => {
-      const bulkProbes = [
+describe("Adversarial Challenge: Zolexora Handle Validators & Generators", () => {
+  describe("Legacy ZX- Format Rejection", () => {
+    it("strictly rejects legacy Crockford Base32 User, Org, and malformed handles", () => {
+      const legacyAndInvalid = [
+        "ZX-8K9M-4P2W-7Y3X",
+        "ZX-ORG-4B8T-9M2K-7Y4X",
         "ZX-0000-0000-0000",
-        "ZX-OOOO-OOOO-OOOO",
-        "ZX-1111-1111-1111",
-        "ZX-IIII-IIII-IIII",
-        "ZX-01OI-01OI-01OI",
-        "ZX-oooo-iiii-0101",
         "ZX-ORG-0000-0000-0000",
-        "ZX-ORG-OOOO-OOOO-OOOO",
-        "ZX-ORG-1111-1111-1111",
-        "ZX-ORG-IIII-IIII-IIII",
-        "ZX-ORG-01OI-01OI-01OI",
-        "ZX-ORG-oooo-iiii-0101",
+        "ab@zolexora.com",
+        "a@zolexora.com",
+        "-bad@zolexora.com",
+        "bad-@zolexora.com",
+        ".bad@zolexora.com",
+        "bad.@zolexora.com",
+        "user@evil.com",
+        "user@zolexora.org",
       ];
 
-      for (const probe of bulkProbes) {
-        expect(isValidZolexoraId(probe)).toBe(false);
-        expect(isValidZolexoraOrgId(probe)).toBe(false);
+      for (const probe of legacyAndInvalid) {
+        expect(isValidZolexoraId(probe), `Failed to reject User handle: ${probe}`).toBe(false);
+        expect(isValidZolexoraOrgId(probe), `Failed to reject Org handle: ${probe}`).toBe(false);
+        expect(() => normalizeZolexoraId(probe)).toThrow();
+        expect(() => normalizeZolexoraOrgId(probe)).toThrow();
       }
     });
   });
 
-  // =========================================================================
-  // 2. Statistical Purity & Entropy of Generated IDs (10,000 Samples)
-  // =========================================================================
-  describe("Statistical Purity & Entropy Harness (10,000 IDs)", () => {
-    it("generates 5,000 User IDs and 5,000 Org IDs with 0% forbidden characters and 100% regex match", () => {
-      const userIds = new Set<string>();
-      const orgIds = new Set<string>();
-      const charCounts: Record<string, number> = {};
-
-      for (const ch of CROCKFORD_BASE32_ALPHABET) {
-        charCounts[ch] = 0;
-      }
+  describe("Statistical Purity & Entropy Harness (10,000 Handles)", () => {
+    it("generates 5,000 User Handles and 5,000 Partner Handles with 100% regex match and uniqueness", () => {
+      const userHandles = new Set<string>();
+      const partnerHandles = new Set<string>();
 
       for (let i = 0; i < 5000; i++) {
-        const userId = generateZolexoraId();
-        expect(ZOLEXORA_ID_REGEX.test(userId)).toBe(true);
-        expect(isValidZolexoraId(userId)).toBe(true);
-        expect(userId).not.toMatch(/[01OIoi]/);
-        userIds.add(userId);
+        const userHandle = generateZolexoraHandle("u");
+        expect(ZOLEXORA_HANDLE_REGEX.test(userHandle)).toBe(true);
+        expect(isValidZolexoraHandle(userHandle)).toBe(true);
+        userHandles.add(userHandle);
 
-        // Track character frequencies across payload (exclude prefix and hyphens)
-        const rawChars = userId.slice(3).replace(/-/g, "");
-        for (const ch of rawChars) {
-          charCounts[ch] = (charCounts[ch] || 0) + 1;
-        }
-
-        const orgId = generateZolexoraOrgId();
-        expect(ZOLEXORA_ORG_ID_REGEX.test(orgId)).toBe(true);
-        expect(isValidZolexoraOrgId(orgId)).toBe(true);
-        expect(orgId.slice(7)).not.toMatch(/[01OIoi]/);
-        orgIds.add(orgId);
-
-        const rawOrgChars = orgId.slice(7).replace(/-/g, "");
-        for (const ch of rawOrgChars) {
-          charCounts[ch] = (charCounts[ch] || 0) + 1;
-        }
+        const partnerHandle = generatePartnerZolexoraId(i % 3 === 0 ? "client" : i % 3 === 1 ? "vendor" : "service_provider");
+        expect(ZOLEXORA_HANDLE_REGEX.test(partnerHandle)).toBe(true);
+        expect(ZOLEXORA_PARTNER_HANDLE_REGEX.test(partnerHandle)).toBe(true);
+        partnerHandles.add(partnerHandle);
       }
 
-      // Check collision resistance: 5000 unique user IDs and 5000 unique org IDs
-      expect(userIds.size).toBe(5000);
-      expect(orgIds.size).toBe(5000);
-
-      // Check all 32 Crockford alphabet characters appear (no zero-frequency dead zones)
-      for (const ch of CROCKFORD_BASE32_ALPHABET) {
-        expect(charCounts[ch], `Character '${ch}' had zero occurrences`).toBeGreaterThan(0);
-      }
+      expect(userHandles.size).toBe(5000);
+      expect(partnerHandles.size).toBe(5000);
     });
   });
 
-  // =========================================================================
-  // 3. Org ID Canonical Format Structural Boundaries
-  // =========================================================================
-  describe("Org ID Canonical Format Boundaries & Edge Cases", () => {
-    it("rejects empty strings, whitespace, and truncated strings", () => {
+  describe("Org Handle Canonical Format Boundaries & Edge Cases", () => {
+    it("rejects empty strings, whitespace, and truncated handles", () => {
       const truncated = [
         "",
         "   ",
-        "ZX",
-        "ZX-ORG",
-        "ZX-ORG-",
-        "ZX-ORG-2345",
-        "ZX-ORG-2345-",
-        "ZX-ORG-2345-6789",
-        "ZX-ORG-2345-6789-",
-        "ZX-ORG-2345-6789-A",
-        "ZX-ORG-2345-6789-AB",
-        "ZX-ORG-2345-6789-ABC",
+        "@zolexora.com",
+        "a@zolexora.com",
+        "ab@zolexora.com",
+        "abc",
+        "abc@zolexora",
       ];
 
       for (const probe of truncated) {
@@ -168,16 +88,15 @@ describe("Adversarial Challenge: Crockford Base32 ID Validators & Generators", (
       }
     });
 
-    it("rejects extra segments, overgrown segments, and segment count anomalies", () => {
+    it("rejects over-length local parts and forbidden symbols", () => {
       const malformed = [
-        "ZX-ORG-2345-6789-ABCD-EFGH", // 4 segments
-        "ZX-ORG-2345-6789-ABCD-EFGH-JKLM", // 5 segments
-        "ZX-ORG-23456-6789-ABCD", // segment 1 has 5 chars
-        "ZX-ORG-2345-67890-ABCD", // segment 2 has 5 chars
-        "ZX-ORG-2345-6789-ABCDE", // segment 3 has 5 chars
-        "ZX-ORG-234-6789-ABCD", // segment 1 has 3 chars
-        "ZX-ORG-2345-678-ABCD", // segment 2 has 3 chars
-        "ZX-ORG-2345-6789-ABC", // segment 3 has 3 chars
+        `${"a".repeat(51)}@zolexora.com`,
+        "bad!org@zolexora.com",
+        "bad+org@zolexora.com",
+        "bad#org@zolexora.com",
+        "bad$org@zolexora.com",
+        "bad🚀org@zolexora.com",
+        "org.name/test@zolexora.com",
       ];
 
       for (const probe of malformed) {
@@ -186,42 +105,19 @@ describe("Adversarial Challenge: Crockford Base32 ID Validators & Generators", (
       }
     });
 
-    it("rejects corrupt delimiters and non-alphanumeric symbols", () => {
-      const corrupt = [
-        "ZX_ORG_2345_6789_ABCD",
-        "ZX.ORG.2345.6789.ABCD",
-        "ZX/ORG/2345/6789/ABCD",
-        "ZX--ORG--2345--6789--ABCD",
-        "-ZX-ORG-2345-6789-ABCD",
-        "ZX-ORG-2345-6789-ABCD-",
-        "ZX-ORG-2345-6789-AB!D",
-        "ZX-ORG-2345-6789-AB@D",
-        "ZX-ORG-2345-6789-AB#D",
-        "ZX-ORG-2345-6789-AB$D",
-        "ZX-ORG-2345-6789-AB🚀D",
-      ];
-
-      for (const probe of corrupt) {
-        expect(isValidZolexoraOrgId(probe)).toBe(false);
-        expect(() => normalizeZolexoraOrgId(probe)).toThrow();
-      }
-    });
-
-    it("accepts whitespace-padded valid Org IDs and normalizes them cleanly", () => {
-      const raw = "  zx-org-2345-6789-abcd  ";
+    it("accepts whitespace-padded valid Org handles and normalizes them to lowercase", () => {
+      const raw = "  Org.Acme_123@Zolexora.COM  ";
       expect(isValidZolexoraOrgId(raw)).toBe(true);
       const normalized = normalizeZolexoraOrgId(raw);
-      expect(normalized).toBe("ZX-ORG-2345-6789-ABCD");
+      expect(normalized).toBe("org.acme_123@zolexora.com");
+      expect(formatZolexoraHandle("  Org.Acme_123  ")).toBe("org.acme_123@zolexora.com");
     });
 
-    it("rejects internal whitespace within ID segments", () => {
+    it("rejects internal whitespace within handles", () => {
       const internalSpace = [
-        "ZX- ORG-2345-6789-ABCD",
-        "ZX-ORG- 2345-6789-ABCD",
-        "ZX-ORG-23 45-6789-ABCD",
-        "ZX-ORG-2345- 6789-ABCD",
-        "ZX-ORG-2345-6789- ABCD",
-        "ZX-ORG-2345-6789-AB CD",
+        "org acme@zolexora.com",
+        "org. acme@zolexora.com",
+        "org@zolexora .com",
       ];
 
       for (const probe of internalSpace) {
@@ -230,11 +126,11 @@ describe("Adversarial Challenge: Crockford Base32 ID Validators & Generators", (
       }
     });
 
-    it("normalizes Org IDs idempotently", () => {
-      const raw = "zx-org-2345-6789-abcd";
+    it("normalizes Org handles idempotently", () => {
+      const raw = "Org.2345-6789_Abcd@Zolexora.com";
       const step1 = normalizeZolexoraOrgId(raw);
       const step2 = normalizeZolexoraOrgId(step1);
-      expect(step1).toBe("ZX-ORG-2345-6789-ABCD");
+      expect(step1).toBe("org.2345-6789_abcd@zolexora.com");
       expect(step2).toBe(step1);
     });
   });
@@ -373,7 +269,7 @@ describe("Adversarial Challenge: SQL DDL Constraint Parity with TypeScript Regex
     const sqlOrgRegex = orgIdMatch![1];
 
     // TypeScript regex pattern string
-    const tsOrgRegex = ZOLEXORA_ORG_ID_REGEX.source;
+    const tsOrgRegex = ZOLEXORA_HANDLE_REGEX.source;
     expect(sqlOrgRegex).toBe(tsOrgRegex);
 
     // 2. chk_org_memberships_zx_id_format
@@ -381,7 +277,7 @@ describe("Adversarial Challenge: SQL DDL Constraint Parity with TypeScript Regex
     expect(userMemberMatch, "Could not find chk_org_memberships_zx_id_format in SQL DDL").not.toBeNull();
     const sqlUserRegex = userMemberMatch![1];
 
-    const tsUserRegex = ZOLEXORA_ID_REGEX.source;
+    const tsUserRegex = ZOLEXORA_HANDLE_REGEX.source;
     expect(sqlUserRegex).toBe(tsUserRegex);
   });
 

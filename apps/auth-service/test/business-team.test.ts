@@ -17,6 +17,8 @@ const tokenFromMail = (text: string) => text.match(/token=([A-Za-z0-9_%-]+)/)![1
 describe("Businesses, team and business sessions", () => {
   let repo: InMemoryAuthRepository;
   let app: Awaited<ReturnType<typeof buildTestApp>>;
+  let orgSeq = 0;
+  const nextHandle = () => `meena${++orgSeq}`;
   const inject = (method: string, url: string, headers: Record<string, string> = {}, payload?: unknown) =>
     app.inject({ method: method as any, url, headers, payload: payload as any });
 
@@ -27,7 +29,7 @@ describe("Businesses, team and business sessions", () => {
   afterEach(() => app.close());
 
   const createCompany = async (who = PEOPLE.consumer, pan = COMPANY_PAN) =>
-    inject("POST", "/api/v1/organizations", userAuth(who), { pan, legal_name: "Meena Textiles Private Limited", activity_primary: "textiles_apparel" });
+    inject("POST", "/api/v1/organizations", userAuth(who), { pan, legal_name: "Meena Textiles Private Limited", activity_primary: "textiles_apparel", userid: nextHandle() });
 
   const roleId = async (org: string, key: string, scope = "org") =>
     (await inject("GET", `/api/v1/organizations/${org}/roles`, adminAuth())).json().roles.find((r: any) => r.key === key && r.scope === scope).id;
@@ -72,18 +74,18 @@ describe("Businesses, team and business sessions", () => {
       expect(dup.json().code).toBe("ORG_PAN_EXISTS");
 
       const personal = { pan: "ABCPE1234F", legal_name: "Meena Store", has_business_registration: true };
-      expect((await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), personal)).statusCode).toBe(201);
-      expect((await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { ...personal, legal_name: "Meena Cafe" })).statusCode).toBe(201);
+      expect((await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { ...personal, userid: nextHandle() })).statusCode).toBe(201);
+      expect((await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { ...personal, legal_name: "Meena Cafe", userid: nextHandle() })).statusCode).toBe(201);
     });
 
     it("asks the follow-up question for personal and firm PANs, and rejects unknown activities", async () => {
-      const p = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "ABCPE1234F", legal_name: "Meena" });
+      const p = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "ABCPE1234F", legal_name: "Meena", userid: nextHandle() });
       expect(p.json().code).toBe("ORG_FOLLOW_UP_REQUIRED");
-      const f = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "ABCFE1234F", legal_name: "Meena & Co" });
+      const f = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "ABCFE1234F", legal_name: "Meena & Co", userid: nextHandle() });
       expect(f.json().code).toBe("ORG_FOLLOW_UP_REQUIRED");
-      const llp = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "ABCFE1234F", legal_name: "Meena LLP", has_llpin: true });
+      const llp = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "ABCFE1234F", legal_name: "Meena LLP", has_llpin: true, userid: nextHandle() });
       expect(llp.json().organization.business_kind).toBe("llp");
-      const bad = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "AABCY1234F", legal_name: "X Pvt Ltd", activity_primary: "space_mining" });
+      const bad = await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.consumer), { pan: "AABCY1234F", legal_name: "X Pvt Ltd", activity_primary: "space_mining", userid: nextHandle() });
       expect(bad.json().code).toBe("ORG_UNKNOWN_ACTIVITY");
     });
 

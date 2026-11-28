@@ -211,7 +211,7 @@ export async function organizationRoutes(app: FastifyInstance, d: BusinessDeps &
     const actor = await actorFor(req, d, req.params.org);
     if (!actor.isPlatformAdmin) need(actor, "org:business:close");
     const { confirm } = parse(z.object({ confirm: z.string() }).strict(), req.body);
-    if (confirm.trim().toUpperCase() !== actor.org.zolexora_org_id) {
+    if (confirm.trim().toLowerCase() !== actor.org.zolexora_org_id.toLowerCase()) {
       throw badRequest("Type the business id to confirm closing it.", "ORG_CLOSE_CONFIRM");
     }
     await d.team.updateOrg(actor.org.id, { status: "deactivated" });

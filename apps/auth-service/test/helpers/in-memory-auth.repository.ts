@@ -21,10 +21,10 @@ export const HASHES = {
 };
 
 export const SEED = {
-  defaultOrg: "ZX-ORG-4B8T-9M2K-7Y4X",
-  secondOrg: "ZX-ORG-9Z8Y-7X6W-5V4U",
-  consumerZxId: "ZX-8K9M-4P2W-7Y3X",
-  dispatcherZxId: "ZX-7K2M-9P4W-2Y8X",
+  defaultOrg: "org.4b8t9m2k7y4x@zolexora.com",
+  secondOrg: "org.9z8y7x6w5v4u@zolexora.com",
+  consumerZxId: "u8k9m4p2w7y3x@zolexora.com",
+  dispatcherZxId: "u7k2m9p4w2y8x@zolexora.com",
   ids: {
     defaultOrg: "00000000-0000-4000-8000-00000000000a",
     secondOrg: "00000000-0000-4000-8000-00000000000b",
@@ -43,7 +43,7 @@ INSERT INTO zolexora_organizations (id, zolexora_org_id, name, legal_name) VALUE
   ('${SEED.ids.secondOrg}', '${SEED.secondOrg}', 'Zolexora Express Cargo', 'Zolexora Express Cargo');
 INSERT INTO zolexora_auth_users (id, zolexora_id, email, phone_number, password_hash, email_verified_at, phone_verified_at) VALUES
   ('${SEED.ids.consumer}', '${SEED.consumerZxId}', 'consumer@clarityfi.app', '+919876543210', '${HASHES.standard}', now(), now()),
-  ('${SEED.ids.logisticsManager}', 'ZX-9K3M-5P2W-2Y7X', 'logistics.manager@globalfreight.com', '+919876543211', '${HASHES.standard}', now(), now());
+  ('${SEED.ids.logisticsManager}', 'u9k3m5p2w2y7x@zolexora.com', 'logistics.manager@globalfreight.com', '+919876543211', '${HASHES.standard}', now(), now());
 INSERT INTO zolexora_organization_memberships (id, organization_id, zolexora_id, email, password_hash, role, permissions) VALUES
   ('${SEED.ids.dispatcher}', '${SEED.ids.defaultOrg}', '${SEED.dispatcherZxId}', 'dispatcher@zolexora.com', '${HASHES.standard}', 'manager',
    '["dispatch:read", "dispatch:write"]');
@@ -53,7 +53,7 @@ INSERT INTO zolexora_member_roles (member_id, scope, role_id)
   JOIN zolexora_roles r ON r.organization_id = m.organization_id AND r.scope = 'org' AND r.key = 'manager'
   WHERE m.employee_id = '${SEED.ids.dispatcher}';
 INSERT INTO platform_admin_users (id, zolexora_id, username, email, password_hash, role, permissions) VALUES
-  ('${SEED.ids.admin}', 'ZX-0001-ADMIN-ROOT', 'superadmin', 'superadmin@zolexora.com', '${HASHES.admin}', 'superadmin', '["*"]');
+  ('${SEED.ids.admin}', 'admin.root@zolexora.com', 'superadmin', 'superadmin@zolexora.com', '${HASHES.admin}', 'superadmin', '["*"]');
 `;
 
 /** A fresh, seeded PostgreSQL database in memory. Ready after the first query resolves. */

@@ -187,7 +187,7 @@ describe("Security regressions", () => {
     const res = await app.inject({
       method: "POST",
       url: "/api/v1/storage/kyc/upload",
-      headers: { ...bearer({ uid: "emp_k", zolexora_id: "ZX-4B8T-9M2K-7Y4X", org_id: ORG, role: "member" }), "x-organisation-id": SEED.secondOrg },
+      headers: { ...bearer({ uid: "emp_k", zolexora_id: "u4b8t9m2k7y4x@zolexora.com", org_id: ORG, role: "member" }), "x-organisation-id": SEED.secondOrg },
       payload: { file: pdf },
     });
     expect(res.statusCode).toBe(403);
@@ -215,7 +215,8 @@ describe("Security regressions", () => {
         headers: { ...bearer({ uid: "usr_k", zolexora_id: SEED.consumerZxId }), "x-organisation-id": ORG },
         payload: { file: `data:application/pdf;base64,${pdf.toString("base64")}` },
       });
-    const objectPath = (key: string) => new URL(`${env.KYC_STORAGE_S3_ENDPOINT}/${env.KYC_STORAGE_BUCKET}/${key}`).pathname;
+    const objectPath = (key: string) =>
+      new URL(`${env.KYC_STORAGE_S3_ENDPOINT}/${env.KYC_STORAGE_BUCKET}/${key.split("/").map(encodeURIComponent).join("/")}`).pathname;
 
     it("uploads the file bytes, not just metadata", async () => {
       const res = await upload();

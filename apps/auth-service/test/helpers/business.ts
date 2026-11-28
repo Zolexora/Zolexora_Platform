@@ -4,7 +4,7 @@ import { testTokens } from "./fakes.js";
 
 export const PEOPLE = {
   consumer: { id: SEED.ids.consumer, zx: SEED.consumerZxId, email: "consumer@clarityfi.app" },
-  manager: { id: SEED.ids.logisticsManager, zx: "ZX-9K3M-5P2W-2Y7X", email: "logistics.manager@globalfreight.com" },
+  manager: { id: SEED.ids.logisticsManager, zx: "u9k3m5p2w2y7x@zolexora.com", email: "logistics.manager@globalfreight.com" },
 };
 type Person = (typeof PEOPLE)[keyof typeof PEOPLE];
 

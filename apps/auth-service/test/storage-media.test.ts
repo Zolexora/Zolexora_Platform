@@ -9,10 +9,10 @@ describe("Milestone 4: Storage Media Unit Tests (Avatars & Logos)", () => {
   let repo: InMemoryAuthRepository;
   let tokenService: TokenService;
 
-  const validUserZxId = "ZX-8K9M-4P2W-7Y3X";
+  const validUserZxId = "u8k9m4p2w7y3x@zolexora.com";
   const otherUserZxId = "ZX-3R7V-9Q1B-5M8K";
-  const validOrgId = "ZX-ORG-4B8T-9M2K-7Y4X";
-  const otherOrgId = "ZX-ORG-9L2K-5V8P-3W7X";
+  const validOrgId = "org.4b8t9m2k7y4x@zolexora.com";
+  const otherOrgId = "org.9l2k5v8p3w7x@zolexora.com";
 
   let ownerToken: string;
   let otherUserToken: string;
@@ -42,7 +42,7 @@ describe("Milestone 4: Storage Media Unit Tests (Avatars & Logos)", () => {
 
     orgAdminToken = tokenService.signJwt({
       uid: "emp_admin_1",
-      zolexora_id: "ZX-4B8T-9M2K-7Y4X",
+      zolexora_id: "u4b8t9m2k7y4x@zolexora.com",
       org_id: validOrgId,
       role: "admin",
       permissions: ["org:admin"],
@@ -106,8 +106,8 @@ describe("Milestone 4: Storage Media Unit Tests (Avatars & Logos)", () => {
       expect(data.format).toBe("png");
     });
 
-    it("MED-01b: Accepts every ID the generator can produce (letters L and U included)", async () => {
-      const zxId = "ZX-LUL2-U3LU-4LUL";
+    it("MED-01b: Accepts valid @zolexora.com handle formats (dots, underscores, hyphens)", async () => {
+      const zxId = "user.lu_12-ab@zolexora.com";
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/storage/avatars/upload",
@@ -267,7 +267,7 @@ describe("Milestone 4: Storage Media Unit Tests (Avatars & Logos)", () => {
     });
 
     it("MED-09: Rejects non-existent organization with HTTP 404 AUTH_ORG_NOT_FOUND", async () => {
-      const nonexistentOrgId = "ZX-ORG-9999-9999-9999";
+      const nonexistentOrgId = "org.999999999999@zolexora.com";
       const res = await app.inject({
         method: "POST",
         url: "/api/v1/storage/logos/upload",
