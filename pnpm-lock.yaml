@@ -983,8 +983,8 @@ importers:
         specifier: ~18.0.13
         version: 18.0.14(5667cee0a3f1098808fbbb10aa6036c4)
       expo-crypto:
-        specifier: ~15.0.9
-        version: 15.0.9(9ebbf0416b49dd2851153c03cafe84f6)
+        specifier: ~58.0.8
+        version: 58.0.8(9ebbf0416b49dd2851153c03cafe84f6)
       expo-image-picker:
         specifier: ~17.0.11
         version: 17.0.11(9ebbf0416b49dd2851153c03cafe84f6)
@@ -1086,8 +1086,8 @@ importers:
         specifier: ~18.0.13
         version: 18.0.14(5667cee0a3f1098808fbbb10aa6036c4)
       expo-crypto:
-        specifier: ~15.0.9
-        version: 15.0.9(9ebbf0416b49dd2851153c03cafe84f6)
+        specifier: ~58.0.8
+        version: 58.0.8(9ebbf0416b49dd2851153c03cafe84f6)
       expo-image-picker:
         specifier: ~17.0.11
         version: 17.0.11(9ebbf0416b49dd2851153c03cafe84f6)
@@ -1186,8 +1186,8 @@ importers:
         specifier: ~18.0.13
         version: 18.0.14(5667cee0a3f1098808fbbb10aa6036c4)
       expo-crypto:
-        specifier: ~15.0.9
-        version: 15.0.9(9ebbf0416b49dd2851153c03cafe84f6)
+        specifier: ~58.0.8
+        version: 58.0.8(9ebbf0416b49dd2851153c03cafe84f6)
       expo-image-picker:
         specifier: ~17.0.11
         version: 17.0.11(9ebbf0416b49dd2851153c03cafe84f6)
@@ -13050,6 +13050,11 @@ packages:
 
   expo-crypto@15.0.9:
     resolution: {integrity: sha512-SNWKa2fXx7v9gkp1h/7nqXY5XN7qgNDn3yRc2aO0gWGbeMbvob/haMxxsPFe9f51aqH5NjNCqHf2kvLhvAd8KQ==}
+    peerDependencies:
+      expo: '*'
+
+  expo-crypto@58.0.8:
+    resolution: {integrity: sha512-yMSiMlallOweQ28oQ3BqJf6I/4ZoBggFNRg+PfjG1NbQWBWzGKmkPPUrd3yT0oPW4P+AYppg+Mw6xoAYddLUKA==}
     peerDependencies:
       expo: '*'
 
@@ -32594,6 +32599,23 @@ snapshots:
   expo-crypto@15.0.9(9ebbf0416b49dd2851153c03cafe84f6):
     dependencies:
       base64-js: 1.5.1
+      expo: 54.0.37(e4f77057cd6373e96f4700d0bbe1c380)
+    transitivePeerDependencies:
+      - '@babel/core'
+      - '@expo/metro-runtime'
+      - '@types/react'
+      - expo-constants
+      - expo-linking
+      - expo-router
+      - react-native
+      - react-native-gesture-handler
+      - react-native-reanimated
+      - react-native-safe-area-context
+      - react-native-screens
+      - react-native-webview
+
+  expo-crypto@58.0.8(9ebbf0416b49dd2851153c03cafe84f6):
+    dependencies:
       expo: 54.0.37(e4f77057cd6373e96f4700d0bbe1c380)
     transitivePeerDependencies:
       - '@babel/core'
