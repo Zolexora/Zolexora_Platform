@@ -4,11 +4,9 @@ import React from 'react';
 import { Moon, Sun, Globe, Monitor } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { Card, CardContent, Label, RadioGroup, RadioGroupItem } from '@/components/ui';
-import { useUIPreferencesStore } from '@/lib/stores';
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
-  const {} = useUIPreferencesStore();
 
   return (
     <div className="mx-auto max-w-xl px-4 py-6 sm:px-6 lg:px-8 space-y-6">

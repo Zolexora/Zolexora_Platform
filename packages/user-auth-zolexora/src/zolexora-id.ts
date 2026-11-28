@@ -2,12 +2,20 @@
  * Canonical Zolexora ID generators and validators.
  * Re-exported from Layer 2 shared package @zolexora/utils.
  */
+import { generateZolexoraHandle } from "@zolexora/utils";
+
 export {
-  generateZolexoraId,
   isValidZolexoraId,
   normalizeZolexoraId,
-  generateZolexoraOrgId,
   isValidZolexoraOrgId,
-  CROCKFORD_BASE32_ALPHABET,
+  normalizeZolexoraOrgId,
   getRandomBytes,
 } from "@zolexora/utils";
+
+export function generateZolexoraId(): string {
+  return generateZolexoraHandle("u");
+}
+
+export function generateZolexoraOrgId(): string {
+  return generateZolexoraHandle("u");
+}

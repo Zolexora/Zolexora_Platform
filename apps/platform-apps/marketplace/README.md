@@ -108,7 +108,7 @@ Make sure you have the following installed on your machine:
 Zolexora uses a multi-layered environment setup across its backend, web frontends, and mobile apps.
 
 ### 1. Quick Local Setup
-Secrets come only from Infisical (`/Zolexora_Marketplace`); there are no `.env` files. Log in with `infisical login` and run commands through `bash scripts/setup/with-infisical.sh apps/platform-apps/marketplace <command>`. Required keys per app: [docs/secrets.md](../../../docs/secrets.md).
+Secrets come only from Infisical (`/Zolexora_Marketplace`); there are no `.env` files. Log in with `infisical login` and run commands through `bash scripts/setup/with-infisical.sh apps/platform-apps/marketplace <command>`. Required keys per app: `docs/secrets.md` (in the monorepo root).
 
 ### 2. Backend & Core Configuration
 Configure these key subsystems in Infisical:
