@@ -152,8 +152,9 @@ function parseBookingCsv(text: string): { rows: BookingBulkRow[]; error?: string
     };
     const countRaw = get('passenger_count');
     const weightRaw = get('cargo_weight_kg');
+    const rawCode = get('client_code').trim();
     rows.push({
-      client_code: get('client_code').toUpperCase(),
+      client_code: rawCode.includes('@') ? rawCode.toLowerCase() : rawCode.toUpperCase(),
       booking_type: (get('booking_type').toUpperCase() || 'ETS') as BookingType,
       service_type: (get('service_type').toUpperCase() || 'PASSENGER') as BookingServiceType,
       pickup_address: get('pickup_address'),
@@ -961,6 +962,24 @@ export function BookingsPage() {
                         <div className="text-white text-xs mt-0.5">
                           {selectedBooking.cargo_info.material && <span>{selectedBooking.cargo_info.material}</span>}
                           {selectedBooking.cargo_info.weight_kg && <span className="text-slate-400"> · {selectedBooking.cargo_info.weight_kg} kg</span>}
+                        </div>
+                      </div>
+                    )}
+                    {selectedBooking.custom_fields && Object.keys(selectedBooking.custom_fields).length > 0 && (
+                      <div className="pt-2 border-t border-slate-800/80">
+                        <div className="flex items-center justify-between mb-1">
+                          <span className="text-[11px] text-slate-500">Custom Fields</span>
+                          {selectedBooking.schema_name && (
+                            <span className="text-[10px] text-cyan-400">{selectedBooking.schema_name}</span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {Object.entries(selectedBooking.custom_fields).map(([k, v]) => (
+                            <div key={k} className="text-xs">
+                              <span className="text-slate-400">{k}: </span>
+                              <span className="text-white font-medium">{String(v)}</span>
+                            </div>
+                          ))}
                         </div>
                       </div>
                     )}

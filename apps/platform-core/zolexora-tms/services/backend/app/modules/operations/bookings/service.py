@@ -165,6 +165,7 @@ async def bulk_create_bookings(
 
     created_bookings: list[Booking] = []
     errors: list[BookingBulkItemError] = []
+    schema_cache: dict[uuid.UUID, Any] = {}
 
     for idx, raw in enumerate(items, start=1):
         cleaned = {
@@ -217,8 +218,25 @@ async def bulk_create_bookings(
                 except (TypeError, ValueError):
                     pass
 
+        if resolved_cid not in schema_cache:
+            schema_cache[resolved_cid] = await resolve_effective_schema(
+                ctx.db, ctx.organisation_id, customer_id=resolved_cid
+            )
+        resolved_schema = schema_cache[resolved_cid]
+        raw_custom = dict(cleaned.get("custom_fields") or {})
+        for cf in resolved_schema.custom_fields:
+            if cf.key in cleaned and cf.key not in raw_custom:
+                raw_custom[cf.key] = cleaned[cf.key]
+        try:
+            validated_custom = validate_booking_custom_fields(resolved_schema, raw_custom)
+        except HTTPException as exc:
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
+            continue
+
         payload = {
             "customer_id": resolved_cid,
+            "schema_name": cleaned.get("schema_name") or resolved_schema.schema_name,
+            "custom_fields": validated_custom,
             "booking_type": str(cleaned.get("booking_type") or "ETS").upper(),
             "service_type": svc_type,
             "pickup_address": cleaned.get("pickup_address", ""),

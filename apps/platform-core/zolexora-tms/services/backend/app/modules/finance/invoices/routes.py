@@ -175,6 +175,12 @@ async def auto_generate_trip_invoice(
         if snapshot is not None:
             record.snapshot = snapshot
             now = datetime.datetime.now(datetime.timezone.utc)
+            custom_summary = ""
+            if getattr(booking, "custom_fields", None):
+                pairs = ", ".join(f"{k}={v}" for k, v in booking.custom_fields.items())
+                if pairs:
+                    schema_tag = f"[{booking.schema_name}] " if getattr(booking, "schema_name", None) else ""
+                    custom_summary = f" | {schema_tag}{pairs}"
             await build_invoice_from_records(
                 db,
                 organisation_id=org_id,
@@ -183,7 +189,7 @@ async def auto_generate_trip_invoice(
                 invoice_date=now,
                 due_date=now + datetime.timedelta(days=14),
                 created_by_user_id=actor_id,
-                notes=f"Auto-generated on completion of trip {trip.trip_number}",
+                notes=f"Auto-generated on completion of trip {trip.trip_number}{custom_summary}",
             )
 
         await db.commit()
