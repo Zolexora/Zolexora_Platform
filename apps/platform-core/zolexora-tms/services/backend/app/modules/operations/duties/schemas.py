@@ -95,6 +95,8 @@ class DutyBookingSummary(BaseModel):
     escort_required: bool = False
     escort_guard_name: Optional[str] = None
     safe_drop_confirmed_at: Optional[datetime.datetime] = None
+    schema_name: Optional[str] = None
+    custom_fields: Optional[Dict[str, Any]] = None
 
 
 class DutyStopUpdateRequest(BaseModel):

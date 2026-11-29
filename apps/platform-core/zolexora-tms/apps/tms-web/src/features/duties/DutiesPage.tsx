@@ -555,6 +555,24 @@ export function DutiesPage() {
                     <div className="text-xs text-slate-300">{viewDuty.notes}</div>
                   </div>
                 )}
+                {viewDuty.booking?.custom_fields && Object.keys(viewDuty.booking.custom_fields).length > 0 && (
+                  <div>
+                    <div className="text-[11px] text-slate-500 mb-1">
+                      Booking Fields
+                      {viewDuty.booking.schema_name && (
+                        <span className="ml-1.5 font-mono text-[10px] text-indigo-400">[{viewDuty.booking.schema_name}]</span>
+                      )}
+                    </div>
+                    <div className="rounded-lg border border-slate-800/70 bg-slate-900/40 p-2 space-y-1">
+                      {Object.entries(viewDuty.booking.custom_fields).map(([k, v]) => (
+                        <div key={k} className="flex items-center gap-2 text-xs">
+                          <span className="text-slate-500 shrink-0">{k}:</span>
+                          <span className="text-slate-300 font-mono">{String(v)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 

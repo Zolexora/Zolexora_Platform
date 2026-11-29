@@ -683,6 +683,21 @@ export function DispatchPage() {
                           </p>
                         ) : null}
 
+                        {/* Booking custom fields (read-only) */}
+                        {duty.booking?.custom_fields && Object.keys(duty.booking.custom_fields).length > 0 && (
+                          <div className="rounded-lg border border-slate-800/70 bg-slate-900/40 px-2.5 py-2 space-y-0.5">
+                            {duty.booking.schema_name && (
+                              <div className="text-[10px] font-mono text-indigo-400 mb-1">[{duty.booking.schema_name}]</div>
+                            )}
+                            {Object.entries(duty.booking.custom_fields).map(([k, v]) => (
+                              <div key={k} className="flex items-center gap-1.5 text-[11px]">
+                                <span className="text-slate-500 shrink-0">{k}:</span>
+                                <span className="text-slate-300 font-mono truncate">{String(v)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
                         {/* Milestone Advance Controls */}
                         <div className="pt-2 border-t border-slate-800/80">
                           {col.key === 'ALLOCATED' && (

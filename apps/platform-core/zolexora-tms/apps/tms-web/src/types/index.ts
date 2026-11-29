@@ -475,6 +475,8 @@ export interface DutyBookingSummary {
   boarding_pin?: string;
   escort_required?: boolean;
   escort_guard_name?: string;
+  schema_name?: string;
+  custom_fields?: Record<string, any>;
 }
 
 export interface DutyVehicleSummary {
@@ -620,6 +622,8 @@ export interface DispatchBoardItem {
   passenger_count?: number | null;
   shift_label?: string | null;
   escort_required?: boolean | null;
+  // Enriched booking summary (from enrich_duties)
+  booking?: DutyBookingSummary;
 }
 
 
