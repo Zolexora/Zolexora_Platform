@@ -7,11 +7,15 @@ from sqlalchemy import select
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
 from app.core.websocket import ws_manager
+from app.modules.operations.booking_field_schemas.service import (
+    resolve_effective_schema,
+    validate_booking_custom_fields,
+)
 from app.modules.operations.bookings.models import Booking, BookingRequest
 from app.modules.operations.bookings.schemas_request import BookingRequestCreate, BookingRequestResponse
 from app.modules.operations.bookings.enums import BookingRequestStatus, BookingStatus
 from app.modules.operations.bookings.schemas import BookingResponse
-from app.modules.operations.bookings.service import ensure_customer, new_booking_number, passenger_safety_defaults
+from app.modules.operations.bookings.service import ensure_customer, ensure_vendor, new_booking_number, passenger_safety_defaults
 
 
 async def _get(ctx: OrgContext, request_id: uuid.UUID) -> BookingRequest:
@@ -33,8 +37,14 @@ async def _set_status(ctx: OrgContext, req: BookingRequest, new_status: BookingR
 
 async def create_booking_request(ctx: OrgContext, req: BookingRequestCreate) -> BookingRequestResponse:
     await ensure_customer(ctx, req.customer_id)
+    await ensure_vendor(ctx, req.vendor_id)
+    resolved_schema = await resolve_effective_schema(ctx.db, ctx.organisation_id, customer_id=req.customer_id)
+    validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
+    payload = req.model_dump()
+    payload["schema_name"] = req.schema_name or resolved_schema.schema_name
+    payload["custom_fields"] = validated_custom
     booking_request = BookingRequest(
-        **req.model_dump(),
+        **payload,
         request_number=f"REQ-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
         organisation_id=ctx.organisation_id,
         status=BookingRequestStatus.DRAFT,
@@ -95,6 +105,9 @@ async def confirm_booking_request(ctx: OrgContext, request_id: uuid.UUID) -> Boo
         organisation_id=ctx.organisation_id,
         booking_request_id=req.id,
         customer_id=req.customer_id,
+        vendor_id=req.vendor_id,
+        schema_name=req.schema_name,
+        custom_fields=req.custom_fields,
         booking_type=req.booking_type,
         service_type=req.service_type,
         pickup_address=req.pickup_address,

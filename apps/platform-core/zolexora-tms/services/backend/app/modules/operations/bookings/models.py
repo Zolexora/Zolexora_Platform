@@ -23,10 +23,12 @@ class Booking(Base):
         ForeignKeyConstraint(['customer_id'], ['clients.id'], ondelete='RESTRICT', name='fk_bookings_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_bookings_organisation_id_organisations'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='SET NULL', name='fk_bookings_rate_card_version_id_rate_card_versions'),
+        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_bookings_vendor_id_vendors'),
         PrimaryKeyConstraint('id', name='pk_bookings'),
         UniqueConstraint('organisation_id', 'booking_number', name='uq_booking_org_num'),
         Index('ix_bookings_customer_id', 'customer_id'),
-        Index('ix_bookings_organisation_id', 'organisation_id')
+        Index('ix_bookings_organisation_id', 'organisation_id'),
+        Index('ix_bookings_vendor_id', 'vendor_id'),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -64,6 +66,9 @@ class Booking(Base):
     escort_required: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     escort_guard_name: Mapped[Optional[str]] = mapped_column(String(128))
     safe_drop_confirmed_at: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    schema_name: Mapped[Optional[str]] = mapped_column(String(120))
+    custom_fields: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)
 
 
 class BookingRequest(Base):
@@ -72,10 +77,12 @@ class BookingRequest(Base):
         ForeignKeyConstraint(['customer_id'], ['clients.id'], ondelete='RESTRICT', name='fk_booking_requests_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_booking_requests_organisation_id_organisations'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='SET NULL', name='fk_booking_requests_rate_card_version_id_rate_card_versions'),
+        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_booking_requests_vendor_id_vendors'),
         PrimaryKeyConstraint('id', name='pk_booking_requests'),
         UniqueConstraint('organisation_id', 'request_number', name='uq_booking_req_org_num'),
         Index('ix_booking_requests_customer_id', 'customer_id'),
-        Index('ix_booking_requests_organisation_id', 'organisation_id')
+        Index('ix_booking_requests_organisation_id', 'organisation_id'),
+        Index('ix_booking_requests_vendor_id', 'vendor_id'),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -103,3 +110,6 @@ class BookingRequest(Base):
     rate_card_version_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     estimated_pricing: Mapped[Optional[decimal.Decimal]] = mapped_column(Numeric(12, 2))
     created_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    schema_name: Mapped[Optional[str]] = mapped_column(String(120))
+    custom_fields: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)

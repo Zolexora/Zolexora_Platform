@@ -1,0 +1,58 @@
+import uuid
+from typing import List, Optional
+
+from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import CurrentUserContext, get_current_active_organisation
+from app.db.session import get_db
+from app.modules.operations.booking_field_schemas import service
+from app.modules.operations.booking_field_schemas.schemas import (
+    BookingFieldSchemaResponse,
+    BookingFieldSchemaUpsert,
+    ResolvedBookingFieldSchemaResponse,
+    SchemaScope,
+)
+
+router = APIRouter(prefix="/api/v1/booking-field-schemas", tags=["Booking Field Schemas"])
+
+
+@router.get("/presets")
+async def get_presets():
+    return {"presets": service.PRESET_STANDARD_FIELDS}
+
+
+@router.get("/resolve", response_model=ResolvedBookingFieldSchemaResponse)
+async def resolve_effective_schema(
+    customer_id: Optional[uuid.UUID] = Query(None),
+    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.resolve_effective_schema(db, ctx.organisation_id, customer_id=customer_id)
+
+
+@router.get("", response_model=List[BookingFieldSchemaResponse])
+async def list_booking_field_schemas(
+    scope: Optional[SchemaScope] = Query(None),
+    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.list_schemas(db, ctx.organisation_id, scope=scope)
+
+
+@router.put("", response_model=BookingFieldSchemaResponse)
+async def upsert_booking_field_schema(
+    payload: BookingFieldSchemaUpsert,
+    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    return await service.upsert_schema(db, ctx.organisation_id, payload)
+
+
+@router.delete("/{schema_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_booking_field_schema(
+    schema_id: uuid.UUID,
+    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.delete_schema(db, ctx.organisation_id, schema_id)

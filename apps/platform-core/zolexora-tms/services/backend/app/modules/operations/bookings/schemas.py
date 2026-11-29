@@ -26,7 +26,10 @@ class BookingStop(BaseModel):
 
 class BookingBase(BaseModel):
     customer_id: uuid.UUID
+    vendor_id: Optional[uuid.UUID] = None
     booking_request_id: Optional[uuid.UUID] = None
+    schema_name: Optional[str] = Field(None, max_length=120)
+    custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
     service_type: BookingServiceType = Field(default=BookingServiceType.CARGO)
     pickup_address: str = Field(..., min_length=3)

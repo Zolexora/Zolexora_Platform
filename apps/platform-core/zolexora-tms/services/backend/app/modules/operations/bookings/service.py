@@ -11,6 +11,11 @@ from app.core.audit import record_audit
 from app.core.geocoding import geocoding_service
 from app.core.websocket import ws_manager
 from app.modules.crm.clients.models import Client
+from app.modules.crm.vendors.models import Vendor
+from app.modules.operations.booking_field_schemas.service import (
+    resolve_effective_schema,
+    validate_booking_custom_fields,
+)
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.schemas import (
     BookingBulkCreateResponse,
@@ -53,6 +58,16 @@ async def ensure_customer(ctx: OrgContext, customer_id: uuid.UUID) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found in organisation")
 
 
+async def ensure_vendor(ctx: OrgContext, vendor_id: Optional[uuid.UUID]) -> None:
+    if vendor_id is None:
+        return
+    res = await ctx.db.execute(
+        select(Vendor.id).where(Vendor.id == vendor_id, Vendor.organisation_id == ctx.organisation_id)
+    )
+    if not res.scalar():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found in organisation")
+
+
 async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     res = await ctx.db.execute(
         select(Booking).where(Booking.id == booking_id, Booking.organisation_id == ctx.organisation_id)
@@ -65,6 +80,9 @@ async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
 
 async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse:
     await ensure_customer(ctx, req.customer_id)
+    await ensure_vendor(ctx, req.vendor_id)
+    resolved_schema = await resolve_effective_schema(ctx.db, ctx.organisation_id, customer_id=req.customer_id)
+    validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
     p_lat, p_lng = req.pickup_lat, req.pickup_lng
     if p_lat is None or p_lng is None:
@@ -87,6 +105,8 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
     )
     data["boarding_pin"] = pin
     data["escort_required"] = escort
+    data["schema_name"] = req.schema_name or resolved_schema.schema_name
+    data["custom_fields"] = validated_custom
     data.update(
         pickup_address=req.pickup_address.strip(),
         drop_address=req.drop_address.strip(),
