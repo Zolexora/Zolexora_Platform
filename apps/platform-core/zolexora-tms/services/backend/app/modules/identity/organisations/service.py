@@ -41,7 +41,7 @@ async def complete_onboarding(
     zolexora_org_id: str | None = None,
 ) -> OnboardingResponse:
     # A public (Track 1) user may own several organisations: every call creates a new one.
-    # For centralised ADR 0004/0005 business sessions, one TMS workspace links 1:1 to a ZX-ORG id.
+    # For centralised ADR 0004/0005 business sessions, one TMS workspace links 1:1 to an org handle (e.g. org@zolexora.com).
     target_zx_org = zolexora_org_id or req.zolexora_org_id
     if target_zx_org:
         existing = (

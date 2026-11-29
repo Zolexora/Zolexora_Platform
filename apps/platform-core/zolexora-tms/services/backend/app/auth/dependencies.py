@@ -29,7 +29,7 @@ class AuthenticatedIdentity(BaseModel):
     zolexora_id: Optional[str] = None
     phone_number: Optional[str] = None
     member_kind: Optional[str] = None
-    # ZX-ORG id for business-session / employee logins; None for Track 1 personal tokens
+    # org_id (zolexora.com handle) for business-session / employee logins; None for Track 1 personal tokens
     zolexora_org_id: Optional[str] = None
     org_name: Optional[str] = None
     business_kind: Optional[str] = None
@@ -153,8 +153,8 @@ async def resolve_membership(
 ) -> Optional[Dict[str, Any]]:
     """The caller's ACTIVE membership, or None.
 
-    Employee logins (ZX-ORG in the token) belong to exactly the TMS organisation linked to
-    that ZX-ORG by a platform admin; the auth service vouches for org membership, so the
+    Employee logins (org_id handle in the token) belong to exactly the TMS organisation linked to
+    that org handle by a platform admin; the auth service vouches for org membership, so the
     TMS membership is created on first login. X-Organization-Id is ignored for them.
     Public users pick among their memberships with X-Organization-Id (default: oldest).
     """

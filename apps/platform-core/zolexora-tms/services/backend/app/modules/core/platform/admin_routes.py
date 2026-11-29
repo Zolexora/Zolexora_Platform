@@ -189,7 +189,7 @@ async def list_admin_organisations(
 
 
 class ZolexoraOrgLink(BaseModel):
-    # ZX-ORG id from the auth service; null unlinks
+    # org handle (e.g. org@zolexora.com) from the auth service; null unlinks
     zolexora_org_id: Optional[str] = Field(None, min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 

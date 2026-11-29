@@ -1,3 +1,8 @@
+-- ARCHIVED: This script used the legacy ZX-XXXX-XXXX-XXXX Crockford Base32 ID format.
+-- As of commit 76a78124, all IDs migrated to <userid>@zolexora.com handles.
+-- See: infrastructure/database/migrations/002_migrate_legacy_zx_ids_to_handles.sql
+-- DO NOT RUN on current databases.
+--
 -- ==============================================================================
 -- AUTH DATABASE (AUTH_DATABASE_URL / ZOLEXORA_AUTHENTICATION_DATABASE_URL)
 -- One-time upgrade of a pre-existing `zolexora_auth_users` table (created earlier by

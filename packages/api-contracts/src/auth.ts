@@ -32,7 +32,7 @@ export interface VerificationResult {
 
 export interface AuthenticatedUser {
   uid: string; // Canonical Firebase Authentication UID
-  zolexora_id: string; // ZX-XXXX-XXXX-XXXX
+  zolexora_id: string; // Handle: <userid>@zolexora.com
   email?: string | null;
   phone_number?: string | null;
   display_name?: string | null;

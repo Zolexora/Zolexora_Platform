@@ -3,7 +3,7 @@
  */
 export interface ZolexoraUser {
   uid: string;
-  zolexora_id: string; // Crockford Base32: ZX-XXXX-XXXX-XXXX
+  zolexora_id: string; // Handle: <userid>@zolexora.com
   email: string;
   email_verified?: boolean;
   phone_number?: string | null;
@@ -18,7 +18,7 @@ export interface ZolexoraUser {
  * Organization and Multi-Tenant Context.
  */
 export interface ZolexoraOrganization {
-  org_id: string; // Crockford Base32: ZX-ORG-XXXX-XXXX-XXXX
+  org_id: string; // Handle: <orgid>@zolexora.com
   zolexora_org_id?: string;
   name?: string;
   role: string;
@@ -40,7 +40,7 @@ export interface SignInParams {
  */
 export interface OrgSignInParams {
   product?: string;
-  org_id: string; // ZX-ORG-XXXX-XXXX-XXXX
+  org_id: string; // Handle: <orgid>@zolexora.com
   user_id_or_email: string;
   password?: string;
   turnstileToken?: string;

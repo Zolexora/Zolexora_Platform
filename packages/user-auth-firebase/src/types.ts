@@ -40,7 +40,7 @@ export interface VerificationResult {
  */
 export interface ZolexoraUserProfile {
   uid: string;
-  zolexora_id: string; // Canonical ZX-XXXX-XXXX-XXXX
+  zolexora_id: string; // Handle: <userid>@zolexora.com
   email?: string | null;
   phone_number?: string | null;
   display_name?: string | null;
@@ -59,7 +59,7 @@ export interface ZolexoraUserProfile {
  */
 export interface ZolexoraOrgProfile {
   id: string;
-  zolexora_org_id: string; // Canonical ZX-ORG-XXXX-XXXX-XXXX
+  zolexora_org_id: string; // Handle: <orgid>@zolexora.com
   name: string;
   slug: string;
   role: "owner" | "admin" | "manager" | "member" | "viewer" | string;

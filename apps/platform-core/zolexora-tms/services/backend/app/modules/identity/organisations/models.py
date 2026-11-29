@@ -74,7 +74,7 @@ class Organisation(Base, TimestampMixin):
         default=OrganisationStatus.ACTIVE,
         nullable=False,
     )
-    # The Zolexora auth service organisation (ZX-ORG id) whose employees use this workspace
+    # The Zolexora auth service organisation (org handle, e.g. org@zolexora.com) whose employees use this workspace
     zolexora_org_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     __table_args__ = (

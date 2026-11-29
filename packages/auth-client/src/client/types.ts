@@ -15,12 +15,12 @@ export interface ZolexoraFetchConfig {
   getToken: (forceRefresh?: boolean) => Promise<string | null>;
 
   /**
-   * Optional function to retrieve current organisation ID (e.g. "ZX-ORG-ABCD-1234-EF56").
+   * Optional function to retrieve current organisation ID (e.g. "denebpollux@zolexora.com").
    */
   getOrgId?: () => string | null;
 
   /**
-   * Optional function to retrieve current Zolexora ID (e.g. "ZX-8K9M-4P2W-7Y3X").
+   * Optional function to retrieve current Zolexora ID (e.g. "u12345678@zolexora.com").
    */
   getZolexoraId?: () => string | null;
 
