@@ -42,7 +42,7 @@ describe("Cryptography & Password Hashing (@zolexora/utils)", () => {
 
     const wrongMatch = await verifyPasswordArgon2id("WrongPassword123!", hash);
     expect(wrongMatch).toBe(false);
-  });
+  }, 30_000);
 
   it("supports universal hashPassword and verifyPassword with algorithm auto-detection", async () => {
     const argonHash = await hashPassword(validPassword, "argon2id");
@@ -54,7 +54,7 @@ describe("Cryptography & Password Hashing (@zolexora/utils)", () => {
     expect(scryptHash.startsWith("scrypt$")).toBe(true);
     expect(await verifyPassword(validPassword, scryptHash)).toBe(true);
     expect(await verifyPassword("WrongPassword123!", scryptHash)).toBe(false);
-  });
+  }, 30_000);
 
   it("handles corrupted or invalid hashes gracefully", async () => {
     expect(await verifyPassword(validPassword, "invalid_hash_string")).toBe(false);

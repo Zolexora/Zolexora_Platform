@@ -4,6 +4,7 @@ import {
   timingSafeEqual,
 } from "node:crypto";
 import * as nodeCrypto from "node:crypto";
+import { argon2idAsync as nobleArgon2idAsync } from "@noble/hashes/argon2.js";
 import { validatePassword, MAX_PASSWORD_BYTES } from "./validation.js";
 
 // Internal typing for Node.js 24 native argon2 methods
@@ -129,17 +130,26 @@ function argon2Async(
     tagLength?: number;
   }
 ): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    if (typeof nativeCrypto.argon2 !== "function") {
-      return reject(
-        new Error("Native crypto.argon2 is not available in the current Node.js runtime.")
-      );
-    }
-    nativeCrypto.argon2(algorithm, parameters, (err, tag) => {
-      if (err) reject(err);
-      else resolve(tag);
+  if (typeof nativeCrypto.argon2 === "function") {
+    return new Promise((resolve, reject) => {
+      nativeCrypto.argon2!(algorithm, parameters, (err, tag) => {
+        if (err) reject(err);
+        else resolve(tag);
+      });
     });
-  });
+  }
+
+  // Fallback to pure-JS @noble/hashes on Node runtimes without native crypto.argon2 (< Node 24)
+  return nobleArgon2idAsync(
+    parameters.message,
+    parameters.nonce,
+    {
+      m: parameters.memory,
+      t: parameters.passes,
+      p: parameters.parallelism,
+      dkLen: parameters.tagLength,
+    }
+  ).then((tag) => Buffer.from(tag));
 }
 
 /**
