@@ -54,5 +54,6 @@ router.include_router(driver_seller_router, prefix='/api/v1/seller/drivers')
 
 
 # Mount seller duties
-from app.api.v1.driver import seller_duties_router
+from app.api.v1.driver import notifications_router, seller_duties_router
 router.include_router(seller_duties_router, prefix='/api/v1/seller/duties')
+router.include_router(notifications_router, prefix='/api/v1/notifications')

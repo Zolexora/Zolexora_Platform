@@ -182,6 +182,16 @@ def update_price_rule(
     return svc.update_price_rule(ctx.tenant.id, rule_id, ctx.user.id, data)
 
 
+@router.delete("/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_price_rule(
+    rule_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: TenantContext = Depends(require_permission(PermissionName.PRICING_MANAGE)),
+):
+    svc = PricingService(db)
+    svc.delete_price_rule(ctx.tenant.id, rule_id, ctx.user.id)
+
+
 @router.post("/rules/{rule_id}/activate", response_model=PriceRuleResponse)
 def activate_price_rule(
     rule_id: uuid.UUID,

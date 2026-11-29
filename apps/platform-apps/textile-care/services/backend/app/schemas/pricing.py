@@ -275,7 +275,9 @@ class PricingCalculationItemResult(BaseModel):
     unit_price: Decimal = Field(..., description="Base rate per unit/item before multipliers")
     quantity: Decimal
     weight: Decimal | None = None
-    base_price: Decimal = Field(..., description="Total base price for line item (rate * qty/weight)")
+    base_amount: Decimal = Field(default=Decimal("0.00"), description="Item base price before addons")
+    addons_amount: Decimal = Field(default=Decimal("0.00"), description="Total addon price for line item")
+    base_price: Decimal = Field(..., description="Total base price for line item (rate * qty/weight + addons)")
     surcharges: Decimal = Field(default=Decimal("0.00"), description="Total surcharges applied")
     discounts: Decimal = Field(default=Decimal("0.00"), description="Total discounts applied")
     tax: Decimal = Field(default=Decimal("0.00"), description="Total tax applied")
@@ -294,6 +296,7 @@ class PricingCalculationResult(BaseModel):
     total_tax: Decimal = Field(..., description="Sum of all taxes across items")
     grand_total: Decimal = Field(..., description="Subtotal + surcharges - discounts + tax")
     items: list[PricingCalculationItemResult] = Field(..., description="Detailed per-item calculation results")
+    line_items: list[PricingCalculationItemResult] = Field(default_factory=list, description="Alias for items")
 
     @model_validator(mode="after")
     def validate_grand_total_invariant(self) -> PricingCalculationResult:

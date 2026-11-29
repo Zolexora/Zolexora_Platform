@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from app.core.exceptions import ApiError
-from app.models.driver import DriverDuty, DriverAssignment, DutyStatus, AssignmentStatus
+from app.models.driver import Driver, DriverDuty, DriverAssignment, DutyStatus, AssignmentStatus
 from app.services.priority_engine import PriorityResolutionEngine
 
 class DriverAssignmentService:
@@ -29,13 +29,20 @@ class DriverAssignmentService:
         if not duty:
             raise ApiError(status_code=404, code="DUTY_NOT_FOUND", message="Duty not found")
 
+        if driver_id is not None:
+            driver = self.db.query(Driver).filter(
+                Driver.id == driver_id,
+                Driver.tenant_id == duty.tenant_id,
+            ).first()
+            if not driver:
+                raise ApiError(status_code=404, code="DRIVER_NOT_FOUND", message="Driver not found")
+
         # If already assigned, reject the concurrent assign attempt — use reassign_duty() to change an active assignment
         if duty.status == DutyStatus.ASSIGNED.value and duty.active_driver_id is not None:
             raise ApiError(status_code=409, code="DUTY_ALREADY_ASSIGNED", message="Duty is already assigned. Use reassign endpoint to change the driver.")
 
         if not driver_id:
             # automatic assignment
-            from app.models.driver import Driver
             candidates = self.db.query(Driver).filter(
                 Driver.seller_id == seller_id,
                 Driver.status == 'ACTIVE',
@@ -51,7 +58,6 @@ class DriverAssignmentService:
             driver_id = ranked[0].driver_id
         else:
             # Manual: verify driver belongs to same seller (cross-tenant isolation R4)
-            from app.models.driver import Driver
             driver = self.db.query(Driver).filter(Driver.id == driver_id).first()
             if not driver:
                 raise ApiError(status_code=404, code="DRIVER_NOT_FOUND", message="Driver not found")
@@ -116,6 +122,14 @@ class DriverAssignmentService:
 
         if not duty:
             raise ApiError(status_code=404, code="DUTY_NOT_FOUND", message="Duty not found")
+
+        if new_driver_id is not None:
+            driver = self.db.query(Driver).filter(
+                Driver.id == new_driver_id,
+                Driver.tenant_id == duty.tenant_id,
+            ).first()
+            if not driver:
+                raise ApiError(status_code=404, code="DRIVER_NOT_FOUND", message="Driver not found")
 
         # Explicit manual assignment logic checks
         # In reality, should do eligibility checks.

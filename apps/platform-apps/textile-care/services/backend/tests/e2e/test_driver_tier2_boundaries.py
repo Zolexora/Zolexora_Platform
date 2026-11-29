@@ -62,6 +62,7 @@ from tests.e2e.test_driver_helpers import (
     api_assign_driver,
     api_reassign_driver,
     api_report_unavailability,
+    api_start_duty,
     api_get_alerts,
     api_get_notification_logs,
     api_retry_notifications,

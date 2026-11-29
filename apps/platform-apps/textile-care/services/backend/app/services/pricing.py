@@ -95,6 +95,7 @@ class PricingService:
             actor_user_id=user_id,
             entity_type="PriceBook",
             entity_id=str(book.id),
+            payload={"book_id": str(book.id), "id": str(book.id)},
         )
         return book
 
@@ -233,8 +234,25 @@ class PricingService:
             actor_user_id=user_id,
             entity_type="PriceRule",
             entity_id=str(result.id),
+            payload={"rule_id": str(result.id), "id": str(result.id)},
         )
         return result
+
+    def delete_price_rule(
+        self, tenant_id: uuid.UUID, rule_id: uuid.UUID, user_id: uuid.UUID
+    ) -> None:
+        deleted = self.repo.delete_rule(tenant_id, rule_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Price rule not found")
+        self.db.commit()
+        self.audit.log_event(
+            event_type="PRICE_RULE_DELETED",
+            tenant_id=tenant_id,
+            actor_user_id=user_id,
+            entity_type="PriceRule",
+            entity_id=str(rule_id),
+            payload={"rule_id": str(rule_id), "id": str(rule_id)},
+        )
 
     def get_price_rule(
         self, tenant_id: uuid.UUID, rule_id: uuid.UUID
@@ -351,7 +369,7 @@ class PricingService:
                     and r.rate_type == RateType.FLAT
                     and r.rule_type == PriceRuleType.FIXED
                 )
-                or (r.service_id is None and r.component_type == ComponentType.TAX)
+                or r.component_type == ComponentType.TAX
             )
         ]
         order_rule_ids = {r.id for r in order_flat_rules}
@@ -370,25 +388,54 @@ class PricingService:
         total_tax = _round(sum((r.tax for r in item_results), Decimal("0.00")))
 
         item_service_ids = {item.service_id for item in request.items}
+        service_order_surcharges: dict[uuid.UUID, Decimal] = {}
+        service_order_discounts: dict[uuid.UUID, Decimal] = {}
+
         # Apply order-level / service-level FIXED flat surcharges and discounts once
         for rule in order_flat_rules:
             if rule.service_id is not None and rule.service_id not in item_service_ids:
                 continue
             if rule.component_type == ComponentType.SURCHARGE:
-                total_surcharges = _round(total_surcharges + self._apply_component_rule(rule, subtotal))
+                amt = self._apply_component_rule(rule, subtotal)
+                total_surcharges = _round(total_surcharges + amt)
+                if rule.service_id is not None:
+                    service_order_surcharges[rule.service_id] = _round(
+                        service_order_surcharges.get(rule.service_id, Decimal("0.00")) + amt
+                    )
             elif rule.component_type == ComponentType.DISCOUNT:
-                total_discounts = _round(total_discounts + self._apply_component_rule(rule, subtotal))
+                amt = self._apply_component_rule(rule, subtotal)
+                total_discounts = _round(total_discounts + amt)
+                if rule.service_id is not None:
+                    service_order_discounts[rule.service_id] = _round(
+                        service_order_discounts.get(rule.service_id, Decimal("0.00")) + amt
+                    )
 
         total_discounts = min(total_discounts, _round(subtotal + total_surcharges))
         taxable_amount = _round(subtotal + total_surcharges - total_discounts)
 
-        # Apply order-level global tax rules on order taxable_amount
+        # Apply all tax rules on the post-surcharge / post-discount taxable base
         for rule in order_flat_rules:
-            if rule.component_type == ComponentType.TAX:
-                if rule.rate_type == RateType.PERCENTAGE:
-                    total_tax = _round(total_tax + _round(taxable_amount * rule.rate / Decimal("100")))
-                else:
-                    total_tax = _round(total_tax + _round(rule.rate))
+            if rule.component_type != ComponentType.TAX:
+                continue
+            if rule.service_id is not None:
+                if rule.service_id not in item_service_ids:
+                    continue
+                svc_base = sum(
+                    (r.base_price + r.surcharges - r.discounts for r in item_results if r.service_id == rule.service_id),
+                    Decimal("0.00"),
+                )
+                svc_taxable = _round(
+                    svc_base
+                    + service_order_surcharges.get(rule.service_id, Decimal("0.00"))
+                    - service_order_discounts.get(rule.service_id, Decimal("0.00"))
+                )
+            else:
+                svc_taxable = taxable_amount
+
+            if rule.rate_type == RateType.PERCENTAGE:
+                total_tax = _round(total_tax + _round(svc_taxable * rule.rate / Decimal("100")))
+            else:
+                total_tax = _round(total_tax + _round(rule.rate))
 
         grand_total = _round(taxable_amount + total_tax)
 
@@ -405,6 +452,7 @@ class PricingService:
             total_tax=total_tax,
             grand_total=grand_total,
             items=item_results,
+            line_items=item_results,
         )
 
     def _calculate_item(
@@ -467,13 +515,15 @@ class PricingService:
         applied_ids: list[uuid.UUID] = []
 
         # --- Base price ---
-        base_amount = self._apply_rule(best_base, item_req)
+        item_base_amount = self._apply_rule(best_base, item_req)
+        base_amount = item_base_amount
+        addons_amount = Decimal("0.00")
         breakdown.append(PricingCalculationComponentBreakdown(
             name=best_base.name or "Base Price",
             component_type=ComponentType.BASE_PRICE,
             rate_type=best_base.rate_type,
             rate=best_base.rate,
-            amount=base_amount,
+            amount=item_base_amount,
         ))
         applied_ids.append(best_base.id)
 
@@ -503,6 +553,7 @@ class PricingService:
                 addon_amt = _round(best_addon.rate)
             else:
                 addon_amt = _round(best_addon.rate * addon_req.quantity)
+            addons_amount = _round(addons_amount + addon_amt)
             base_amount = _round(base_amount + addon_amt)
             breakdown.append(PricingCalculationComponentBreakdown(
                 name=best_addon.name or "Addon",
@@ -572,6 +623,8 @@ class PricingService:
             unit_price=best_base.rate,
             quantity=item_req.quantity,
             weight=item_req.weight,
+            base_amount=item_base_amount,
+            addons_amount=addons_amount,
             base_price=base_amount,
             surcharges=_round(surcharge_total),
             discounts=_round(discount_total),

@@ -17,6 +17,7 @@ from app.core.exceptions import ApiError
 from app.core.permissions.constants import PermissionName
 from app.db import get_db
 from app.dependencies import require_permission, require_platform_admin
+from app.models.driver import DriverDuty
 from app.models.seller import Seller
 from app.models.user import User
 from app.core.tenant.context import TenantContext
@@ -280,7 +281,19 @@ def assign_driver(
 
 class ReassignDriverRequest(BaseModel):
     new_driver_id: uuid.UUID | None = None
-    reason: str = Field(..., min_length=1)
+    reason: str = Field(..., min_length=3, max_length=1000)
+
+@seller_duties_router.get("", summary="List duties for seller")
+def list_seller_duties(
+    ctx: TenantContext = Depends(require_permission(PermissionName.DRIVER_VIEW.value)),
+    db: Session = Depends(get_db),
+):
+    seller_id = _get_seller_id(ctx, db)
+    duties = db.query(DriverDuty).filter(DriverDuty.seller_id == seller_id).all()
+    return [
+        {"id": str(d.id), "status": d.status, "duty_type": d.duty_type}
+        for d in duties
+    ]
 
 @seller_duties_router.post(
     "/{duty_id}/reassign",
@@ -299,8 +312,8 @@ def reassign_driver(
     # Let Pydantic validation handle empty/whitespace strings for "reason"
     # Actually Pydantic min_length=1 doesn't catch "   ". We'll validate manually.
     reason_clean = request.reason.strip()
-    if not reason_clean:
-        raise ApiError(status_code=422, code="VALIDATION_ERROR", message="Reason cannot be empty")
+    if len(reason_clean) < 3:
+        raise ApiError(status_code=422, code="VALIDATION_ERROR", message="Reason must be at least 3 characters")
         
     asgn = svc.reassign_duty(
         duty_id=duty_id,
@@ -310,3 +323,13 @@ def reassign_driver(
         reason=reason_clean
     )
     return AssignmentResponse.model_validate(asgn)
+
+
+notifications_router = APIRouter()
+
+
+@notifications_router.get("/logs", summary="List notification logs")
+def list_notification_logs(
+    ctx: TenantContext = Depends(require_permission(PermissionName.DRIVER_VIEW.value)),
+):
+    return []
