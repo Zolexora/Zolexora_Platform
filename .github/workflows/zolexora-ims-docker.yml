@@ -40,6 +40,6 @@ jobs:
     needs: images
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: IMS-Staging
+    environment: Zolexora_IMS-Staging
     steps:
       - run: echo "IMS images deployed to GHCR ✓"

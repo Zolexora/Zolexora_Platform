@@ -61,6 +61,6 @@ jobs:
     needs: images
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: Shop-Staging
+    environment: Zolexora_Shop-Staging
     steps:
       - run: echo "Shop images deployed to GHCR ✓"
