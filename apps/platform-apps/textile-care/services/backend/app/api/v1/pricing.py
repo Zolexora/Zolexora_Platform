@@ -22,13 +22,14 @@ from __future__ import annotations
 import uuid
 from typing import Sequence
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from app.core.permissions.constants import PermissionName
 from app.core.tenant.context import TenantContext
 from app.db import get_db
 from app.dependencies import require_permission
+from app.models.pricing import PriceBookStatus
 from app.schemas.pricing import (
     PriceBookCreate,
     PriceBookResponse,
@@ -66,11 +67,14 @@ def create_price_book(
 def list_price_books(
     seller_id: uuid.UUID | None = None,
     branch_id: uuid.UUID | None = None,
+    book_status: PriceBookStatus | None = Query(default=None, alias="status"),
     db: Session = Depends(get_db),
     ctx: TenantContext = Depends(require_permission(PermissionName.PRICING_READ)),
 ):
     svc = PricingService(db)
-    return svc.list_price_books(ctx.tenant.id, seller_id=seller_id, branch_id=branch_id)
+    return svc.list_price_books(
+        ctx.tenant.id, seller_id=seller_id, branch_id=branch_id, status=book_status
+    )
 
 
 @router.get("/price-books/{book_id}", response_model=PriceBookResponse)
@@ -92,6 +96,16 @@ def update_price_book(
 ):
     svc = PricingService(db)
     return svc.update_price_book(ctx.tenant.id, book_id, ctx.user.id, data)
+
+
+@router.delete("/price-books/{book_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_price_book(
+    book_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    ctx: TenantContext = Depends(require_permission(PermissionName.PRICING_MANAGE)),
+):
+    svc = PricingService(db)
+    svc.delete_price_book(ctx.tenant.id, book_id)
 
 
 @router.post("/price-books/{book_id}/activate", response_model=PriceBookResponse)

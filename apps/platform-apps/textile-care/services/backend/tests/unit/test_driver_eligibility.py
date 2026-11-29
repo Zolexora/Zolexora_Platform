@@ -133,8 +133,9 @@ def test_off_duty_driver_disqualified():
 def test_unauthorized_seller_disqualified():
     """Verify driver without authorization for the requested seller is disqualified."""
     tenant = create_test_tenant("Tenant E")
+    tenant_b = create_test_tenant("Tenant E2")
     seller_a = create_test_seller(tenant.id, business_name="Seller Organization A")
-    seller_b = create_test_seller(tenant.id, business_name="Seller Organization B")
+    seller_b = create_test_seller(tenant_b.id, business_name="Seller Organization B")
 
     driver = create_test_driver(
         tenant_id=tenant.id,

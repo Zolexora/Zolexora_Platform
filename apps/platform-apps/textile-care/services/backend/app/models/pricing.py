@@ -172,7 +172,7 @@ class PriceRule(Base):
         default=RateType.FLAT,
         nullable=False,
     )
-    rate: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    rate: Mapped[Decimal] = mapped_column(Numeric(12, 4), nullable=False)
 
     status: Mapped[str] = mapped_column(String(50), default="ACTIVE", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

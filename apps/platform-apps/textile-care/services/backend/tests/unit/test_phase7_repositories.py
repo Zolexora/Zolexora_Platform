@@ -253,8 +253,15 @@ class TestPaymentRepository:
             assert eligible_t1[0].id == p1.id
 
             # Batch mark settled
-            dummy_settlement_id = uuid.uuid4()
-            marked = repo.mark_settled([p1.id], settlement_id=dummy_settlement_id)
+            settlement = SellerSettlement(
+                tenant_id=data["t1"].id,
+                seller_id=data["s1"].id,
+                amount=Decimal("100.00"),
+                scheduled_for=date.today(),
+            )
+            db.add(settlement)
+            db.flush()
+            marked = repo.mark_settled([p1.id], settlement_id=settlement.id)
             assert marked == 1
             db.commit()
 

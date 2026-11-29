@@ -305,7 +305,7 @@ class TestPaymentAndRefundModelsAndSchemas:
                 ttc_commission=Decimal("8.00"),
                 ttc_commission_tax=Decimal("1.44"),
                 retained_amount=Decimal("80.00"),
-                paid_at=func.now(),
+                paid_at=datetime.now(timezone.utc),
             )
             refund = Refund(
                 tenant_id=tenant_id,

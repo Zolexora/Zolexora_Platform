@@ -219,13 +219,20 @@ class PriceRuleResponse(PriceRuleBase):
 # Deterministic Pricing Calculation Schemas
 # ============================================================================
 
+class PricingCalculationAddonRequest(BaseModel):
+    service_addon_id: uuid.UUID = Field(..., description="Target catalog service addon ID")
+    quantity: Decimal = Field(default=Decimal("1"), gt=Decimal("0"), description="Addon quantity")
+
+
 class PricingCalculationItemRequest(BaseModel):
     service_id: uuid.UUID = Field(..., description="Target catalog service ID")
     service_item_id: uuid.UUID | None = Field(None, description="Target catalog service item ID")
     quantity: Decimal = Field(default=Decimal("1"), gt=Decimal("0"), description="Item quantity (must be > 0)")
     weight: Decimal | None = Field(None, ge=Decimal("0"), description="Item weight in kg for PER_WEIGHT rules")
+    units: Decimal | None = Field(None, ge=Decimal("0"), description="Numeric units/weight for PER_UNIT or PER_WEIGHT rules")
     unit_type: str = Field(default="ITEM", max_length=50, description="Unit type (ITEM, KG, PAIR, SET)")
     addon_ids: list[uuid.UUID] = Field(default_factory=list, description="Selected addon IDs for this item")
+    addons: list[PricingCalculationAddonRequest] = Field(default_factory=list, description="Selected addons with quantities")
 
 
 class PricingCalculationRequest(BaseModel):
@@ -283,6 +290,7 @@ class PricingCalculationResult(BaseModel):
     subtotal: Decimal = Field(..., description="Sum of all item base prices")
     total_surcharges: Decimal = Field(..., description="Sum of all surcharges across items")
     total_discounts: Decimal = Field(..., description="Sum of all discounts across items")
+    taxable_amount: Decimal = Field(default=Decimal("0.00"), description="Subtotal + surcharges - discounts")
     total_tax: Decimal = Field(..., description="Sum of all taxes across items")
     grand_total: Decimal = Field(..., description="Subtotal + surcharges - discounts + tax")
     items: list[PricingCalculationItemResult] = Field(..., description="Detailed per-item calculation results")

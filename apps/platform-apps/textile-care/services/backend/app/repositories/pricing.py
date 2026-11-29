@@ -106,8 +106,9 @@ class PricingRepository(BaseRepository):
 
     def create_book(self, tenant_id: uuid.UUID, book: PriceBook) -> PriceBook:
         """Persist a new price book for the tenant."""
-        if book.scope != PriceBookScope.PLATFORM_DEFAULT or book.tenant_id is None:
-            book.tenant_id = tenant_id
+        book.tenant_id = tenant_id
+        for rule in book.rules:
+            rule.tenant_id = tenant_id
         self.db.add(book)
         self.db.flush()
         return book
