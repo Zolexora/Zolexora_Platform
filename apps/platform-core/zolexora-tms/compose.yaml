@@ -60,7 +60,7 @@ services:
       - CMD
       - python
       - -c
-      - import urllib.request; urllib.request.urlopen('http://localhost:4030/health')
+      - import urllib.request; urllib.request.urlopen('http://localhost:4030/ready')
       interval: 15s
       timeout: 5s
       retries: 5
