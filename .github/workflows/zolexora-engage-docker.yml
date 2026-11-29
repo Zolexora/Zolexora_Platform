@@ -38,3 +38,12 @@ jobs:
             "file": "apps/platform-core/zolexora-engage/Dockerfile.web"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Engage-Staging
+    steps:
+      - run: echo "Engage images deployed to GHCR ✓"

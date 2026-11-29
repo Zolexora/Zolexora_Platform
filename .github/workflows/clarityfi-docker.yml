@@ -38,3 +38,12 @@ jobs:
             "file": "apps/platform-apps/clarityfi/Dockerfile.nginx"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ClarityFi-Staging
+    steps:
+      - run: echo "ClarityFi images deployed to GHCR ✓"

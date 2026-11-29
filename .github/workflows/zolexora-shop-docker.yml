@@ -55,3 +55,12 @@ jobs:
             "build-args": "APP_DIR=apps/platform-apps/marketplace/apps/web/zolexora-shop\nAPP_NAME=@zolexora/shop-web"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Shop-Staging
+    steps:
+      - run: echo "Shop images deployed to GHCR ✓"

@@ -38,3 +38,12 @@ jobs:
             "file": "apps/platform-apps/maunkavach/Dockerfile.nginx"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: MaunKavach-Staging
+    steps:
+      - run: echo "MaunKavach images deployed to GHCR ✓"

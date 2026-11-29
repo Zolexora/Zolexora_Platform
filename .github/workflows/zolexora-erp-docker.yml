@@ -36,3 +36,12 @@ jobs:
             "file": "infrastructure/containers/compose/Dockerfile.nginx"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: ERP-Staging
+    steps:
+      - run: echo "ERP images deployed to GHCR ✓"

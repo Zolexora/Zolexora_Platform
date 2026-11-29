@@ -78,3 +78,12 @@ jobs:
             NEXT_PUBLIC_FIREBASE_DEVTEAM_MEASUREMENT_ID=${{ env.NEXT_PUBLIC_APPSUITE_DEVTEAM_FIREBASE_MEASUREMENT_ID }}
           cache-from: type=gha,scope=appsuite-${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=appsuite-${{ matrix.service }}
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: AppSuite-Staging
+    steps:
+      - run: echo "AppSuite images deployed to GHCR ✓"

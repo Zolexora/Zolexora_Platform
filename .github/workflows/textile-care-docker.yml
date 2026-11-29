@@ -49,3 +49,12 @@ jobs:
             "build-args": "APP_PATH=apps/seller-web"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Textile-Care-Staging
+    steps:
+      - run: echo "Textile Care images deployed to GHCR ✓"

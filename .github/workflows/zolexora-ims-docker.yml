@@ -34,3 +34,12 @@ jobs:
             "file": "apps/platform-core/zolexora-ims/apps/ims-user/frontend/Dockerfile"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: IMS-Staging
+    steps:
+      - run: echo "IMS images deployed to GHCR ✓"

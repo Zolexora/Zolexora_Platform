@@ -30,3 +30,12 @@ jobs:
             "file": "apps/platform-apps/ironclub/services/backend/Dockerfile"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: IronClub-Staging
+    steps:
+      - run: echo "IronClub images deployed to GHCR ✓"

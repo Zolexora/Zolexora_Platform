@@ -38,3 +38,12 @@ jobs:
             "file": "apps/platform-admin/Dockerfile.nginx"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Platform-Admin-Staging
+    steps:
+      - run: echo "Platform Admin images deployed to GHCR ✓"

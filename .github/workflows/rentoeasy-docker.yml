@@ -49,3 +49,12 @@ jobs:
             "build-args": "APP_DIR=apps/platform-apps/rentoeasy/apps/web-tenant"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: RentoEasy-Staging
+    steps:
+      - run: echo "RentoEasy images deployed to GHCR ✓"

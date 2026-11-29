@@ -44,3 +44,12 @@ jobs:
             "build-args": "APP_PATH=apps/tms-web"
           }
         ]
+
+  deploy-staging:
+    name: Mark staging deployment
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: Zolexora_TMS-Staging
+    steps:
+      - run: echo "TMS images deployed to GHCR ✓"
