@@ -22,6 +22,16 @@ import { apiClient } from '../../lib/api';
 import { clearBootstrapCache, getPersonalToken } from '../../lib/session';
 import { AUTH_SERVICE_PUBLIC_URL } from '../../lib/runtime';
 import {
+  BookingFieldSchemaEditor,
+  type SchemaDraftValue,
+} from '../../components/BookingFieldSchemaEditor';
+import {
+  PRESET_DEFAULTS,
+  listBookingFieldSchemas,
+  upsertBookingFieldSchema,
+  validateSchemaDraft,
+} from '../booking-field-schemas/api';
+import {
   closeCentralOrganisation,
   getCentralOrganisation,
   listActivityGroups,
@@ -123,6 +133,46 @@ export function WorkspaceSettingsPage() {
   const [transferMemberId, setTransferMemberId] = useState('');
   const [transferMfa, setTransferMfa] = useState('');
   const [closeConfirm, setCloseConfirm] = useState('');
+  const [selfSchemaDraft, setSelfSchemaDraft] = useState<SchemaDraftValue>({
+    schema_name: '',
+    preset_type: 'PASSENGER_STANDARD',
+    standard_fields: { ...PRESET_DEFAULTS.PASSENGER_STANDARD },
+    custom_fields: [],
+  });
+
+  const { data: orgSelfSchemas = [] } = useQuery({
+    queryKey: ['booking-field-schemas', 'ORG_SELF'],
+    queryFn: () => listBookingFieldSchemas('ORG_SELF'),
+  });
+
+  useEffect(() => {
+    const existing = orgSelfSchemas[0];
+    if (existing) {
+      setSelfSchemaDraft({
+        schema_name: existing.schema_name,
+        preset_type: existing.preset_type,
+        standard_fields: existing.standard_fields,
+        custom_fields: existing.custom_fields || [],
+      });
+    }
+  }, [orgSelfSchemas]);
+
+  const saveSelfSchemaMutation = useMutation({
+    mutationFn: () =>
+      upsertBookingFieldSchema({
+        schema_scope: 'ORG_SELF',
+        partner_id: organisation?.id,
+        schema_name: selfSchemaDraft.schema_name.trim(),
+        preset_type: selfSchemaDraft.preset_type,
+        standard_fields: selfSchemaDraft.standard_fields,
+        custom_fields: selfSchemaDraft.custom_fields.map(({ locked: _l, ...rest }) => rest),
+      }),
+    onSuccess: () => {
+      toast.success('Organisation booking field schema saved.');
+      queryClient.invalidateQueries({ queryKey: ['booking-field-schemas'] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
 
   useEffect(() => {
     if (org) {
@@ -567,6 +617,34 @@ export function WorkspaceSettingsPage() {
           </div>
         </div>
       )}
+
+      {/* Booking Form Fields (ORG_SELF) */}
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Booking Form Fields (Self / Connected Client Rules)</h2>
+            <p className="text-xs text-slate-400 mt-0.5">
+              Define mandatory &amp; custom fields for your own bookings and any Service Provider booking created for your organisation.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={saveSelfSchemaMutation.isPending}
+            onClick={() => {
+              const err = validateSchemaDraft(selfSchemaDraft.schema_name, selfSchemaDraft.custom_fields);
+              if (err) {
+                toast.error(err);
+                return;
+              }
+              saveSelfSchemaMutation.mutate();
+            }}
+            className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+          >
+            {saveSelfSchemaMutation.isPending ? 'Saving...' : 'Save Booking Schema'}
+          </button>
+        </div>
+        <BookingFieldSchemaEditor value={selfSchemaDraft} onChange={setSelfSchemaDraft} />
+      </div>
 
       {/* Owner Actions: Ownership Transfer & Close Business */}
       {zolexoraOrgId && (canTransfer || canClose) && (

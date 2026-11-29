@@ -333,6 +333,9 @@ export interface BookingRequest {
   request_number: string;
   organisation_id: string;
   customer_id: string;
+  vendor_id?: string;
+  schema_name?: string;
+  custom_fields?: Record<string, any>;
   booking_type: BookingType;
   service_type: BookingServiceType;
   pickup_address: string;
@@ -356,6 +359,9 @@ export interface BookingRequest {
 
 export interface BookingRequestCreate {
   customer_id: string;
+  vendor_id?: string;
+  schema_name?: string;
+  custom_fields?: Record<string, any>;
   booking_type?: BookingType;
   service_type?: BookingServiceType;
   pickup_address: string;
@@ -375,6 +381,9 @@ export interface Booking {
   booking_request_id?: string;
   organisation_id: string;
   customer_id: string;
+  vendor_id?: string;
+  schema_name?: string;
+  custom_fields?: Record<string, any>;
   booking_type: BookingType;
   service_type: BookingServiceType;
   pickup_address: string;

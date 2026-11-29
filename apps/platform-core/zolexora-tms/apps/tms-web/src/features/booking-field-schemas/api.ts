@@ -1,0 +1,170 @@
+import { apiClient } from '../../lib/api';
+
+export type SchemaScope = 'ORG_SELF' | 'PARTNER_CLIENT' | 'PARTNER_VENDOR';
+export type PresetType = 'PASSENGER_STANDARD' | 'CARGO_STANDARD' | 'CUSTOM';
+export type StandardFieldRule = 'REQUIRED' | 'OPTIONAL' | 'HIDDEN';
+export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'boolean';
+
+export interface CustomFieldDefinition {
+  key: string;
+  label: string;
+  type: CustomFieldType;
+  required: boolean;
+  allowed: string[];
+  not_allowed: string[];
+  locked?: boolean;
+}
+
+export interface BookingFieldSchema {
+  id: string;
+  organisation_id: string;
+  schema_scope: SchemaScope;
+  partner_id: string;
+  schema_name: string;
+  preset_type: PresetType;
+  standard_fields: Record<string, StandardFieldRule>;
+  custom_fields: CustomFieldDefinition[];
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BookingFieldSchemaUpsert {
+  schema_scope: SchemaScope;
+  partner_id?: string | null;
+  schema_name: string;
+  preset_type: PresetType;
+  standard_fields: Record<string, StandardFieldRule>;
+  custom_fields: Omit<CustomFieldDefinition, 'locked'>[];
+  is_active?: boolean;
+}
+
+export interface ResolvedBookingFieldSchema {
+  schema_name: string | null;
+  client_schema_name: string | null;
+  sp_schema_name: string | null;
+  is_connected_client: boolean;
+  standard_fields: Record<string, StandardFieldRule>;
+  custom_fields: CustomFieldDefinition[];
+}
+
+export const PRESET_DEFAULTS: Record<PresetType, Record<string, StandardFieldRule>> = {
+  PASSENGER_STANDARD: {
+    passenger_name: 'REQUIRED',
+    shift_label: 'OPTIONAL',
+    eway_bill_number: 'HIDDEN',
+    estimated_pricing: 'OPTIONAL',
+    special_instructions: 'OPTIONAL',
+  },
+  CARGO_STANDARD: {
+    passenger_name: 'HIDDEN',
+    shift_label: 'HIDDEN',
+    eway_bill_number: 'REQUIRED',
+    estimated_pricing: 'OPTIONAL',
+    special_instructions: 'OPTIONAL',
+  },
+  CUSTOM: {
+    passenger_name: 'OPTIONAL',
+    shift_label: 'OPTIONAL',
+    eway_bill_number: 'OPTIONAL',
+    estimated_pricing: 'OPTIONAL',
+    special_instructions: 'OPTIONAL',
+  },
+};
+
+export const STANDARD_FIELD_LABELS: Record<string, string> = {
+  passenger_name: 'Passenger Name',
+  shift_label: 'Shift Label',
+  eway_bill_number: 'E-Way Bill Number',
+  estimated_pricing: 'Estimated Pricing',
+  special_instructions: 'Special Instructions',
+};
+
+export function parseCommaValues(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const val = part.trim();
+    if (!val) continue;
+    const low = val.toLowerCase();
+    if (!seen.has(low)) {
+      seen.add(low);
+      out.push(val);
+    }
+  }
+  return out;
+}
+
+export function findRuleOverlap(allowed: string[], notAllowed: string[]): string[] {
+  const allowedSet = new Set(allowed.map((v) => v.toLowerCase()));
+  return notAllowed.filter((v) => allowedSet.has(v.toLowerCase()));
+}
+
+export function validateSchemaDraft(
+  schemaName: string,
+  fields: CustomFieldDefinition[]
+): string | null {
+  if (schemaName.trim().length < 2) {
+    return 'Schema Name is required (at least 2 characters).';
+  }
+  const seenKeys = new Set<string>();
+  for (const f of fields) {
+    if (!/^[a-z][a-z0-9_]{1,63}$/.test(f.key)) {
+      return `Invalid field key "${f.key}". Use lowercase letters, digits, or '_' starting with a letter.`;
+    }
+    if (!f.label.trim()) {
+      return `Field label is required for "${f.key}".`;
+    }
+    if (seenKeys.has(f.key)) {
+      return `Duplicate custom field key "${f.key}".`;
+    }
+    seenKeys.add(f.key);
+    const overlap = findRuleOverlap(f.allowed, f.not_allowed);
+    if (overlap.length > 0) {
+      return `"${f.label}" has overlapping values in Allowed and Not Allowed: ${overlap.join(', ')}`;
+    }
+  }
+  return null;
+}
+
+export function validateCustomFieldValues(
+  fields: CustomFieldDefinition[],
+  values: Record<string, string>
+): string | null {
+  for (const f of fields) {
+    const raw = (values[f.key] ?? '').trim();
+    if (f.required && !raw) {
+      return `"${f.label}" is required.`;
+    }
+    if (!raw) continue;
+    const low = raw.toLowerCase();
+    if (f.not_allowed.some((b) => b.toLowerCase() === low)) {
+      return `Value "${raw}" is not allowed for "${f.label}".`;
+    }
+    if (f.allowed.length > 0 && !f.allowed.some((a) => a.toLowerCase() === low)) {
+      return `Value "${raw}" for "${f.label}" must be one of: ${f.allowed.join(', ')}.`;
+    }
+  }
+  return null;
+}
+
+export async function listBookingFieldSchemas(scope?: SchemaScope): Promise<BookingFieldSchema[]> {
+  const q = scope ? `?scope=${encodeURIComponent(scope)}` : '';
+  return apiClient<BookingFieldSchema[]>(`/api/v1/booking-field-schemas${q}`);
+}
+
+export async function upsertBookingFieldSchema(
+  payload: BookingFieldSchemaUpsert
+): Promise<BookingFieldSchema> {
+  return apiClient<BookingFieldSchema>('/api/v1/booking-field-schemas', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resolveBookingFieldSchema(
+  customerId?: string | null
+): Promise<ResolvedBookingFieldSchema> {
+  const q = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+  return apiClient<ResolvedBookingFieldSchema>(`/api/v1/booking-field-schemas/resolve${q}`);
+}

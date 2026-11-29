@@ -6,6 +6,15 @@ import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulk
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { ZolexoraTmsUserToggle } from '../../components/ZolexoraTmsUserToggle';
+import {
+  BookingFieldSchemaEditor,
+  type SchemaDraftValue,
+} from '../../components/BookingFieldSchemaEditor';
+import {
+  PRESET_DEFAULTS,
+  upsertBookingFieldSchema,
+  validateSchemaDraft,
+} from '../booking-field-schemas/api';
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
@@ -356,16 +365,40 @@ export function CustomersPage() {
     },
   });
 
+  const [clientSchemaDraft, setClientSchemaDraft] = useState<SchemaDraftValue>({
+    schema_name: '',
+    preset_type: 'PASSENGER_STANDARD',
+    standard_fields: { ...PRESET_DEFAULTS.PASSENGER_STANDARD },
+    custom_fields: [],
+  });
+
   const createMutation = useMutation({
-    mutationFn: (data: CustomerCreate) =>
-      apiClient<Customer>('/api/v1/crm/clients', {
+    mutationFn: async (data: CustomerCreate) => {
+      const created = await apiClient<Customer>('/api/v1/crm/clients', {
         method: 'POST',
         body: JSON.stringify(data),
-      }),
+      });
+      await upsertBookingFieldSchema({
+        schema_scope: 'PARTNER_CLIENT',
+        partner_id: created.id,
+        schema_name: clientSchemaDraft.schema_name.trim(),
+        preset_type: clientSchemaDraft.preset_type,
+        standard_fields: clientSchemaDraft.standard_fields,
+        custom_fields: clientSchemaDraft.custom_fields.map(({ locked: _l, ...rest }) => rest),
+      });
+      return created;
+    },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['booking-field-schemas'] });
       setIsModalOpen(false);
       setFormData(EMPTY_CUSTOMER_FORM);
+      setClientSchemaDraft({
+        schema_name: '',
+        preset_type: 'PASSENGER_STANDARD',
+        standard_fields: { ...PRESET_DEFAULTS.PASSENGER_STANDARD },
+        custom_fields: [],
+      });
       setFormError('');
     },
     onError: (err: any) => {
@@ -450,6 +483,14 @@ export function CustomersPage() {
     const taxErr = validateTaxFields(formData.gstin, formData.pan);
     if (taxErr) {
       setFormError(taxErr);
+      return;
+    }
+    const schemaErr = validateSchemaDraft(
+      clientSchemaDraft.schema_name,
+      clientSchemaDraft.custom_fields
+    );
+    if (schemaErr) {
+      setFormError(schemaErr);
       return;
     }
     createMutation.mutate({
@@ -915,6 +956,13 @@ export function CustomersPage() {
 
             <form onSubmit={handleSubmit} className="space-y-4 text-sm">
               <CustomerFormFields value={formData} onChange={setFormData} />
+
+              <BookingFieldSchemaEditor
+                title="Booking Field Schema (Required)"
+                subtitle="Choose a booking preset or custom fields for this client."
+                value={clientSchemaDraft}
+                onChange={setClientSchemaDraft}
+              />
 
               {formError && (
                 <p className="flex items-center gap-1 text-xs text-red-400">

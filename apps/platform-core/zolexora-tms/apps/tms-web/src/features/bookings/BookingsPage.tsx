@@ -19,6 +19,11 @@ import {
   ClipboardList,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
+import {
+  resolveBookingFieldSchema,
+  validateCustomFieldValues,
+} from '../booking-field-schemas/api';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
@@ -301,7 +306,14 @@ export function BookingsPage() {
 
   // Booking Request form
   const [requestForm, setRequestForm] = useState<BookingRequestCreate>(EMPTY_REQUEST);
+  const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
   const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', notes: '' });
+
+  const { data: resolvedRequestSchema } = useQuery({
+    queryKey: ['booking-field-schema-resolve', requestForm.customer_id],
+    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id),
+    enabled: isRequestModalOpen && !!requestForm.customer_id,
+  });
 
   // Queries
   const { data: customers } = useQuery({
@@ -358,6 +370,8 @@ export function BookingsPage() {
           pickup_datetime: new Date(data.pickup_datetime).toISOString(),
           estimated_pricing: data.estimated_pricing ? data.estimated_pricing : undefined,
           special_instructions: data.special_instructions?.trim() || undefined,
+          schema_name: resolvedRequestSchema?.schema_name ?? undefined,
+          custom_fields: requestCustomValues,
         }),
       });
     },
@@ -365,6 +379,7 @@ export function BookingsPage() {
       queryClient.invalidateQueries({ queryKey: ['booking-requests'] });
       setIsRequestModalOpen(false);
       setRequestForm(EMPTY_REQUEST);
+      setRequestCustomValues({});
       setFormError('');
     },
     onError: (err: Error) => setFormError(err.message),
@@ -1138,7 +1153,20 @@ export function BookingsPage() {
             )}
 
             <form
-              onSubmit={(e) => { e.preventDefault(); createRequestMutation.mutate(requestForm); }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (resolvedRequestSchema?.custom_fields?.length) {
+                  const err = validateCustomFieldValues(
+                    resolvedRequestSchema.custom_fields,
+                    requestCustomValues
+                  );
+                  if (err) {
+                    setFormError(err);
+                    return;
+                  }
+                }
+                createRequestMutation.mutate(requestForm);
+              }}
               className="space-y-4"
             >
               {/* Customer */}
@@ -1367,6 +1395,12 @@ export function BookingsPage() {
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                 />
               </div>
+
+              <BookingCustomFieldsSection
+                schema={resolvedRequestSchema}
+                values={requestCustomValues}
+                onChange={setRequestCustomValues}
+              />
 
               <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
                 <button
