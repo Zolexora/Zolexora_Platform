@@ -243,10 +243,12 @@ async def notify_passengers_for_duty(
                 "wa_url": f"https://wa.me/{digits}?text={quote(msg)}" if digits else None,
             })
 
-    pax = booking.passenger_info if isinstance(booking.passenger_info, dict) else {}
-    primary_name = pax.get("name")
-    primary_phone = pax.get("phone")
-    primary_email = pax.get("email")
+    ri = booking.route_info if isinstance(booking.route_info, dict) else {}
+    pax_list = ri.get("passengers") if isinstance(ri.get("passengers"), list) else []
+    first_pax = pax_list[0] if pax_list and isinstance(pax_list[0], dict) else {}
+    primary_name = first_pax.get("name") or ri.get("name")
+    primary_phone = first_pax.get("phone") or ri.get("phone")
+    primary_email = ri.get("email")
     if not recipients or (primary_phone and all(r.get("phone") != primary_phone for r in recipients)):
         msg = _compose_message(
             stage=stage,

@@ -169,15 +169,25 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert veh_res.status_code == 201
         vehicle_id = veh_res.json()["id"]
 
+        rc_res = await client.post(
+            "/api/v1/rate-cards",
+            json={"name": "Mobile Test RC", "customer_id": customer_id, "service_type": "SPOT", "vehicle_type": "STANDARD", "rules": []},
+            headers=owner_headers,
+        )
+        assert rc_res.status_code in (200, 201), rc_res.text
+
         combo_driver_id = cd_res.json()["id"]
         booking_res = await client.post(
             "/api/v1/bookings",
             json={
                 "customer_id": customer_id,
-                "pickup_address": "Peenya Industrial Area, Bengaluru",
-                "drop_address": "Bhiwandi Logistics Park, Mumbai",
                 "pickup_datetime": "2026-12-01T10:00:00Z",
-                "cargo_info": {"material": "Auto Parts", "weight_kg": 4500},
+                "route_info": {
+                    "pickup_address": "Peenya Industrial Area, Bengaluru",
+                    "drop_address": "Bhiwandi Logistics Park, Mumbai",
+                    "material": "Auto Parts",
+                    "weight_kg": 4500,
+                },
                 "operational_instructions": "Gate 3 loading dock",
             },
             headers=owner_headers,

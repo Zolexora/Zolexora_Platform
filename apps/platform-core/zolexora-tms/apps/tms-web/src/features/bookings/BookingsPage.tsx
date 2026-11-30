@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCheck,
@@ -16,6 +16,12 @@ import {
   Upload,
   Ban,
   ClipboardList,
+  Trash2,
+  Shield,
+  MapPin,
+  ChevronDown,
+  ChevronUp,
+  Check,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
@@ -32,19 +38,36 @@ import type {
   BookingBulkCreateResponse,
   BookingBulkItemError,
   BookingBulkRow,
+  BookingCargoItem,
   BookingOperationalStatus,
+  BookingPassengerEntry,
+  BookingStop,
   BookingType,
   BookingServiceType,
   Customer,
   OrganisationService,
 } from '../../types';
 
+interface RateCardOption {
+  id: string;
+  name: string;
+  customer_id: string;
+  service_type: string;
+  is_active: boolean;
+  versions: Array<{
+    id: string;
+    version_number: number;
+    effective_from: string;
+    effective_to?: string | null;
+  }>;
+}
+
 // ── Bulk CSV Helpers ─────────────────────────────────────────────────────────
 
 const BULK_TEMPLATE_HEADERS = [
   'Client Code', 'Booking Type', 'Service Type',
   'Pickup Address', 'Drop Address', 'Pickup DateTime',
-  'Lead Passenger', 'Passenger Phone', 'Headcount', 'Shift Label',
+  'Lead Passenger', 'Passenger Phone', 'Headcount',
   'Cargo Material', 'Cargo Weight (kg)', 'E-Way Bill No', 'Instructions',
 ];
 
@@ -72,9 +95,6 @@ const BULK_HEADER_ALIASES: Record<string, string> = {
   'headcount': 'passenger_count',
   'passenger count': 'passenger_count',
   'passenger_count': 'passenger_count',
-  'shift label': 'shift_label',
-  'shift': 'shift_label',
-  'shift_label': 'shift_label',
   'cargo material': 'cargo_material',
   'material': 'cargo_material',
   'cargo_material': 'cargo_material',
@@ -161,7 +181,6 @@ function parseBookingCsv(text: string): { rows: BookingBulkRow[]; error?: string
       passenger_name: get('passenger_name') || undefined,
       passenger_phone: get('passenger_phone') || undefined,
       passenger_count: countRaw ? Number(countRaw) || undefined : undefined,
-      shift_label: get('shift_label') || undefined,
       cargo_material: get('cargo_material') || undefined,
       cargo_weight_kg: weightRaw ? Number(weightRaw) || undefined : undefined,
       eway_bill_number: get('eway_bill_number') || undefined,
@@ -175,10 +194,10 @@ function downloadBookingTemplate(sampleClient = 'CLI-12345678', allowPassenger =
   const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
   const exampleRows: string[] = [];
   if (allowPassenger) {
-    exampleRows.push(`"${sampleClient}",ETS,PASSENGER,"Electronic City Phase 1, Bengaluru","Manyata Tech Park Gate 2, Bengaluru","${tomorrow} 09:00","Ananya Sharma","+919876543210",3,"Morning Login 09:00",,,,Gate pass at reception`);
+    exampleRows.push(`"${sampleClient}",ETS,PASSENGER,"Electronic City Phase 1, Bengaluru","Manyata Tech Park Gate 2, Bengaluru","${tomorrow} 09:00","Ananya Sharma","+919876543210",3,,,,Gate pass at reception`);
   }
   if (allowCargo) {
-    exampleRows.push(`"${sampleClient}",SPOT,CARGO,"Bhiwandi Logistics Park, Mumbai","JNPT Port Terminal 2, Navi Mumbai","${tomorrow} 14:30",,,,,IT Hardware,450,123456789012,Fragile cargo`);
+    exampleRows.push(`"${sampleClient}",SPOT,CARGO,"Bhiwandi Logistics Park, Mumbai","JNPT Port Terminal 2, Navi Mumbai","${tomorrow} 14:30",,,,IT Hardware,450,123456789012,Fragile cargo`);
   }
   const csv = [BULK_TEMPLATE_HEADERS.join(','), ...exampleRows].join('\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -192,7 +211,7 @@ function downloadBookingTemplate(sampleClient = 'CLI-12345678', allowPassenger =
 // ── CSV Export ───────────────────────────────────────────────────────────────
 
 const EXPORT_HEADERS = [
-  'Booking #', 'Customer', 'Type', 'Service', 'Status',
+  'Booking #', 'Customer', 'Type', 'Service', 'Status', 'Source',
   'Pickup Address', 'Drop Address', 'Pickup DateTime',
   'Boarding PIN', 'Escort Required', 'Created At',
 ];
@@ -212,8 +231,9 @@ function downloadBookingsCSV(rows: Booking[], customerMap: Record<string, string
       b.booking_type,
       b.service_type,
       b.status,
-      b.passenger_info?.pickup_address || '',
-      b.passenger_info?.drop_address || '',
+      b.source,
+      b.route_info?.pickup_address || '',
+      b.route_info?.drop_address || '',
       new Date(b.pickup_datetime).toLocaleString('en-IN'),
       b.boarding_pin || '',
       b.escort_required ? 'Yes' : 'No',
@@ -228,7 +248,41 @@ function downloadBookingsCSV(rows: Booking[], customerMap: Record<string, string
   URL.revokeObjectURL(url);
 }
 
-// ── Status badge helpers ─────────────────────────────────────────────────────
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+function isIstNightShift(dtStr?: string): boolean {
+  if (!dtStr) return false;
+  const d = new Date(dtStr);
+  if (Number.isNaN(d.getTime())) return false;
+  const istMinutes = d.getUTCHours() * 60 + d.getUTCMinutes() + 330;
+  const istHour = Math.floor((istMinutes % 1440) / 60);
+  return istHour >= 20 || istHour < 6;
+}
+
+function getPassengerSummary(b: Booking): { leadName?: string; count: number } {
+  const pax = b.route_info?.passengers;
+  if (Array.isArray(pax) && pax.length > 0) {
+    return { leadName: pax[0]?.name, count: pax.length };
+  }
+  return {
+    leadName: b.route_info?.name,
+    count: Number(b.route_info?.count || 0),
+  };
+}
+
+function getCargoSummary(b: Booking): { label?: string; totalWeight: number; itemCount: number } {
+  const items = b.route_info?.cargo_items;
+  if (Array.isArray(items) && items.length > 0) {
+    const label = items.map((i) => i.material).filter(Boolean).join(', ');
+    const totalWeight = items.reduce((acc, i) => acc + (Number(i.weight_kg) || 0), 0);
+    return { label, totalWeight, itemCount: items.length };
+  }
+  return {
+    label: b.route_info?.material,
+    totalWeight: Number(b.route_info?.weight_kg || 0),
+    itemCount: b.route_info?.material ? 1 : 0,
+  };
+}
 
 function bookingStatusClass(status: BookingOperationalStatus): string {
   switch (status) {
@@ -249,27 +303,52 @@ function reqStatusClass(status: string): string {
   }
 }
 
-// ── Empty booking request form ───────────────────────────────────────────────
+function sourceBadgeClass(source: string): string {
+  switch (source) {
+    case 'BULK_CSV': return 'bg-cyan-500/10 text-cyan-300 border-cyan-500/30';
+    case 'ROSTER':   return 'bg-indigo-500/10 text-indigo-300 border-indigo-500/30';
+    default:         return 'bg-slate-800 text-slate-300 border-slate-700';
+  }
+}
 
-const EMPTY_REQUEST: BookingCreate = {
-  customer_id: '',
-  booking_type: '',
-  service_type: 'PASSENGER',
-  pickup_datetime: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
-  drop_datetime: '',
-  passenger_info: {
-    pickup_address: '',
-    drop_address: '',
-    name: '',
-    phone: '',
-    count: 1,
-    shift: '',
-    weight_kg: '',
-    material: '',
-  },
-  operational_instructions: '',
-  status: 'CONFIRMED',
-};
+// ── Empty booking form ───────────────────────────────────────────────────────
+
+function createEmptyRequest(defaultServiceType: BookingServiceType = 'PASSENGER'): BookingCreate {
+  return {
+    customer_id: '',
+    rate_card_version_id: '',
+    booking_type: '',
+    service_type: defaultServiceType,
+    pickup_datetime: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
+    drop_datetime: '',
+    route_info: {
+      pickup_address: '',
+      drop_address: '',
+      passengers: [{ name: '', phone: '', employee_id: '', boarding_pin: '' }],
+      cargo_items: [{ material: '', weight_kg: '', quantity: '', notes: '' }],
+    },
+    vehicle_requirements: {
+      vehicle_type: '',
+      min_capacity: '',
+      body_type: '',
+      ac_required: false,
+      notes: '',
+    },
+    driver_requirements: {
+      license_class: '',
+      language: '',
+      uniform_required: false,
+      badge_required: false,
+      notes: '',
+    },
+    stops: [],
+    eway_bill_number: '',
+    eway_bill_valid_until: '',
+    escort_required: undefined,
+    operational_instructions: '',
+    status: 'CONFIRMED',
+  };
+}
 
 // ── Status filter tabs ───────────────────────────────────────────────────────
 
@@ -299,7 +378,11 @@ export function BookingsPage() {
   const [search, setSearch] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'duty'>('details');
+  const [guardNameInput, setGuardNameInput] = useState('');
+  const [guardSaveMsg, setGuardSaveMsg] = useState('');
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+  const [showRequirements, setShowRequirements] = useState(false);
+  const [showStops, setShowStops] = useState(false);
   const [isDutyModalOpen, setIsDutyModalOpen] = useState(false);
   const [creationAction, setCreationAction] = useState<BookingCreationAction | null>(null);
   const [dutyBooking, setDutyBooking] = useState<Booking | null>(null);
@@ -312,8 +395,8 @@ export function BookingsPage() {
   const [bulkParseError, setBulkParseError] = useState('');
   const [bulkResult, setBulkResult] = useState<BookingBulkCreateResponse | null>(null);
 
-  // Booking Request form
-  const [requestForm, setRequestForm] = useState<BookingCreate>(EMPTY_REQUEST);
+  // Booking form state
+  const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType));
   const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
   const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', notes: '' });
 
@@ -321,6 +404,12 @@ export function BookingsPage() {
   const { data: customers } = useQuery({
     queryKey: ['customers'],
     queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
+  });
+
+  const { data: rateCards = [] } = useQuery({
+    queryKey: ['rate-cards'],
+    queryFn: () => apiClient<RateCardOption[]>('/api/v1/rate-cards'),
+    enabled: isRequestModalOpen,
   });
 
   const { data: orgServices = [] } = useQuery({
@@ -345,6 +434,36 @@ export function BookingsPage() {
   const bookingRequests = bookings?.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED');
   const isRequestsLoading = isBookingsLoading;
 
+  // R1: Available rate card versions for selected customer (+ booking_type match first)
+  const customerRateCards = rateCards.filter(
+    (rc) => rc.is_active && rc.customer_id === requestForm.customer_id
+  );
+  const matchingRateCards = requestForm.booking_type
+    ? customerRateCards.filter((rc) => rc.service_type === requestForm.booking_type)
+    : customerRateCards;
+  const effectiveRateCards = matchingRateCards.length > 0 ? matchingRateCards : customerRateCards;
+  const rateCardVersionOptions = effectiveRateCards.flatMap((rc) =>
+    (rc.versions || []).map((v) => ({
+      versionId: v.id,
+      label: `${rc.name} (${rc.service_type}) · v${v.version_number} · from ${new Date(v.effective_from).toLocaleDateString('en-IN')}`,
+    }))
+  );
+
+  // Auto-select latest rate card version when customer or service changes
+  useEffect(() => {
+    if (!isRequestModalOpen || !requestForm.customer_id) return;
+    if (rateCardVersionOptions.length === 0) {
+      if (requestForm.rate_card_version_id) {
+        setRequestForm((prev) => ({ ...prev, rate_card_version_id: '' }));
+      }
+      return;
+    }
+    const currentValid = rateCardVersionOptions.some((o) => o.versionId === requestForm.rate_card_version_id);
+    if (!currentValid) {
+      setRequestForm((prev) => ({ ...prev, rate_card_version_id: rateCardVersionOptions[0].versionId }));
+    }
+  }, [isRequestModalOpen, requestForm.customer_id, requestForm.booking_type, rateCards]);
+
   // Map customer_id → name for display
   const customerMap: Record<string, string> = {};
   customers?.forEach((c) => { customerMap[c.id] = c.name; });
@@ -352,32 +471,99 @@ export function BookingsPage() {
   // Mutations
   const createRequestMutation = useMutation({
     mutationFn: (data: BookingCreate) => {
-      const pax = data.passenger_info || {};
-      const cleanPax: Record<string, any> = {
-        pickup_address: String(pax.pickup_address || '').trim(),
-        drop_address: String(pax.drop_address || '').trim(),
+      const ri = data.route_info || {};
+      const cleanPassengers: BookingPassengerEntry[] = (ri.passengers || [])
+        .filter((p) => p.name?.trim() || p.phone?.trim() || p.employee_id?.trim())
+        .map((p) => ({
+          name: (p.name || '').trim(),
+          ...(p.phone?.trim() ? { phone: p.phone.trim() } : {}),
+          ...(p.employee_id?.trim() ? { employee_id: p.employee_id.trim() } : {}),
+          ...(p.boarding_pin?.trim() ? { boarding_pin: p.boarding_pin.trim() } : {}),
+        }));
+      const cleanCargo: BookingCargoItem[] = (ri.cargo_items || [])
+        .filter((c) => c.material?.trim())
+        .map((c) => ({
+          material: c.material.trim(),
+          ...(c.weight_kg !== '' && c.weight_kg !== undefined ? { weight_kg: Number(c.weight_kg) } : {}),
+          ...(c.quantity !== '' && c.quantity !== undefined ? { quantity: Number(c.quantity) } : {}),
+          ...(c.notes?.trim() ? { notes: c.notes.trim() } : {}),
+        }));
+
+      const cleanRouteInfo: Record<string, any> = {
+        pickup_address: String(ri.pickup_address || '').trim(),
+        drop_address: String(ri.drop_address || '').trim(),
         ...(data.service_type === 'PASSENGER'
           ? {
-              ...(pax.name ? { name: String(pax.name).trim() } : {}),
-              ...(pax.phone ? { phone: String(pax.phone).trim() } : {}),
-              ...(pax.count ? { count: Number(pax.count) || 1 } : {}),
-              ...(pax.shift ? { shift: String(pax.shift).trim() } : {}),
+              passengers: cleanPassengers,
+              count: cleanPassengers.length || 1,
+              ...(cleanPassengers[0]?.name ? { name: cleanPassengers[0].name } : {}),
+              ...(cleanPassengers[0]?.phone ? { phone: cleanPassengers[0].phone } : {}),
             }
           : {
-              ...(pax.material ? { material: String(pax.material).trim() } : {}),
-              ...(pax.weight_kg ? { weight_kg: Number(pax.weight_kg) } : {}),
+              cargo_items: cleanCargo,
+              ...(cleanCargo.length > 0
+                ? {
+                    material: cleanCargo.map((c) => c.material).join(', '),
+                    weight_kg: cleanCargo.reduce((acc, c) => acc + (Number(c.weight_kg) || 0), 0),
+                  }
+                : {}),
             }),
       };
+
+      const vReq = data.vehicle_requirements || {};
+      const cleanVehicleReq: Record<string, any> = {
+        ...(vReq.vehicle_type ? { vehicle_type: vReq.vehicle_type } : {}),
+        ...(vReq.min_capacity ? { min_capacity: Number(vReq.min_capacity) } : {}),
+        ...(vReq.body_type ? { body_type: vReq.body_type } : {}),
+        ...(vReq.ac_required ? { ac_required: true } : {}),
+        ...(vReq.notes?.trim() ? { notes: vReq.notes.trim() } : {}),
+      };
+
+      const dReq = data.driver_requirements || {};
+      const cleanDriverReq: Record<string, any> = {
+        ...(dReq.license_class ? { license_class: dReq.license_class } : {}),
+        ...(dReq.language?.trim() ? { language: dReq.language.trim() } : {}),
+        ...(dReq.uniform_required ? { uniform_required: true } : {}),
+        ...(dReq.badge_required ? { badge_required: true } : {}),
+        ...(dReq.notes?.trim() ? { notes: dReq.notes.trim() } : {}),
+      };
+
+      const cleanStops = (data.stops || [])
+        .filter((s) => s.address?.trim().length >= 3)
+        .map((s, idx) => ({
+          seq: idx + 1,
+          stop_type: s.stop_type,
+          address: s.address.trim(),
+          contact_name: s.contact_name?.trim() || null,
+          contact_phone: s.contact_phone?.trim() || null,
+          employee_id: s.employee_id?.trim() || null,
+        }));
+
       return apiClient<Booking>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
           customer_id: data.customer_id,
+          rate_card_version_id: data.rate_card_version_id || undefined,
           booking_type: data.booking_type,
           service_type: data.service_type,
-          passenger_info: cleanPax,
+          route_info: cleanRouteInfo,
+          vehicle_requirements: cleanVehicleReq,
+          driver_requirements: cleanDriverReq,
+          stops: cleanStops,
           pickup_datetime: new Date(data.pickup_datetime).toISOString(),
           drop_datetime: data.drop_datetime ? new Date(data.drop_datetime).toISOString() : undefined,
           operational_instructions: data.operational_instructions?.trim() || undefined,
+          ...(data.service_type === 'CARGO' && data.eway_bill_number?.trim()
+            ? {
+                eway_bill_number: data.eway_bill_number.trim(),
+                eway_bill_valid_until: data.eway_bill_valid_until
+                  ? new Date(data.eway_bill_valid_until).toISOString()
+                  : undefined,
+              }
+            : {}),
+          ...(data.service_type === 'PASSENGER' && data.escort_required !== undefined
+            ? { escort_required: data.escort_required }
+            : {}),
           schema_name: resolvedRequestSchema?.schema_name ?? undefined,
           custom_fields: requestCustomValues,
           status: data.status ?? 'CONFIRMED',
@@ -387,11 +573,26 @@ export function BookingsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       setIsRequestModalOpen(false);
-      setRequestForm(EMPTY_REQUEST);
+      setRequestForm(createEmptyRequest(defaultServiceType));
       setRequestCustomValues({});
       setFormError('');
     },
     onError: (err: Error) => setFormError(err.message),
+  });
+
+  const updateGuardMutation = useMutation({
+    mutationFn: ({ bookingId, guardName }: { bookingId: string; guardName: string }) =>
+      apiClient<Booking>(`/api/v1/bookings/${bookingId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ escort_guard_name: guardName.trim() || null }),
+      }),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setSelectedBooking(updated);
+      setGuardSaveMsg('Saved');
+      setTimeout(() => setGuardSaveMsg(''), 2500);
+    },
+    onError: (err: Error) => setGuardSaveMsg(`Error: ${err.message}`),
   });
 
   const confirmRequestMutation = useMutation({
@@ -483,12 +684,10 @@ export function BookingsPage() {
 
   const openServiceProviderRequest = () => {
     setFormError('');
-    setRequestForm({
-      ...EMPTY_REQUEST,
-      booking_type: '',
-      service_type: defaultServiceType,
-    });
+    setRequestForm(createEmptyRequest(defaultServiceType));
     setRequestCustomValues({});
+    setShowRequirements(false);
+    setShowStops(false);
     setIsRequestModalOpen(true);
   };
 
@@ -528,8 +727,30 @@ export function BookingsPage() {
 
   const openProfile = (b: Booking) => {
     setSelectedBooking(b);
+    setGuardNameInput(b.escort_guard_name || '');
+    setGuardSaveMsg('');
     setProfileTab('details');
   };
+
+  // Passenger & cargo row helpers
+  const passengers = requestForm.route_info?.passengers || [];
+  const cargoItems = requestForm.route_info?.cargo_items || [];
+  const formStops = requestForm.stops || [];
+
+  const updatePassengers = (next: BookingPassengerEntry[]) =>
+    setRequestForm((prev) => ({
+      ...prev,
+      route_info: { ...prev.route_info, passengers: next, count: next.length },
+    }));
+
+  const updateCargoItems = (next: BookingCargoItem[]) =>
+    setRequestForm((prev) => ({
+      ...prev,
+      route_info: { ...prev.route_info, cargo_items: next },
+    }));
+
+  const updateStops = (next: BookingStop[]) =>
+    setRequestForm((prev) => ({ ...prev, stops: next }));
 
   // Filter logic
   const filteredBookings = bookings?.filter((b) => {
@@ -537,8 +758,8 @@ export function BookingsPage() {
     const q = search.toLowerCase();
     const matchSearch = !q || (
       b.booking_number.toLowerCase().includes(q) ||
-      String(b.passenger_info?.pickup_address || '').toLowerCase().includes(q) ||
-      String(b.passenger_info?.drop_address || '').toLowerCase().includes(q) ||
+      String(b.route_info?.pickup_address || '').toLowerCase().includes(q) ||
+      String(b.route_info?.drop_address || '').toLowerCase().includes(q) ||
       (customerMap[b.customer_id] || '').toLowerCase().includes(q)
     );
     return matchStatus && matchSearch;
@@ -548,11 +769,14 @@ export function BookingsPage() {
     const q = search.toLowerCase();
     return !q || (
       r.booking_number.toLowerCase().includes(q) ||
-      String(r.passenger_info?.pickup_address || '').toLowerCase().includes(q) ||
-      String(r.passenger_info?.drop_address || '').toLowerCase().includes(q) ||
+      String(r.route_info?.pickup_address || '').toLowerCase().includes(q) ||
+      String(r.route_info?.drop_address || '').toLowerCase().includes(q) ||
       (customerMap[r.customer_id] || '').toLowerCase().includes(q)
     );
   });
+
+  const nightShiftAuto = isIstNightShift(requestForm.pickup_datetime);
+  const escortChecked = requestForm.escort_required ?? nightShiftAuto;
 
   return (
     <div className="space-y-6">
@@ -716,89 +940,110 @@ export function BookingsPage() {
                   </td>
                 </tr>
               ) : (
-                filteredBookings?.map((booking) => (
-                  <tr key={booking.id} className="hover:bg-slate-800/30 transition">
-                    <td className="px-5 py-4">
-                      <div className="font-mono font-semibold text-white">{booking.booking_number}</div>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        {customerMap[booking.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-block rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">
-                          {booking.booking_type}
-                        </span>
-                        <span className="inline-block rounded-md bg-navy-900/60 border border-navy-700/40 px-2 py-0.5 text-xs font-semibold text-silver-300">
-                          {booking.service_type}
-                        </span>
-                        {booking.boarding_pin && (
-                          <span className="inline-block rounded-md bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-300">
-                            PIN {booking.boarding_pin}
-                          </span>
-                        )}
-                        {booking.escort_required && (
-                          <span className="inline-block rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
-                            🛡 Escort
-                          </span>
-                        )}
-                      </div>
-                      {booking.service_type === 'PASSENGER' && booking.passenger_info?.name && (
-                        <div className="mt-1 text-[11px] text-slate-400">
-                          <span className="text-slate-300 font-medium">{booking.passenger_info.name}</span>
-                          {booking.passenger_info.count ? ` · 👤 ${booking.passenger_info.count}` : ''}
-                          {booking.passenger_info.shift ? ` · 🕐 ${booking.passenger_info.shift}` : ''}
+                filteredBookings?.map((booking) => {
+                  const paxSummary = getPassengerSummary(booking);
+                  const cargoSummary = getCargoSummary(booking);
+                  return (
+                    <tr key={booking.id} className="hover:bg-slate-800/30 transition">
+                      <td className="px-5 py-4">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-white">{booking.booking_number}</span>
+                          {booking.source && booking.source !== 'MANUAL' && (
+                            <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${sourceBadgeClass(booking.source)}`}>
+                              {booking.source}
+                            </span>
+                          )}
                         </div>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 max-w-xs">
-                      <div className="flex items-center gap-1.5 text-slate-200 text-xs">
-                        <span className="truncate max-w-[120px]">{booking.passenger_info?.pickup_address || '—'}</span>
-                        <ArrowRight className="h-3 w-3 flex-shrink-0 text-slate-500" />
-                        <span className="truncate max-w-[120px] text-slate-400">{booking.passenger_info?.drop_address || '—'}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 text-xs text-slate-300">
-                      {new Date(booking.pickup_datetime).toLocaleString('en-IN')}
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${bookingStatusClass(booking.status)}`}>
-                        {booking.status}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          onClick={() => openProfile(booking)}
-                          className="inline-flex items-center gap-1.5 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                          title="View booking details"
-                        >
-                          <Eye className="h-3.5 w-3.5 text-silver-300" />
-                          View
-                        </button>
-                        {booking.status === 'CONFIRMED' && (
-                          <button
-                            onClick={() => openDutyModal(booking)}
-                            className="inline-flex items-center gap-1 rounded bg-navy-600/20 border border-navy-600/30 px-2.5 py-1 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
-                            title="Generate duty roster"
-                          >
-                            <Truck className="h-3.5 w-3.5" />
-                            Duty
-                          </button>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          {customerMap[booking.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-block rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">
+                            {booking.booking_type}
+                          </span>
+                          <span className="inline-block rounded-md bg-navy-900/60 border border-navy-700/40 px-2 py-0.5 text-xs font-semibold text-silver-300">
+                            {booking.service_type}
+                          </span>
+                          {booking.boarding_pin && (
+                            <span className="inline-block rounded-md bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 font-mono text-[11px] font-semibold text-indigo-300">
+                              PIN {booking.boarding_pin}
+                            </span>
+                          )}
+                          {booking.escort_required && (
+                            <span className="inline-block rounded-md bg-rose-500/15 border border-rose-500/30 px-2 py-0.5 text-[11px] font-semibold text-rose-300">
+                              🛡 Escort
+                            </span>
+                          )}
+                          {(booking.stops?.length || 0) > 0 && (
+                            <span className="inline-block rounded-md bg-cyan-500/10 border border-cyan-500/30 px-2 py-0.5 text-[11px] font-semibold text-cyan-300">
+                              📍 {booking.stops!.length} stops
+                            </span>
+                          )}
+                        </div>
+                        {booking.service_type === 'PASSENGER' && (paxSummary.leadName || paxSummary.count > 0) && (
+                          <div className="mt-1 text-[11px] text-slate-400">
+                            {paxSummary.leadName && <span className="text-slate-300 font-medium">{paxSummary.leadName}</span>}
+                            {paxSummary.count > 0 && ` · 👤 ${paxSummary.count}`}
+                          </div>
                         )}
-                        {(booking.status === 'CONFIRMED') && (
-                          <button
-                            onClick={() => setCancelConfirm(booking)}
-                            className="rounded bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 transition"
-                            title="Cancel booking"
-                          >
-                            <Ban className="h-3.5 w-3.5" />
-                          </button>
+                        {booking.service_type === 'CARGO' && cargoSummary.label && (
+                          <div className="mt-1 text-[11px] text-slate-400 truncate max-w-[220px]">
+                            <span className="text-slate-300 font-medium">{cargoSummary.label}</span>
+                            {cargoSummary.totalWeight > 0 ? ` · ${cargoSummary.totalWeight} kg` : ''}
+                          </div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="px-5 py-4 max-w-xs">
+                        <div className="flex items-center gap-1.5 text-slate-200 text-xs">
+                          <span className="truncate max-w-[120px]">{booking.route_info?.pickup_address || '—'}</span>
+                          <ArrowRight className="h-3 w-3 flex-shrink-0 text-slate-500" />
+                          <span className="truncate max-w-[120px] text-slate-400">{booking.route_info?.drop_address || '—'}</span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-slate-300">
+                        {new Date(booking.pickup_datetime).toLocaleString('en-IN')}
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${bookingStatusClass(booking.status)}`}>
+                          {booking.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          <button
+                            onClick={() => openProfile(booking)}
+                            className="inline-flex items-center gap-1.5 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
+                            title="View booking details"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-silver-300" />
+                            View
+                          </button>
+                          {booking.status === 'CONFIRMED' && (
+                            <button
+                              onClick={() => openDutyModal(booking)}
+                              className="inline-flex items-center gap-1 rounded bg-navy-600/20 border border-navy-600/30 px-2.5 py-1 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
+                              title="Generate duty roster"
+                            >
+                              <Truck className="h-3.5 w-3.5" />
+                              Duty
+                            </button>
+                          )}
+                          {booking.status === 'CONFIRMED' && (
+                            <button
+                              onClick={() => setCancelConfirm(booking)}
+                              className="rounded bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 transition"
+                              title="Cancel booking"
+                            >
+                              <Ban className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -836,69 +1081,71 @@ export function BookingsPage() {
                   </td>
                 </tr>
               ) : (
-                filteredRequests?.map((req) => (
-                  <tr key={req.id} className="hover:bg-slate-800/30 transition">
-                    <td className="px-5 py-4">
-                      <div className="font-mono font-semibold text-white">{req.booking_number}</div>
-                      <div className="text-xs text-slate-400 mt-0.5">
-                        {customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-block rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">
-                          {req.booking_type}
-                        </span>
-                        <span className="inline-block rounded-md bg-navy-900/60 border border-navy-700/40 px-2 py-0.5 text-xs font-semibold text-silver-300">
-                          {req.service_type}
-                        </span>
-                      </div>
-                      {req.service_type === 'PASSENGER' && req.passenger_info?.name && (
-                        <div className="mt-1 text-[11px] text-slate-400">
-                          <span className="text-slate-300 font-medium">{req.passenger_info.name}</span>
-                          {req.passenger_info.count ? ` · 👤 ${req.passenger_info.count}` : ''}
-                          {req.passenger_info.shift ? ` · 🕐 ${req.passenger_info.shift}` : ''}
+                filteredRequests?.map((req) => {
+                  const paxSummary = getPassengerSummary(req);
+                  return (
+                    <tr key={req.id} className="hover:bg-slate-800/30 transition">
+                      <td className="px-5 py-4">
+                        <div className="font-mono font-semibold text-white">{req.booking_number}</div>
+                        <div className="text-xs text-slate-400 mt-0.5">
+                          {customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
                         </div>
-                      )}
-                    </td>
-                    <td className="px-5 py-4 max-w-xs">
-                      <div className="flex items-center gap-1.5 text-xs text-slate-200">
-                        <span className="truncate max-w-[120px]">{req.passenger_info?.pickup_address || '—'}</span>
-                        <ArrowRight className="h-3 w-3 flex-shrink-0 text-slate-500" />
-                        <span className="truncate max-w-[120px] text-slate-400">{req.passenger_info?.drop_address || '—'}</span>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${reqStatusClass(req.status)}`}>
-                        {req.status}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        {req.status === 'DRAFT' && (
-                          <button
-                            onClick={() => submitRequestMutation.mutate(req.id)}
-                            disabled={submitRequestMutation.isPending}
-                            className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
-                          >
-                            <Clock className="h-3.5 w-3.5" />
-                            Submit
-                          </button>
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-block rounded-md bg-slate-800 px-2 py-0.5 text-xs font-semibold text-slate-300">
+                            {req.booking_type}
+                          </span>
+                          <span className="inline-block rounded-md bg-navy-900/60 border border-navy-700/40 px-2 py-0.5 text-xs font-semibold text-silver-300">
+                            {req.service_type}
+                          </span>
+                        </div>
+                        {req.service_type === 'PASSENGER' && (paxSummary.leadName || paxSummary.count > 0) && (
+                          <div className="mt-1 text-[11px] text-slate-400">
+                            {paxSummary.leadName && <span className="text-slate-300 font-medium">{paxSummary.leadName}</span>}
+                            {paxSummary.count > 0 && ` · 👤 ${paxSummary.count}`}
+                          </div>
                         )}
-                        {(req.status === 'DRAFT' || req.status === 'REQUESTED') && (
-                          <button
-                            onClick={() => confirmRequestMutation.mutate(req.id)}
-                            disabled={confirmRequestMutation.isPending}
-                            className="inline-flex items-center gap-1 rounded bg-silver-800/40 border border-silver-700/40 px-3 py-1.5 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
-                          >
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                            Confirm
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                      </td>
+                      <td className="px-5 py-4 max-w-xs">
+                        <div className="flex items-center gap-1.5 text-xs text-slate-200">
+                          <span className="truncate max-w-[120px]">{req.route_info?.pickup_address || '—'}</span>
+                          <ArrowRight className="h-3 w-3 flex-shrink-0 text-slate-500" />
+                          <span className="truncate max-w-[120px] text-slate-400">{req.route_info?.drop_address || '—'}</span>
+                        </div>
+                      </td>
+                      <td className="px-5 py-4">
+                        <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${reqStatusClass(req.status)}`}>
+                          {req.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4 text-right">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {req.status === 'DRAFT' && (
+                            <button
+                              onClick={() => submitRequestMutation.mutate(req.id)}
+                              disabled={submitRequestMutation.isPending}
+                              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
+                            >
+                              <Clock className="h-3.5 w-3.5" />
+                              Submit
+                            </button>
+                          )}
+                          {(req.status === 'DRAFT' || req.status === 'REQUESTED') && (
+                            <button
+                              onClick={() => confirmRequestMutation.mutate(req.id)}
+                              disabled={confirmRequestMutation.isPending}
+                              className="inline-flex items-center gap-1 rounded bg-silver-800/40 border border-silver-700/40 px-3 py-1.5 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Confirm
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -908,14 +1155,20 @@ export function BookingsPage() {
       {/* ── Booking Detail Modal ───────────────────────────────────────────── */}
       {selectedBooking && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
+          <div className="w-full max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8 max-h-[92vh] overflow-y-auto">
             {/* Header */}
             <div className="flex items-start justify-between border-b border-slate-800 pb-4">
               <div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-lg font-bold text-white font-mono">{selectedBooking.booking_number}</h2>
                   <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${bookingStatusClass(selectedBooking.status)}`}>
                     {selectedBooking.status}
+                  </span>
+                  <span
+                    className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${sourceBadgeClass(selectedBooking.source)}`}
+                    title="System-populated creation source"
+                  >
+                    Source: {selectedBooking.source}
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-slate-400">
@@ -963,14 +1216,14 @@ export function BookingsPage() {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
                   {/* Route */}
                   <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Route</h3>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Route Info</h3>
                     <div>
                       <div className="text-[11px] text-slate-500">Pickup</div>
-                      <div className="text-white text-xs">{selectedBooking.passenger_info?.pickup_address || '—'}</div>
+                      <div className="text-white text-xs">{selectedBooking.route_info?.pickup_address || '—'}</div>
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-500">Drop / Destination</div>
-                      <div className="text-white text-xs">{selectedBooking.passenger_info?.drop_address || '—'}</div>
+                      <div className="text-white text-xs">{selectedBooking.route_info?.drop_address || '—'}</div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 pt-1">
                       <div>
@@ -986,9 +1239,9 @@ export function BookingsPage() {
                     </div>
                   </div>
 
-                  {/* Trip Info */}
+                  {/* Trip & Safety Info */}
                   <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
-                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Trip Details</h3>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Trip &amp; Safety</h3>
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <div className="text-[11px] text-slate-500">Booking Type</div>
@@ -999,66 +1252,225 @@ export function BookingsPage() {
                         <div className="text-white text-xs font-semibold">{selectedBooking.service_type}</div>
                       </div>
                     </div>
-                    {selectedBooking.service_type === 'PASSENGER' && Object.keys(selectedBooking.passenger_info || {}).length > 0 && (
-                      <div>
-                        <div className="text-[11px] text-slate-500">Passenger Info</div>
-                        <div className="text-white text-xs mt-0.5">
-                          {selectedBooking.passenger_info.name && <span className="font-medium">{selectedBooking.passenger_info.name}</span>}
-                          {selectedBooking.passenger_info.phone && <span className="text-slate-400"> · {selectedBooking.passenger_info.phone}</span>}
-                          {selectedBooking.passenger_info.count && <span className="text-slate-400"> · 👤 {selectedBooking.passenger_info.count}</span>}
-                          {selectedBooking.passenger_info.shift && <span className="text-slate-400"> · 🕐 {selectedBooking.passenger_info.shift}</span>}
-                        </div>
-                      </div>
-                    )}
-                    {selectedBooking.service_type === 'CARGO' && (selectedBooking.passenger_info?.material || selectedBooking.passenger_info?.weight_kg) && (
-                      <div>
-                        <div className="text-[11px] text-slate-500">Cargo Info</div>
-                        <div className="text-white text-xs mt-0.5">
-                          {selectedBooking.passenger_info.material && <span>{selectedBooking.passenger_info.material}</span>}
-                          {selectedBooking.passenger_info.weight_kg && <span className="text-slate-400"> · {selectedBooking.passenger_info.weight_kg} kg</span>}
-                        </div>
-                      </div>
-                    )}
-                    {selectedBooking.custom_fields && Object.keys(selectedBooking.custom_fields).length > 0 && (
-                      <div className="pt-2 border-t border-slate-800/80">
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="text-[11px] text-slate-500">Custom Fields</span>
-                          {selectedBooking.schema_name && (
-                            <span className="text-[10px] text-cyan-400">{selectedBooking.schema_name}</span>
-                          )}
-                        </div>
-                        <div className="grid grid-cols-2 gap-1.5">
-                          {Object.entries(selectedBooking.custom_fields).map(([k, v]) => (
-                            <div key={k} className="text-xs">
-                              <span className="text-slate-400">{k}: </span>
-                              <span className="text-white font-medium">{String(v)}</span>
+
+                    {selectedBooking.service_type === 'PASSENGER' && (
+                      <div className="space-y-2 pt-1 border-t border-slate-800/80">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <div className="text-[11px] text-slate-500">Boarding PIN (auto)</div>
+                            <div className="text-indigo-300 font-mono text-sm font-bold">
+                              {selectedBooking.boarding_pin || '—'}
                             </div>
-                          ))}
+                          </div>
+                          <div>
+                            <div className="text-[11px] text-slate-500">Escort Required</div>
+                            <div className={`text-xs font-semibold ${selectedBooking.escort_required ? 'text-rose-400' : 'text-slate-400'}`}>
+                              {selectedBooking.escort_required ? '🛡 Yes' : 'No'}
+                            </div>
+                          </div>
+                        </div>
+                        {/* Ops editable escort guard name */}
+                        <div>
+                          <label className="block text-[11px] text-slate-500 mb-1">Escort Guard Name (Ops)</label>
+                          <div className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={guardNameInput}
+                              onChange={(e) => setGuardNameInput(e.target.value)}
+                              placeholder="Assign guard name..."
+                              className="flex-1 rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-xs text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+                            />
+                            <button
+                              type="button"
+                              disabled={updateGuardMutation.isPending}
+                              onClick={() => updateGuardMutation.mutate({ bookingId: selectedBooking.id, guardName: guardNameInput })}
+                              className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-200 hover:bg-navy-600 hover:text-white transition"
+                            >
+                              <Check className="h-3 w-3" />
+                              Save
+                            </button>
+                          </div>
+                          {guardSaveMsg && <div className="mt-0.5 text-[10px] text-emerald-400">{guardSaveMsg}</div>}
+                        </div>
+                        {/* Read-only Safe Drop confirmed by driver */}
+                        <div>
+                          <div className="text-[11px] text-slate-500">Safe Drop Confirmation (Driver App)</div>
+                          <div className="text-xs text-slate-300">
+                            {selectedBooking.safe_drop_confirmed_at
+                              ? `Confirmed at ${new Date(selectedBooking.safe_drop_confirmed_at).toLocaleString('en-IN')}`
+                              : 'Pending driver confirmation'}
+                          </div>
                         </div>
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-2 pt-1">
-                      {selectedBooking.boarding_pin && (
-                        <div>
-                          <div className="text-[11px] text-slate-500">Boarding PIN</div>
-                          <div className="text-indigo-300 font-mono text-sm font-bold">{selectedBooking.boarding_pin}</div>
-                        </div>
-                      )}
-                      <div>
-                        <div className="text-[11px] text-slate-500">Escort Required</div>
-                        <div className={`text-xs font-semibold ${selectedBooking.escort_required ? 'text-rose-400' : 'text-slate-400'}`}>
-                          {selectedBooking.escort_required ? '🛡 Yes' : 'No'}
-                        </div>
-                      </div>
-                    </div>
-                    {selectedBooking.eway_bill_number && (
-                      <div>
-                        <div className="text-[11px] text-slate-500">E-Way Bill</div>
-                        <div className="text-white font-mono text-xs">{selectedBooking.eway_bill_number}</div>
+
+                    {/* Cargo Compliance in detail */}
+                    {selectedBooking.service_type === 'CARGO' && (selectedBooking.eway_bill_number || selectedBooking.eway_bill_valid_until) && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-1">
+                        <div className="text-[11px] text-slate-500">Cargo Compliance (e-Way Bill)</div>
+                        <div className="text-white font-mono text-xs">{selectedBooking.eway_bill_number || '—'}</div>
+                        {selectedBooking.eway_bill_valid_until && (
+                          <div className="text-[11px] text-slate-400">
+                            Valid until: {new Date(selectedBooking.eway_bill_valid_until).toLocaleString('en-IN')}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
                 </div>
+
+                {/* Passenger list or Cargo items */}
+                {selectedBooking.service_type === 'PASSENGER' && (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Passengers</h3>
+                      <span className="rounded-full bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-300">
+                        Headcount: {getPassengerSummary(selectedBooking).count}
+                      </span>
+                    </div>
+                    {Array.isArray(selectedBooking.route_info?.passengers) && selectedBooking.route_info.passengers.length > 0 ? (
+                      <div className="divide-y divide-slate-800/60">
+                        {selectedBooking.route_info.passengers.map((p, idx) => (
+                          <div key={idx} className="flex flex-wrap items-center justify-between py-1.5 text-xs">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-slate-500">#{idx + 1}</span>
+                              <span className="font-medium text-white">{p.name || 'Unnamed'}</span>
+                              {p.employee_id && <span className="rounded bg-slate-800 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">{p.employee_id}</span>}
+                            </div>
+                            <div className="flex items-center gap-2 text-slate-400">
+                              {p.phone && <span>{p.phone}</span>}
+                              {p.boarding_pin && <span className="font-mono text-indigo-300">PIN {p.boarding_pin}</span>}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : selectedBooking.route_info?.name ? (
+                      <div className="text-xs text-white">
+                        {selectedBooking.route_info.name}
+                        {selectedBooking.route_info.phone && <span className="text-slate-400"> · {selectedBooking.route_info.phone}</span>}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-500">No passenger entries recorded.</div>
+                    )}
+                  </div>
+                )}
+
+                {selectedBooking.service_type === 'CARGO' && (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Cargo Items</h3>
+                    {Array.isArray(selectedBooking.route_info?.cargo_items) && selectedBooking.route_info.cargo_items.length > 0 ? (
+                      <div className="divide-y divide-slate-800/60">
+                        {selectedBooking.route_info.cargo_items.map((c, idx) => (
+                          <div key={idx} className="flex items-center justify-between py-1.5 text-xs">
+                            <div>
+                              <span className="font-medium text-white">{c.material}</span>
+                              {c.notes && <span className="ml-2 text-slate-400">({c.notes})</span>}
+                            </div>
+                            <div className="text-slate-300 font-mono">
+                              {c.quantity ? `${c.quantity} pcs · ` : ''}{c.weight_kg ? `${c.weight_kg} kg` : ''}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (selectedBooking.route_info?.material || selectedBooking.route_info?.weight_kg) ? (
+                      <div className="text-xs text-white">
+                        {selectedBooking.route_info.material}
+                        {selectedBooking.route_info.weight_kg ? ` · ${selectedBooking.route_info.weight_kg} kg` : ''}
+                      </div>
+                    ) : (
+                      <div className="text-xs text-slate-500">No cargo items recorded.</div>
+                    )}
+                  </div>
+                )}
+
+                {/* Vehicle & Driver Requirements */}
+                {(Object.keys(selectedBooking.vehicle_requirements || {}).length > 0 ||
+                  Object.keys(selectedBooking.driver_requirements || {}).length > 0) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+                    {Object.keys(selectedBooking.vehicle_requirements || {}).length > 0 && (
+                      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-1.5">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Vehicle Requirements</h3>
+                        {Object.entries(selectedBooking.vehicle_requirements).map(([k, v]) => (
+                          <div key={k} className="flex justify-between">
+                            <span className="text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
+                            <span className="text-white font-medium">{String(v)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {Object.keys(selectedBooking.driver_requirements || {}).length > 0 && (
+                      <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-1.5">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Driver Requirements</h3>
+                        {Object.entries(selectedBooking.driver_requirements).map(([k, v]) => (
+                          <div key={k} className="flex justify-between">
+                            <span className="text-slate-400 capitalize">{k.replace(/_/g, ' ')}</span>
+                            <span className="text-white font-medium">{String(v)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Multi-Stop Timeline */}
+                {(selectedBooking.stops?.length || 0) > 0 && (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-cyan-400" />
+                      Multi-Stop Waypoints ({selectedBooking.stops!.length})
+                    </h3>
+                    <div className="space-y-2">
+                      {selectedBooking.stops!.map((st) => (
+                        <div key={st.seq} className="flex items-start justify-between gap-3 rounded-lg border border-slate-800/80 bg-slate-900/50 p-2.5 text-xs">
+                          <div className="space-y-0.5">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-slate-500">#{st.seq}</span>
+                              <span className={`font-semibold ${st.stop_type === 'PICKUP' ? 'text-emerald-400' : 'text-blue-400'}`}>
+                                {st.stop_type}
+                              </span>
+                              <span className="text-white font-medium">{st.address}</span>
+                            </div>
+                            {(st.contact_name || st.contact_phone || st.employee_id) && (
+                              <div className="text-[11px] text-slate-400">
+                                {st.contact_name}{st.employee_id ? ` (${st.employee_id})` : ''}{st.contact_phone ? ` · ${st.contact_phone}` : ''}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {st.boarding_pin && (
+                              <span className="rounded bg-indigo-500/15 px-1.5 py-0.5 font-mono text-[10px] text-indigo-300">
+                                PIN {st.boarding_pin}
+                              </span>
+                            )}
+                            <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300">
+                              {st.status || 'PENDING'}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Custom fields */}
+                {selectedBooking.custom_fields && Object.keys(selectedBooking.custom_fields).length > 0 && (
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">Custom Fields</span>
+                      {selectedBooking.schema_name && (
+                        <span className="text-[11px] text-cyan-400">{selectedBooking.schema_name}</span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {Object.entries(selectedBooking.custom_fields).map(([k, v]) => (
+                        <div key={k}>
+                          <span className="text-slate-400">{k}: </span>
+                          <span className="text-white font-medium">{String(v)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
                   {selectedBooking.status === 'CONFIRMED' && (
@@ -1201,14 +1613,14 @@ export function BookingsPage() {
         </div>
       )}
 
-      {/* ── New Booking Request Modal ──────────────────────────────────────── */}
+      {/* ── New Booking Modal ──────────────────────────────────────────────── */}
       {isRequestModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/70 p-[50px] backdrop-blur-sm">
           <div className="flex max-h-full w-full max-w-none flex-col rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
               <div>
-                <h3 className="text-lg font-bold text-white">Create Booking Request</h3>
-                <p className="text-xs text-slate-400">Initialize a client trip request before confirmation.</p>
+                <h3 className="text-lg font-bold text-white">Create Booking</h3>
+                <p className="text-xs text-slate-400">Select client, service, rate card, and journey details.</p>
               </div>
               <button
                 onClick={() => setIsRequestModalOpen(false)}
@@ -1242,204 +1654,287 @@ export function BookingsPage() {
               }}
               className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-2"
             >
-              {/* Customer */}
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Customer / Client *</label>
-                <select
-                  required
-                  value={requestForm.customer_id}
-                  onChange={(e) => {
-                    setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '' });
-                    setRequestCustomValues({});
-                  }}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                >
-                  <option value="">Select a customer...</option>
-                  {customers?.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}{c.gstin ? ` (${c.gstin})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Customer & Service */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer / Client *</label>
+                  <select
+                    required
+                    value={requestForm.customer_id}
+                    onChange={(e) => {
+                      setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '', rate_card_version_id: '' });
+                      setRequestCustomValues({});
+                    }}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                  >
+                    <option value="">Select a customer...</option>
+                    {customers?.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}{c.gstin ? ` (${c.gstin})` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
 
-              {/* Booking Type (Our Services) */}
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-medium text-slate-400">Booking Type (Our Services) *</label>
-                  {requestForm.booking_type && (
-                    <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-silver-300">
-                      {requestForm.service_type}
-                    </span>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-medium text-slate-400">Booking Type (Our Services) *</label>
+                    {requestForm.booking_type && (
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-silver-300">
+                        {requestForm.service_type}
+                      </span>
+                    )}
+                  </div>
+                  <select
+                    required
+                    value={requestForm.booking_type}
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      const match = orgServices.find((s) => s.code === code);
+                      setRequestForm({
+                        ...requestForm,
+                        booking_type: code as BookingType,
+                        service_type: match ? match.service_category : requestForm.service_type,
+                      });
+                      setRequestCustomValues({});
+                    }}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                  >
+                    {orgServices.length === 0 ? (
+                      <option value="">No services added yet</option>
+                    ) : (
+                      <>
+                        <option value="">Select a service...</option>
+                        {orgServices
+                          .filter((s) =>
+                            (serviceConfig.passenger && s.service_category === 'PASSENGER') ||
+                            (serviceConfig.cargo && s.service_category === 'CARGO')
+                          )
+                          .map((s) => (
+                            <option key={s.id} value={s.code}>
+                              {s.name}
+                            </option>
+                          ))}
+                      </>
+                    )}
+                  </select>
+                </div>
+
+                {/* R1: Rate Card Selection */}
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate Card &amp; Version *</label>
+                  <select
+                    required={rateCardVersionOptions.length > 0}
+                    value={requestForm.rate_card_version_id ?? ''}
+                    onChange={(e) => setRequestForm({ ...requestForm, rate_card_version_id: e.target.value })}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                  >
+                    {rateCardVersionOptions.length === 0 ? (
+                      <option value="">
+                        {requestForm.customer_id ? 'No active rate card found' : 'Select client first...'}
+                      </option>
+                    ) : (
+                      rateCardVersionOptions.map((o) => (
+                        <option key={o.versionId} value={o.versionId}>
+                          {o.label}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  {requestForm.customer_id && rateCardVersionOptions.length === 0 && (
+                    <p className="mt-1 text-[11px] text-amber-400">
+                      Create &amp; activate a Rate Card for this client first.
+                    </p>
                   )}
                 </div>
-                <select
-                  required
-                  value={requestForm.booking_type}
-                  onChange={(e) => {
-                    const code = e.target.value;
-                    const match = orgServices.find((s) => s.code === code);
-                    setRequestForm({
-                      ...requestForm,
-                      booking_type: code as BookingType,
-                      service_type: match ? match.service_category : requestForm.service_type,
-                    });
-                    setRequestCustomValues({});
-                  }}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                >
-                  {orgServices.length === 0 ? (
-                    <option value="">No services added yet</option>
-                  ) : (
-                    <>
-                      <option value="">Select a service...</option>
-                      {orgServices
-                        .filter((s) =>
-                          (serviceConfig.passenger && s.service_category === 'PASSENGER') ||
-                          (serviceConfig.cargo && s.service_category === 'CARGO')
-                        )
-                        .map((s) => (
-                          <option key={s.id} value={s.code}>
-                            {s.name}
-                          </option>
-                        ))}
-                    </>
-                  )}
-                </select>
-                {requestForm.customer_id && orgServices.length > 0 && !requestForm.booking_type && (
-                  <p className="mt-1 text-[11px] text-slate-500">
-                    Select a service to load its Required and Optional booking fields.
-                  </p>
-                )}
               </div>
 
-              {/* Passenger / Cargo Details */}
+              {/* R4 + R5 + R6: Multi-Passenger OR Multi-Cargo Details */}
               {requestForm.service_type === 'PASSENGER' ? (
-                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 space-y-3">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
-                    Passenger / Shift Details
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-indigo-300">
+                        Passenger Details
+                      </span>
+                      <span className="rounded-full bg-indigo-500/15 border border-indigo-500/30 px-2 py-0.5 text-[11px] font-semibold text-indigo-300">
+                        Headcount: {passengers.length} (auto)
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updatePassengers([...passengers, { name: '', phone: '', employee_id: '', boarding_pin: '' }])}
+                      className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Passenger
+                    </button>
                   </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">Lead Passenger</label>
-                      <input
-                        type="text"
-                        placeholder="e.g. Ananya Sharma (EMP-204)"
-                        value={requestForm.passenger_info?.name ?? ''}
-                        onChange={(e) =>
-                          setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, name: e.target.value } })
-                        }
-                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">Passenger Mobile</label>
-                      <input
-                        type="text"
-                        placeholder="+91 98765 43210"
-                        value={requestForm.passenger_info?.phone ?? ''}
-                        onChange={(e) =>
-                          setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, phone: e.target.value } })
-                        }
-                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">Headcount</label>
-                      <input
-                        type="number"
-                        min={1}
-                        max={60}
-                        value={requestForm.passenger_info?.count ?? 1}
-                        onChange={(e) =>
-                          setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, count: Number(e.target.value) || 1 } })
-                        }
-                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white focus:border-navy-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">Shift / Flight No</label>
-                      <input
-                        type="text"
-                        placeholder="Night Login 22:00 / AI-502"
-                        value={requestForm.passenger_info?.shift ?? ''}
-                        onChange={(e) =>
-                          setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, shift: e.target.value } })
-                        }
-                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                      />
-                    </div>
+                  <div className="space-y-2">
+                    {passengers.map((p, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          placeholder="Passenger name"
+                          value={p.name ?? ''}
+                          onChange={(e) =>
+                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)))
+                          }
+                          className="col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Phone (+91...)"
+                          value={p.phone ?? ''}
+                          onChange={(e) =>
+                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, phone: e.target.value } : row)))
+                          }
+                          className="col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Employee ID"
+                          value={p.employee_id ?? ''}
+                          onChange={(e) =>
+                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, employee_id: e.target.value } : row)))
+                          }
+                          className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <input
+                          type="text"
+                          maxLength={8}
+                          placeholder="PIN (auto)"
+                          value={p.boarding_pin ?? ''}
+                          onChange={(e) =>
+                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, boarding_pin: e.target.value } : row)))
+                          }
+                          className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-600"
+                        />
+                        <button
+                          type="button"
+                          disabled={passengers.length <= 1}
+                          onClick={() => updatePassengers(passengers.filter((_, i) => i !== idx))}
+                          className="col-span-1 flex justify-center text-rose-400 hover:text-rose-300 disabled:opacity-30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">Material / Parcel Type</label>
-                    <input
-                      type="text"
-                      placeholder="e.g. IT Hardware"
-                      value={requestForm.passenger_info?.material ?? ''}
-                      onChange={(e) =>
-                        setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, material: e.target.value } })
-                      }
-                      className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                    />
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                        Cargo Items
+                      </span>
+                      <span className="rounded-full bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                        Total: {cargoItems.reduce((acc, c) => acc + (Number(c.weight_kg) || 0), 0)} kg
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateCargoItems([...cargoItems, { material: '', weight_kg: '', quantity: '', notes: '' }])}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20"
+                    >
+                      <Plus className="h-3.5 w-3.5" /> Add Cargo Item
+                    </button>
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">Weight (kg)</label>
-                    <input
-                      type="number"
-                      placeholder="250"
-                      value={requestForm.passenger_info?.weight_kg ?? ''}
-                      onChange={(e) =>
-                        setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, weight_kg: e.target.value } })
-                      }
-                      className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                    />
+                  <div className="space-y-2">
+                    {cargoItems.map((c, idx) => (
+                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                        <input
+                          type="text"
+                          placeholder="Material / Description"
+                          value={c.material ?? ''}
+                          onChange={(e) =>
+                            updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, material: e.target.value } : row)))
+                          }
+                          className="col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <input
+                          type="number"
+                          placeholder="Weight (kg)"
+                          value={c.weight_kg ?? ''}
+                          onChange={(e) =>
+                            updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, weight_kg: e.target.value } : row)))
+                          }
+                          className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <input
+                          type="number"
+                          placeholder="Qty / Pkgs"
+                          value={c.quantity ?? ''}
+                          onChange={(e) =>
+                            updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, quantity: e.target.value } : row)))
+                          }
+                          className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <input
+                          type="text"
+                          placeholder="Handling notes"
+                          value={c.notes ?? ''}
+                          onChange={(e) =>
+                            updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, notes: e.target.value } : row)))
+                          }
+                          className="col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                        />
+                        <button
+                          type="button"
+                          disabled={cargoItems.length <= 1}
+                          onClick={() => updateCargoItems(cargoItems.filter((_, i) => i !== idx))}
+                          className="col-span-1 flex justify-center text-rose-400 hover:text-rose-300 disabled:opacity-30"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}
 
               {/* Addresses */}
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Address *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder={
-                    requestForm.service_type === 'PASSENGER'
-                      ? 'e.g. Electronic City Phase 1 / Employee Pickup'
-                      : 'e.g. Warehouse 3, Bhiwandi Logistics Park'
-                  }
-                  value={requestForm.passenger_info?.pickup_address ?? ''}
-                  onChange={(e) =>
-                    setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, pickup_address: e.target.value } })
-                  }
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Drop / Destination *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder={
-                    requestForm.service_type === 'PASSENGER'
-                      ? 'e.g. Manyata Tech Park Gate 2 / Airport T1'
-                      : 'e.g. JNPT Port Container Terminal 2'
-                  }
-                  value={requestForm.passenger_info?.drop_address ?? ''}
-                  onChange={(e) =>
-                    setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, drop_address: e.target.value } })
-                  }
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Address *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={
+                      requestForm.service_type === 'PASSENGER'
+                        ? 'e.g. Electronic City Phase 1 / Employee Pickup'
+                        : 'e.g. Warehouse 3, Bhiwandi Logistics Park'
+                    }
+                    value={requestForm.route_info?.pickup_address ?? ''}
+                    onChange={(e) =>
+                      setRequestForm({ ...requestForm, route_info: { ...requestForm.route_info, pickup_address: e.target.value } })
+                    }
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Drop / Destination *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder={
+                      requestForm.service_type === 'PASSENGER'
+                        ? 'e.g. Manyata Tech Park Gate 2 / Airport T1'
+                        : 'e.g. JNPT Port Container Terminal 2'
+                    }
+                    value={requestForm.route_info?.drop_address ?? ''}
+                    onChange={(e) =>
+                      setRequestForm({ ...requestForm, route_info: { ...requestForm.route_info, drop_address: e.target.value } })
+                    }
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+                  />
+                </div>
               </div>
 
               {/* Pickup & Drop datetime */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Date & Time *</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Date &amp; Time *</label>
                   <input
                     type="datetime-local"
                     required
@@ -1449,7 +1944,7 @@ export function BookingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Drop Date & Time</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Drop Date &amp; Time</label>
                   <input
                     type="datetime-local"
                     value={requestForm.drop_datetime ?? ''}
@@ -1457,6 +1952,321 @@ export function BookingsPage() {
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                   />
                 </div>
+              </div>
+
+              {/* R9: Escort toggle (PASSENGER only) */}
+              {requestForm.service_type === 'PASSENGER' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5 text-xs">
+                  <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={escortChecked}
+                      onChange={(e) => setRequestForm({ ...requestForm, escort_required: e.target.checked })}
+                      className="rounded border-slate-700"
+                    />
+                    <Shield className="h-3.5 w-3.5 text-rose-400" />
+                    <span className="font-medium">Escort Guard Required</span>
+                  </label>
+                  {nightShiftAuto && (
+                    <span className="text-[11px] text-amber-300">
+                      Auto-set (IST night shift 20:00–06:00)
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {/* R8: Cargo Compliance (CARGO only) */}
+              {requestForm.service_type === 'CARGO' && (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                    Cargo Compliance (e-Way Bill)
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">GST e-Way Bill Number</label>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        placeholder="12-digit NIC e-Way Bill number"
+                        value={requestForm.eway_bill_number ?? ''}
+                        onChange={(e) => setRequestForm({ ...requestForm, eway_bill_number: e.target.value })}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-sm text-white placeholder-slate-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">Valid Until</label>
+                      <input
+                        type="datetime-local"
+                        value={requestForm.eway_bill_valid_until ?? ''}
+                        onChange={(e) => setRequestForm({ ...requestForm, eway_bill_valid_until: e.target.value })}
+                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white"
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* R7: Vehicle & Driver Requirements (Collapsible) */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60">
+                <button
+                  type="button"
+                  onClick={() => setShowRequirements(!showRequirements)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 hover:text-white"
+                >
+                  <span>Vehicle &amp; Driver Requirements</span>
+                  {showRequirements ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+                {showRequirements && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 p-4 text-xs">
+                    {/* Vehicle Requirements */}
+                    <div className="space-y-2.5">
+                      <div className="font-semibold text-slate-300">Vehicle Specifications</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={requestForm.vehicle_requirements?.vehicle_type ?? ''}
+                          onChange={(e) =>
+                            setRequestForm({
+                              ...requestForm,
+                              vehicle_requirements: { ...requestForm.vehicle_requirements, vehicle_type: e.target.value },
+                            })
+                          }
+                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white"
+                        >
+                          <option value="">Any Vehicle Type</option>
+                          <option value="SEDAN">Sedan</option>
+                          <option value="SUV">SUV</option>
+                          <option value="TEMPO_TRAVELLER">Tempo Traveller</option>
+                          <option value="MINI_BUS">Mini-Bus</option>
+                          <option value="BUS">Bus</option>
+                          <option value="TRUCK">Truck</option>
+                        </select>
+                        <input
+                          type="number"
+                          min={1}
+                          placeholder="Min Capacity"
+                          value={requestForm.vehicle_requirements?.min_capacity ?? ''}
+                          onChange={(e) =>
+                            setRequestForm({
+                              ...requestForm,
+                              vehicle_requirements: { ...requestForm.vehicle_requirements, min_capacity: e.target.value },
+                            })
+                          }
+                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
+                        />
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 items-center">
+                        <select
+                          value={requestForm.vehicle_requirements?.body_type ?? ''}
+                          onChange={(e) =>
+                            setRequestForm({
+                              ...requestForm,
+                              vehicle_requirements: { ...requestForm.vehicle_requirements, body_type: e.target.value },
+                            })
+                          }
+                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white"
+                        >
+                          <option value="">Any Body Type</option>
+                          <option value="CLOSED">Closed</option>
+                          <option value="OPEN">Open</option>
+                          <option value="REFRIGERATED">Refrigerated</option>
+                          <option value="FLATBED">Flatbed</option>
+                        </select>
+                        <label className="flex items-center gap-2 text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(requestForm.vehicle_requirements?.ac_required)}
+                            onChange={(e) =>
+                              setRequestForm({
+                                ...requestForm,
+                                vehicle_requirements: { ...requestForm.vehicle_requirements, ac_required: e.target.checked },
+                              })
+                            }
+                          />
+                          AC Required
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Vehicle special notes..."
+                        value={requestForm.vehicle_requirements?.notes ?? ''}
+                        onChange={(e) =>
+                          setRequestForm({
+                            ...requestForm,
+                            vehicle_requirements: { ...requestForm.vehicle_requirements, notes: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
+                      />
+                    </div>
+
+                    {/* Driver Requirements */}
+                    <div className="space-y-2.5">
+                      <div className="font-semibold text-slate-300">Driver Specifications</div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={requestForm.driver_requirements?.license_class ?? ''}
+                          onChange={(e) =>
+                            setRequestForm({
+                              ...requestForm,
+                              driver_requirements: { ...requestForm.driver_requirements, license_class: e.target.value },
+                            })
+                          }
+                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white"
+                        >
+                          <option value="">Any License Class</option>
+                          <option value="LMV">LMV</option>
+                          <option value="HMV">HMV</option>
+                          <option value="HPMV">HPMV</option>
+                          <option value="TRANSPORT">Transport</option>
+                        </select>
+                        <input
+                          type="text"
+                          placeholder="Language (e.g. Hindi/English)"
+                          value={requestForm.driver_requirements?.language ?? ''}
+                          onChange={(e) =>
+                            setRequestForm({
+                              ...requestForm,
+                              driver_requirements: { ...requestForm.driver_requirements, language: e.target.value },
+                            })
+                          }
+                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
+                        />
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-2 text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(requestForm.driver_requirements?.uniform_required)}
+                            onChange={(e) =>
+                              setRequestForm({
+                                ...requestForm,
+                                driver_requirements: { ...requestForm.driver_requirements, uniform_required: e.target.checked },
+                              })
+                            }
+                          />
+                          Uniform Required
+                        </label>
+                        <label className="flex items-center gap-2 text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(requestForm.driver_requirements?.badge_required)}
+                            onChange={(e) =>
+                              setRequestForm({
+                                ...requestForm,
+                                driver_requirements: { ...requestForm.driver_requirements, badge_required: e.target.checked },
+                              })
+                            }
+                          />
+                          Badge Required
+                        </label>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Driver special notes..."
+                        value={requestForm.driver_requirements?.notes ?? ''}
+                        onChange={(e) =>
+                          setRequestForm({
+                            ...requestForm,
+                            driver_requirements: { ...requestForm.driver_requirements, notes: e.target.value },
+                          })
+                        }
+                        className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* R10: Multi-Stop Waypoints (Collapsible) */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60">
+                <button
+                  type="button"
+                  onClick={() => setShowStops(!showStops)}
+                  className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 hover:text-white"
+                >
+                  <span>Multi-Stop Waypoints ({formStops.length})</span>
+                  {showStops ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                </button>
+                {showStops && (
+                  <div className="border-t border-slate-800 p-4 space-y-2.5 text-xs">
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateStops([
+                            ...formStops,
+                            { seq: formStops.length + 1, stop_type: 'PICKUP', address: '', contact_name: '', contact_phone: '', employee_id: '' },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Stop
+                      </button>
+                    </div>
+                    {formStops.length === 0 ? (
+                      <p className="text-slate-500">No intermediate stops added.</p>
+                    ) : (
+                      formStops.map((st, idx) => (
+                        <div key={idx} className="grid grid-cols-12 gap-2 items-center">
+                          <span className="col-span-1 font-mono text-slate-400">#{idx + 1}</span>
+                          <select
+                            value={st.stop_type}
+                            onChange={(e) =>
+                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, stop_type: e.target.value as 'PICKUP' | 'DROP' } : row)))
+                            }
+                            className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white"
+                          >
+                            <option value="PICKUP">PICKUP</option>
+                            <option value="DROP">DROP</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="Stop Address *"
+                            value={st.address}
+                            onChange={(e) =>
+                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, address: e.target.value } : row)))
+                            }
+                            className="col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Contact Name"
+                            value={st.contact_name ?? ''}
+                            onChange={(e) =>
+                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, contact_name: e.target.value } : row)))
+                            }
+                            className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Phone"
+                            value={st.contact_phone ?? ''}
+                            onChange={(e) =>
+                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, contact_phone: e.target.value } : row)))
+                            }
+                            className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                          />
+                          <input
+                            type="text"
+                            placeholder="Emp ID"
+                            value={st.employee_id ?? ''}
+                            onChange={(e) =>
+                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, employee_id: e.target.value } : row)))
+                            }
+                            className="col-span-1 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => updateStops(formStops.filter((_, i) => i !== idx))}
+                            className="col-span-1 flex justify-center text-rose-400 hover:text-rose-300"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Operational instructions */}
@@ -1490,7 +2300,7 @@ export function BookingsPage() {
                   disabled={createRequestMutation.isPending}
                   className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
                 >
-                  {createRequestMutation.isPending ? 'Creating...' : 'Create Request'}
+                  {createRequestMutation.isPending ? 'Creating...' : 'Create Booking'}
                 </button>
               </div>
             </form>

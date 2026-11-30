@@ -9,6 +9,7 @@ from app.modules.operations.bookings.schemas import (
     BookingCreate,
     BookingResponse,
     BookingStatus,
+    BookingUpdate,
     EwayBillCheckResponse,
     EwayBillUpdateRequest,
 )
@@ -50,6 +51,15 @@ async def get_booking(
     ctx: OrgContext = Depends(get_org_context),
 ):
     return await service.get_booking(ctx, booking_id)
+
+
+@router.patch("/{booking_id}", response_model=BookingResponse)
+async def update_booking(
+    booking_id: uuid.UUID,
+    req: BookingUpdate,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.update_booking(ctx, booking_id, req)
 
 
 @router.post("/eway-bill/check-expiring", response_model=EwayBillCheckResponse)

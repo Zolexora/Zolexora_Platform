@@ -65,6 +65,14 @@ async def test_gap_features_end_to_end():
         assert v_res.status_code == 201, v_res.text
         vehicle_id = v_res.json()["id"]
 
+        # Create rate card for client (required before creating bookings)
+        rc_res = await client.post(
+            "/api/v1/rate-cards",
+            json={"name": "Gap Rate Card", "customer_id": client_id, "service_type": "ETS", "vehicle_type": "STANDARD", "rules": []},
+            headers=headers,
+        )
+        assert rc_res.status_code in (200, 201), rc_res.text
+
         # 3. Create ETS / Fixed multi-stop passenger trip with e-Way Bill & stops
         b_res = await client.post(
             "/api/v1/bookings",
@@ -72,14 +80,18 @@ async def test_gap_features_end_to_end():
                 "customer_id": client_id,
                 "booking_type": "ETS",
                 "service_type": "PASSENGER",
-                "pickup_address": "Bhiwandi Pickup Point",
-                "pickup_lat": 19.2813,
-                "pickup_lng": 73.0483,
-                "drop_address": "Chakan Tech Campus",
-                "drop_lat": 18.7606,
-                "drop_lng": 73.8636,
                 "pickup_datetime": now.isoformat(),
-                "passenger_info": {"name": "Ananya Verma", "phone": "+919800003333", "count": 3, "shift": "Night 22:00"},
+                "route_info": {
+                    "pickup_address": "Bhiwandi Pickup Point",
+                    "pickup_lat": 19.2813,
+                    "pickup_lng": 73.0483,
+                    "drop_address": "Chakan Tech Campus",
+                    "drop_lat": 18.7606,
+                    "drop_lng": 73.8636,
+                    "name": "Ananya Verma",
+                    "phone": "+919800003333",
+                    "count": 3,
+                },
                 "eway_bill_number": "123456789012",
                 "eway_bill_valid_until": (now + datetime.timedelta(hours=4)).isoformat(),
                 "stops": [
@@ -129,7 +141,6 @@ async def test_gap_features_end_to_end():
         assert len(duty_detail.json()["booking"]["stops"]) == 3
         assert duty_detail.json()["booking"]["passenger_name"] == "Ananya Verma"
         assert duty_detail.json()["booking"]["passenger_count"] == 3
-        assert duty_detail.json()["booking"]["shift_label"] == "Night 22:00"
         assert duty_detail.json()["booking"]["eway_bill_number"] == "123456789012"
 
         # Duties search + date filter check
@@ -218,8 +229,10 @@ async def test_gap_features_end_to_end():
                 "customer_id": client_id,
                 "booking_type": "ETS",
                 "service_type": "PASSENGER",
-                "pickup_address": "Tech Park Night Gate",
-                "drop_address": "Indiranagar Home Drop",
+                "route_info": {
+                    "pickup_address": "Tech Park Night Gate",
+                    "drop_address": "Indiranagar Home Drop",
+                },
                 "pickup_datetime": now.isoformat(),
                 "escort_required": True,
                 "boarding_pin": "4321",
@@ -300,22 +313,26 @@ async def test_gap_features_end_to_end():
         gen2 = await client.post(f"/api/v1/rosters/{rid}/generate-duties", json={"days_ahead": 3}, headers=headers)
         assert gen2.status_code == 200 and gen2.json()["created_count"] == 0 and gen2.json()["skipped_count"] == 3
 
-        # BookingRequest -> Confirm flow inherits PASSENGER boarding_pin + night-shift escort defaults
+        # DRAFT Booking -> Confirm flow inherits PASSENGER boarding_pin + night-shift escort defaults
         br_res = await client.post(
-            "/api/v1/booking-requests",
+            "/api/v1/bookings",
             json={
                 "customer_id": client_id,
                 "booking_type": "ETS",
                 "service_type": "PASSENGER",
-                "pickup_address": "Bellandur Gate 1",
-                "drop_address": "HSR Layout Sector 2",
+                "status": "DRAFT",
                 "pickup_datetime": "2026-12-01T17:30:00Z",  # 23:00 IST -> night shift
-                "passenger_info": {"name": "Meera", "count": 2, "shift": "Night 23:00"},
+                "route_info": {
+                    "pickup_address": "Bellandur Gate 1",
+                    "drop_address": "HSR Layout Sector 2",
+                    "name": "Meera",
+                    "count": 2,
+                },
             },
             headers=headers,
         )
         assert br_res.status_code == 201, br_res.text
-        conf_res = await client.post(f"/api/v1/booking-requests/{br_res.json()['id']}/confirm", headers=headers)
+        conf_res = await client.post(f"/api/v1/bookings/{br_res.json()['id']}/confirm", headers=headers)
         assert conf_res.status_code == 200, conf_res.text
         confirmed_booking = conf_res.json()
         assert confirmed_booking["boarding_pin"] and len(confirmed_booking["boarding_pin"]) == 4

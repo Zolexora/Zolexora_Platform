@@ -26,6 +26,7 @@ from app.modules.operations.bookings.schemas import (
     BookingCreate,
     BookingResponse,
     BookingStatus,
+    BookingUpdate,
 )
 from app.modules.finance.billing.selection import select_rate_card_version
 
@@ -80,6 +81,38 @@ def passenger_safety_defaults(
     return pin, escort
 
 
+def _normalize_route_info(service_type_value: str, raw: dict[str, Any]) -> dict[str, Any]:
+    """Normalize route_info: auto-compute passenger count from passengers list and remove shift_label."""
+    ri = dict(raw or {})
+    ri.pop("shift", None)
+    ri.pop("shift_label", None)
+    if service_type_value == "PASSENGER":
+        passengers = ri.get("passengers")
+        if isinstance(passengers, list):
+            clean_pax = [p for p in passengers if isinstance(p, dict) and any(str(p.get(k) or "").strip() for k in ("name", "phone", "employee_id"))]
+            if clean_pax:
+                ri["passengers"] = clean_pax
+                ri["count"] = len(clean_pax)
+                if not ri.get("name") and clean_pax[0].get("name"):
+                    ri["name"] = clean_pax[0]["name"]
+                if not ri.get("phone") and clean_pax[0].get("phone"):
+                    ri["phone"] = clean_pax[0]["phone"]
+            elif "count" not in ri:
+                ri["count"] = 1
+    elif service_type_value == "CARGO":
+        cargo_items = ri.get("cargo_items")
+        if isinstance(cargo_items, list):
+            clean_cargo = [c for c in cargo_items if isinstance(c, dict) and str(c.get("material") or "").strip()]
+            if clean_cargo:
+                ri["cargo_items"] = clean_cargo
+                total_weight = sum(float(c.get("weight_kg") or 0) for c in clean_cargo)
+                if total_weight > 0:
+                    ri["weight_kg"] = total_weight
+                if not ri.get("material"):
+                    ri["material"] = ", ".join(str(c["material"]).strip() for c in clean_cargo)
+    return ri
+
+
 async def ensure_customer(ctx: OrgContext, customer_id: uuid.UUID) -> None:
     res = await ctx.db.execute(
         select(Client.id).where(Client.id == customer_id, Client.organisation_id == ctx.organisation_id)
@@ -132,7 +165,11 @@ async def resolve_rate_card_version_id(
 
 async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     res = await ctx.db.execute(
-        select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == ctx.organisation_id)
+        select(Booking).where(
+            Booking.id == booking_id,
+            Booking.service_provider_id == ctx.organisation_id,
+            Booking.is_template.is_(False),
+        )
     )
     booking = res.scalars().first()
     if not booking:
@@ -142,7 +179,6 @@ async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
 
 async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse:
     await ensure_customer(ctx, req.customer_id)
-    from app.modules.finance.billing.selection import select_rate_card_version
     selected_rate = await select_rate_card_version(
         ctx.db,
         organisation_id=ctx.organisation_id,
@@ -162,16 +198,16 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
     )
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
-    pax = dict(req.passenger_info or {})
-    if pax.get("pickup_lat") is None or pax.get("pickup_lng") is None:
-        p_geo = await geocoding_service.geocode(str(pax.get("pickup_address") or ""))
+    ri = _normalize_route_info(req.service_type.value, req.route_info)
+    if ri.get("pickup_lat") is None or ri.get("pickup_lng") is None:
+        p_geo = await geocoding_service.geocode(str(ri.get("pickup_address") or ""))
         if p_geo:
-            pax["pickup_lat"], pax["pickup_lng"] = p_geo.latitude, p_geo.longitude
+            ri["pickup_lat"], ri["pickup_lng"] = p_geo.latitude, p_geo.longitude
 
-    if pax.get("drop_lat") is None or pax.get("drop_lng") is None:
-        d_geo = await geocoding_service.geocode(str(pax.get("drop_address") or ""))
+    if ri.get("drop_lat") is None or ri.get("drop_lng") is None:
+        d_geo = await geocoding_service.geocode(str(ri.get("drop_address") or ""))
         if d_geo:
-            pax["drop_lat"], pax["drop_lng"] = d_geo.latitude, d_geo.longitude
+            ri["drop_lat"], ri["drop_lng"] = d_geo.latitude, d_geo.longitude
 
     data = req.model_dump(exclude={"status", "rate_card_version_id"})
     pin, escort = passenger_safety_defaults(
@@ -182,7 +218,7 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
     )
     data["boarding_pin"] = pin
     data["escort_required"] = escort
-    data["passenger_info"] = pax
+    data["route_info"] = ri
     data["schema_name"] = req.schema_name or resolved_schema.schema_name
     data["custom_fields"] = validated_custom
 
@@ -208,6 +244,23 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
         "booking.created",
         {"booking_id": str(booking.id), "booking_number": booking.booking_number, "customer_id": str(req.customer_id)},
     )
+    return BookingResponse.model_validate(booking)
+
+
+async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpdate) -> BookingResponse:
+    booking = await _get(ctx, booking_id)
+    data = req.model_dump(exclude_unset=True)
+    if "route_info" in data and data["route_info"] is not None:
+        data["route_info"] = _normalize_route_info(booking.service_type.value, data["route_info"])
+    for k, v in data.items():
+        setattr(booking, k, v)
+    append_booking_audit(booking, "UPDATED", ctx.user_id)
+    record_audit(
+        ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_UPDATED", "booking", booking.id,
+        {"booking_number": booking.booking_number, "fields": list(data.keys())},
+    )
+    await ctx.db.commit()
+    await ctx.db.refresh(booking)
     return BookingResponse.model_validate(booking)
 
 
@@ -282,31 +335,40 @@ async def bulk_create_bookings(
                 continue
 
         svc_type = str(cleaned.get("service_type") or "PASSENGER").upper()
-        pax_info = dict(cleaned.get("passenger_info") or {})
+        ri = dict(cleaned.get("route_info") or {})
         if cleaned.get("pickup_address"):
-            pax_info["pickup_address"] = str(cleaned["pickup_address"]).strip()
+            ri["pickup_address"] = str(cleaned["pickup_address"]).strip()
         if cleaned.get("drop_address"):
-            pax_info["drop_address"] = str(cleaned["drop_address"]).strip()
+            ri["drop_address"] = str(cleaned["drop_address"]).strip()
         if svc_type == "PASSENGER":
+            pax_entry: dict[str, Any] = {}
             if cleaned.get("passenger_name"):
-                pax_info["name"] = str(cleaned["passenger_name"])
+                ri["name"] = str(cleaned["passenger_name"])
+                pax_entry["name"] = str(cleaned["passenger_name"])
             if cleaned.get("passenger_phone"):
-                pax_info["phone"] = str(cleaned["passenger_phone"])
+                ri["phone"] = str(cleaned["passenger_phone"])
+                pax_entry["phone"] = str(cleaned["passenger_phone"])
+            if pax_entry:
+                ri.setdefault("passengers", [pax_entry])
             if cleaned.get("passenger_count") is not None:
                 try:
-                    pax_info["count"] = int(cleaned["passenger_count"])
+                    ri["count"] = int(cleaned["passenger_count"])
                 except (TypeError, ValueError):
                     pass
-            if cleaned.get("shift_label"):
-                pax_info["shift"] = str(cleaned["shift_label"])
         elif svc_type == "CARGO":
+            cargo_entry: dict[str, Any] = {}
             if cleaned.get("cargo_material"):
-                pax_info["material"] = str(cleaned["cargo_material"])
+                ri["material"] = str(cleaned["cargo_material"])
+                cargo_entry["material"] = str(cleaned["cargo_material"])
             if cleaned.get("cargo_weight_kg") is not None:
                 try:
-                    pax_info["weight_kg"] = float(cleaned["cargo_weight_kg"])
+                    w = float(cleaned["cargo_weight_kg"])
+                    ri["weight_kg"] = w
+                    cargo_entry["weight_kg"] = w
                 except (TypeError, ValueError):
                     pass
+            if cargo_entry:
+                ri.setdefault("cargo_items", [cargo_entry])
 
         if resolved_cid not in schema_cache:
             schema_cache[resolved_cid] = await resolve_effective_schema(
@@ -332,7 +394,7 @@ async def bulk_create_bookings(
             "service_type": svc_type,
             "pickup_datetime": pickup_dt,
             "drop_datetime": drop_dt,
-            "passenger_info": pax_info,
+            "route_info": _normalize_route_info(svc_type, ri),
             "operational_instructions": cleaned.get("operational_instructions"),
             "eway_bill_number": cleaned.get("eway_bill_number"),
             "source": "BULK_CSV",
@@ -397,7 +459,10 @@ async def list_bookings(
     skip: int = 0,
     limit: int = 50,
 ) -> list[BookingResponse]:
-    stmt = select(Booking).where(Booking.service_provider_id == ctx.organisation_id)
+    stmt = select(Booking).where(
+        Booking.service_provider_id == ctx.organisation_id,
+        Booking.is_template.is_(False),
+    )
     if status_filter:
         stmt = stmt.where(Booking.status == status_filter)
     if customer_id:
@@ -538,6 +603,7 @@ async def check_expiring_eway_bills(ctx: OrgContext, warn_hours: int = 24) -> di
     cutoff = now + datetime.timedelta(hours=warn_hours)
     stmt = select(Booking).where(
         Booking.service_provider_id == ctx.organisation_id,
+        Booking.is_template.is_(False),
         Booking.eway_bill_number.isnot(None),
         Booking.eway_bill_valid_until.isnot(None),
         Booking.eway_bill_valid_until <= cutoff,

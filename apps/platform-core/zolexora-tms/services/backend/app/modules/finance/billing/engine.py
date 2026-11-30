@@ -60,10 +60,17 @@ class FinancialEngine:
             facts["vehicle_type"] = vehicle_type or requirements.get("vehicle_type") or requirements.get("type")
             facts["pickup_zone"] = requirements.get("pickup_zone")
             facts["drop_zone"] = requirements.get("drop_zone")
-            passenger = booking.passenger_info if isinstance(booking.passenger_info, dict) else {}
-            cargo = booking.cargo_info if isinstance(booking.cargo_info, dict) else {}
-            facts["passenger_count"] = Decimal(str(passenger.get("count") or passenger.get("passenger_count") or 0))
-            facts["cargo_weight_kg"] = Decimal(str(cargo.get("weight_kg") or 0))
+            ri = booking.route_info if isinstance(booking.route_info, dict) else {}
+            pax_list = ri.get("passengers") if isinstance(ri.get("passengers"), list) else []
+            cargo_items = ri.get("cargo_items") if isinstance(ri.get("cargo_items"), list) else []
+            pax_count = len(pax_list) if pax_list else (ri.get("count") or ri.get("passenger_count") or 0)
+            cargo_weight = (
+                sum(float(i.get("weight_kg") or 0) for i in cargo_items if isinstance(i, dict))
+                if cargo_items
+                else (ri.get("weight_kg") or 0)
+            )
+            facts["passenger_count"] = Decimal(str(pax_count))
+            facts["cargo_weight_kg"] = Decimal(str(cargo_weight))
             facts["stop_count"] = Decimal(str(len(booking.stops or [])))
             facts["custom_fields"] = booking.custom_fields if isinstance(booking.custom_fields, dict) else {}
         

@@ -37,7 +37,7 @@ async def test_resource_uniqueness():
                     "SELECT table_name, constraint_name "
                     "FROM information_schema.table_constraints "
                     "WHERE constraint_type = 'UNIQUE' "
-                    "AND table_name IN ('organisation_database_assignments', 'shift_rosters', 'fastag_transactions')"
+                    "AND table_name IN ('organisation_database_assignments', 'bookings', 'fastag_transactions')"
                 )
             )
         ).fetchall()

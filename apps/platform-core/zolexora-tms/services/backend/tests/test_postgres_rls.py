@@ -106,7 +106,7 @@ async def test_postgres_engine_row_level_security():
 
 @pytest.mark.asyncio
 async def test_shift_rosters_rls_isolation():
-    """shift_rosters rows must be invisible across tenants (migration p10000000012)."""
+    """Template booking rows (merged shift rosters) must be invisible across tenants."""
     org_a = uuid.uuid4()
     org_b = uuid.uuid4()
 
@@ -118,51 +118,61 @@ async def test_shift_rosters_rls_isolation():
                      "VALUES (:id, :name, 'Private Limited Company', 'ACTIVE', NOW(), NOW())"),
                 {"id": org_id, "name": name},
             )
-        # Insert a client per org (required FK for shift_rosters.customer_id)
         client_a = uuid.uuid4()
         client_b = uuid.uuid4()
-        for cid, oid in [(client_a, org_a), (client_b, org_b)]:
+        rc_a = uuid.uuid4()
+        rc_b = uuid.uuid4()
+        rcv_a = uuid.uuid4()
+        rcv_b = uuid.uuid4()
+        for cid, oid, rcid, rcvid in [(client_a, org_a, rc_a, rcv_a), (client_b, org_b, rc_b, rcv_b)]:
             await s.execute(
                 text("INSERT INTO clients (id, organisation_id, name, payment_terms_days, credit_limit, status, created_at, updated_at) "
                      "VALUES (:id, :org, :name, 30, 0, 'ACTIVE', NOW(), NOW())"),
                 {"id": cid, "org": oid, "name": f"Client-{cid.hex[:6]}"},
             )
-        # Insert one roster per org
+            await s.execute(
+                text("INSERT INTO rate_cards (id, organisation_id, customer_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "
+                     "VALUES (:rcid, :org, :cid, 'RLS RC', 'ETS', 'STANDARD', true, NOW(), NOW())"),
+                {"rcid": rcid, "org": oid, "cid": cid},
+            )
+            await s.execute(
+                text("INSERT INTO rate_card_versions (id, rate_card_id, version_number, is_immutable, effective_from) "
+                     "VALUES (:rcvid, :rcid, 1, false, NOW())"),
+                {"rcvid": rcvid, "rcid": rcid},
+            )
         roster_a = uuid.uuid4()
         roster_b = uuid.uuid4()
-        for rid, oid, cid in [(roster_a, org_a, client_a), (roster_b, org_b, client_b)]:
+        for rid, oid, cid, rcvid in [(roster_a, org_a, client_a, rcv_a), (roster_b, org_b, client_b, rcv_b)]:
             await s.execute(
-                text("INSERT INTO shift_rosters "
-                     "(id, organisation_id, customer_id, route_code, route_name, booking_type, shift_label, shift_time, duration_minutes, weekdays, pickup_address, drop_address, stops, escort_required, active, created_at, updated_at) "
-                     "VALUES (:id, :org, :cid, :rc, :rn, 'ETS', 'Morning', '08:00', 120, '[1,2,3,4,5]', 'HQ', 'Office', '[]', false, true, NOW(), NOW())"),
-                {"id": rid, "org": oid, "cid": cid, "rc": f"R-{rid.hex[:4]}", "rn": f"Route-{rid.hex[:4]}"},
+                text("INSERT INTO bookings "
+                     "(id, booking_number, service_provider_id, customer_id, rate_card_version_id, booking_type, service_type, route_info, vehicle_requirements, driver_requirements, status, source, metadata, audit_timestamps, stops, escort_required, custom_fields, is_template, active, route_code, route_name, shift_label, shift_time, duration_minutes, weekdays) "
+                     "VALUES (:id, :bn, :org, :cid, :rcvid, 'ETS', 'PASSENGER', '{\"pickup_address\":\"HQ\",\"drop_address\":\"Office\"}'::jsonb, '{}'::jsonb, '{}'::jsonb, 'TEMPLATE', 'ROSTER_TEMPLATE', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, false, '{}'::jsonb, true, true, :rc, :rn, 'Morning', '08:00', 120, '[1,2,3,4,5]'::jsonb)"),
+                {"id": rid, "bn": f"TPL-{rid.hex[:6]}", "org": oid, "cid": cid, "rcvid": rcvid, "rc": f"R-{rid.hex[:4]}", "rn": f"Route-{rid.hex[:4]}"},
             )
         await s.commit()
 
-    # Org A must only see its own roster
     async with AsyncSessionLocal() as s:
         await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
         await s.execute(text("SELECT set_config('app.current_organisation_id', :o, true)"), {"o": str(org_a)})
-        rows = (await s.execute(text(f"SELECT id FROM shift_rosters WHERE id IN ('{roster_a}', '{roster_b}')"))).fetchall()
+        rows = (await s.execute(text(f"SELECT id FROM bookings WHERE id IN ('{roster_a}', '{roster_b}')"))).fetchall()
         assert len(rows) == 1 and rows[0][0] == roster_a
 
-    # Org B must only see its own roster
     async with AsyncSessionLocal() as s:
         await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
         await s.execute(text("SELECT set_config('app.current_organisation_id', :o, true)"), {"o": str(org_b)})
-        rows = (await s.execute(text(f"SELECT id FROM shift_rosters WHERE id IN ('{roster_a}', '{roster_b}')"))).fetchall()
+        rows = (await s.execute(text(f"SELECT id FROM bookings WHERE id IN ('{roster_a}', '{roster_b}')"))).fetchall()
         assert len(rows) == 1 and rows[0][0] == roster_b
 
-    # Deny-by-default: no context → empty
     async with AsyncSessionLocal() as s:
         await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
-        rows = (await s.execute(text(f"SELECT id FROM shift_rosters WHERE id IN ('{roster_a}', '{roster_b}')"))).fetchall()
+        rows = (await s.execute(text(f"SELECT id FROM bookings WHERE id IN ('{roster_a}', '{roster_b}')"))).fetchall()
         assert len(rows) == 0
 
-    # Cleanup
     async with AsyncSessionLocal() as s:
         await s.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
-        await s.execute(text(f"DELETE FROM shift_rosters WHERE id IN ('{roster_a}', '{roster_b}')"))
+        await s.execute(text(f"DELETE FROM bookings WHERE id IN ('{roster_a}', '{roster_b}')"))
+        await s.execute(text(f"DELETE FROM rate_card_versions WHERE id IN ('{rcv_a}', '{rcv_b}')"))
+        await s.execute(text(f"DELETE FROM rate_cards WHERE id IN ('{rc_a}', '{rc_b}')"))
         await s.execute(text(f"DELETE FROM clients WHERE id IN ('{client_a}', '{client_b}')"))
         await s.execute(text(f"DELETE FROM organisations WHERE id IN ('{org_a}', '{org_b}')"))
         await s.commit()

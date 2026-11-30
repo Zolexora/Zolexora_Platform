@@ -62,34 +62,33 @@ export default function NewBookingScreen() {
   const createMutation = useMutation({
     mutationFn: async () => {
       const pickupDt = new Date(Date.now() + pickupHoursAhead * 3600 * 1000).toISOString();
-      const created = await apiClient<{ id: string; request_number: string }>('/api/v1/booking-requests', {
+      const created = await apiClient<{ id: string; booking_number: string }>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
           customer_id: customerId,
           booking_type: bookingType,
           service_type: serviceType,
-          pickup_address: pickupAddress.trim(),
-          drop_address: dropAddress.trim(),
           pickup_datetime: pickupDt,
-          passenger_info: serviceType === 'PASSENGER'
-            ? {
-                ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
-                ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
-                ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
-                ...(shiftLabel.trim() ? { shift: shiftLabel.trim() } : {}),
-              }
-            : {},
-          cargo_info: serviceType === 'CARGO'
-            ? {
-                ...(material.trim() ? { material: material.trim() } : {}),
-                ...(weightKg ? { weight_kg: parseFloat(weightKg) } : {}),
-              }
-            : {},
-          special_instructions: instructions.trim() || undefined,
+          route_info: {
+            pickup_address: pickupAddress.trim(),
+            drop_address: dropAddress.trim(),
+            ...(serviceType === 'PASSENGER'
+              ? {
+                  ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
+                  ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
+                  ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
+                }
+              : {
+                  ...(material.trim() ? { material: material.trim() } : {}),
+                  ...(weightKg ? { weight_kg: parseFloat(weightKg) } : {}),
+                }),
+          },
+          operational_instructions: instructions.trim() || undefined,
+          status: 'DRAFT',
           source: 'MOBILE',
         }),
       });
-      await apiClient(`/api/v1/booking-requests/${created.id}/submit`, { method: 'POST' });
+      await apiClient(`/api/v1/bookings/${created.id}/submit`, { method: 'POST' });
       return created;
     },
     onSuccess: (created) => {
@@ -97,7 +96,7 @@ export default function NewBookingScreen() {
       qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
       Alert.alert(
         'Trip Request Submitted',
-        `Booking request ${created.request_number} has been sent to dispatch.`,
+        `Booking request ${created.booking_number} has been sent to dispatch.`,
         [{ text: 'Done', onPress: () => router.back() }],
       );
     },

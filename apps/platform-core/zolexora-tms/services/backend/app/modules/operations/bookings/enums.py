@@ -8,6 +8,7 @@ class BookingStatus(str, enum.Enum):
     IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+    TEMPLATE = "TEMPLATE"
 
 
 class BookingType(str, enum.Enum):

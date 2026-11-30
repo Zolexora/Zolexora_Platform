@@ -325,7 +325,7 @@ export type BookingServiceType = 'PASSENGER' | 'CARGO';
 
 export type BookingRequestStatus = 'DRAFT' | 'REQUESTED' | 'CONFIRMED' | 'CANCELLED';
 
-export type BookingOperationalStatus = 'DRAFT' | 'REQUESTED' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+export type BookingOperationalStatus = 'DRAFT' | 'REQUESTED' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED' | 'TEMPLATE';
 
 export type DutyLifecycleStatus =
   | 'UNASSIGNED'
@@ -348,6 +348,74 @@ export interface BookingAuditEntry {
   user_id?: string | null;
 }
 
+export interface BookingPassengerEntry {
+  name: string;
+  phone?: string;
+  employee_id?: string;
+  boarding_pin?: string;
+}
+
+export interface BookingCargoItem {
+  material: string;
+  weight_kg?: number | string;
+  quantity?: number | string;
+  notes?: string;
+}
+
+export interface BookingStop {
+  seq: number;
+  stop_type: 'PICKUP' | 'DROP';
+  address: string;
+  lat?: number | null;
+  lng?: number | null;
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  employee_id?: string | null;
+  boarding_pin?: string | null;
+  status?: string;
+  arrived_at?: string | null;
+  boarded_at?: string | null;
+  dropped_at?: string | null;
+  delivered_at?: string | null;
+  pod_url?: string | null;
+  notes?: string | null;
+}
+
+export interface BookingVehicleRequirements {
+  vehicle_type?: string;
+  min_capacity?: number | string;
+  ac_required?: boolean;
+  body_type?: string;
+  notes?: string;
+}
+
+export interface BookingDriverRequirements {
+  license_class?: string;
+  language?: string;
+  uniform_required?: boolean;
+  badge_required?: boolean;
+  notes?: string;
+}
+
+export interface BookingRouteInfo {
+  pickup_address?: string;
+  pickup_lat?: number;
+  pickup_lng?: number;
+  drop_address?: string;
+  drop_lat?: number;
+  drop_lng?: number;
+  passengers?: BookingPassengerEntry[];
+  cargo_items?: BookingCargoItem[];
+  name?: string;
+  phone?: string;
+  count?: number;
+  material?: string;
+  weight_kg?: number | string;
+  route_code?: string;
+  route_name?: string;
+  [key: string]: any;
+}
+
 export interface Booking {
   id: string;
   booking_number: string;
@@ -360,18 +428,23 @@ export interface Booking {
   service_type: BookingServiceType;
   pickup_datetime: string;
   drop_datetime?: string;
-  passenger_info: Record<string, any>;
-  vehicle_requirements: Record<string, any>;
-  driver_requirements: Record<string, any>;
+  route_info: BookingRouteInfo;
+  vehicle_requirements: BookingVehicleRequirements & Record<string, any>;
+  driver_requirements: BookingDriverRequirements & Record<string, any>;
   operational_instructions?: string;
   boarding_pin?: string | null;
   eway_bill_number?: string | null;
+  eway_bill_valid_until?: string | null;
+  stops?: BookingStop[];
   escort_required?: boolean;
   escort_guard_name?: string | null;
   safe_drop_confirmed_at?: string | null;
   status: BookingOperationalStatus;
   source: string;
   audit_timestamps: BookingAuditEntry[];
+  is_template?: boolean;
+  active?: boolean;
+  parent_booking_id?: string | null;
 }
 
 export interface BookingCreate {
@@ -383,11 +456,14 @@ export interface BookingCreate {
   service_type?: BookingServiceType;
   pickup_datetime: string;
   drop_datetime?: string;
-  passenger_info: Record<string, any>;
-  vehicle_requirements?: Record<string, any>;
-  driver_requirements?: Record<string, any>;
+  route_info: BookingRouteInfo;
+  vehicle_requirements?: BookingVehicleRequirements & Record<string, any>;
+  driver_requirements?: BookingDriverRequirements & Record<string, any>;
+  stops?: BookingStop[];
   operational_instructions?: string;
   eway_bill_number?: string;
+  eway_bill_valid_until?: string;
+  escort_required?: boolean;
   status?: BookingOperationalStatus;
 }
 
@@ -401,7 +477,6 @@ export interface BookingBulkRow {
   passenger_name?: string;
   passenger_phone?: string;
   passenger_count?: number;
-  shift_label?: string;
   cargo_material?: string;
   cargo_weight_kg?: number;
   eway_bill_number?: string;

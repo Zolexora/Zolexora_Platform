@@ -1,4 +1,4 @@
-"""ETS / Fixed-Route Shift Roster management & automated daily duty generation."""
+"""ETS / Fixed-Route Shift Roster templates (stored as bookings.is_template=True) & automated daily duty generation."""
 from __future__ import annotations
 
 import csv
@@ -10,7 +10,7 @@ from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, get_org_context
@@ -18,9 +18,15 @@ from app.core.audit import record_audit
 from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus, BookingType
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.schemas import BookingStop
+from app.modules.operations.bookings.service import (
+    append_booking_audit,
+    ensure_customer,
+    make_audit_entry,
+    next_booking_number,
+    resolve_rate_card_version_id,
+)
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.duties.schemas import DutyStatus
-from app.modules.operations.rosters.models import ShiftRoster
 
 router = APIRouter(prefix="/api/v1/rosters", tags=["Shift Rosters"])
 
@@ -29,7 +35,7 @@ class ShiftRosterCreate(BaseModel):
     customer_id: uuid.UUID
     route_code: str = Field(..., min_length=2, max_length=64)
     route_name: str = Field(..., min_length=2, max_length=128)
-    booking_type: BookingType = Field(default=BookingType.ETS)
+    booking_type: str = Field(default="ETS", min_length=1, max_length=64)
     shift_label: str = Field(..., min_length=2, max_length=64)
     shift_time: str = Field(..., pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="HH:MM (24h)")
     duration_minutes: int = Field(default=120, ge=15, le=720)
@@ -44,6 +50,7 @@ class ShiftRosterCreate(BaseModel):
     default_vehicle_id: Optional[uuid.UUID] = None
     stops: List[BookingStop] = Field(default_factory=list)
     escort_required: Optional[bool] = None
+    rate_card_version_id: Optional[uuid.UUID] = None
 
 
 class ShiftRosterUpdate(BaseModel):
@@ -59,8 +66,6 @@ class ShiftRosterUpdate(BaseModel):
 
 
 class ShiftRosterResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
     id: uuid.UUID
     organisation_id: uuid.UUID
     customer_id: uuid.UUID
@@ -146,51 +151,107 @@ def _is_night_shift(shift_time: str) -> bool:
         return False
 
 
+def _to_response(b: Booking) -> ShiftRosterResponse:
+    ri = b.route_info if isinstance(b.route_info, dict) else {}
+    return ShiftRosterResponse(
+        id=b.id,
+        organisation_id=b.service_provider_id,
+        customer_id=b.customer_id,
+        route_code=b.route_code or "",
+        route_name=b.route_name or "",
+        booking_type=str(getattr(b.booking_type, "value", b.booking_type)),
+        shift_label=b.shift_label or "",
+        shift_time=b.shift_time or "09:00",
+        duration_minutes=b.duration_minutes or 120,
+        weekdays=list(b.weekdays) if isinstance(b.weekdays, list) else [0, 1, 2, 3, 4],
+        pickup_address=str(ri.get("pickup_address") or ""),
+        drop_address=str(ri.get("drop_address") or ""),
+        default_driver_id=b.default_driver_id,
+        default_vehicle_id=b.default_vehicle_id,
+        stops=list(b.stops) if isinstance(b.stops, list) else [],
+        escort_required=bool(b.escort_required),
+        active=bool(b.active),
+    )
+
+
+def _route_info_payload(
+    pickup_address: str,
+    pickup_lat: Optional[float],
+    pickup_lng: Optional[float],
+    drop_address: str,
+    drop_lat: Optional[float],
+    drop_lng: Optional[float],
+) -> Dict[str, Any]:
+    return {
+        "pickup_address": pickup_address,
+        **({"pickup_lat": pickup_lat} if pickup_lat is not None else {}),
+        **({"pickup_lng": pickup_lng} if pickup_lng is not None else {}),
+        "drop_address": drop_address,
+        **({"drop_lat": drop_lat} if drop_lat is not None else {}),
+        **({"drop_lng": drop_lng} if drop_lng is not None else {}),
+    }
+
+
 @router.post("", response_model=ShiftRosterResponse, status_code=status.HTTP_201_CREATED)
 async def create_roster(
     req: ShiftRosterCreate,
     ctx: OrgContext = Depends(get_org_context),
 ):
+    await ensure_customer(ctx, req.customer_id)
+    code = req.route_code.strip().upper()
     dup = (
         await ctx.db.execute(
-            select(ShiftRoster.id).where(
-                ShiftRoster.organisation_id == ctx.organisation_id,
-                ShiftRoster.route_code == req.route_code.strip().upper(),
+            select(Booking.id).where(
+                Booking.service_provider_id == ctx.organisation_id,
+                Booking.is_template.is_(True),
+                Booking.route_code == code,
             )
         )
     ).first()
     if dup:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Route code already exists")
 
+    rate_card_ver_id = await resolve_rate_card_version_id(
+        ctx.db, ctx.organisation_id, req.customer_id, req.rate_card_version_id
+    )
     escort = req.escort_required if req.escort_required is not None else _is_night_shift(req.shift_time)
-    roster = ShiftRoster(
+    roster = Booking(
         id=uuid.uuid4(),
-        organisation_id=ctx.organisation_id,
+        booking_number=f"TPL-{code}"[:64],
+        service_provider_id=ctx.organisation_id,
         customer_id=req.customer_id,
-        route_code=req.route_code.strip().upper(),
+        rate_card_version_id=rate_card_ver_id,
+        booking_type=req.booking_type.strip().upper(),
+        service_type=BookingServiceType.PASSENGER,
+        pickup_datetime=None,
+        drop_datetime=None,
+        route_info=_route_info_payload(
+            req.pickup_address.strip(), req.pickup_lat, req.pickup_lng,
+            req.drop_address.strip(), req.drop_lat, req.drop_lng,
+        ),
+        stops=[s.model_dump(mode="json") for s in req.stops],
+        escort_required=escort,
+        status=BookingStatus.TEMPLATE,
+        source="ROSTER_TEMPLATE",
+        audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
+        is_template=True,
+        active=True,
+        route_code=code,
         route_name=req.route_name.strip(),
-        booking_type=req.booking_type.value,
         shift_label=req.shift_label.strip(),
         shift_time=req.shift_time,
         duration_minutes=req.duration_minutes,
         weekdays=sorted({d for d in req.weekdays if 0 <= d <= 6}),
-        pickup_address=req.pickup_address.strip(),
-        pickup_lat=req.pickup_lat,
-        pickup_lng=req.pickup_lng,
-        drop_address=req.drop_address.strip(),
-        drop_lat=req.drop_lat,
-        drop_lng=req.drop_lng,
         default_driver_id=req.default_driver_id,
         default_vehicle_id=req.default_vehicle_id,
-        stops=[s.model_dump(mode="json") for s in req.stops],
-        escort_required=escort,
-        active=True,
     )
     ctx.db.add(roster)
-    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "ROSTER_CREATED", "shift_roster", roster.id, {"route_code": roster.route_code})
+    record_audit(
+        ctx.db, ctx.organisation_id, ctx.user_id, "ROSTER_CREATED", "booking", roster.id, {"route_code": code}
+    )
     await ctx.db.commit()
     await ctx.db.refresh(roster)
-    return ShiftRosterResponse.model_validate(roster)
+    return _to_response(roster)
 
 
 @router.get("", response_model=List[ShiftRosterResponse])
@@ -198,11 +259,14 @@ async def list_rosters(
     active_only: bool = Query(True),
     ctx: OrgContext = Depends(get_org_context),
 ):
-    stmt = select(ShiftRoster).where(ShiftRoster.organisation_id == ctx.organisation_id)
+    stmt = select(Booking).where(
+        Booking.service_provider_id == ctx.organisation_id,
+        Booking.is_template.is_(True),
+    )
     if active_only:
-        stmt = stmt.where(ShiftRoster.active.is_(True))
-    rows = (await ctx.db.execute(stmt.order_by(ShiftRoster.shift_time.asc()))).scalars().all()
-    return [ShiftRosterResponse.model_validate(r) for r in rows]
+        stmt = stmt.where(Booking.active.is_(True))
+    rows = (await ctx.db.execute(stmt.order_by(Booking.shift_time.asc()))).scalars().all()
+    return [_to_response(r) for r in rows]
 
 
 @router.patch("/{roster_id}", response_model=ShiftRosterResponse)
@@ -213,7 +277,11 @@ async def update_roster(
 ):
     roster = (
         await ctx.db.execute(
-            select(ShiftRoster).where(ShiftRoster.id == roster_id, ShiftRoster.organisation_id == ctx.organisation_id)
+            select(Booking).where(
+                Booking.id == roster_id,
+                Booking.service_provider_id == ctx.organisation_id,
+                Booking.is_template.is_(True),
+            )
         )
     ).scalars().first()
     if not roster:
@@ -224,10 +292,11 @@ async def update_roster(
         data["stops"] = [s.model_dump(mode="json") for s in req.stops]
     for k, v in data.items():
         setattr(roster, k, v)
+    append_booking_audit(roster, "UPDATED", ctx.user_id)
 
     await ctx.db.commit()
     await ctx.db.refresh(roster)
-    return ShiftRosterResponse.model_validate(roster)
+    return _to_response(roster)
 
 
 @router.post("/{roster_id}/generate-duties", response_model=GenerateDutiesResponse)
@@ -238,7 +307,11 @@ async def generate_duties_from_roster(
 ):
     roster = (
         await ctx.db.execute(
-            select(ShiftRoster).where(ShiftRoster.id == roster_id, ShiftRoster.organisation_id == ctx.organisation_id)
+            select(Booking).where(
+                Booking.id == roster_id,
+                Booking.service_provider_id == ctx.organisation_id,
+                Booking.is_template.is_(True),
+            )
         )
     ).scalars().first()
     if not roster:
@@ -247,8 +320,11 @@ async def generate_duties_from_roster(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Shift roster is inactive")
 
     base_date = req.start_date or datetime.date.today()
-    hour, minute = (int(p) for p in roster.shift_time.split(":"))
+    shift_time = roster.shift_time or "09:00"
+    hour, minute = (int(p) for p in shift_time.split(":"))
     allowed_days = set(roster.weekdays if isinstance(roster.weekdays, list) else [])
+    tpl_ri = roster.route_info if isinstance(roster.route_info, dict) else {}
+    duration = roster.duration_minutes or 120
 
     # IST (+05:30) default shift wall-clock unless already handled
     ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
@@ -261,7 +337,7 @@ async def generate_duties_from_roster(
             continue
 
         sched_start = datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=ist).astimezone(datetime.timezone.utc)
-        sched_end = sched_start + datetime.timedelta(minutes=roster.duration_minutes)
+        sched_end = sched_start + datetime.timedelta(minutes=duration)
         marker = f"ROSTER:{roster.id}:{day.isoformat()}"
 
         # Idempotent: skip if already generated for this roster + day
@@ -277,7 +353,6 @@ async def generate_duties_from_roster(
             skipped += 1
             continue
 
-        b_type = BookingType(roster.booking_type) if roster.booking_type in BookingType._value2member_map_ else BookingType.ETS
         pin = str(secrets.randbelow(9000) + 1000)
         raw_stops = roster.stops if isinstance(roster.stops, list) else []
         daily_stops: List[Dict[str, Any]] = []
@@ -292,8 +367,9 @@ async def generate_duties_from_roster(
         pickup_stops_count = sum(1 for st in daily_stops if str(st.get("stop_type", "PICKUP")).upper() == "PICKUP")
         pax_count = pickup_stops_count or len(daily_stops) or 1
 
-        from app.modules.operations.bookings.service import make_audit_entry, next_booking_number, resolve_rate_card_version_id
-        rate_card_ver_id = await resolve_rate_card_version_id(ctx.db, ctx.organisation_id, roster.customer_id)
+        rate_card_ver_id = await resolve_rate_card_version_id(
+            ctx.db, ctx.organisation_id, roster.customer_id, roster.rate_card_version_id
+        )
         booking_num = await next_booking_number(ctx.db, ctx.organisation_id)
         booking = Booking(
             id=uuid.uuid4(),
@@ -301,18 +377,17 @@ async def generate_duties_from_roster(
             service_provider_id=ctx.organisation_id,
             customer_id=roster.customer_id,
             rate_card_version_id=rate_card_ver_id,
-            booking_type=b_type,
+            booking_type=str(roster.booking_type or "ETS"),
             service_type=BookingServiceType.PASSENGER,
             pickup_datetime=sched_start,
             drop_datetime=sched_end,
-            passenger_info={
-                "pickup_address": roster.pickup_address,
-                "pickup_lat": roster.pickup_lat,
-                "pickup_lng": roster.pickup_lng,
-                "drop_address": roster.drop_address,
-                "drop_lat": roster.drop_lat,
-                "drop_lng": roster.drop_lng,
-                "shift": roster.shift_label,
+            route_info={
+                "pickup_address": tpl_ri.get("pickup_address", ""),
+                **({"pickup_lat": tpl_ri["pickup_lat"]} if tpl_ri.get("pickup_lat") is not None else {}),
+                **({"pickup_lng": tpl_ri["pickup_lng"]} if tpl_ri.get("pickup_lng") is not None else {}),
+                "drop_address": tpl_ri.get("drop_address", ""),
+                **({"drop_lat": tpl_ri["drop_lat"]} if tpl_ri.get("drop_lat") is not None else {}),
+                **({"drop_lng": tpl_ri["drop_lng"]} if tpl_ri.get("drop_lng") is not None else {}),
                 "route_code": roster.route_code,
                 "route_name": roster.route_name,
                 "count": pax_count,
@@ -322,6 +397,8 @@ async def generate_duties_from_roster(
             escort_required=roster.escort_required,
             status=BookingStatus.CONFIRMED,
             source="ROSTER",
+            is_template=False,
+            parent_booking_id=roster.id,
             audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
         )
         ctx.db.add(booking)
@@ -344,7 +421,7 @@ async def generate_duties_from_roster(
         created_ids.append(duty.id)
 
     record_audit(
-        ctx.db, ctx.organisation_id, ctx.user_id, "ROSTER_DUTIES_GENERATED", "shift_roster", roster.id,
+        ctx.db, ctx.organisation_id, ctx.user_id, "ROSTER_DUTIES_GENERATED", "booking", roster.id,
         {"created_count": len(created_ids), "skipped_count": skipped},
     )
     await ctx.db.commit()
@@ -361,7 +438,10 @@ async def import_rosters_csv(
     req: RosterCsvImportRequest,
     ctx: OrgContext = Depends(get_org_context),
 ):
-    """Import or update ShiftRosters + ordered employee stops from a CSV payload grouped by route_code."""
+    """Import or update roster templates (bookings.is_template=True) + ordered employee stops from CSV grouped by route_code."""
+    await ensure_customer(ctx, req.customer_id)
+    rate_card_ver_id = await resolve_rate_card_version_id(ctx.db, ctx.organisation_id, req.customer_id)
+
     reader = csv.DictReader(io.StringIO(req.csv_text.strip()))
     if not reader.fieldnames:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty or invalid CSV header")
@@ -431,18 +511,21 @@ async def import_rosters_csv(
         first_pickup = pickups[0] if pickups else stops_models[0]
         last_drop = drops[-1] if drops else None
 
-        pickup_address = first_pickup.address
-        pickup_lat = first_pickup.lat
-        pickup_lng = first_pickup.lng
-        drop_address = (first.get("drop_address") or (last_drop.address if last_drop else stops_models[-1].address))
-        drop_lat = last_drop.lat if last_drop else None
-        drop_lng = last_drop.lng if last_drop else None
+        ri_payload = _route_info_payload(
+            first_pickup.address,
+            first_pickup.lat,
+            first_pickup.lng,
+            first.get("drop_address") or (last_drop.address if last_drop else stops_models[-1].address),
+            last_drop.lat if last_drop else None,
+            last_drop.lng if last_drop else None,
+        )
 
         existing = (
             await ctx.db.execute(
-                select(ShiftRoster).where(
-                    ShiftRoster.organisation_id == ctx.organisation_id,
-                    ShiftRoster.route_code == route_code,
+                select(Booking).where(
+                    Booking.service_provider_id == ctx.organisation_id,
+                    Booking.is_template.is_(True),
+                    Booking.route_code == route_code,
                 )
             )
         ).scalars().first()
@@ -452,50 +535,51 @@ async def import_rosters_csv(
                 roster_ids.append(existing.id)
                 continue
             existing.customer_id = req.customer_id
+            existing.rate_card_version_id = rate_card_ver_id
             existing.route_name = route_name
             existing.booking_type = b_type
             existing.shift_label = shift_label
             existing.shift_time = shift_time
             existing.weekdays = weekdays
-            existing.pickup_address = pickup_address
-            existing.pickup_lat = pickup_lat
-            existing.pickup_lng = pickup_lng
-            existing.drop_address = drop_address
-            existing.drop_lat = drop_lat
-            existing.drop_lng = drop_lng
+            existing.route_info = ri_payload
             existing.stops = stops_json
             existing.escort_required = escort
             existing.active = True
+            append_booking_audit(existing, "UPDATED", ctx.user_id)
             updated_count += 1
             roster_ids.append(existing.id)
         else:
-            roster = ShiftRoster(
+            roster = Booking(
                 id=uuid.uuid4(),
-                organisation_id=ctx.organisation_id,
+                booking_number=f"TPL-{route_code}"[:64],
+                service_provider_id=ctx.organisation_id,
                 customer_id=req.customer_id,
+                rate_card_version_id=rate_card_ver_id,
+                booking_type=b_type,
+                service_type=BookingServiceType.PASSENGER,
+                pickup_datetime=None,
+                drop_datetime=None,
+                route_info=ri_payload,
+                stops=stops_json,
+                escort_required=escort,
+                status=BookingStatus.TEMPLATE,
+                source="ROSTER_TEMPLATE",
+                audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
+                is_template=True,
+                active=True,
                 route_code=route_code,
                 route_name=route_name,
-                booking_type=b_type,
                 shift_label=shift_label,
                 shift_time=shift_time,
                 duration_minutes=req.default_duration_minutes,
                 weekdays=weekdays,
-                pickup_address=pickup_address,
-                pickup_lat=pickup_lat,
-                pickup_lng=pickup_lng,
-                drop_address=drop_address,
-                drop_lat=drop_lat,
-                drop_lng=drop_lng,
-                stops=stops_json,
-                escort_required=escort,
-                active=True,
             )
             ctx.db.add(roster)
             created_count += 1
             roster_ids.append(roster.id)
 
     record_audit(
-        ctx.db, ctx.organisation_id, ctx.user_id, "ROSTER_CSV_IMPORTED", "shift_roster", roster_ids[0],
+        ctx.db, ctx.organisation_id, ctx.user_id, "ROSTER_CSV_IMPORTED", "booking", roster_ids[0],
         {"created_rosters": created_count, "updated_rosters": updated_count, "total_stops": total_stops},
     )
     await ctx.db.commit()

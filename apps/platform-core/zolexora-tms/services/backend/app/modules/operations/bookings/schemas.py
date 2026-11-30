@@ -36,10 +36,11 @@ class BookingBase(BaseModel):
     schema_name: Optional[str] = Field(None, max_length=120)
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
-    service_type: BookingServiceType = Field(default=BookingServiceType.CARGO)
+    service_type: BookingServiceType = Field(default=BookingServiceType.PASSENGER)
     pickup_datetime: datetime.datetime
     drop_datetime: Optional[datetime.datetime] = None
-    passenger_info: Dict[str, Any] = Field(default_factory=dict)
+    # route_info holds pickup/drop addresses + coords + passenger list or cargo items
+    route_info: Dict[str, Any] = Field(default_factory=dict)
     vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
     driver_requirements: Dict[str, Any] = Field(default_factory=dict)
     operational_instructions: Optional[str] = None
@@ -52,17 +53,17 @@ class BookingBase(BaseModel):
     source: str = Field(default="MANUAL")
 
     @model_validator(mode="after")
-    def _validate_route_in_passenger_info(self) -> "BookingBase":
-        pax = dict(self.passenger_info or {})
-        pickup = str(pax.get("pickup_address") or "").strip()
-        drop = str(pax.get("drop_address") or "").strip()
+    def _validate_route_info(self) -> "BookingBase":
+        ri = dict(self.route_info or {})
+        pickup = str(ri.get("pickup_address") or "").strip()
+        drop = str(ri.get("drop_address") or "").strip()
         if len(pickup) < 3:
-            raise ValueError("passenger_info.pickup_address must be at least 3 characters")
+            raise ValueError("route_info.pickup_address must be at least 3 characters")
         if len(drop) < 3:
-            raise ValueError("passenger_info.drop_address must be at least 3 characters")
-        pax["pickup_address"] = pickup
-        pax["drop_address"] = drop
-        self.passenger_info = pax
+            raise ValueError("route_info.drop_address must be at least 3 characters")
+        ri["pickup_address"] = pickup
+        ri["drop_address"] = drop
+        self.route_info = ri
         return self
 
 
@@ -73,7 +74,7 @@ class BookingCreate(BookingBase):
 class BookingUpdate(BaseModel):
     pickup_datetime: Optional[datetime.datetime] = None
     drop_datetime: Optional[datetime.datetime] = None
-    passenger_info: Optional[Dict[str, Any]] = None
+    route_info: Optional[Dict[str, Any]] = None
     vehicle_requirements: Optional[Dict[str, Any]] = None
     driver_requirements: Optional[Dict[str, Any]] = None
     operational_instructions: Optional[str] = None
@@ -81,6 +82,8 @@ class BookingUpdate(BaseModel):
     eway_bill_valid_until: Optional[datetime.datetime] = None
     stops: Optional[List[BookingStop]] = None
     status: Optional[BookingStatus] = None
+    escort_required: Optional[bool] = None
+    escort_guard_name: Optional[str] = Field(None, max_length=128)
 
 
 class BookingResponse(BaseModel):
@@ -95,9 +98,9 @@ class BookingResponse(BaseModel):
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str
     service_type: BookingServiceType
-    pickup_datetime: datetime.datetime
+    pickup_datetime: Optional[datetime.datetime] = None
     drop_datetime: Optional[datetime.datetime] = None
-    passenger_info: Dict[str, Any] = Field(default_factory=dict)
+    route_info: Dict[str, Any] = Field(default_factory=dict)
     vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
     driver_requirements: Dict[str, Any] = Field(default_factory=dict)
     operational_instructions: Optional[str] = None
@@ -112,6 +115,18 @@ class BookingResponse(BaseModel):
     metadata_: Dict[str, Any] = Field(default_factory=dict, alias="metadata_")
     safe_drop_confirmed_at: Optional[datetime.datetime] = None
     audit_timestamps: List[Dict[str, Any]] = Field(default_factory=list)
+    # roster template fields
+    is_template: bool = False
+    active: bool = True
+    route_code: Optional[str] = None
+    route_name: Optional[str] = None
+    shift_label: Optional[str] = None
+    shift_time: Optional[str] = None
+    duration_minutes: Optional[int] = None
+    weekdays: Optional[List[int]] = None
+    default_driver_id: Optional[uuid.UUID] = None
+    default_vehicle_id: Optional[uuid.UUID] = None
+    parent_booking_id: Optional[uuid.UUID] = None
 
 
 class EwayBillUpdateRequest(BaseModel):

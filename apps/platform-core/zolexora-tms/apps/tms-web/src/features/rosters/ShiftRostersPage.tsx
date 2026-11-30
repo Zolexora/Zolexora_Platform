@@ -168,6 +168,7 @@ export function ShiftRostersPage() {
         { method: 'POST', body: JSON.stringify({ days_ahead: 7 }) },
       ),
     onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
       toast.success(`Generated ${res.created_count} duties (${res.skipped_count} already scheduled)`);
