@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import {
   CalendarCheck,
+  CalendarClock,
   Plus,
   Search,
   AlertCircle,
@@ -45,7 +47,9 @@ import type {
   BookingType,
   BookingServiceType,
   Customer,
+  Driver,
   OrganisationService,
+  Vehicle,
 } from '../../types';
 
 interface RateCardOption {
@@ -374,6 +378,16 @@ export function BookingsPage() {
   const defaultServiceType: BookingServiceType = serviceConfig.passenger ? 'PASSENGER' : 'CARGO';
 
   const [activeTab, setActiveTab] = useState<BookingTab>('bookings');
+  const [isRecurringRoster, setIsRecurringRoster] = useState(false);
+  const [rosterFields, setRosterFields] = useState({
+    route_code: '',
+    route_name: '',
+    shift_label: 'Morning Login 09:00',
+    shift_time: '09:00',
+    weekdays: [0, 1, 2, 3, 4] as number[],
+    default_driver_id: '',
+    default_vehicle_id: '',
+  });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
@@ -410,6 +424,18 @@ export function BookingsPage() {
     queryKey: ['rate-cards'],
     queryFn: () => apiClient<RateCardOption[]>('/api/v1/rate-cards'),
     enabled: isRequestModalOpen,
+  });
+
+  const { data: rosterDrivers = [] } = useQuery({
+    queryKey: ['drivers'],
+    queryFn: () => apiClient<Driver[]>('/api/v1/drivers'),
+    enabled: isRequestModalOpen && isRecurringRoster,
+  });
+
+  const { data: rosterVehicles = [] } = useQuery({
+    queryKey: ['vehicles'],
+    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
+    enabled: isRequestModalOpen && isRecurringRoster,
   });
 
   const { data: orgServices = [] } = useQuery({
@@ -539,6 +565,28 @@ export function BookingsPage() {
           employee_id: s.employee_id?.trim() || null,
         }));
 
+      if (isRecurringRoster) {
+        return apiClient('/api/v1/rosters', {
+          method: 'POST',
+          body: JSON.stringify({
+            customer_id: data.customer_id,
+            booking_type: data.booking_type || 'ETS',
+            route_code: rosterFields.route_code.trim(),
+            route_name: rosterFields.route_name.trim(),
+            shift_label: rosterFields.shift_label.trim(),
+            shift_time: rosterFields.shift_time.trim(),
+            duration_minutes: 120,
+            weekdays: rosterFields.weekdays,
+            pickup_address: cleanRouteInfo.pickup_address,
+            drop_address: cleanRouteInfo.drop_address,
+            default_driver_id: rosterFields.default_driver_id || null,
+            default_vehicle_id: rosterFields.default_vehicle_id || null,
+            escort_required: Boolean(data.escort_required),
+            stops: cleanStops,
+          }),
+        });
+      }
+
       return apiClient<Booking>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
@@ -572,7 +620,12 @@ export function BookingsPage() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      if (isRecurringRoster) {
+        queryClient.invalidateQueries({ queryKey: ['rosters'] });
+        toast.success('Recurring shift roster created');
+      }
       setIsRequestModalOpen(false);
+      setIsRecurringRoster(false);
       setRequestForm(createEmptyRequest(defaultServiceType));
       setRequestCustomValues({});
       setFormError('');
@@ -688,6 +741,16 @@ export function BookingsPage() {
     setRequestCustomValues({});
     setShowRequirements(false);
     setShowStops(false);
+    setIsRecurringRoster(false);
+    setRosterFields({
+      route_code: '',
+      route_name: '',
+      shift_label: 'Morning Login 09:00',
+      shift_time: '09:00',
+      weekdays: [0, 1, 2, 3, 4],
+      default_driver_id: '',
+      default_vehicle_id: '',
+    });
     setIsRequestModalOpen(true);
   };
 
@@ -1931,27 +1994,142 @@ export function BookingsPage() {
                 </div>
               </div>
 
-              {/* Pickup & Drop datetime */}
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Date &amp; Time *</label>
+              {/* Make this a Recurring Roster toggle + Schedule */}
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                <label className="flex items-center gap-2 text-xs font-semibold text-indigo-300 cursor-pointer">
                   <input
-                    type="datetime-local"
-                    required
-                    value={requestForm.pickup_datetime}
-                    onChange={(e) => setRequestForm({ ...requestForm, pickup_datetime: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                    type="checkbox"
+                    checked={isRecurringRoster}
+                    onChange={(e) => setIsRecurringRoster(e.target.checked)}
+                    className="rounded border-slate-700"
                   />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Drop Date &amp; Time</label>
-                  <input
-                    type="datetime-local"
-                    value={requestForm.drop_datetime ?? ''}
-                    onChange={(e) => setRequestForm({ ...requestForm, drop_datetime: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
+                  <CalendarClock className="h-4 w-4" />
+                  Make this a Recurring Roster
+                </label>
+
+                {isRecurringRoster ? (
+                  <div className="space-y-3 pt-1">
+                    <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Route Code *</label>
+                        <input
+                          required
+                          placeholder="ETS-BLR-01"
+                          value={rosterFields.route_code}
+                          onChange={(e) => setRosterFields({ ...rosterFields, route_code: e.target.value })}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Route Name *</label>
+                        <input
+                          required
+                          placeholder="Whitefield Morning Login"
+                          value={rosterFields.route_name}
+                          onChange={(e) => setRosterFields({ ...rosterFields, route_name: e.target.value })}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Shift Label *</label>
+                        <input
+                          required
+                          placeholder="Morning Login 09:00"
+                          value={rosterFields.shift_label}
+                          onChange={(e) => setRosterFields({ ...rosterFields, shift_label: e.target.value })}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Shift Time (24h) *</label>
+                        <input
+                          required
+                          placeholder="09:00"
+                          value={rosterFields.shift_time}
+                          onChange={(e) => setRosterFields({ ...rosterFields, shift_time: e.target.value })}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-end">
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Operating Days</label>
+                        <div className="flex flex-wrap gap-1">
+                          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((lbl, idx) => (
+                            <button
+                              key={lbl}
+                              type="button"
+                              onClick={() =>
+                                setRosterFields((prev) => ({
+                                  ...prev,
+                                  weekdays: prev.weekdays.includes(idx)
+                                    ? prev.weekdays.filter((d) => d !== idx)
+                                    : [...prev.weekdays, idx].sort(),
+                                }))
+                              }
+                              className={`rounded-lg px-2 py-1 text-[11px] font-semibold border ${
+                                rosterFields.weekdays.includes(idx)
+                                  ? 'border-indigo-500 bg-indigo-600/20 text-indigo-300'
+                                  : 'border-slate-700 bg-slate-950 text-slate-400'
+                              }`}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Default Driver</label>
+                        <select
+                          value={rosterFields.default_driver_id}
+                          onChange={(e) => setRosterFields({ ...rosterFields, default_driver_id: e.target.value })}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        >
+                          <option value="">Unassigned</option>
+                          {rosterDrivers.map((d) => (
+                            <option key={d.id} value={d.id}>{d.full_name}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-slate-400 mb-1">Default Cab / Vehicle</label>
+                        <select
+                          value={rosterFields.default_vehicle_id}
+                          onChange={(e) => setRosterFields({ ...rosterFields, default_vehicle_id: e.target.value })}
+                          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
+                        >
+                          <option value="">Unassigned</option>
+                          {rosterVehicles.map((v) => (
+                            <option key={v.id} value={v.id}>{v.registration_number}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Date &amp; Time *</label>
+                      <input
+                        type="datetime-local"
+                        required
+                        value={requestForm.pickup_datetime}
+                        onChange={(e) => setRequestForm({ ...requestForm, pickup_datetime: e.target.value })}
+                        className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-400 mb-1">Drop Date &amp; Time</label>
+                      <input
+                        type="datetime-local"
+                        value={requestForm.drop_datetime ?? ''}
+                        onChange={(e) => setRequestForm({ ...requestForm, drop_datetime: e.target.value })}
+                        className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* R9: Escort toggle (PASSENGER only) */}
@@ -2300,7 +2478,7 @@ export function BookingsPage() {
                   disabled={createRequestMutation.isPending}
                   className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
                 >
-                  {createRequestMutation.isPending ? 'Creating...' : 'Create Booking'}
+                  {createRequestMutation.isPending ? 'Creating...' : isRecurringRoster ? 'Create Recurring Roster' : 'Create Booking'}
                 </button>
               </div>
             </form>

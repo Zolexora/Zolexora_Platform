@@ -67,30 +67,37 @@ async def test_booking_to_duty_lifecycle():
         assert v_res.status_code == 201, v_res.text
         vehicle_id = v_res.json()["id"]
 
-        # 1. Create Booking Request
-        req_payload = {
-            "customer_id": cust_id,
-            "booking_type": "SPOT",
-            "service_type": "CARGO",
-            "pickup_address": "Test Pickup",
-            "drop_address": "Test Drop",
-            "pickup_datetime": "2026-10-01T10:00:00Z"
-        }
-        res = await client.post("/api/v1/booking-requests", json=req_payload, headers=headers)
+        # Provision a service and active rate card for client (required before booking)
+        svc_res = await client.post(
+            "/api/v1/services",
+            json={"name": "Phase7 Cargo Spot", "code": "SPOT", "service_category": "CARGO", "client_id": cust_id},
+            headers=headers,
+        )
+        assert svc_res.status_code == 201, svc_res.text
+        rc_res = await client.post(
+            "/api/v1/rate-cards",
+            json={"name": "Phase7 RC", "customer_id": cust_id, "service_id": svc_res.json()["id"]},
+            headers=headers,
+        )
+        assert rc_res.status_code in (200, 201), rc_res.text
+
+        # 1. Create Booking directly (booking-requests endpoint removed)
+        res = await client.post(
+            "/api/v1/bookings",
+            json={
+                "customer_id": cust_id,
+                "booking_type": "SPOT",
+                "service_type": "CARGO",
+                "pickup_datetime": "2026-10-01T10:00:00Z",
+                "route_info": {
+                    "pickup_address": "Test Pickup",
+                    "drop_address": "Test Drop",
+                },
+            },
+            headers=headers,
+        )
         assert res.status_code == 201, res.text
-        req_id = res.json()["id"]
-
-        # 2. Submit Booking Request
-        res = await client.post(f"/api/v1/booking-requests/{req_id}/submit", headers=headers)
-        assert res.status_code == 200, res.text
-        assert res.json()["status"] == "REQUESTED"
-
-        # 3. Confirm Booking Request -> Creates Booking
-        res = await client.post(f"/api/v1/booking-requests/{req_id}/confirm", headers=headers)
-        assert res.status_code == 200, res.text
-        booking = res.json()
-        assert booking["status"] == "CONFIRMED"
-        booking_id = booking["id"]
+        booking_id = res.json()["id"]
 
         # 4. Create Duty from Booking
         duty_payload = {

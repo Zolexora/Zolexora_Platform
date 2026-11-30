@@ -1,9 +1,11 @@
 import uuid
 import pytest
+from pathlib import Path
 from sqlalchemy import text
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal
 
+_BACKEND_DIR = Path(__file__).parent.parent  # services/backend/
 
 @pytest.mark.asyncio
 async def test_first_organisation_dry_run():
@@ -47,7 +49,7 @@ async def test_resource_uniqueness():
 @pytest.mark.asyncio
 async def test_tenant_context_derivation_isolation():
     """Verify OrgContext/dependencies derive tenant scope cleanly without trusting client DB headers."""
-    with open("app/auth/dependencies.py", "r") as f:
+    with open(_BACKEND_DIR / "app" / "auth" / "dependencies.py", "r") as f:
         content = f.read()
 
     assert "set_tenant_context" in content

@@ -43,7 +43,10 @@ async def _get(ctx: OrgContext, duty_id: uuid.UUID) -> Duty:
 
 
 async def _ensure_in_org(ctx: OrgContext, model, entity_id: uuid.UUID, label: str) -> None:
-    res = await ctx.db.execute(select(model.id).where(model.id == entity_id, model.organisation_id == ctx.organisation_id))
+    org_col = getattr(model, "organisation_id", None)
+    if org_col is None:
+        org_col = getattr(model, "service_provider_id")
+    res = await ctx.db.execute(select(model.id).where(model.id == entity_id, org_col == ctx.organisation_id))
     if not res.scalar():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{label} not found")
 

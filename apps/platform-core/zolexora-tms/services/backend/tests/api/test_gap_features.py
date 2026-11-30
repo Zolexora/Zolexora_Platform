@@ -65,10 +65,18 @@ async def test_gap_features_end_to_end():
         assert v_res.status_code == 201, v_res.text
         vehicle_id = v_res.json()["id"]
 
-        # Create rate card for client (required before creating bookings)
+        # Create a service then a rate card for client (service_id is required by the API)
+        svc_res = await client.post(
+            "/api/v1/services",
+            json={"name": "ETS Service", "code": "ETS", "service_category": "PASSENGER", "client_id": client_id},
+            headers=headers,
+        )
+        assert svc_res.status_code == 201, svc_res.text
+        service_id = svc_res.json()["id"]
+
         rc_res = await client.post(
             "/api/v1/rate-cards",
-            json={"name": "Gap Rate Card", "customer_id": client_id, "service_type": "ETS", "vehicle_type": "STANDARD", "rules": []},
+            json={"name": "Gap Rate Card", "customer_id": client_id, "service_id": service_id},
             headers=headers,
         )
         assert rc_res.status_code in (200, 201), rc_res.text
@@ -313,14 +321,14 @@ async def test_gap_features_end_to_end():
         gen2 = await client.post(f"/api/v1/rosters/{rid}/generate-duties", json={"days_ahead": 3}, headers=headers)
         assert gen2.status_code == 200 and gen2.json()["created_count"] == 0 and gen2.json()["skipped_count"] == 3
 
-        # DRAFT Booking -> Confirm flow inherits PASSENGER boarding_pin + night-shift escort defaults
+        # REQUESTED Booking -> Confirm flow inherits PASSENGER boarding_pin + night-shift escort defaults
         br_res = await client.post(
             "/api/v1/bookings",
             json={
                 "customer_id": client_id,
                 "booking_type": "ETS",
                 "service_type": "PASSENGER",
-                "status": "DRAFT",
+                "status": "REQUESTED",
                 "pickup_datetime": "2026-12-01T17:30:00Z",  # 23:00 IST -> night shift
                 "route_info": {
                     "pickup_address": "Bellandur Gate 1",

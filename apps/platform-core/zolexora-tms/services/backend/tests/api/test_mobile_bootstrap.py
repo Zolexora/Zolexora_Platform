@@ -169,9 +169,15 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert veh_res.status_code == 201
         vehicle_id = veh_res.json()["id"]
 
+        svc_res = await client.post(
+            "/api/v1/services",
+            json={"name": "Mobile Test Service", "code": "SPOT", "service_category": "CARGO", "client_id": customer_id},
+            headers=owner_headers,
+        )
+        assert svc_res.status_code == 201, svc_res.text
         rc_res = await client.post(
             "/api/v1/rate-cards",
-            json={"name": "Mobile Test RC", "customer_id": customer_id, "service_type": "SPOT", "vehicle_type": "STANDARD", "rules": []},
+            json={"name": "Mobile Test RC", "customer_id": customer_id, "service_id": svc_res.json()["id"]},
             headers=owner_headers,
         )
         assert rc_res.status_code in (200, 201), rc_res.text

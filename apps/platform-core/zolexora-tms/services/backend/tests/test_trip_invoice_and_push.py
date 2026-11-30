@@ -125,6 +125,8 @@ async def test_financial_engine_operational_inputs_json_serializable():
         percentage_value=Decimal("0"),
         sequence=1,
         conditions={},
+        side="CUSTOMER",
+        application_mode="STACK",
     )
     version = SimpleNamespace(id=uuid.uuid4(), rules=[rule])
 
