@@ -37,7 +37,9 @@ TMS has no auth of its own: every app signs in through `apps/auth-service`, like
 |---|---|---|
 | tms-web | Owners: Track 1 (Continue with Google / email / phone, password reset). Staff: Track 2 employee login with the ZX-ORG id | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` |
 | tms-admin | Track 3 platform-admin login | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY` |
-| tms-mobile | Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| tms-mobile-c | Corporate app; Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| tms-mobile-u | User app starter (currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| tms-mobile-r | Rider app starter (currently shares the existing mobile workflows; store name TBD) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
 | backend | Checks every bearer token with the auth service's `/api/v1/auth/me` (30 s cache) | `TMS_AUTH_SERVICE_URL` |
 
 - Platform admins are the auth service's `is_platform_admin` users.
@@ -52,6 +54,9 @@ TMS has no auth of its own: every app signs in through `apps/auth-service`, like
 pnpm start:tms              # local dev (backend + web + admin) via scripts/local-start.sh
 pnpm docker:tms:start       # Docker stack via scripts/docker-start.sh
 pnpm dev:tms:api:infisical  # backend only
+pnpm dev:tms:mobile:c      # Corporate mobile app
+pnpm dev:tms:mobile:u      # User mobile app
+pnpm dev:tms:mobile:r      # Rider mobile app
 ```
 
 `NODE_ENV` controls backend strictness: `development` / `test` enable `/docs`; anything else (including unset) runs in production mode.

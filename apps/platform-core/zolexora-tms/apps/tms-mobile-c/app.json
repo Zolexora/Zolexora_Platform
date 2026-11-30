@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Zolexora TMS",
+    "name": "Zolexora TMS Corporate",
     "slug": "zolexora-tms",
     "version": "0.1.0",
     "orientation": "portrait",
@@ -43,7 +43,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Zolexora TMS tracks active trips in the background so dispatchers and clients see live vehicle progress even while you use navigation.",
+          "locationAlwaysAndWhenInUsePermission": "Zolexora TMS Corporate tracks active trips in the background so dispatchers and clients see live vehicle progress even while you use navigation.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true

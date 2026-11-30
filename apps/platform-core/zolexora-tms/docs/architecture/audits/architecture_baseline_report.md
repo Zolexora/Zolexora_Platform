@@ -5,14 +5,18 @@
 
 ## A. Product layout
 
-Zolexora TMS is a multi-tenant product in `apps/platform-core/zolexora-tms` with three clients and one API:
+Zolexora TMS is a multi-tenant product in `apps/platform-core/zolexora-tms` with two web clients, three mobile clients, and one API:
 
 | Component | Current implementation |
 | --- | --- |
 | `apps/tms-web` | React 19 + Vite SPA for service-provider workspaces and client portal workflows |
 | `apps/tms-admin` | Separate React 19 + Vite SPA for platform administration |
-| `apps/tms-mobile` | Expo SDK 54 / React Native driver and field-operations app |
+| `apps/tms-mobile-c` | Corporate Expo SDK 54 / React Native app; retains the existing EAS project and native app identifiers |
+| `apps/tms-mobile-u` | User Expo app starter with a separate Expo slug and native app identifiers |
+| `apps/tms-mobile-r` | Rider Expo app starter; store name remains undecided |
 | `services/backend` | FastAPI, async SQLAlchemy, Alembic, PostgreSQL, and Dramatiq/Redis integration |
+
+The User and Rider directories currently start from the same mobile workflows as Corporate; their audience-specific behavior has not been split yet. Only Corporate is connected to the existing EAS project.
 
 The backend is organized into identity, CRM, fleet, operations, finance, core, and integration modules. The current implementation includes client and vendor modules, operating units, vehicles, drivers, bookings, duties, trips, compliance, invoices, payments, and other finance workflows; these are not missing scaffolding.
 

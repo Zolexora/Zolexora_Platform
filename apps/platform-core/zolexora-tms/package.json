@@ -21,11 +21,16 @@
     "ecosystem:check": "bash ../../../scripts/dev/setup-cli-ecosystem.sh --check",
     "ecosystem:setup": "bash ../../../scripts/dev/setup-cli-ecosystem.sh",
     "ecosystem:docs": "bash ../../../scripts/dev/setup-cli-ecosystem.sh --docs",
-    "dev:mobile": "pnpm --filter @zolexora/tms-mobile run dev",
-    "dev:mobile:tunnel": "pnpm --filter @zolexora/tms-mobile run dev:tunnel",
-    "mobile:android": "pnpm --filter @zolexora/tms-mobile run android",
-    "mobile:ios": "pnpm --filter @zolexora/tms-mobile run ios",
-    "mobile:typecheck": "pnpm --filter @zolexora/tms-mobile run typecheck"
+    "dev:mobile": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-c run dev",
+    "dev:mobile:c": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-c run dev",
+    "dev:mobile:u": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-u run dev",
+    "dev:mobile:r": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-r run dev",
+    "dev:mobile:tunnel": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-c run dev:tunnel",
+    "mobile:android": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-c run android",
+    "mobile:ios": "bash ../../../scripts/setup/with-infisical.sh . pnpm --filter @zolexora/tms-mobile-c run ios",
+    "mobile:typecheck": "pnpm --filter @zolexora/tms-mobile-c run typecheck",
+    "mobile:typecheck:u": "pnpm --filter @zolexora/tms-mobile-u run typecheck",
+    "mobile:typecheck:r": "pnpm --filter @zolexora/tms-mobile-r run typecheck"
   },
   "dependencies": {
     "sonner": "^2.0.8"

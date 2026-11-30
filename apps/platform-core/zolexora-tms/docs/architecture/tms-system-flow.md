@@ -6,21 +6,25 @@
 
 ## 1. High-Level Topology & Runtime Stack
 
-Zolexora TMS runs as 4 Docker services orchestrated by [compose.yaml](../../compose.yaml) (with all secrets injected via Infisical `/Zolexora_TMS`), plus an Expo React Native mobile app (`tms-mobile`):
+Zolexora TMS runs as 4 Docker services orchestrated by [compose.yaml](../../compose.yaml) (with all secrets injected via Infisical `/Zolexora_TMS`) and three Expo React Native apps:
 
 | Component | Path | Tech Stack | Port / Endpoint | Role |
 |---|---|---|---|---|
 | **Gateway (`nginx`)** | `Dockerfile.nginx`, `nginx-conf.d/` | Nginx | Host `${TMS_PORT:-3090}` → `80` | Single entrypoint routing traffic to web, admin, and backend API/WebSockets |
 | **Web Portal (`tms-web`)** | `apps/tms-web` | Vite + React + React Query + React Router | Internal `80` | Public marketing site, Service Provider workspace (`/sp/*`), Client Portal (`/client/*`), Public tracking (`/t/:token`) |
 | **Admin Portal (`tms-admin`)** | `apps/tms-admin` | Vite + React + React Query | Internal `80` | Platform-admin tenant & member management (`/`) |
-| **Mobile App (`tms-mobile`)** | `apps/tms-mobile` | Expo SDK 54 / React Native 0.81.5 / Expo Router | EAS (`com.zolexora.tms`) | Driver, Dispatcher, Operations & Passenger/Client mobile workflows |
+| **Corporate App (`tms-mobile-c`)** | `apps/tms-mobile-c` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Existing EAS project (`com.zolexora.tms`) | Existing driver, dispatcher, operations & passenger/client mobile workflows |
+| **User App (`tms-mobile-u`)** | `apps/tms-mobile-u` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.user`) | Runnable starter; currently shares the existing mobile workflows |
+| **Rider App (`tms-mobile-r`)** | `apps/tms-mobile-r` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.rider`) | Runnable starter; store name and audience-specific workflows TBD |
 | **Backend (`backend`)** | `services/backend` | FastAPI + SQLAlchemy (async) + Alembic + PostgreSQL RLS | Host `${TMS_BACKEND_PORT:-4031}` → `4030` | Multi-tenant REST API, WebSocket ops hub (`/ws/ops/{org_id}`), billing/invoicing engine, push & webhook dispatch |
 
 ```mermaid
 flowchart LR
     Web["tms-web (React SPA)\n/sp/* | /client/* | /t/:token"] --> Nginx["nginx Gateway (:3090)"]
     Admin["tms-admin (React SPA)\nPlatform Admin"] --> Nginx
-    Mobile["tms-mobile (Expo RN)\nDriver | Ops | Passenger"] --> API
+    Mobile["tms-mobile-c (Corporate Expo RN)\nDriver | Ops | Passenger"] --> API
+    UserMobile["tms-mobile-u (User Expo RN)"] --> API
+    RiderMobile["tms-mobile-r (Rider Expo RN)"] --> API
     Nginx --> API["FastAPI Backend (:4030)\nREST + /ws/ops/{org_id}"]
     API --> Auth["Zolexora Auth Service\n(Token verify + Permissions)"]
     API --> DB["PostgreSQL + RLS\n(Alembic head: p10000000012)"]
@@ -36,7 +40,7 @@ Every protected API request passes through Zolexora's central auth service (`AUT
 
 ```mermaid
 sequenceDiagram
-    participant C as Client (tms-web / tms-admin / tms-mobile)
+    participant C as Client (web / admin / corporate / user / rider mobile apps)
     participant A as Zolexora Auth Service
     participant B as TMS FastAPI Backend
     participant PG as PostgreSQL (RLS)
@@ -82,7 +86,7 @@ This is the core operational flow connecting **Client**, **Dispatcher/Ops**, **D
 
 ```mermaid
 flowchart TD
-    B1["1. Booking Created\n(tms-web /client/bookings, /sp/bookings, or tms-mobile /booking/new)"] --> D1["2. Duty Generated & Rostered\n(/sp/duties, /sp/rosters)"]
+    B1["1. Booking Created\n(tms-web /client/bookings, /sp/bookings, or tms-mobile-c /booking/new)"] --> D1["2. Duty Generated & Rostered\n(/sp/duties, /sp/rosters)"]
     D1 --> D2["3. Dispatch Assignment\n(Assign Vehicle + Driver via /sp/dispatch or /dispatch/assign/[duty_id])"]
     D2 --> N1["4. Passenger Notification\n(passenger_notify.py: Boarding PIN + Share Token\n-> Expo Push + WhatsApp URL / Webhook)"]
     N1 --> T1["5. Driver Starts Trip\n(POST /trips/duties/{duty_id}/start\nMobile: /duty/start-trip/[id])"]
@@ -97,13 +101,13 @@ flowchart TD
 ### Key Real-Time & Automated Flows
 
 1. **Driver Live-Location WebSocket (`Dispatch` + `Trips`):**
-   - **Mobile (`tms-mobile`):** Active trip starts background location updates (`backgroundLocationTask.ts`), posting GPS coordinates to `POST /trips/{trip_id}/events`.
+   - **Mobile (`tms-mobile-c`):** Active trip starts background location updates (`backgroundLocationTask.ts`), posting GPS coordinates to `POST /trips/{trip_id}/events`.
    - **Backend:** Persists the `TripEvent` and broadcasts the update via `ws_manager` (`app/core/websocket.py`) to authenticated listeners connected on `WS /ws/ops/{org_id}`.
    - **Dispatch Board (`tms-web` `/sp/dispatch`):** Receives live vehicle/trip updates over `/ws/ops/{org_id}` (with `auth_ok` handshake and `ping`/`pong` keepalive).
 
 2. **Passenger PIN Dispatch & Tracking:**
    - **Backend (`app/core/passenger_notify.py` + `app/core/push.py`):** Resolves passenger `DeviceToken` records via phone number (`_resolve_passenger_push_tokens`), deduplicates sends, and dispatches `send_passenger_boarding_pin_push` (FCM/APNs via Expo Push) alongside WhatsApp share URL / webhook notification.
-   - **Mobile (`tms-mobile`):** Tapping the push notification deep-links directly into `/duty/passenger-trip` (`src/lib/usePushNotifications.ts`), and client users tapping `PASSENGER` duties in `(tabs)/workspace.tsx` route to `/duty/passenger-trip?id=...` showing live trip progress, `share_token`, timestamps, and boarding PIN.
+   - **Mobile (`tms-mobile-c`):** Tapping the push notification deep-links directly into `/duty/passenger-trip` (`src/lib/usePushNotifications.ts`), and client users tapping `PASSENGER` duties in `(tabs)/workspace.tsx` route to `/duty/passenger-trip?id=...` showing live trip progress, `share_token`, timestamps, and boarding PIN.
    - **Web (`tms-web`):** Public tracking page at `/t/:token` (`PublicTrackingPage`).
 
 3. **Auto-Invoicing on Trip Completion:**
@@ -123,10 +127,15 @@ flowchart TD
   - Reports & Settings: `/sp/reports/pnl`, `/sp/reports/sla-safety`, `/sp/settings`, `/sp/settings/roles`, `/sp/settings/members`, `/sp/profile`
 - **Client Portal (`/client/*`):** `/client/dashboard`, `/client/bookings`, `/client/duties`, `/client/invoices`, `/client/payments`, `/client/settings`, `/client/profile`
 
-### `tms-mobile` (`apps/tms-mobile/app/`)
+### `tms-mobile-c` (`apps/tms-mobile-c/app/`)
 - **Auth:** `/(auth)/login`
 - **Tabs:** `/(tabs)/index`, `/(tabs)/duties`, `/(tabs)/workspace`, `/(tabs)/profile`
 - **Workflows:** `/booking/new`, `/dispatch/assign/[duty_id]`, `/duty/[id]`, `/duty/start-trip/[id]`, `/duty/complete-trip/[trip_id]`, `/duty/passenger-trip`, `/expense/log`, `/vehicle/[id]`
+
+### `tms-mobile-u` and `tms-mobile-r`
+- Both are independent Expo workspaces with unique package names, app slugs, URL schemes, and native app identifiers.
+- They currently copy the Corporate app's routes and behavior as runnable starting points. Split their login, navigation, and workflows as their User and Rider requirements are defined.
+- Corporate preserves the existing EAS project. User and Rider need their own EAS project IDs before store builds or updates.
 
 ---
 

@@ -3,6 +3,7 @@ name: Zolexora TMS — EAS Mobile Build
 on:
   push:
     tags:
+      - 'tms-mobile-c-v*'
       - 'tms-mobile-v*'
   workflow_dispatch:
     inputs:
@@ -35,7 +36,7 @@ on:
           - prod
 
 env:
-  WORKING_DIR: apps/platform-core/zolexora-tms/apps/tms-mobile
+  WORKING_DIR: apps/platform-core/zolexora-tms/apps/tms-mobile-c
 
 jobs:
   typecheck:
@@ -47,7 +48,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run TypeScript check
-        run: pnpm --filter @zolexora/utils build && pnpm --filter @zolexora/tms-mobile run typecheck
+        run: pnpm --filter @zolexora/utils build && pnpm --filter @zolexora/tms-mobile-c run typecheck
 
   eas-build:
     name: EAS Build (${{ inputs.platform || 'android' }} / ${{ inputs.profile || 'production' }})

@@ -54,12 +54,14 @@ agy mcp add <name> <commandOrUrl> [args...]
 - **Structure** (`apps/platform-core/zolexora-tms/`):
   - `apps/tms-web` (`@zolexora/tms-web`): client app — Vite + React 19, dev port 3031.
   - `apps/tms-admin` (`@zolexora/tms-admin`): admin dashboard — Vite + React 19, dev port 3032.
-  - `apps/tms-mobile` (`@zolexora/tms-mobile`): Expo app.
+  - `apps/tms-mobile-c` (`@zolexora/tms-mobile-c`): Corporate Expo app.
+  - `apps/tms-mobile-u` (`@zolexora/tms-mobile-u`): User Expo app.
+  - `apps/tms-mobile-r` (`@zolexora/tms-mobile-r`): Rider Expo app (store name TBD).
   - `services/backend`: FastAPI API (port 4030 in Docker, host `4031`).
   - `compose.yaml` + `nginx-conf.d/`: Docker stack, gateway on host `3090`.
 - **Development Scripts** (run from the repo root):
   - `pnpm dev:tms:infisical` / `pnpm dev:tms:admin:infisical` / `pnpm dev:tms:api:infisical`: dev servers with Infisical secrets.
-  - `pnpm dev:tms:mobile`: Expo dev server.
+  - `pnpm dev:tms:mobile:c|u|r`: Expo dev servers for Corporate, User, and Rider apps.
   - `pnpm docker:tms:start|stop|restart|build|pull|logs|status`: Docker stack (GHCR images, `pull_policy: missing`).
   - `pnpm turbo run lint typecheck build --filter='./apps/platform-core/zolexora-tms/**'`: checks for every TMS package.
 - **Secrets**: Infisical only (`/Zolexora_TMS`); never create `.env` files.

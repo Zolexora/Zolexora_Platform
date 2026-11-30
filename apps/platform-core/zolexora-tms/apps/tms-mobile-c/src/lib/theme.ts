@@ -6,13 +6,13 @@ export const theme = {
     surfaceHighlight: '#2A374D',
     border: '#334155',
     borderSubtle: '#1E293B',
-    
+
     // Brand
     primary: '#2563EB',
     primaryHover: '#1D4ED8',
     primaryLight: '#60A5FA',
     primaryMuted: 'rgba(37, 99, 235, 0.15)',
-    
+
     // Status colors
     success: '#10B981',
     successMuted: 'rgba(16, 185, 129, 0.15)',
@@ -22,7 +22,7 @@ export const theme = {
     dangerMuted: 'rgba(239, 68, 68, 0.15)',
     info: '#0284C7',
     infoMuted: 'rgba(2, 132, 199, 0.15)',
-    
+
     // Typography
     textPrimary: '#F8FAFC',
     textSecondary: '#94A3B8',

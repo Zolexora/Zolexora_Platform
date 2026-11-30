@@ -97,7 +97,8 @@ Zolexora_Platform/
 │   │   ├── zolexora-shop-ci.yml
 │   │   ├── zolexora-shop-docker.yml
 │   │   ├── zolexora-shop-release.yml
-│   │   └── zolexora-tms-docker.yml
+│   │   ├── zolexora-tms-docker.yml
+│   │   └── zolexora-tms-eas.yml
 │   ├── CODE_OF_CONDUCT.md
 │   ├── CODEOWNERS
 │   ├── CONTRIBUTING.md
@@ -179,6 +180,7 @@ Zolexora_Platform/
 │   │   │   ├── app.test.ts
 │   │   │   ├── business-team.test.ts
 │   │   │   ├── infisical-secrets.test.ts
+│   │   │   ├── mail.test.ts
 │   │   │   ├── security-regressions.test.ts
 │   │   │   ├── setup.ts
 │   │   │   ├── storage-kyc.test.ts
@@ -440,6 +442,7 @@ Zolexora_Platform/
 │   │       │   └── start-local.sh
 │   │       ├── services/
 │   │       │   └── backend/  (194 files)
+│   │       ├── .eslintrc.json
 │   │       ├── .gitignore
 │   │       ├── .infisical.json
 │   │       ├── compose.yaml
@@ -584,26 +587,40 @@ Zolexora_Platform/
 │   │   │   ├── docker-entrypoint-env.sh
 │   │   │   ├── package.json
 │   │   │   └── README.md
+│   │   ├── zolexora-orbit/
+│   │   │   ├── apps/
+│   │   │   │   ├── business-manager/  (17 files)
+│   │   │   │   └── customer-app/  (3 files)
+│   │   │   ├── packages/
+│   │   │   │   ├── api-contracts/  (1 files)
+│   │   │   │   ├── config/  (1 files)
+│   │   │   │   └── ui/  (1 files)
+│   │   │   └── services/
+│   │   │       └── api/  (29 files)
 │   │   └── zolexora-tms/
 │   │       ├── apps/
 │   │       │   ├── tms-admin/  (19 files)
-│   │       │   ├── tms-mobile/  (35 files)
-│   │       │   └── tms-web/  (61 files)
+│   │       │   ├── tms-mobile-c/  (55 files)
+│   │       │   ├── tms-mobile-r/  (55 files)
+│   │       │   ├── tms-mobile-u/  (55 files)
+│   │       │   └── tms-web/  (92 files)
 │   │       ├── docs/
 │   │       │   ├── agents/  (2 files)
-│   │       │   ├── architecture/  (25 files)
-│   │       │   ├── authentication/  (1 files)
+│   │       │   ├── architecture/  (26 files)
+│   │       │   ├── authentication/  (2 files)
 │   │       │   ├── branding/  (2 files)
 │   │       │   ├── customizations/  (1 files)
-│   │       │   ├── database/  (1 files)
-│   │       │   └── ecosystem_and_tooling/  (1 files)
+│   │       │   ├── database/  (2 files)
+│   │       │   ├── ecosystem_and_tooling/  (1 files)
+│   │       │   ├── customizable-booking-fields-db-design.md
+│   │       │   └── database-schema-reference.md
 │   │       ├── nginx-conf.d/
 │   │       │   └── default.conf
 │   │       ├── scripts/
 │   │       │   ├── docker-start.sh
 │   │       │   └── local-start.sh
 │   │       ├── services/
-│   │       │   └── backend/  (187 files)
+│   │       │   └── backend/  (231 files)
 │   │       ├── .gitignore
 │   │       ├── .infisical.json
 │   │       ├── compose.yaml
@@ -611,7 +628,6 @@ Zolexora_Platform/
 │   │       ├── Dockerfile.nginx
 │   │       ├── Dockerfile.web
 │   │       ├── nginx-web.conf
-│   │       ├── nginx.conf
 │   │       ├── package.json
 │   │       └── README.md
 │   └── README.md
@@ -663,6 +679,7 @@ Zolexora_Platform/
 │   ├── database/
 │   │   ├── migrations/
 │   │   │   ├── 001_auth_migration.sql
+│   │   │   ├── 002_migrate_legacy_zx_ids_to_handles.sql
 │   │   │   ├── 20260530151849_init_schema.sql
 │   │   │   └── 202609100001_phase1_foundation.sql
 │   │   ├── schemas/
@@ -737,7 +754,7 @@ Zolexora_Platform/
 │   │   ├── auth-service-schema.sql
 │   │   ├── auth-service-upgrade-identity.sql
 │   │   ├── auth-service-upgrade-track1-firebase.sql
-│   │   ├── auth-service-upgrade-users.sql
+│   │   ├── auth-service-upgrade-users.ARCHIVED.sql
 │   │   ├── migrate-schemas.sql
 │   │   └── stress_test_render_postgres.py
 │   ├── dev/
