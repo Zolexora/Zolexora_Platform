@@ -1,6 +1,7 @@
 import pytest
 from httpx import ASGITransport, AsyncClient
 from app.main import app
+from app.db.session import get_db
 
 
 @pytest.mark.asyncio
@@ -13,3 +14,29 @@ async def test_health_endpoint():
         assert data["status"] == "ok"
         assert data["service"] == "zolexora-tms-api"
         assert "version" in data
+
+
+@pytest.mark.asyncio
+async def test_readiness_hides_database_exception():
+    class BrokenDatabase:
+        async def execute(self, _statement):
+            raise RuntimeError("database connection details")
+
+    async def broken_db():
+        yield BrokenDatabase()
+
+    app.dependency_overrides[get_db] = broken_db
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://test") as client:
+            response = await client.get("/ready")
+    finally:
+        app.dependency_overrides.pop(get_db, None)
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "status": "degraded",
+        "service": "zolexora-tms-api",
+        "database": "unhealthy",
+    }
+    assert "database connection details" not in response.text
