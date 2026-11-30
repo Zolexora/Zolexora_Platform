@@ -119,7 +119,7 @@ __all__.extend([
 # Operations, finance and compliance models (schema defined by Alembic migrations)
 from app.modules.core.audit.models import AuditLog
 from app.modules.crm.customers.models import Customer
-from app.modules.operations.bookings.models import Booking, BookingRequest
+from app.modules.operations.bookings.models import Booking, BookingSequence
 from app.modules.operations.duties.models import Duty, DutyAssignment
 from app.modules.operations.trips.models import Trip, TripEvent
 from app.modules.finance.billing.models import (
@@ -136,7 +136,7 @@ from app.modules.finance.pl.models import FinancialPeriod, FinancialAuditLog
 from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceVerification
 
 __all__.extend([
-    "AuditLog", "Customer", "Booking", "BookingRequest", "Duty", "DutyAssignment", "Trip", "TripEvent",
+    "AuditLog", "Customer", "Booking", "BookingSequence", "Duty", "DutyAssignment", "Trip", "TripEvent",
     "BillingRecord", "FinancialSnapshot", "FinancialSnapshotLine", "RateCard", "RateCardVersion", "RateCardRule",
     "Expense", "Invoice", "InvoiceLine", "InvoiceTaxLine",
     "FinancialAdjustmentNote", "FinancialAdjustmentNoteLine", "FinancialAdjustmentNoteTaxLine",

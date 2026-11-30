@@ -2,21 +2,24 @@ import datetime
 import secrets
 import uuid
 from typing import Any, Optional
+
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
 from app.core.geocoding import geocoding_service
 from app.core.websocket import ws_manager
 from app.modules.crm.clients.models import Client
-from app.modules.crm.vendors.models import Vendor
+from app.modules.finance.billing.models import RateCard, RateCardVersion
 from app.modules.operations.booking_field_schemas.service import (
     resolve_effective_schema,
     validate_booking_custom_fields,
 )
-from app.modules.operations.bookings.models import Booking
+from app.modules.operations.bookings.models import Booking, BookingSequence
 from app.modules.operations.bookings.schemas import (
     BookingBulkCreateResponse,
     BookingBulkItemError,
@@ -26,9 +29,37 @@ from app.modules.operations.bookings.schemas import (
 )
 from app.modules.finance.billing.selection import select_rate_card_version
 
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 
-def new_booking_number() -> str:
-    return f"BK-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}"
+
+async def next_booking_number(db: AsyncSession, service_provider_id: uuid.UUID) -> str:
+    """Atomically allocate a sequential per-provider, per-year booking number (IST year)."""
+    year = datetime.datetime.now(IST).year
+    stmt = (
+        pg_insert(BookingSequence)
+        .values(service_provider_id=service_provider_id, year=year, last_seq=1)
+        .on_conflict_do_update(
+            index_elements=[BookingSequence.service_provider_id, BookingSequence.year],
+            set_={"last_seq": BookingSequence.last_seq + 1},
+        )
+        .returning(BookingSequence.last_seq)
+    )
+    seq = (await db.execute(stmt)).scalar_one()
+    return f"BK-{year}-{seq:06d}"
+
+
+def make_audit_entry(event: str, user_id: Optional[uuid.UUID]) -> dict[str, Any]:
+    return {
+        "event": event,
+        "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "user_id": str(user_id) if user_id else None,
+    }
+
+
+def append_booking_audit(booking: Booking, event: str, user_id: Optional[uuid.UUID]) -> None:
+    history = list(booking.audit_timestamps) if isinstance(booking.audit_timestamps, list) else []
+    history.append(make_audit_entry(event, user_id))
+    booking.audit_timestamps = history
 
 
 def passenger_safety_defaults(
@@ -43,10 +74,8 @@ def passenger_safety_defaults(
         pin = str(secrets.randbelow(9000) + 1000)
     escort = existing_escort
     if escort is None:
-        # Night-shift IST (20:00 to 06:00) defaults to escort_required for PASSENGER trips
-        ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
         aware_dt = pickup_datetime if pickup_datetime.tzinfo else pickup_datetime.replace(tzinfo=datetime.timezone.utc)
-        local_dt = aware_dt.astimezone(ist)
+        local_dt = aware_dt.astimezone(IST)
         escort = service_type_value == "PASSENGER" and (local_dt.hour >= 20 or local_dt.hour < 6)
     return pin, escort
 
@@ -59,19 +88,51 @@ async def ensure_customer(ctx: OrgContext, customer_id: uuid.UUID) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found in organisation")
 
 
-async def ensure_vendor(ctx: OrgContext, vendor_id: Optional[uuid.UUID]) -> None:
-    if vendor_id is None:
-        return
-    res = await ctx.db.execute(
-        select(Vendor.id).where(Vendor.id == vendor_id, Vendor.organisation_id == ctx.organisation_id)
-    )
-    if not res.scalar():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found in organisation")
+async def resolve_rate_card_version_id(
+    db: AsyncSession,
+    service_provider_id: uuid.UUID,
+    customer_id: uuid.UUID,
+    requested_id: Optional[uuid.UUID] = None,
+) -> uuid.UUID:
+    if requested_id is not None:
+        ver = (
+            await db.execute(
+                select(RateCardVersion.id)
+                .join(RateCard, RateCardVersion.rate_card_id == RateCard.id)
+                .where(
+                    RateCardVersion.id == requested_id,
+                    RateCard.organisation_id == service_provider_id,
+                )
+            )
+        ).scalar()
+        if not ver:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card version not found")
+        return ver
+
+    ver = (
+        await db.execute(
+            select(RateCardVersion.id)
+            .join(RateCard, RateCardVersion.rate_card_id == RateCard.id)
+            .where(
+                RateCard.organisation_id == service_provider_id,
+                RateCard.customer_id == customer_id,
+                RateCard.is_active.is_(True),
+            )
+            .order_by(RateCardVersion.version_number.desc())
+            .limit(1)
+        )
+    ).scalar()
+    if not ver:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No active rate card version found for this client. Create/activate a rate card first.",
+        )
+    return ver
 
 
 async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     res = await ctx.db.execute(
-        select(Booking).where(Booking.id == booking_id, Booking.organisation_id == ctx.organisation_id)
+        select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == ctx.organisation_id)
     )
     booking = res.scalars().first()
     if not booking:
@@ -81,8 +142,7 @@ async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
 
 async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse:
     await ensure_customer(ctx, req.customer_id)
-    await ensure_vendor(ctx, req.vendor_id)
-    service_value = req.service_type.value if hasattr(req.service_type, "value") else str(req.service_type)
+    from app.modules.finance.billing.selection import select_rate_card_version
     selected_rate = await select_rate_card_version(
         ctx.db,
         organisation_id=ctx.organisation_id,
@@ -91,25 +151,29 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
         effective_at=req.pickup_datetime,
         requested_version_id=req.rate_card_version_id,
     )
+    if selected_rate:
+        rate_card_version_id = selected_rate[1].id
+    else:
+        rate_card_version_id = await resolve_rate_card_version_id(
+            ctx.db, ctx.organisation_id, req.customer_id, req.rate_card_version_id
+        )
     resolved_schema = await resolve_effective_schema(
         ctx.db, ctx.organisation_id, customer_id=req.customer_id, service_code=req.booking_type
     )
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
-    p_lat, p_lng = req.pickup_lat, req.pickup_lng
-    if p_lat is None or p_lng is None:
-        p_geo = await geocoding_service.geocode(req.pickup_address)
+    pax = dict(req.passenger_info or {})
+    if pax.get("pickup_lat") is None or pax.get("pickup_lng") is None:
+        p_geo = await geocoding_service.geocode(str(pax.get("pickup_address") or ""))
         if p_geo:
-            p_lat, p_lng = p_geo.latitude, p_geo.longitude
+            pax["pickup_lat"], pax["pickup_lng"] = p_geo.latitude, p_geo.longitude
 
-    d_lat, d_lng = req.drop_lat, req.drop_lng
-    if d_lat is None or d_lng is None:
-        d_geo = await geocoding_service.geocode(req.drop_address)
+    if pax.get("drop_lat") is None or pax.get("drop_lng") is None:
+        d_geo = await geocoding_service.geocode(str(pax.get("drop_address") or ""))
         if d_geo:
-            d_lat, d_lng = d_geo.latitude, d_geo.longitude
+            pax["drop_lat"], pax["drop_lng"] = d_geo.latitude, d_geo.longitude
 
-    data = req.model_dump()
-    data["rate_card_version_id"] = selected_rate[1].id if selected_rate else None
+    data = req.model_dump(exclude={"status", "rate_card_version_id"})
     pin, escort = passenger_safety_defaults(
         req.service_type.value,
         req.pickup_datetime,
@@ -118,24 +182,25 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
     )
     data["boarding_pin"] = pin
     data["escort_required"] = escort
+    data["passenger_info"] = pax
     data["schema_name"] = req.schema_name or resolved_schema.schema_name
     data["custom_fields"] = validated_custom
-    data.update(
-        pickup_address=req.pickup_address.strip(),
-        drop_address=req.drop_address.strip(),
-        pickup_lat=p_lat, pickup_lng=p_lng, drop_lat=d_lat, drop_lng=d_lng,
-    )
+
+    booking_number = await next_booking_number(ctx.db, ctx.organisation_id)
     booking = Booking(
         **data,
-        booking_number=new_booking_number(),
-        organisation_id=ctx.organisation_id,
-        status=BookingStatus.CONFIRMED,
-        created_by_user_id=ctx.user_id,
+        booking_number=booking_number,
+        service_provider_id=ctx.organisation_id,
+        rate_card_version_id=rate_card_version_id,
+        status=req.status,
+        audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
     )
     ctx.db.add(booking)
     await ctx.db.flush()
-    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", booking.id,
-                 {"booking_number": booking.booking_number, "customer_id": str(req.customer_id)})
+    record_audit(
+        ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", booking.id,
+        {"booking_number": booking.booking_number, "customer_id": str(req.customer_id)},
+    )
     await ctx.db.commit()
 
     await ws_manager.broadcast_to_org(
@@ -152,12 +217,10 @@ def _parse_bulk_datetime(val: Any) -> datetime.datetime:
     s = str(val).strip()
     if not s:
         raise ValueError("pickup_datetime is required")
-    # Support "YYYY-MM-DD HH:MM" and ISO formats
     normalized = s.replace(" ", "T", 1) if len(s) >= 16 and s[10] == " " else s
     dt = datetime.datetime.fromisoformat(normalized)
     if dt.tzinfo is None:
-        ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
-        dt = dt.replace(tzinfo=ist)
+        dt = dt.replace(tzinfo=IST)
     return dt
 
 
@@ -179,6 +242,7 @@ async def bulk_create_bookings(
     created_bookings: list[Booking] = []
     errors: list[BookingBulkItemError] = []
     schema_cache: dict[uuid.UUID, Any] = {}
+    rate_card_cache: dict[uuid.UUID, uuid.UUID] = {}
 
     for idx, raw in enumerate(items, start=1):
         cleaned = {
@@ -191,14 +255,17 @@ async def bulk_create_bookings(
 
         resolved_cid: Optional[uuid.UUID] = by_code.get(code_raw) if code_raw else None
         if not resolved_cid:
-            errors.append(
-                BookingBulkItemError(
-                    row=idx,
-                    reference=ref,
-                    error="Client Code not found in organisation",
-                )
-            )
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client Code not found in organisation"))
             continue
+
+        if resolved_cid not in rate_card_cache:
+            try:
+                rate_card_cache[resolved_cid] = await resolve_rate_card_version_id(
+                    ctx.db, ctx.organisation_id, resolved_cid
+                )
+            except HTTPException as exc:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
+                continue
 
         try:
             pickup_dt = _parse_bulk_datetime(cleaned.get("pickup_datetime", ""))
@@ -206,8 +273,20 @@ async def bulk_create_bookings(
             errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid pickup_datetime (use YYYY-MM-DD HH:MM or ISO)"))
             continue
 
+        drop_dt = None
+        if cleaned.get("drop_datetime"):
+            try:
+                drop_dt = _parse_bulk_datetime(cleaned["drop_datetime"])
+            except Exception:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid drop_datetime"))
+                continue
+
         svc_type = str(cleaned.get("service_type") or "PASSENGER").upper()
         pax_info = dict(cleaned.get("passenger_info") or {})
+        if cleaned.get("pickup_address"):
+            pax_info["pickup_address"] = str(cleaned["pickup_address"]).strip()
+        if cleaned.get("drop_address"):
+            pax_info["drop_address"] = str(cleaned["drop_address"]).strip()
         if svc_type == "PASSENGER":
             if cleaned.get("passenger_name"):
                 pax_info["name"] = str(cleaned["passenger_name"])
@@ -220,14 +299,12 @@ async def bulk_create_bookings(
                     pass
             if cleaned.get("shift_label"):
                 pax_info["shift"] = str(cleaned["shift_label"])
-
-        cargo_info = dict(cleaned.get("cargo_info") or {})
-        if svc_type == "CARGO":
+        elif svc_type == "CARGO":
             if cleaned.get("cargo_material"):
-                cargo_info["material"] = str(cleaned["cargo_material"])
+                pax_info["material"] = str(cleaned["cargo_material"])
             if cleaned.get("cargo_weight_kg") is not None:
                 try:
-                    cargo_info["weight_kg"] = float(cleaned["cargo_weight_kg"])
+                    pax_info["weight_kg"] = float(cleaned["cargo_weight_kg"])
                 except (TypeError, ValueError):
                     pass
 
@@ -248,15 +325,14 @@ async def bulk_create_bookings(
 
         payload = {
             "customer_id": resolved_cid,
+            "rate_card_version_id": rate_card_cache[resolved_cid],
             "schema_name": cleaned.get("schema_name") or resolved_schema.schema_name,
             "custom_fields": validated_custom,
             "booking_type": str(cleaned.get("booking_type") or "ETS").upper(),
             "service_type": svc_type,
-            "pickup_address": cleaned.get("pickup_address", ""),
-            "drop_address": cleaned.get("drop_address", ""),
             "pickup_datetime": pickup_dt,
+            "drop_datetime": drop_dt,
             "passenger_info": pax_info,
-            "cargo_info": cargo_info,
             "operational_instructions": cleaned.get("operational_instructions"),
             "eway_bill_number": cleaned.get("eway_bill_number"),
             "source": "BULK_CSV",
@@ -268,7 +344,7 @@ async def bulk_create_bookings(
             errors.append(BookingBulkItemError(row=idx, reference=ref, error=msg))
             continue
 
-        data = req.model_dump()
+        data = req.model_dump(exclude={"status", "rate_card_version_id"})
         pin, escort = passenger_safety_defaults(
             req.service_type.value,
             req.pickup_datetime,
@@ -277,16 +353,15 @@ async def bulk_create_bookings(
         )
         data["boarding_pin"] = pin
         data["escort_required"] = escort
-        data.update(
-            pickup_address=req.pickup_address.strip(),
-            drop_address=req.drop_address.strip(),
-        )
+
+        booking_number = await next_booking_number(ctx.db, ctx.organisation_id)
         booking = Booking(
             **data,
-            booking_number=new_booking_number(),
-            organisation_id=ctx.organisation_id,
+            booking_number=booking_number,
+            service_provider_id=ctx.organisation_id,
+            rate_card_version_id=rate_card_cache[resolved_cid],
             status=BookingStatus.CONFIRMED,
-            created_by_user_id=ctx.user_id,
+            audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
         )
         ctx.db.add(booking)
         created_bookings.append(booking)
@@ -322,18 +397,44 @@ async def list_bookings(
     skip: int = 0,
     limit: int = 50,
 ) -> list[BookingResponse]:
-    stmt = select(Booking).where(Booking.organisation_id == ctx.organisation_id)
+    stmt = select(Booking).where(Booking.service_provider_id == ctx.organisation_id)
     if status_filter:
         stmt = stmt.where(Booking.status == status_filter)
     if customer_id:
         stmt = stmt.where(Booking.customer_id == customer_id)
-    stmt = stmt.order_by(Booking.created_at.desc()).limit(limit).offset(skip)
+    stmt = stmt.order_by(Booking.booking_number.desc()).limit(limit).offset(skip)
     res = await ctx.db.execute(stmt)
     return [BookingResponse.model_validate(b) for b in res.scalars().all()]
 
 
 async def get_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
     return BookingResponse.model_validate(await _get(ctx, booking_id))
+
+
+async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
+    booking = await _get(ctx, booking_id)
+    if booking.status != BookingStatus.DRAFT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT bookings can be submitted")
+    booking.status = BookingStatus.REQUESTED
+    append_booking_audit(booking, "SUBMITTED", ctx.user_id)
+    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_SUBMITTED", "booking", booking.id,
+                 {"booking_number": booking.booking_number})
+    await ctx.db.commit()
+    await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.submitted", {"booking_id": str(booking.id)})
+    return BookingResponse.model_validate(booking)
+
+
+async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
+    booking = await _get(ctx, booking_id)
+    if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot confirm booking from this status")
+    booking.status = BookingStatus.CONFIRMED
+    append_booking_audit(booking, "CONFIRMED", ctx.user_id)
+    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CONFIRMED", "booking", booking.id,
+                 {"booking_number": booking.booking_number})
+    await ctx.db.commit()
+    await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.confirmed", {"booking_id": str(booking.id)})
+    return BookingResponse.model_validate(booking)
 
 
 async def cancel_booking(ctx: OrgContext, booking_id: uuid.UUID, reason: Optional[str]) -> BookingResponse:
@@ -345,6 +446,7 @@ async def cancel_booking(ctx: OrgContext, booking_id: uuid.UUID, reason: Optiona
         )
     previous = booking.status
     booking.status = BookingStatus.CANCELLED
+    append_booking_audit(booking, "CANCELLED", ctx.user_id)
     record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CANCELLED", "booking", booking.id,
                  {"booking_number": booking.booking_number, "previous_status": previous.value, "reason": reason})
     await ctx.db.commit()
@@ -413,6 +515,7 @@ async def update_eway_bill(
     cleaned = _validate_eway_bill_format(eway_bill_number)
     booking.eway_bill_number = cleaned
     booking.eway_bill_valid_until = valid_until
+    append_booking_audit(booking, "EWAY_BILL_UPDATED", ctx.user_id)
     record_audit(
         ctx.db, ctx.organisation_id, ctx.user_id,
         "BOOKING_EWAY_BILL_UPDATED", "booking", booking.id,
@@ -434,7 +537,7 @@ async def check_expiring_eway_bills(ctx: OrgContext, warn_hours: int = 24) -> di
     now = datetime.datetime.now(datetime.timezone.utc)
     cutoff = now + datetime.timedelta(hours=warn_hours)
     stmt = select(Booking).where(
-        Booking.organisation_id == ctx.organisation_id,
+        Booking.service_provider_id == ctx.organisation_id,
         Booking.eway_bill_number.isnot(None),
         Booking.eway_bill_valid_until.isnot(None),
         Booking.eway_bill_valid_until <= cutoff,

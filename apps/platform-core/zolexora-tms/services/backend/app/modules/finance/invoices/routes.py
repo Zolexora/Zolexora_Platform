@@ -131,43 +131,22 @@ async def auto_generate_trip_invoice(
 
         rate_card = None
         rate_version = None
-        if booking.rate_card_version_id:
-            pinned = await db.execute(
-                select(RateCard, RateCardVersion)
-                .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
-                .options(selectinload(RateCardVersion.rules))
-                .where(
-                    RateCardVersion.id == booking.rate_card_version_id,
-                    RateCard.organisation_id == org_id,
-                    (RateCard.customer_id == booking.customer_id) | (RateCard.customer_id.is_(None)),
-                )
+        pinned = await db.execute(
+            select(RateCard, RateCardVersion)
+            .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
+            .options(selectinload(RateCardVersion.rules))
+            .where(
+                RateCardVersion.id == booking.rate_card_version_id,
+                RateCard.organisation_id == org_id,
+                (RateCard.customer_id == booking.customer_id) | (RateCard.customer_id.is_(None)),
             )
-            pinned_pair = pinned.first()
-            if pinned_pair:
-                rate_card, rate_version = pinned_pair
-        if not rate_version:
-            pickup_time = booking.pickup_datetime
-            active = await db.execute(
-                select(RateCard, RateCardVersion)
-                .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
-                .options(selectinload(RateCardVersion.rules))
-                .where(
-                    RateCard.organisation_id == org_id,
-                    (RateCard.customer_id == booking.customer_id) | (RateCard.customer_id.is_(None)),
-                    RateCard.is_active.is_(True),
-                    RateCard.booking_type == booking.booking_type,
-                    RateCardVersion.effective_from <= pickup_time,
-                    (RateCardVersion.effective_to.is_(None)) | (RateCardVersion.effective_to > pickup_time),
-                )
-                .order_by(RateCard.customer_id.is_(None), RateCardVersion.version_number.desc())
-                .limit(1)
-            )
-            active_pair = active.first()
-            if active_pair:
-                rate_card, rate_version = active_pair
+        )
+        pinned_pair = pinned.first()
+        if pinned_pair:
+            rate_card, rate_version = pinned_pair
 
         if not rate_version:
-            log.warning("No active paired rate card found for completed booking %s", booking.booking_number)
+            log.warning("No paired rate card found for completed booking %s", booking.booking_number)
             return
 
         vehicle_vendor_id = None
@@ -188,7 +167,7 @@ async def auto_generate_trip_invoice(
             driver_vendor_id = (await db.execute(
                 select(Driver.vendor_id).where(Driver.id == duty.driver_id, Driver.organisation_id == org_id)
             )).scalar_one_or_none()
-        vendor_id = booking.vendor_id or vehicle_vendor_id or driver_vendor_id
+        vendor_id = vehicle_vendor_id or driver_vendor_id
         pricing_run_id = uuid.uuid4()
 
         customer_snapshot = await FinancialEngine.calculate_snapshot(

@@ -28,11 +28,10 @@ import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvide
 import { resolveServiceConfig } from '../../lib/serviceConfig';
 import type {
   Booking,
+  BookingCreate,
   BookingBulkCreateResponse,
   BookingBulkItemError,
   BookingBulkRow,
-  BookingRequest,
-  BookingRequestCreate,
   BookingOperationalStatus,
   BookingType,
   BookingServiceType,
@@ -213,12 +212,12 @@ function downloadBookingsCSV(rows: Booking[], customerMap: Record<string, string
       b.booking_type,
       b.service_type,
       b.status,
-      b.pickup_address,
-      b.drop_address,
+      b.passenger_info?.pickup_address || '',
+      b.passenger_info?.drop_address || '',
       new Date(b.pickup_datetime).toLocaleString('en-IN'),
       b.boarding_pin || '',
       b.escort_required ? 'Yes' : 'No',
-      new Date(b.created_at).toLocaleDateString('en-IN'),
+      b.audit_timestamps?.[0]?.at ? new Date(b.audit_timestamps[0].at).toLocaleDateString('en-IN') : '',
     ].map(escapeCsvField).join(','));
   }
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
@@ -252,23 +251,31 @@ function reqStatusClass(status: string): string {
 
 // ── Empty booking request form ───────────────────────────────────────────────
 
-const EMPTY_REQUEST: BookingRequestCreate = {
+const EMPTY_REQUEST: BookingCreate = {
   customer_id: '',
   booking_type: '',
   service_type: 'PASSENGER',
-  pickup_address: '',
-  drop_address: '',
   pickup_datetime: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
-  passenger_info: { name: '', phone: '', count: 1, shift: '' },
-  cargo_info: { weight_kg: '', material: '' },
-  special_instructions: '',
-  estimated_pricing: '',
+  drop_datetime: '',
+  passenger_info: {
+    pickup_address: '',
+    drop_address: '',
+    name: '',
+    phone: '',
+    count: 1,
+    shift: '',
+    weight_kg: '',
+    material: '',
+  },
+  operational_instructions: '',
+  status: 'CONFIRMED',
 };
 
 // ── Status filter tabs ───────────────────────────────────────────────────────
 
 type BookingTab = 'bookings' | 'requests';
 type StatusFilter = 'ALL' | BookingOperationalStatus;
+type BookingCreationAction = 'request' | 'bulk';
 const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
   { label: 'All', value: 'ALL' },
   { label: 'Confirmed', value: 'CONFIRMED' },
@@ -294,6 +301,7 @@ export function BookingsPage() {
   const [profileTab, setProfileTab] = useState<'details' | 'duty'>('details');
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [isDutyModalOpen, setIsDutyModalOpen] = useState(false);
+  const [creationAction, setCreationAction] = useState<BookingCreationAction | null>(null);
   const [dutyBooking, setDutyBooking] = useState<Booking | null>(null);
   const [formError, setFormError] = useState('');
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
@@ -305,7 +313,7 @@ export function BookingsPage() {
   const [bulkResult, setBulkResult] = useState<BookingBulkCreateResponse | null>(null);
 
   // Booking Request form
-  const [requestForm, setRequestForm] = useState<BookingRequestCreate>(EMPTY_REQUEST);
+  const [requestForm, setRequestForm] = useState<BookingCreate>(EMPTY_REQUEST);
   const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
   const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', notes: '' });
 
@@ -331,14 +339,11 @@ export function BookingsPage() {
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
     queryKey: ['bookings'],
     queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=200'),
-    enabled: activeTab === 'bookings',
+    enabled: true,
   });
 
-  const { data: bookingRequests, isLoading: isRequestsLoading } = useQuery({
-    queryKey: ['booking-requests'],
-    queryFn: () => apiClient<BookingRequest[]>('/api/v1/booking-requests?limit=200'),
-    enabled: activeTab === 'requests',
-  });
+  const bookingRequests = bookings?.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED');
+  const isRequestsLoading = isBookingsLoading;
 
   // Map customer_id → name for display
   const customerMap: Record<string, string> = {};
@@ -346,39 +351,41 @@ export function BookingsPage() {
 
   // Mutations
   const createRequestMutation = useMutation({
-    mutationFn: (data: BookingRequestCreate) => {
+    mutationFn: (data: BookingCreate) => {
       const pax = data.passenger_info || {};
-      const cargo = data.cargo_info || {};
-      const cleanPax = data.service_type === 'PASSENGER'
-        ? {
-            ...(pax.name ? { name: String(pax.name).trim() } : {}),
-            ...(pax.phone ? { phone: String(pax.phone).trim() } : {}),
-            ...(pax.count ? { count: Number(pax.count) || 1 } : {}),
-            ...(pax.shift ? { shift: String(pax.shift).trim() } : {}),
-          }
-        : {};
-      const cleanCargo = data.service_type === 'CARGO'
-        ? {
-            ...(cargo.material ? { material: String(cargo.material).trim() } : {}),
-            ...(cargo.weight_kg ? { weight_kg: Number(cargo.weight_kg) } : {}),
-          }
-        : {};
-      return apiClient<BookingRequest>('/api/v1/booking-requests', {
+      const cleanPax: Record<string, any> = {
+        pickup_address: String(pax.pickup_address || '').trim(),
+        drop_address: String(pax.drop_address || '').trim(),
+        ...(data.service_type === 'PASSENGER'
+          ? {
+              ...(pax.name ? { name: String(pax.name).trim() } : {}),
+              ...(pax.phone ? { phone: String(pax.phone).trim() } : {}),
+              ...(pax.count ? { count: Number(pax.count) || 1 } : {}),
+              ...(pax.shift ? { shift: String(pax.shift).trim() } : {}),
+            }
+          : {
+              ...(pax.material ? { material: String(pax.material).trim() } : {}),
+              ...(pax.weight_kg ? { weight_kg: Number(pax.weight_kg) } : {}),
+            }),
+      };
+      return apiClient<Booking>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
-          ...data,
+          customer_id: data.customer_id,
+          booking_type: data.booking_type,
+          service_type: data.service_type,
           passenger_info: cleanPax,
-          cargo_info: cleanCargo,
           pickup_datetime: new Date(data.pickup_datetime).toISOString(),
-          estimated_pricing: data.estimated_pricing ? data.estimated_pricing : undefined,
-          special_instructions: data.special_instructions?.trim() || undefined,
+          drop_datetime: data.drop_datetime ? new Date(data.drop_datetime).toISOString() : undefined,
+          operational_instructions: data.operational_instructions?.trim() || undefined,
           schema_name: resolvedRequestSchema?.schema_name ?? undefined,
           custom_fields: requestCustomValues,
+          status: data.status ?? 'CONFIRMED',
         }),
       });
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['booking-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
       setIsRequestModalOpen(false);
       setRequestForm(EMPTY_REQUEST);
       setRequestCustomValues({});
@@ -388,10 +395,9 @@ export function BookingsPage() {
   });
 
   const confirmRequestMutation = useMutation({
-    mutationFn: (requestId: string) =>
-      apiClient<Booking>(`/api/v1/booking-requests/${requestId}/confirm`, { method: 'POST' }),
+    mutationFn: (bookingId: string) =>
+      apiClient<Booking>(`/api/v1/bookings/${bookingId}/confirm`, { method: 'POST' }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['booking-requests'] });
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       setActiveTab('bookings');
     },
@@ -399,9 +405,9 @@ export function BookingsPage() {
   });
 
   const submitRequestMutation = useMutation({
-    mutationFn: (requestId: string) =>
-      apiClient<BookingRequest>(`/api/v1/booking-requests/${requestId}/submit`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['booking-requests'] }),
+    mutationFn: (bookingId: string) =>
+      apiClient<Booking>(`/api/v1/bookings/${bookingId}/submit`, { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['bookings'] }),
     onError: (err: Error) => setFormError(err.message),
   });
 
@@ -475,6 +481,42 @@ export function BookingsPage() {
 
   const validBulkRows = bulkRows.filter((r) => !getBulkBookingRowError(r));
 
+  const openServiceProviderRequest = () => {
+    setFormError('');
+    setRequestForm({
+      ...EMPTY_REQUEST,
+      booking_type: '',
+      service_type: defaultServiceType,
+    });
+    setRequestCustomValues({});
+    setIsRequestModalOpen(true);
+  };
+
+  const openServiceProviderBulk = () => {
+    setBulkParseError('');
+    setBulkRows([]);
+    setBulkResult(null);
+    setIsBulkOpen(true);
+  };
+
+  const startServiceProviderCreation = (action: BookingCreationAction) => {
+    setCreationAction(null);
+    if (action === 'request') openServiceProviderRequest();
+    else openServiceProviderBulk();
+  };
+
+  const beginCreation = (action: BookingCreationAction) => {
+    if (serviceConfig.service_provider && serviceConfig.client) {
+      setCreationAction(action);
+      return;
+    }
+    if (serviceConfig.service_provider) {
+      startServiceProviderCreation(action);
+      return;
+    }
+    setFormError('Client booking requests from a selected service provider are the next workflow to be added.');
+  };
+
   const openDutyModal = (b: Booking) => {
     setDutyBooking(b);
     const start = new Date(b.pickup_datetime).toISOString().slice(0, 16);
@@ -495,8 +537,8 @@ export function BookingsPage() {
     const q = search.toLowerCase();
     const matchSearch = !q || (
       b.booking_number.toLowerCase().includes(q) ||
-      b.pickup_address.toLowerCase().includes(q) ||
-      b.drop_address.toLowerCase().includes(q) ||
+      String(b.passenger_info?.pickup_address || '').toLowerCase().includes(q) ||
+      String(b.passenger_info?.drop_address || '').toLowerCase().includes(q) ||
       (customerMap[b.customer_id] || '').toLowerCase().includes(q)
     );
     return matchStatus && matchSearch;
@@ -505,9 +547,9 @@ export function BookingsPage() {
   const filteredRequests = bookingRequests?.filter((r) => {
     const q = search.toLowerCase();
     return !q || (
-      r.request_number.toLowerCase().includes(q) ||
-      r.pickup_address.toLowerCase().includes(q) ||
-      r.drop_address.toLowerCase().includes(q) ||
+      r.booking_number.toLowerCase().includes(q) ||
+      String(r.passenger_info?.pickup_address || '').toLowerCase().includes(q) ||
+      String(r.passenger_info?.drop_address || '').toLowerCase().includes(q) ||
       (customerMap[r.customer_id] || '').toLowerCase().includes(q)
     );
   });
@@ -533,33 +575,48 @@ export function BookingsPage() {
             <Download className="h-4 w-4" />
             Export CSV
           </button>
-          <button
-            onClick={() => setIsBulkOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
-          >
-            <Upload className="h-4 w-4" />
-            Bulk Import
-          </button>
-          <button
-            onClick={() => {
-              setFormError('');
-              const visibleServices = orgServices.filter((s) =>
-                (serviceConfig.passenger && s.service_category === 'PASSENGER') ||
-                (serviceConfig.cargo && s.service_category === 'CARGO')
-              );
-              const firstSvc = visibleServices[0];
-              setRequestForm({
-                ...EMPTY_REQUEST,
-                booking_type: firstSvc?.code || '',
-                service_type: firstSvc?.service_category || defaultServiceType,
-              });
-              setIsRequestModalOpen(true);
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
-          >
-            <Plus className="h-4 w-4" />
-            New Booking Request
-          </button>
+          <div className="relative">
+            <button
+              onClick={() => beginCreation('bulk')}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+            >
+              <Upload className="h-4 w-4" />
+              Bulk Import
+            </button>
+            {creationAction === 'bulk' && (
+              <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+                <button onClick={() => startServiceProviderCreation('bulk')} className="w-full rounded-lg px-3 py-2 text-left text-sm text-white hover:bg-slate-800">
+                  Bulk import as Service Provider
+                  <span className="mt-0.5 block text-xs text-slate-400">Match each row to a client and offered service.</span>
+                </button>
+                <div className="rounded-lg px-3 py-2 text-sm text-slate-500">
+                  Bulk import as Client
+                  <span className="mt-0.5 block text-xs">Provider selection is next.</span>
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="relative">
+            <button
+              onClick={() => beginCreation('request')}
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
+            >
+              <Plus className="h-4 w-4" />
+              New Booking Request
+            </button>
+            {creationAction === 'request' && (
+              <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+                <button onClick={() => startServiceProviderCreation('request')} className="w-full rounded-lg px-3 py-2 text-left text-sm text-white hover:bg-slate-800">
+                  Create as Service Provider
+                  <span className="mt-0.5 block text-xs text-slate-400">Select a client, service, and booking template.</span>
+                </button>
+                <div className="rounded-lg px-3 py-2 text-sm text-slate-500">
+                  Create as Client
+                  <span className="mt-0.5 block text-xs">Provider selection is next.</span>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -696,9 +753,9 @@ export function BookingsPage() {
                     </td>
                     <td className="px-5 py-4 max-w-xs">
                       <div className="flex items-center gap-1.5 text-slate-200 text-xs">
-                        <span className="truncate max-w-[120px]">{booking.pickup_address}</span>
+                        <span className="truncate max-w-[120px]">{booking.passenger_info?.pickup_address || '—'}</span>
                         <ArrowRight className="h-3 w-3 flex-shrink-0 text-slate-500" />
-                        <span className="truncate max-w-[120px] text-slate-400">{booking.drop_address}</span>
+                        <span className="truncate max-w-[120px] text-slate-400">{booking.passenger_info?.drop_address || '—'}</span>
                       </div>
                     </td>
                     <td className="px-5 py-4 text-xs text-slate-300">
@@ -754,10 +811,9 @@ export function BookingsPage() {
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <tr>
-                <th className="px-5 py-3.5">Request # & Client</th>
+                <th className="px-5 py-3.5">Booking # & Client</th>
                 <th className="px-5 py-3.5">Type & Service</th>
                 <th className="px-5 py-3.5">Route</th>
-                <th className="px-5 py-3.5">Est. Price</th>
                 <th className="px-5 py-3.5">Status</th>
                 <th className="px-5 py-3.5 text-right">Actions</th>
               </tr>
@@ -765,13 +821,13 @@ export function BookingsPage() {
             <tbody className="divide-y divide-slate-800/60">
               {isRequestsLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                  <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
                     Loading booking requests...
                   </td>
                 </tr>
               ) : filteredRequests?.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center">
+                  <td colSpan={5} className="px-5 py-12 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <FileCheck className="h-8 w-8 text-slate-600 mb-2" />
                       <p className="text-sm font-semibold text-slate-300">No booking requests</p>
@@ -783,7 +839,7 @@ export function BookingsPage() {
                 filteredRequests?.map((req) => (
                   <tr key={req.id} className="hover:bg-slate-800/30 transition">
                     <td className="px-5 py-4">
-                      <div className="font-mono font-semibold text-white">{req.request_number}</div>
+                      <div className="font-mono font-semibold text-white">{req.booking_number}</div>
                       <div className="text-xs text-slate-400 mt-0.5">
                         {customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
                       </div>
@@ -807,13 +863,10 @@ export function BookingsPage() {
                     </td>
                     <td className="px-5 py-4 max-w-xs">
                       <div className="flex items-center gap-1.5 text-xs text-slate-200">
-                        <span className="truncate max-w-[120px]">{req.pickup_address}</span>
+                        <span className="truncate max-w-[120px]">{req.passenger_info?.pickup_address || '—'}</span>
                         <ArrowRight className="h-3 w-3 flex-shrink-0 text-slate-500" />
-                        <span className="truncate max-w-[120px] text-slate-400">{req.drop_address}</span>
+                        <span className="truncate max-w-[120px] text-slate-400">{req.passenger_info?.drop_address || '—'}</span>
                       </div>
-                    </td>
-                    <td className="px-5 py-4 font-mono text-slate-300 text-xs">
-                      {req.estimated_pricing ? `₹${req.estimated_pricing}` : '—'}
                     </td>
                     <td className="px-5 py-4">
                       <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ${reqStatusClass(req.status)}`}>
@@ -913,21 +966,21 @@ export function BookingsPage() {
                     <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Route</h3>
                     <div>
                       <div className="text-[11px] text-slate-500">Pickup</div>
-                      <div className="text-white text-xs">{selectedBooking.pickup_address}</div>
+                      <div className="text-white text-xs">{selectedBooking.passenger_info?.pickup_address || '—'}</div>
                     </div>
                     <div>
                       <div className="text-[11px] text-slate-500">Drop / Destination</div>
-                      <div className="text-white text-xs">{selectedBooking.drop_address}</div>
+                      <div className="text-white text-xs">{selectedBooking.passenger_info?.drop_address || '—'}</div>
                     </div>
                     <div className="grid grid-cols-2 gap-2 pt-1">
                       <div>
                         <div className="text-[11px] text-slate-500">Pickup Time</div>
                         <div className="text-white text-xs">{new Date(selectedBooking.pickup_datetime).toLocaleString('en-IN')}</div>
                       </div>
-                      {selectedBooking.expected_completion_datetime && (
+                      {selectedBooking.drop_datetime && (
                         <div>
-                          <div className="text-[11px] text-slate-500">Expected End</div>
-                          <div className="text-white text-xs">{new Date(selectedBooking.expected_completion_datetime).toLocaleString('en-IN')}</div>
+                          <div className="text-[11px] text-slate-500">Drop Time</div>
+                          <div className="text-white text-xs">{new Date(selectedBooking.drop_datetime).toLocaleString('en-IN')}</div>
                         </div>
                       )}
                     </div>
@@ -957,12 +1010,12 @@ export function BookingsPage() {
                         </div>
                       </div>
                     )}
-                    {selectedBooking.service_type === 'CARGO' && Object.keys(selectedBooking.cargo_info || {}).length > 0 && (
+                    {selectedBooking.service_type === 'CARGO' && (selectedBooking.passenger_info?.material || selectedBooking.passenger_info?.weight_kg) && (
                       <div>
                         <div className="text-[11px] text-slate-500">Cargo Info</div>
                         <div className="text-white text-xs mt-0.5">
-                          {selectedBooking.cargo_info.material && <span>{selectedBooking.cargo_info.material}</span>}
-                          {selectedBooking.cargo_info.weight_kg && <span className="text-slate-400"> · {selectedBooking.cargo_info.weight_kg} kg</span>}
+                          {selectedBooking.passenger_info.material && <span>{selectedBooking.passenger_info.material}</span>}
+                          {selectedBooking.passenger_info.weight_kg && <span className="text-slate-400"> · {selectedBooking.passenger_info.weight_kg} kg</span>}
                         </div>
                       </div>
                     )}
@@ -1325,9 +1378,9 @@ export function BookingsPage() {
                     <input
                       type="text"
                       placeholder="e.g. IT Hardware"
-                      value={requestForm.cargo_info?.material ?? ''}
+                      value={requestForm.passenger_info?.material ?? ''}
                       onChange={(e) =>
-                        setRequestForm({ ...requestForm, cargo_info: { ...requestForm.cargo_info, material: e.target.value } })
+                        setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, material: e.target.value } })
                       }
                       className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                     />
@@ -1337,9 +1390,9 @@ export function BookingsPage() {
                     <input
                       type="number"
                       placeholder="250"
-                      value={requestForm.cargo_info?.weight_kg ?? ''}
+                      value={requestForm.passenger_info?.weight_kg ?? ''}
                       onChange={(e) =>
-                        setRequestForm({ ...requestForm, cargo_info: { ...requestForm.cargo_info, weight_kg: e.target.value } })
+                        setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, weight_kg: e.target.value } })
                       }
                       className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                     />
@@ -1358,8 +1411,10 @@ export function BookingsPage() {
                       ? 'e.g. Electronic City Phase 1 / Employee Pickup'
                       : 'e.g. Warehouse 3, Bhiwandi Logistics Park'
                   }
-                  value={requestForm.pickup_address}
-                  onChange={(e) => setRequestForm({ ...requestForm, pickup_address: e.target.value })}
+                  value={requestForm.passenger_info?.pickup_address ?? ''}
+                  onChange={(e) =>
+                    setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, pickup_address: e.target.value } })
+                  }
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                 />
               </div>
@@ -1373,13 +1428,15 @@ export function BookingsPage() {
                       ? 'e.g. Manyata Tech Park Gate 2 / Airport T1'
                       : 'e.g. JNPT Port Container Terminal 2'
                   }
-                  value={requestForm.drop_address}
-                  onChange={(e) => setRequestForm({ ...requestForm, drop_address: e.target.value })}
+                  value={requestForm.passenger_info?.drop_address ?? ''}
+                  onChange={(e) =>
+                    setRequestForm({ ...requestForm, passenger_info: { ...requestForm.passenger_info, drop_address: e.target.value } })
+                  }
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                 />
               </div>
 
-              {/* Pickup datetime + Est. price */}
+              {/* Pickup & Drop datetime */}
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Date & Time *</label>
@@ -1392,26 +1449,24 @@ export function BookingsPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Estimated Price (₹)</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Drop Date & Time</label>
                   <input
-                    type="number"
-                    step="0.01"
-                    placeholder="18500.00"
-                    value={requestForm.estimated_pricing}
-                    onChange={(e) => setRequestForm({ ...requestForm, estimated_pricing: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+                    type="datetime-local"
+                    value={requestForm.drop_datetime ?? ''}
+                    onChange={(e) => setRequestForm({ ...requestForm, drop_datetime: e.target.value })}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                   />
                 </div>
               </div>
 
-              {/* Special instructions */}
+              {/* Operational instructions */}
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Special Instructions</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1">Operational Instructions</label>
                 <textarea
                   rows={2}
                   placeholder="Escort required, gate pass details, fragile cargo..."
-                  value={requestForm.special_instructions}
-                  onChange={(e) => setRequestForm({ ...requestForm, special_instructions: e.target.value })}
+                  value={requestForm.operational_instructions ?? ''}
+                  onChange={(e) => setRequestForm({ ...requestForm, operational_instructions: e.target.value })}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                 />
               </div>

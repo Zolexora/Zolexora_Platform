@@ -19,7 +19,6 @@ import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import type {
   Booking,
-  BookingRequest,
   Customer,
   Driver,
   Duty,
@@ -64,11 +63,6 @@ export function DashboardPage() {
     queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=200'),
   });
 
-  const { data: bookingRequests = [] } = useQuery({
-    queryKey: ['booking-requests'],
-    queryFn: () => apiClient<BookingRequest[]>('/api/v1/booking-requests?limit=200'),
-  });
-
   const { data: vehicles = [] } = useQuery({
     queryKey: ['vehicles'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
@@ -98,7 +92,7 @@ export function DashboardPage() {
   const availableDrivers = drivers.filter((d) => d.status === 'AVAILABLE').length;
   const onDutyDrivers = drivers.filter((d) => d.status === 'ON_DUTY').length;
 
-  const pendingRequests = bookingRequests.filter(
+  const pendingRequests = bookings.filter(
     (r) => r.status === 'DRAFT' || r.status === 'REQUESTED'
   );
   const confirmedBookings = bookings.filter((b) => b.status === 'CONFIRMED').length;

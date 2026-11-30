@@ -162,13 +162,12 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
         b = bookings_map.get(d.booking_id)
         if b:
             c = clients_map.get(b.customer_id)
-            cargo = b.cargo_info if isinstance(b.cargo_info, dict) else {}
-            raw_weight = cargo.get("weight_kg")
+            pax = b.passenger_info if isinstance(b.passenger_info, dict) else {}
+            raw_weight = pax.get("weight_kg")
             try:
                 weight_kg = float(raw_weight) if raw_weight not in (None, "") else None
             except (TypeError, ValueError):
                 weight_kg = None
-            pax = b.passenger_info if isinstance(b.passenger_info, dict) else {}
             raw_pax_count = pax.get("count") or pax.get("passenger_count")
             try:
                 pax_count = int(raw_pax_count) if raw_pax_count not in (None, "") else None
@@ -185,14 +184,14 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 passenger_phone=pax.get("phone") or pax.get("passenger_phone"),
                 passenger_count=pax_count,
                 shift_label=pax.get("shift") or pax.get("shift_label") or pax.get("flight_no"),
-                pickup_address=b.pickup_address,
-                pickup_lat=b.pickup_lat,
-                pickup_lng=b.pickup_lng,
-                drop_address=b.drop_address,
-                drop_lat=b.drop_lat,
-                drop_lng=b.drop_lng,
+                pickup_address=pax.get("pickup_address"),
+                pickup_lat=pax.get("pickup_lat"),
+                pickup_lng=pax.get("pickup_lng"),
+                drop_address=pax.get("drop_address"),
+                drop_lat=pax.get("drop_lat"),
+                drop_lng=pax.get("drop_lng"),
                 pickup_datetime=b.pickup_datetime,
-                cargo_description=cargo.get("material") or cargo.get("description"),
+                cargo_description=pax.get("material") or pax.get("description"),
                 cargo_weight_kg=weight_kg,
                 special_instructions=b.operational_instructions,
                 eway_bill_number=b.eway_bill_number,
@@ -279,11 +278,11 @@ async def list_duties(
     if search and search.strip():
         q = f"%{search.strip()}%"
         matching_bookings = select(Booking.id).where(
-            Booking.organisation_id == ctx.organisation_id,
+            Booking.service_provider_id == ctx.organisation_id,
             or_(
                 Booking.booking_number.ilike(q),
-                Booking.pickup_address.ilike(q),
-                Booking.drop_address.ilike(q),
+                Booking.passenger_info["pickup_address"].astext.ilike(q),
+                Booking.passenger_info["drop_address"].astext.ilike(q),
             ),
         )
         matching_vehicles = select(Vehicle.id).where(
@@ -353,7 +352,7 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
     elif target == DutyStatus.DUTY_COMPLETED:
         booking = (
             await ctx.db.execute(
-                select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
+                select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
             )
         ).scalars().first()
         if booking and booking.escort_required and not booking.safe_drop_confirmed_at:
@@ -417,7 +416,7 @@ async def update_duty_stop(
     duty = await _get(ctx, duty_id)
     booking = (
         await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
         )
     ).scalars().first()
     if not booking:
@@ -486,7 +485,7 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
     duty = await _get(ctx, duty_id)
     booking = (
         await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
         )
     ).scalars().first()
     if not booking:
@@ -517,7 +516,7 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
     duty = await _get(ctx, duty_id)
     booking = (
         await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
         )
     ).scalars().first()
     if not booking:

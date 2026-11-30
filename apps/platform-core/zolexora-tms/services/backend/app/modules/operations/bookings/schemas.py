@@ -1,8 +1,8 @@
 import datetime
 import uuid
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, Field
-from app.modules.operations.bookings.enums import BookingStatus, BookingServiceType, BookingType
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from app.modules.operations.bookings.enums import BookingStatus, BookingServiceType
 
 
 class BookingStop(BaseModel):
@@ -24,28 +24,24 @@ class BookingStop(BaseModel):
     notes: Optional[str] = None
 
 
+class BookingAuditEntry(BaseModel):
+    event: str
+    at: datetime.datetime
+    user_id: Optional[uuid.UUID] = None
+
+
 class BookingBase(BaseModel):
     customer_id: uuid.UUID
-    vendor_id: Optional[uuid.UUID] = None
-    booking_request_id: Optional[uuid.UUID] = None
     rate_card_version_id: Optional[uuid.UUID] = None
     schema_name: Optional[str] = Field(None, max_length=120)
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
     service_type: BookingServiceType = Field(default=BookingServiceType.CARGO)
-    pickup_address: str = Field(..., min_length=3)
-    pickup_lat: Optional[float] = None
-    pickup_lng: Optional[float] = None
-    drop_address: str = Field(..., min_length=3)
-    drop_lat: Optional[float] = None
-    drop_lng: Optional[float] = None
     pickup_datetime: datetime.datetime
-    expected_completion_datetime: Optional[datetime.datetime] = None
+    drop_datetime: Optional[datetime.datetime] = None
     passenger_info: Dict[str, Any] = Field(default_factory=dict)
-    cargo_info: Dict[str, Any] = Field(default_factory=dict)
     vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
     driver_requirements: Dict[str, Any] = Field(default_factory=dict)
-    commercial_terms: Dict[str, Any] = Field(default_factory=dict)
     operational_instructions: Optional[str] = None
     eway_bill_number: Optional[str] = Field(None, max_length=32)
     eway_bill_valid_until: Optional[datetime.datetime] = None
@@ -55,16 +51,29 @@ class BookingBase(BaseModel):
     escort_guard_name: Optional[str] = Field(None, max_length=128)
     source: str = Field(default="MANUAL")
 
+    @model_validator(mode="after")
+    def _validate_route_in_passenger_info(self) -> "BookingBase":
+        pax = dict(self.passenger_info or {})
+        pickup = str(pax.get("pickup_address") or "").strip()
+        drop = str(pax.get("drop_address") or "").strip()
+        if len(pickup) < 3:
+            raise ValueError("passenger_info.pickup_address must be at least 3 characters")
+        if len(drop) < 3:
+            raise ValueError("passenger_info.drop_address must be at least 3 characters")
+        pax["pickup_address"] = pickup
+        pax["drop_address"] = drop
+        self.passenger_info = pax
+        return self
+
+
 class BookingCreate(BookingBase):
-    pass
+    status: BookingStatus = Field(default=BookingStatus.CONFIRMED)
+
 
 class BookingUpdate(BaseModel):
-    pickup_address: Optional[str] = None
-    drop_address: Optional[str] = None
     pickup_datetime: Optional[datetime.datetime] = None
-    expected_completion_datetime: Optional[datetime.datetime] = None
+    drop_datetime: Optional[datetime.datetime] = None
     passenger_info: Optional[Dict[str, Any]] = None
-    cargo_info: Optional[Dict[str, Any]] = None
     vehicle_requirements: Optional[Dict[str, Any]] = None
     driver_requirements: Optional[Dict[str, Any]] = None
     operational_instructions: Optional[str] = None
@@ -73,18 +82,36 @@ class BookingUpdate(BaseModel):
     stops: Optional[List[BookingStop]] = None
     status: Optional[BookingStatus] = None
 
-class BookingResponse(BookingBase):
+
+class BookingResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID
     booking_number: str
-    organisation_id: uuid.UUID
+    service_provider_id: uuid.UUID
+    customer_id: uuid.UUID
+    rate_card_version_id: uuid.UUID
+    schema_name: Optional[str] = None
+    custom_fields: Dict[str, Any] = Field(default_factory=dict)
+    booking_type: str
+    service_type: BookingServiceType
+    pickup_datetime: datetime.datetime
+    drop_datetime: Optional[datetime.datetime] = None
+    passenger_info: Dict[str, Any] = Field(default_factory=dict)
+    vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
+    driver_requirements: Dict[str, Any] = Field(default_factory=dict)
+    operational_instructions: Optional[str] = None
+    eway_bill_number: Optional[str] = None
+    eway_bill_valid_until: Optional[datetime.datetime] = None
+    stops: List[BookingStop] = Field(default_factory=list)
+    boarding_pin: Optional[str] = None
+    escort_required: bool = False
+    escort_guard_name: Optional[str] = None
+    source: str
     status: BookingStatus
     metadata_: Dict[str, Any] = Field(default_factory=dict, alias="metadata_")
     safe_drop_confirmed_at: Optional[datetime.datetime] = None
-    created_by_user_id: Optional[uuid.UUID] = None
-    created_at: datetime.datetime
-    updated_at: datetime.datetime
+    audit_timestamps: List[Dict[str, Any]] = Field(default_factory=list)
 
 
 class EwayBillUpdateRequest(BaseModel):

@@ -160,6 +160,7 @@ async def public_tracking(
         for idx, s in enumerate(raw_stops)
     ]
 
+    pax = booking.passenger_info if (booking and isinstance(booking.passenger_info, dict)) else {}
     return PublicTrackingResponse(
         trip_number=trip.trip_number,
         status=trip.status.value if hasattr(trip.status, 'value') else str(trip.status),
@@ -170,12 +171,12 @@ async def public_tracking(
         ),
         vehicle_registration=vehicle.registration_number if vehicle else None,
         driver_name=driver.full_name.split()[0] if (driver and driver.full_name) else None,
-        pickup_address=booking.pickup_address if booking else None,
-        pickup_lat=booking.pickup_lat if booking else None,
-        pickup_lng=booking.pickup_lng if booking else None,
-        drop_address=booking.drop_address if booking else None,
-        drop_lat=booking.drop_lat if booking else None,
-        drop_lng=booking.drop_lng if booking else None,
+        pickup_address=pax.get("pickup_address"),
+        pickup_lat=pax.get("pickup_lat"),
+        pickup_lng=pax.get("pickup_lng"),
+        drop_address=pax.get("drop_address"),
+        drop_lat=pax.get("drop_lat"),
+        drop_lng=pax.get("drop_lng"),
         latest_latitude=latest_evt.latitude if latest_evt else None,
         latest_longitude=latest_evt.longitude if latest_evt else None,
         latest_location_at=latest_evt.timestamp if latest_evt else None,

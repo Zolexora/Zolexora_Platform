@@ -325,7 +325,7 @@ export type BookingServiceType = 'PASSENGER' | 'CARGO';
 
 export type BookingRequestStatus = 'DRAFT' | 'REQUESTED' | 'CONFIRMED' | 'CANCELLED';
 
-export type BookingOperationalStatus = 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+export type BookingOperationalStatus = 'DRAFT' | 'REQUESTED' | 'CONFIRMED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
 export type DutyLifecycleStatus =
   | 'UNASSIGNED'
@@ -342,76 +342,28 @@ export type DutyLifecycleStatus =
 
 export type TripLifecycleStatus = 'NOT_STARTED' | 'IN_TRANSIT' | 'COMPLETED' | 'CANCELLED';
 
-export interface BookingRequest {
-  id: string;
-  request_number: string;
-  organisation_id: string;
-  customer_id: string;
-  vendor_id?: string;
-  schema_name?: string;
-  custom_fields?: Record<string, any>;
-  booking_type: BookingType;
-  service_type: BookingServiceType;
-  pickup_address: string;
-  pickup_lat?: number;
-  pickup_lng?: number;
-  drop_address: string;
-  drop_lat?: number;
-  drop_lng?: number;
-  pickup_datetime: string;
-  expected_completion_datetime?: string;
-  passenger_info: Record<string, any>;
-  cargo_info: Record<string, any>;
-  vehicle_requirements: Record<string, any>;
-  special_instructions?: string;
-  source: string;
-  estimated_pricing?: string;
-  status: BookingRequestStatus;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface BookingRequestCreate {
-  customer_id: string;
-  vendor_id?: string;
-  schema_name?: string;
-  custom_fields?: Record<string, any>;
-  booking_type?: BookingType;
-  service_type?: BookingServiceType;
-  pickup_address: string;
-  drop_address: string;
-  pickup_datetime: string;
-  expected_completion_datetime?: string;
-  passenger_info?: Record<string, any>;
-  cargo_info?: Record<string, any>;
-  vehicle_requirements?: Record<string, any>;
-  special_instructions?: string;
-  estimated_pricing?: string;
+export interface BookingAuditEntry {
+  event: string;
+  at: string;
+  user_id?: string | null;
 }
 
 export interface Booking {
   id: string;
   booking_number: string;
-  booking_request_id?: string;
-  organisation_id: string;
+  service_provider_id: string;
   customer_id: string;
-  vendor_id?: string;
+  rate_card_version_id: string;
   schema_name?: string;
   custom_fields?: Record<string, any>;
   booking_type: BookingType;
   service_type: BookingServiceType;
-  pickup_address: string;
-  pickup_lat?: number;
-  pickup_lng?: number;
-  drop_address: string;
-  drop_lat?: number;
-  drop_lng?: number;
   pickup_datetime: string;
-  expected_completion_datetime?: string;
+  drop_datetime?: string;
   passenger_info: Record<string, any>;
-  cargo_info: Record<string, any>;
   vehicle_requirements: Record<string, any>;
   driver_requirements: Record<string, any>;
+  operational_instructions?: string;
   boarding_pin?: string | null;
   eway_bill_number?: string | null;
   escort_required?: boolean;
@@ -419,23 +371,24 @@ export interface Booking {
   safe_drop_confirmed_at?: string | null;
   status: BookingOperationalStatus;
   source: string;
-  created_at: string;
-  updated_at: string;
+  audit_timestamps: BookingAuditEntry[];
 }
 
 export interface BookingCreate {
   customer_id: string;
+  rate_card_version_id?: string;
+  schema_name?: string;
+  custom_fields?: Record<string, any>;
   booking_type?: BookingType;
   service_type?: BookingServiceType;
-  pickup_address: string;
-  drop_address: string;
   pickup_datetime: string;
-  expected_completion_datetime?: string;
-  passenger_info?: Record<string, any>;
-  cargo_info?: Record<string, any>;
+  drop_datetime?: string;
+  passenger_info: Record<string, any>;
   vehicle_requirements?: Record<string, any>;
   driver_requirements?: Record<string, any>;
   operational_instructions?: string;
+  eway_bill_number?: string;
+  status?: BookingOperationalStatus;
 }
 
 export interface BookingBulkRow {

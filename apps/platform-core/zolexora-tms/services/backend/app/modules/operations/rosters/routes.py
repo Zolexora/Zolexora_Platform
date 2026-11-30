@@ -292,22 +292,26 @@ async def generate_duties_from_roster(
         pickup_stops_count = sum(1 for st in daily_stops if str(st.get("stop_type", "PICKUP")).upper() == "PICKUP")
         pax_count = pickup_stops_count or len(daily_stops) or 1
 
+        from app.modules.operations.bookings.service import make_audit_entry, next_booking_number, resolve_rate_card_version_id
+        rate_card_ver_id = await resolve_rate_card_version_id(ctx.db, ctx.organisation_id, roster.customer_id)
+        booking_num = await next_booking_number(ctx.db, ctx.organisation_id)
         booking = Booking(
             id=uuid.uuid4(),
-            booking_number=f"BK-{day.year}-{uuid.uuid4().hex[:8].upper()}",
-            organisation_id=ctx.organisation_id,
+            booking_number=booking_num,
+            service_provider_id=ctx.organisation_id,
             customer_id=roster.customer_id,
+            rate_card_version_id=rate_card_ver_id,
             booking_type=b_type,
             service_type=BookingServiceType.PASSENGER,
-            pickup_address=roster.pickup_address,
-            pickup_lat=roster.pickup_lat,
-            pickup_lng=roster.pickup_lng,
-            drop_address=roster.drop_address,
-            drop_lat=roster.drop_lat,
-            drop_lng=roster.drop_lng,
             pickup_datetime=sched_start,
-            expected_completion_datetime=sched_end,
+            drop_datetime=sched_end,
             passenger_info={
+                "pickup_address": roster.pickup_address,
+                "pickup_lat": roster.pickup_lat,
+                "pickup_lng": roster.pickup_lng,
+                "drop_address": roster.drop_address,
+                "drop_lat": roster.drop_lat,
+                "drop_lng": roster.drop_lng,
                 "shift": roster.shift_label,
                 "route_code": roster.route_code,
                 "route_name": roster.route_name,
@@ -318,7 +322,7 @@ async def generate_duties_from_roster(
             escort_required=roster.escort_required,
             status=BookingStatus.CONFIRMED,
             source="ROSTER",
-            created_by_user_id=ctx.user_id,
+            audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
         )
         ctx.db.add(booking)
         await ctx.db.flush()

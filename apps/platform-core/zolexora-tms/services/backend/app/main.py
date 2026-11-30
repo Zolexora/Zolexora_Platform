@@ -115,7 +115,6 @@ from app.modules.identity.organisations.routes import router as organisations_ro
 from app.modules.identity.users.routes import router as users_router
 from app.modules.identity.roles.routes import router as roles_router
 from app.modules.fleet.vehicles.routes import router as vehicles_router
-from app.modules.operations.bookings.routes_request import router as booking_requests_router
 from app.modules.operations.bookings.routes import router as bookings_router
 from app.modules.operations.booking_field_schemas.routes import router as booking_field_schemas_router
 from app.modules.operations.bookings.services_catalog import router as services_catalog_router
@@ -150,7 +149,6 @@ app.include_router(users_router)
 app.include_router(roles_router)
 app.include_router(customization_router)
 app.include_router(vehicles_router)
-app.include_router(booking_requests_router)
 app.include_router(bookings_router)
 app.include_router(booking_field_schemas_router)
 app.include_router(services_catalog_router)

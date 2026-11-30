@@ -1,4 +1,7 @@
+import net from "node:net";
 import pg from "pg";
+
+net.setDefaultAutoSelectFamily(false);
 
 export interface QueryResult<T> {
   rows: T[];
@@ -14,7 +17,7 @@ export interface Db {
 }
 
 export function pgDb(connectionString: string, max: number): Db {
-  const pool = new pg.Pool({ connectionString, max, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 2_000 });
+  const pool = new pg.Pool({ connectionString, max, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000 });
   const run = async (c: pg.Pool | pg.PoolClient, sql: string, params?: unknown[]) => {
     const r = await c.query(sql, params as unknown[]);
     return { rows: r.rows, rowCount: r.rowCount ?? 0 };

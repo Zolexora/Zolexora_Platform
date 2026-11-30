@@ -1,10 +1,5 @@
 import enum
 
-class BookingRequestStatus(str, enum.Enum):
-    DRAFT = "DRAFT"
-    REQUESTED = "REQUESTED"
-    CONFIRMED = "CONFIRMED"
-    CANCELLED = "CANCELLED"
 
 class BookingStatus(str, enum.Enum):
     REQUESTED = "REQUESTED"
@@ -13,6 +8,7 @@ class BookingStatus(str, enum.Enum):
     IN_PROGRESS = "IN_PROGRESS"
     COMPLETED = "COMPLETED"
     CANCELLED = "CANCELLED"
+
 
 class BookingType(str, enum.Enum):
     ETS = "ETS"
@@ -25,6 +21,7 @@ class BookingType(str, enum.Enum):
     CORPORATE = "CORPORATE"
     CONTRACT = "CONTRACT"
     RECURRING = "RECURRING"
+
 
 class BookingServiceType(str, enum.Enum):
     PASSENGER = "PASSENGER"

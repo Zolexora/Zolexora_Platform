@@ -69,6 +69,22 @@ async def update_eway_bill(
     return await service.update_eway_bill(ctx, booking_id, req.eway_bill_number, req.eway_bill_valid_until)
 
 
+@router.post("/{booking_id}/submit", response_model=BookingResponse)
+async def submit_booking(
+    booking_id: uuid.UUID,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.submit_booking(ctx, booking_id)
+
+
+@router.post("/{booking_id}/confirm", response_model=BookingResponse)
+async def confirm_booking(
+    booking_id: uuid.UUID,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.confirm_booking(ctx, booking_id)
+
+
 @router.post("/{booking_id}/cancel", response_model=BookingResponse)
 async def cancel_booking(
     booking_id: uuid.UUID,

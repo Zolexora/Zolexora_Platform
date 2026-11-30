@@ -179,7 +179,7 @@ async def notify_passengers_for_duty(
 ) -> Dict[str, Any]:
     booking = (
         await db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == duty.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == duty.organisation_id)
         )
     ).scalars().first()
     if not booking:

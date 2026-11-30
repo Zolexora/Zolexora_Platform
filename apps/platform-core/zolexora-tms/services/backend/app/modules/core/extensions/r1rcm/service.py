@@ -17,7 +17,7 @@ from app.modules.core.extensions.r1rcm.schemas import (
 )
 from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus, BookingType
 from app.modules.operations.bookings.models import Booking
-from app.modules.operations.bookings.service import ensure_customer, new_booking_number
+from app.modules.operations.bookings.service import ensure_customer
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.duties.schemas import DutyStatus
 
@@ -50,7 +50,7 @@ async def _existing_trip_keys(ctx: OrgContext, customer_id: uuid.UUID) -> set[tu
     """(trip_id, date) pairs already imported for this customer."""
     res = await ctx.db.execute(
         select(Booking.metadata_).where(
-            Booking.organisation_id == ctx.organisation_id,
+            Booking.service_provider_id == ctx.organisation_id,
             Booking.customer_id == customer_id,
             Booking.source == SOURCE,
             Booking.status != BookingStatus.CANCELLED,
@@ -135,23 +135,31 @@ async def confirm_import(ctx: OrgContext, req: R1ConfirmImportRequest) -> Dict[s
             continue
         existing.add((row.trip_id, row.date))
         pickup_at = _pickup_datetime(row.date, row.shift)
+        from app.modules.operations.bookings.service import make_audit_entry, next_booking_number, resolve_rate_card_version_id
+        rate_ver_id = await resolve_rate_card_version_id(ctx.db, ctx.organisation_id, req.customer_id)
+        booking_num = await next_booking_number(ctx.db, ctx.organisation_id)
         booking = Booking(
-            booking_number=new_booking_number(),
-            organisation_id=ctx.organisation_id,
+            booking_number=booking_num,
+            service_provider_id=ctx.organisation_id,
             customer_id=req.customer_id,
+            rate_card_version_id=rate_ver_id,
             booking_type=BookingType.ETS,
             service_type=BookingServiceType.PASSENGER,
-            pickup_address=row.pickup,
-            drop_address=row.drop,
             pickup_datetime=pickup_at,
-            passenger_info={"employee_id": row.employee_id, "employee_name": row.employee_name, "shift": row.shift},
+            passenger_info={
+                "pickup_address": row.pickup,
+                "drop_address": row.drop,
+                "employee_id": row.employee_id,
+                "employee_name": row.employee_name,
+                "shift": row.shift,
+            },
             vehicle_requirements={"cab_type": row.cab_type, "vehicle_number": row.vehicle_number},
-            commercial_terms={"vendor": row.vendor, "rate": row.rate},
             metadata_={"r1_trip_id": row.trip_id, "r1_date": row.date, "route_number": row.route_number,
-                       "location": req.location, "batch_id": str(req.batch_id)},
+                       "location": req.location, "batch_id": str(req.batch_id),
+                       "vendor": row.vendor, "rate": row.rate},
             source=SOURCE,
             status=BookingStatus.CONFIRMED,
-            created_by_user_id=ctx.user_id,
+            audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
         )
         ctx.db.add(booking)
         await ctx.db.flush()
