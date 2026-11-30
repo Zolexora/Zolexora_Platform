@@ -18,6 +18,15 @@
     "${workspaceFolder}/products/core-platform/zolexora-erp/services/frappe/zolexora_platform",
     "${workspaceFolder}/products/core-platform/zolexora-erp/services/frappe/zolexora_integrations"
   ],
+  "python.analysis.exclude": [
+    "apps/platform-apps/**",
+    "apps/platform-core/zolexora-appsuite/**",
+    "apps/platform-core/zolexora-ai/**",
+    "apps/platform-core/zolexora-engage/**",
+    "apps/platform-core/zolexora-erp/**",
+    "apps/platform-core/zolexora-ims/**",
+    "apps/platform-admin/backend/**"
+  ],
   "npm.packageManager": "pnpm",
   "gradle.nestedProjects": [
     "products/standalone-apps/maunkavach"
