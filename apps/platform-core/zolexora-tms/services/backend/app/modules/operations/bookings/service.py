@@ -24,6 +24,7 @@ from app.modules.operations.bookings.schemas import (
     BookingResponse,
     BookingStatus,
 )
+from app.modules.finance.billing.selection import select_rate_card_version
 
 
 def new_booking_number() -> str:
@@ -81,7 +82,18 @@ async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
 async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse:
     await ensure_customer(ctx, req.customer_id)
     await ensure_vendor(ctx, req.vendor_id)
-    resolved_schema = await resolve_effective_schema(ctx.db, ctx.organisation_id, customer_id=req.customer_id)
+    service_value = req.service_type.value if hasattr(req.service_type, "value") else str(req.service_type)
+    selected_rate = await select_rate_card_version(
+        ctx.db,
+        organisation_id=ctx.organisation_id,
+        customer_id=req.customer_id,
+        service_code=req.booking_type,
+        effective_at=req.pickup_datetime,
+        requested_version_id=req.rate_card_version_id,
+    )
+    resolved_schema = await resolve_effective_schema(
+        ctx.db, ctx.organisation_id, customer_id=req.customer_id, service_code=req.booking_type
+    )
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
     p_lat, p_lng = req.pickup_lat, req.pickup_lng
@@ -97,6 +109,7 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
             d_lat, d_lng = d_geo.latitude, d_geo.longitude
 
     data = req.model_dump()
+    data["rate_card_version_id"] = selected_rate[1].id if selected_rate else None
     pin, escort = passenger_safety_defaults(
         req.service_type.value,
         req.pickup_datetime,

@@ -126,8 +126,9 @@ export function App() {
                 <Route path="/compliance/drivers" element={<DriversPage />} />
                 <Route path="/compliance/customers" element={<CustomersPage />} />
                 <Route path="/compliance/vendors" element={<VendorsPage />} />
-                <Route path="/rate-cards/customers" element={<RateCardsPage type="customer" />} />
-                <Route path="/rate-cards/vendors" element={<RateCardsPage type="vendor" />} />
+                <Route path="/rate-cards" element={<RateCardsPage />} />
+                <Route path="/rate-cards/customers" element={<Navigate to="/rate-cards" replace />} />
+                <Route path="/rate-cards/vendors" element={<Navigate to="/rate-cards" replace />} />
                 <Route path="/billing" element={<BillingPage />} />
                 <Route path="/invoices" element={<InvoicesPage />} />
                 <Route path="/payments" element={<PaymentsPage />} />

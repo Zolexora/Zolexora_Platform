@@ -9,6 +9,7 @@ SchemaScope = Literal["ORG_SELF", "PARTNER_CLIENT", "PARTNER_VENDOR"]
 PresetType = Literal["PASSENGER_STANDARD", "CARGO_STANDARD", "CUSTOM"]
 StandardFieldRule = Literal["REQUIRED", "OPTIONAL", "HIDDEN"]
 CustomFieldType = Literal["text", "number", "select", "date", "boolean"]
+CustomFieldMode = Literal["CALCULATED", "REQUIRED", "OPTIONAL"]
 
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
 
@@ -32,6 +33,7 @@ class CustomFieldDefinition(BaseModel):
     label: str = Field(..., min_length=1, max_length=120)
     type: CustomFieldType = "text"
     required: bool = False
+    field_mode: Optional[CustomFieldMode] = None
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
     locked: bool = False
@@ -59,6 +61,12 @@ class CustomFieldDefinition(BaseModel):
 
     @model_validator(mode="after")
     def ensure_no_allowed_overlap(self) -> "CustomFieldDefinition":
+        # Existing JSON field definitions used `required`; retain them as a safe default.
+        if self.field_mode is None:
+            self.field_mode = "REQUIRED" if self.required else "OPTIONAL"
+        self.required = self.field_mode == "REQUIRED"
+        if self.field_mode == "CALCULATED" and self.type != "number":
+            raise ValueError(f"Calculated field '{self.label}' must use number type")
         allowed_ci = {v.lower(): v for v in self.allowed}
         for blocked in self.not_allowed:
             if blocked.lower() in allowed_ci:

@@ -25,10 +25,18 @@ async def get_presets():
 @router.get("/resolve", response_model=ResolvedBookingFieldSchemaResponse)
 async def resolve_effective_schema(
     customer_id: Optional[uuid.UUID] = Query(None),
+    service_id: Optional[uuid.UUID] = Query(None),
+    service_code: Optional[str] = Query(None),
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.resolve_effective_schema(db, ctx.organisation_id, customer_id=customer_id)
+    return await service.resolve_effective_schema(
+        db,
+        ctx.organisation_id,
+        customer_id=customer_id,
+        service_id=service_id,
+        service_code=service_code,
+    )
 
 
 @router.get("", response_model=List[BookingFieldSchemaResponse])

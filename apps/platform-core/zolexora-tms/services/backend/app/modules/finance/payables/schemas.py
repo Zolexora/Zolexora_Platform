@@ -38,6 +38,7 @@ class PayableResponse(BaseModel):
     vendor_id: Optional[uuid.UUID]
     driver_id: Optional[uuid.UUID]
     duty_id: Optional[uuid.UUID]
+    financial_snapshot_id: Optional[uuid.UUID] = None
     reference_number: str
     subtotal: Decimal
     deductions: Decimal

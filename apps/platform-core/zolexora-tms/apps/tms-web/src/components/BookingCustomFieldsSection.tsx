@@ -1,5 +1,5 @@
 import { Lock } from 'lucide-react';
-import type { ResolvedBookingFieldSchema } from '../features/booking-field-schemas/api';
+import { getFieldMode, type ResolvedBookingFieldSchema } from '../features/booking-field-schemas/api';
 
 interface Props {
   schema?: ResolvedBookingFieldSchema;
@@ -11,7 +11,8 @@ const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
 
 export function BookingCustomFieldsSection({ schema, values, onChange }: Props) {
-  if (!schema || schema.custom_fields.length === 0) return null;
+  const bookingFields = schema?.custom_fields.filter((field) => getFieldMode(field) !== 'CALCULATED') ?? [];
+  if (!schema || bookingFields.length === 0) return null;
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
@@ -27,14 +28,14 @@ export function BookingCustomFieldsSection({ schema, values, onChange }: Props) 
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {schema.custom_fields.map((field) => {
+        {bookingFields.map((field) => {
           const val = values[field.key] ?? '';
           return (
             <div key={field.key}>
               <label className="flex items-center gap-1.5 text-xs font-medium text-slate-300 mb-1">
                 <span>
                   {field.label}
-                  {field.required ? ' *' : ''}
+                  {getFieldMode(field) === 'REQUIRED' ? ' *' : ''}
                 </span>
                 {field.locked && (
                   <span className="inline-flex items-center gap-0.5 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
@@ -42,11 +43,11 @@ export function BookingCustomFieldsSection({ schema, values, onChange }: Props) 
                   </span>
                 )}
               </label>
-              {field.type === 'select' && field.allowed.length > 0 ? (
+              {field.allowed.length > 0 ? (
                 <select
                   value={val}
                   onChange={(e) => onChange({ ...values, [field.key]: e.target.value })}
-                  required={field.required}
+                  required={getFieldMode(field) === 'REQUIRED'}
                   className={inputCls}
                 >
                   <option value="">Select {field.label}...</option>
@@ -61,7 +62,7 @@ export function BookingCustomFieldsSection({ schema, values, onChange }: Props) 
                   type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
                   value={val}
                   onChange={(e) => onChange({ ...values, [field.key]: e.target.value })}
-                  required={field.required}
+                  required={getFieldMode(field) === 'REQUIRED'}
                   placeholder={
                     field.allowed.length > 0
                       ? `Allowed: ${field.allowed.join(', ')}`

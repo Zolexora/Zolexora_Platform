@@ -53,10 +53,15 @@ class FinancialSnapshot(Base):
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_financial_snapshots_organisation_id_organisations'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='RESTRICT', name='fk_financial_snapshots_rate_card_version_id_rate_card_versions'),
         ForeignKeyConstraint(['trip_id'], ['trips.id'], ondelete='SET NULL', name='fk_financial_snapshots_trip_id_trips'),
+        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_financial_snapshots_vendor_id_vendors'),
+        CheckConstraint("side IN ('CUSTOMER', 'VENDOR')", name='ck_financial_snapshots_side'),
+        CheckConstraint("(side = 'CUSTOMER' AND vendor_id IS NULL) OR (side = 'VENDOR' AND vendor_id IS NOT NULL)", name='ck_financial_snapshots_side_vendor'),
         PrimaryKeyConstraint('id', name='pk_financial_snapshots'),
         Index('ix_financial_snapshots_duty_id', 'duty_id'),
         Index('ix_financial_snapshots_organisation_id', 'organisation_id'),
-        Index('ix_financial_snapshots_trip_id', 'trip_id')
+        Index('ix_financial_snapshots_trip_id', 'trip_id'),
+        Index('ix_financial_snapshots_vendor_id', 'vendor_id'),
+        Index('ix_financial_snapshots_pricing_run_id', 'pricing_run_id')
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -70,12 +75,15 @@ class FinancialSnapshot(Base):
     grand_total: Mapped[decimal.Decimal] = mapped_column(Numeric(12, 2), default=Decimal('0'), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), default='INR', nullable=False)
     is_finalized: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    side: Mapped[str] = mapped_column(String(16), default='CUSTOMER', nullable=False)
+    pricing_run_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
     booking_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     duty_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     trip_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     rate_card_version_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     created_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
 
     lines: Mapped[list['FinancialSnapshotLine']] = relationship('FinancialSnapshotLine', cascade='all, delete-orphan')
@@ -122,6 +130,7 @@ class RateCard(Base):
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
     customer_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    currency: Mapped[str] = mapped_column(String(3), default='INR', nullable=False)
 
 
 class RateCardVersion(Base):
@@ -147,12 +156,20 @@ class RateCardRule(Base):
     __tablename__ = 'rate_card_rules'
     __table_args__ = (
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='CASCADE', name='fk_rate_card_rules_rate_card_version_id_rate_card_versions'),
+        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_rate_card_rules_vendor_id_vendors'),
+        CheckConstraint("side IN ('CUSTOMER', 'VENDOR')", name='ck_rate_card_rules_side'),
+        CheckConstraint("(side = 'CUSTOMER' AND vendor_id IS NULL) OR (side = 'VENDOR' AND vendor_id IS NOT NULL)", name='ck_rate_card_rules_side_vendor'),
+        CheckConstraint("application_mode IN ('STACK', 'EXCLUSIVE')", name='ck_rate_card_rules_application_mode'),
+        CheckConstraint("application_mode = 'STACK' OR (conflict_group IS NOT NULL AND length(trim(conflict_group)) > 0)", name='ck_rate_card_rules_exclusive_group'),
         PrimaryKeyConstraint('id', name='pk_rate_card_rules'),
-        Index('ix_rate_card_rules_rate_card_version_id', 'rate_card_version_id')
+        Index('ix_rate_card_rules_rate_card_version_id', 'rate_card_version_id'),
+        Index('ix_rate_card_rules_version_side_vendor', 'rate_card_version_id', 'side', 'vendor_id')
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     rate_card_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    side: Mapped[str] = mapped_column(String(16), default='CUSTOMER', nullable=False)
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     rule_type: Mapped[RateRuleType] = mapped_column(Enum(RateRuleType, name='rate_rule_type', create_type=False, values_callable=lambda e: [m.value for m in e]), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     base_amount: Mapped[decimal.Decimal] = mapped_column(Numeric(10, 2), default=Decimal('0'), nullable=False)
@@ -161,4 +178,7 @@ class RateCardRule(Base):
     is_percentage: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     percentage_value: Mapped[decimal.Decimal] = mapped_column(Numeric(5, 2), default=Decimal('0'), nullable=False)
     sequence: Mapped[int] = mapped_column(Integer, nullable=False)
+    application_mode: Mapped[str] = mapped_column(String(16), default='STACK', nullable=False)
+    conflict_group: Mapped[Optional[str]] = mapped_column(String(64))
+    priority: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     conditions: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)

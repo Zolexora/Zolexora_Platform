@@ -11,6 +11,7 @@ from app.modules.crm.clients.models import Client
 from app.modules.crm.vendors.models import Vendor
 from app.modules.identity.organisations.models import Organisation
 from app.modules.operations.booking_field_schemas.models import BookingFieldSchema
+from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.schemas import (
     BookingFieldSchemaUpsert,
     CustomFieldDefinition,
@@ -170,6 +171,8 @@ async def resolve_effective_schema(
     db: AsyncSession,
     org_id: uuid.UUID,
     customer_id: Optional[uuid.UUID] = None,
+    service_id: Optional[uuid.UUID] = None,
+    service_code: Optional[str] = None,
 ) -> ResolvedBookingFieldSchemaResponse:
     """Resolves the effective booking field schema:
     - If customer_id is None: returns current org's ORG_SELF schema.
@@ -189,12 +192,13 @@ async def resolve_effective_schema(
         ).scalar_one_or_none()
         if not self_schema:
             return ResolvedBookingFieldSchemaResponse()
-        return ResolvedBookingFieldSchemaResponse(
+        resolved = ResolvedBookingFieldSchemaResponse(
             schema_name=self_schema.schema_name,
             client_schema_name=self_schema.schema_name,
             standard_fields=_merge_standard_fields(self_schema.standard_fields or {}, {}),
             custom_fields=_parse_custom_fields(self_schema.custom_fields, locked=False),
         )
+        return await _merge_service_fields(db, org_id, resolved, service_id=service_id, service_code=service_code)
 
     client = (
         await db.execute(
@@ -251,7 +255,7 @@ async def resolve_effective_schema(
     ]
 
     names = [s.schema_name for s in (client_org_schema, sp_schema) if s is not None]
-    return ResolvedBookingFieldSchemaResponse(
+    resolved = ResolvedBookingFieldSchemaResponse(
         schema_name=" + ".join(names) if names else None,
         client_schema_name=client_org_schema.schema_name if client_org_schema else None,
         sp_schema_name=sp_schema.schema_name if sp_schema else None,
@@ -259,6 +263,51 @@ async def resolve_effective_schema(
         standard_fields=std_merged,
         custom_fields=[*locked_fields, *sp_fields],
     )
+    return await _merge_service_fields(
+        db,
+        org_id,
+        resolved,
+        customer_id=customer_id,
+        service_id=service_id,
+        service_code=service_code,
+    )
+
+
+async def _merge_service_fields(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    resolved: ResolvedBookingFieldSchemaResponse,
+    *,
+    customer_id: Optional[uuid.UUID] = None,
+    service_id: Optional[uuid.UUID] = None,
+    service_code: Optional[str] = None,
+) -> ResolvedBookingFieldSchemaResponse:
+    if service_id is None and not service_code:
+        return resolved
+    stmt = select(OrganisationService).where(
+        OrganisationService.organisation_id == org_id,
+        OrganisationService.is_active.is_(True),
+    )
+    if service_id is not None:
+        stmt = stmt.where(OrganisationService.id == service_id)
+    else:
+        stmt = stmt.where(OrganisationService.code == service_code)
+    service = (await db.execute(stmt)).scalar_one_or_none()
+    if service is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
+    if customer_id is not None and service.client_id not in (None, customer_id):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Service does not belong to this client")
+    fields = list(resolved.custom_fields)
+    present_keys = {field.key for field in fields}
+    fields.extend(
+        field for field in _parse_custom_fields(service.custom_fields, locked=False)
+        if field.key not in present_keys
+    )
+    names = [resolved.schema_name, service.name]
+    return resolved.model_copy(update={
+        "schema_name": " + ".join(name for name in names if name) or None,
+        "custom_fields": fields,
+    })
 
 
 def validate_booking_custom_fields(
@@ -268,9 +317,12 @@ def validate_booking_custom_fields(
     """Enforces required, allowed, and not_allowed rules on custom_fields values."""
     submitted = dict(values or {})
     for field in resolved.custom_fields:
+        if field.field_mode == "CALCULATED":
+            submitted.pop(field.key, None)
+            continue
         raw_val = submitted.get(field.key)
         is_empty = raw_val is None or (isinstance(raw_val, str) and not raw_val.strip())
-        if field.required and is_empty:
+        if field.field_mode == "REQUIRED" and is_empty:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Custom field '{field.label}' ({field.key}) is required",

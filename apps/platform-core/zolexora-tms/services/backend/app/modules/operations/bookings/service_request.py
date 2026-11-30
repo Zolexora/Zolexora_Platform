@@ -16,6 +16,7 @@ from app.modules.operations.bookings.schemas_request import BookingRequestCreate
 from app.modules.operations.bookings.enums import BookingRequestStatus, BookingStatus
 from app.modules.operations.bookings.schemas import BookingResponse
 from app.modules.operations.bookings.service import ensure_customer, ensure_vendor, new_booking_number, passenger_safety_defaults
+from app.modules.finance.billing.selection import select_rate_card_version
 
 
 async def _get(ctx: OrgContext, request_id: uuid.UUID) -> BookingRequest:
@@ -38,9 +39,21 @@ async def _set_status(ctx: OrgContext, req: BookingRequest, new_status: BookingR
 async def create_booking_request(ctx: OrgContext, req: BookingRequestCreate) -> BookingRequestResponse:
     await ensure_customer(ctx, req.customer_id)
     await ensure_vendor(ctx, req.vendor_id)
-    resolved_schema = await resolve_effective_schema(ctx.db, ctx.organisation_id, customer_id=req.customer_id)
+    service_value = req.service_type.value if hasattr(req.service_type, "value") else str(req.service_type)
+    selected_rate = await select_rate_card_version(
+        ctx.db,
+        organisation_id=ctx.organisation_id,
+        customer_id=req.customer_id,
+        service_code=req.booking_type,
+        effective_at=req.pickup_datetime,
+        requested_version_id=req.rate_card_version_id,
+    )
+    resolved_schema = await resolve_effective_schema(
+        ctx.db, ctx.organisation_id, customer_id=req.customer_id, service_code=req.booking_type
+    )
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
     payload = req.model_dump()
+    payload["rate_card_version_id"] = selected_rate[1].id if selected_rate else None
     payload["schema_name"] = req.schema_name or resolved_schema.schema_name
     payload["custom_fields"] = validated_custom
     booking_request = BookingRequest(

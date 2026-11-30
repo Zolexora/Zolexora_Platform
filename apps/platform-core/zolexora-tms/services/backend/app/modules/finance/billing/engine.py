@@ -1,4 +1,5 @@
 import uuid
+import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Dict, Any, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,7 +21,10 @@ class FinancialEngine:
         return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
     @staticmethod
-    def extract_operational_facts(duty: Duty, trip: Trip | None) -> Dict[str, Any]:
+    def extract_operational_facts(
+        duty: Duty, trip: Trip | None, booking: Booking | None = None, vendor_id: uuid.UUID | None = None,
+        vehicle_type: str | None = None,
+    ) -> Dict[str, Any]:
         """Extract deterministic operational facts from a completed duty/trip."""
         facts = {
             "duty_id": str(duty.id),
@@ -31,7 +35,37 @@ class FinancialEngine:
             "toll_amount": Decimal("0.0"),
             "parking_amount": Decimal("0.0"),
             "fuel_amount": Decimal("0.0"),
+            "booking_type": None,
+            "service_type": None,
+            "vehicle_type": vehicle_type,
+            "vendor_id": str(vendor_id) if vendor_id else None,
+            "pickup_zone": None,
+            "drop_zone": None,
+            "pickup_datetime": None,
+            "weekday": None,
+            "passenger_count": Decimal("0"),
+            "cargo_weight_kg": Decimal("0"),
+            "stop_count": Decimal("0"),
+            "custom_fields": {},
+            "cancelled": False,
         }
+
+        if booking:
+            facts["booking_type"] = str(getattr(booking.booking_type, "value", booking.booking_type))
+            facts["service_type"] = str(getattr(booking.service_type, "value", booking.service_type))
+            facts["pickup_datetime"] = booking.pickup_datetime
+            if booking.pickup_datetime:
+                facts["weekday"] = booking.pickup_datetime.weekday()
+            requirements = booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {}
+            facts["vehicle_type"] = vehicle_type or requirements.get("vehicle_type") or requirements.get("type")
+            facts["pickup_zone"] = requirements.get("pickup_zone")
+            facts["drop_zone"] = requirements.get("drop_zone")
+            passenger = booking.passenger_info if isinstance(booking.passenger_info, dict) else {}
+            cargo = booking.cargo_info if isinstance(booking.cargo_info, dict) else {}
+            facts["passenger_count"] = Decimal(str(passenger.get("count") or passenger.get("passenger_count") or 0))
+            facts["cargo_weight_kg"] = Decimal(str(cargo.get("weight_kg") or 0))
+            facts["stop_count"] = Decimal(str(len(booking.stops or [])))
+            facts["custom_fields"] = booking.custom_fields if isinstance(booking.custom_fields, dict) else {}
         
         if trip:
             if trip.total_distance_km is not None:
@@ -72,6 +106,18 @@ class FinancialEngine:
             chargeable_dist = max(Decimal("0.0"), distance - rule.quantity_included)
             amount = rule.base_amount + (chargeable_dist * rule.rate_per_unit)
             qty = distance
+            unit = "KM"
+
+        elif rule_type == RateRuleType.SLAB_KM:
+            conditions = rule.conditions if isinstance(rule.conditions, dict) else {}
+            distance = facts["distance_km"]
+            slab_start = Decimal(str(conditions.get("slab_min_km", 0)))
+            raw_end = conditions.get("slab_max_km")
+            slab_end = Decimal(str(raw_end)) if raw_end is not None else distance
+            qty = max(Decimal("0"), min(distance, slab_end) - slab_start)
+            amount = qty * rule.rate_per_unit
+            if slab_start == 0:
+                amount += rule.base_amount
             unit = "KM"
             
         elif rule_type == RateRuleType.EXTRA_KM:
@@ -119,6 +165,36 @@ class FinancialEngine:
             amount = facts["parking_amount"] if facts["parking_amount"] > 0 else rule.base_amount
             qty = Decimal("1.0")
             unit = "Fixed"
+
+        elif rule_type == RateRuleType.ADDITIONAL_STOP:
+            stops = facts["stop_count"]
+            qty = max(Decimal("0"), stops - rule.quantity_included)
+            amount = qty * rule.rate_per_unit
+            unit = "Stop"
+
+        elif rule_type == RateRuleType.MINIMUM_CHARGE:
+            amount = max(Decimal("0"), rule.base_amount - current_subtotal)
+            qty = Decimal("1") if amount else Decimal("0")
+            unit = "Minimum"
+
+        elif rule_type in (RateRuleType.NIGHT_SURCHARGE, RateRuleType.AIRPORT_SURCHARGE, RateRuleType.DRIVER_ALLOWANCE):
+            amount = rule.base_amount or rule.rate_per_unit
+            qty = Decimal("1")
+            unit = "Fixed"
+
+        elif rule_type == RateRuleType.CANCELLATION_FEE:
+            amount = rule.base_amount if facts.get("cancelled") else Decimal("0")
+            qty = Decimal("1") if facts.get("cancelled") else Decimal("0")
+            unit = "Fixed"
+
+        elif rule_type == RateRuleType.CUSTOM_ADJUSTMENT:
+            if rule.is_percentage:
+                amount = current_subtotal * (rule.percentage_value / Decimal("100"))
+                qty = rule.percentage_value
+                unit = "%"
+            else:
+                amount = rule.base_amount
+                unit = "Fixed"
             
         elif rule_type in [RateRuleType.PERCENTAGE_SURCHARGE]:
             amount = current_subtotal * (rule.percentage_value / Decimal("100.0"))
@@ -126,7 +202,7 @@ class FinancialEngine:
             unit = "%"
             
         elif rule_type in [RateRuleType.PERCENTAGE_DISCOUNT]:
-            amount = current_subtotal * (rule.percentage_value / Decimal("100.0"))
+            amount = min(current_subtotal, current_subtotal * (rule.percentage_value / Decimal("100.0")))
             qty = rule.percentage_value
             unit = "%"
             
@@ -148,6 +224,184 @@ class FinancialEngine:
                 
         return cls._round(amount), cls._round(qty), unit
 
+    @staticmethod
+    def rule_matches(rule: RateCardRule, facts: Dict[str, Any]) -> bool:
+        conditions = rule.conditions if isinstance(rule.conditions, dict) else {}
+        exact_fields = ("booking_type", "service_type", "vehicle_type", "vendor_id", "pickup_zone", "drop_zone", "weekday")
+        for field in exact_fields:
+            expected = conditions.get(field)
+            if expected is None:
+                continue
+            actual = facts.get(field)
+            if isinstance(expected, list):
+                if actual not in expected:
+                    return False
+            elif str(actual).casefold() != str(expected).casefold():
+                return False
+        ranges = (
+            ("min_distance_km", "distance_km", ">="), ("max_distance_km", "distance_km", "<="),
+            ("min_duration_hours", "duration_hours", ">="), ("max_duration_hours", "duration_hours", "<="),
+            ("min_passenger_count", "passenger_count", ">="), ("max_passenger_count", "passenger_count", "<="),
+            ("min_cargo_weight_kg", "cargo_weight_kg", ">="), ("max_cargo_weight_kg", "cargo_weight_kg", "<="),
+            ("min_stops", "stop_count", ">="), ("max_stops", "stop_count", "<="),
+        )
+        for key, fact, operator in ranges:
+            value = conditions.get(key)
+            if value is None:
+                continue
+            expected = Decimal(str(value))
+            actual = Decimal(str(facts.get(fact, 0)))
+            if operator == ">=" and actual < expected:
+                return False
+            if operator == "<=" and actual > expected:
+                return False
+        custom_conditions = conditions.get("custom_fields")
+        if custom_conditions:
+            if not isinstance(custom_conditions, dict):
+                return False
+            custom_values = facts.get("custom_fields") if isinstance(facts.get("custom_fields"), dict) else {}
+            for field_key, expected in custom_conditions.items():
+                actual = custom_values.get(field_key)
+                if isinstance(expected, list):
+                    if not any(str(actual).casefold() == str(option).casefold() for option in expected):
+                        return False
+                elif str(actual).casefold() != str(expected).casefold():
+                    return False
+        time_from = conditions.get("time_from")
+        time_to = conditions.get("time_to")
+        pickup = facts.get("pickup_datetime")
+        if (time_from or time_to) and pickup:
+            local_time = pickup.timetz().replace(tzinfo=None)
+            start = datetime.time.fromisoformat(time_from) if time_from else None
+            end = datetime.time.fromisoformat(time_to) if time_to else None
+            if start and end and start > end:
+                if not (local_time >= start or local_time <= end):
+                    return False
+            elif (start and local_time < start) or (end and local_time > end):
+                return False
+        return True
+
+    @staticmethod
+    def rule_specificity(rule: RateCardRule) -> int:
+        """Count constraints so a narrowly targeted rule wins a priority tie."""
+        conditions = rule.conditions if isinstance(rule.conditions, dict) else {}
+        exact_fields = ("booking_type", "service_type", "vehicle_type", "vendor_id", "pickup_zone", "drop_zone", "weekday")
+        range_fields = (
+            "min_distance_km", "max_distance_km", "min_duration_hours", "max_duration_hours",
+            "min_passenger_count", "max_passenger_count", "min_cargo_weight_kg", "max_cargo_weight_kg",
+            "min_stops", "max_stops", "time_from", "time_to", "slab_min_km", "slab_max_km",
+        )
+        custom_fields = conditions.get("custom_fields")
+        custom_count = len(custom_fields) if isinstance(custom_fields, dict) else 0
+        return sum(conditions.get(field) is not None for field in (*exact_fields, *range_fields)) + custom_count
+
+    @classmethod
+    def resolve_rule_conflicts(cls, rules: list[RateCardRule], facts: Dict[str, Any]) -> list[RateCardRule]:
+        """Keep stackable matches and one deterministic winner for every exclusive group."""
+        matches = [rule for rule in rules if cls.rule_matches(rule, facts)]
+        selected = [rule for rule in matches if getattr(rule, "application_mode", "STACK") == "STACK"]
+        exclusive_groups: Dict[str, list[RateCardRule]] = {}
+        for rule in matches:
+            if getattr(rule, "application_mode", "STACK") == "EXCLUSIVE":
+                exclusive_groups.setdefault(rule.conflict_group or "__ungrouped__", []).append(rule)
+        for group_rules in exclusive_groups.values():
+            selected.append(min(
+                group_rules,
+                key=lambda rule: (
+                    -getattr(rule, "priority", 0),
+                    -cls.rule_specificity(rule),
+                    rule.sequence,
+                    str(rule.id),
+                ),
+            ))
+        return sorted(selected, key=lambda rule: (rule.sequence, str(rule.id)))
+
+    @classmethod
+    def _calculate_totals(cls, rules: list[RateCardRule], facts: Dict[str, Any]) -> Dict[str, Any]:
+        subtotal = Decimal("0")
+        taxable = Decimal("0")
+        discount = Decimal("0")
+        surcharge = Decimal("0")
+        tax = Decimal("0")
+        lines: list[dict[str, Any]] = []
+        for rule in rules:
+            amount, quantity, unit = cls.evaluate_rule(rule, facts, subtotal, taxable)
+            if quantity == 0 and amount == 0:
+                continue
+            is_tax = rule.rule_type in (RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST)
+            lines.append({
+                "rule_id": rule.id,
+                "description": rule.name,
+                "rule_type": rule.rule_type,
+                "quantity": quantity,
+                "unit": unit,
+                "unit_rate": rule.rate_per_unit if rule.rule_type not in (
+                    RateRuleType.PERCENTAGE_DISCOUNT, RateRuleType.PERCENTAGE_SURCHARGE,
+                    RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST,
+                ) else rule.percentage_value,
+                "amount": amount,
+                "is_tax": is_tax,
+                "output_field_key": (
+                    rule.conditions.get("output_field_key")
+                    if isinstance(rule.conditions, dict) and isinstance(rule.conditions.get("output_field_key"), str)
+                    else None
+                ),
+            })
+            if rule.rule_type == RateRuleType.PERCENTAGE_DISCOUNT:
+                discount += amount
+                taxable -= amount
+            elif is_tax:
+                tax += amount
+            elif rule.rule_type == RateRuleType.PERCENTAGE_SURCHARGE:
+                surcharge += amount
+                taxable += amount
+            else:
+                subtotal += amount
+                taxable += amount
+        return {
+            "subtotal": subtotal,
+            "discount_amount": discount,
+            "surcharge_amount": surcharge,
+            "taxable_amount": taxable,
+            "tax_amount": tax,
+            "grand_total": subtotal + surcharge - discount + tax,
+            "lines": lines,
+        }
+
+    @classmethod
+    def calculated_output_fields(cls, totals: Dict[str, Any]) -> Dict[str, Decimal]:
+        """Sum rule amounts by their selected booking custom-field destination."""
+        values: Dict[str, Decimal] = {}
+        for line in totals["lines"]:
+            field_key = line.get("output_field_key")
+            if field_key:
+                values[field_key] = cls._round(values.get(field_key, Decimal("0")) + line["amount"])
+        return values
+
+    @classmethod
+    def evaluate_pair(cls, rate_card_version: RateCardVersion, facts: Dict[str, Any]) -> Dict[str, Any]:
+        """Preview client charges and all matching vendor costs without saving snapshots."""
+        rules = list(rate_card_version.rules)
+        customer_rules = cls.resolve_rule_conflicts(
+            [rule for rule in rules if getattr(rule, "side", "CUSTOMER") == "CUSTOMER"], facts
+        )
+        customer = cls._calculate_totals(customer_rules, facts) if customer_rules else None
+        if customer:
+            customer["calculated_fields"] = cls.calculated_output_fields(customer)
+        vendor_ids = sorted({rule.vendor_id for rule in rules if rule.side == "VENDOR" and rule.vendor_id}, key=str)
+        vendors = []
+        for vendor_id in vendor_ids:
+            vendor_facts = {**facts, "vendor_id": str(vendor_id)}
+            vendor_rules = cls.resolve_rule_conflicts(
+                [rule for rule in rules if rule.side == "VENDOR" and rule.vendor_id == vendor_id], vendor_facts
+            )
+            if vendor_rules:
+                cost = cls._calculate_totals(vendor_rules, vendor_facts)
+                cost["calculated_fields"] = cls.calculated_output_fields(cost)
+                margin = customer["grand_total"] - cost["grand_total"] if customer else None
+                vendors.append({"vendor_id": vendor_id, "cost": cost, "gross_margin": margin})
+        return {"customer": customer, "vendors": vendors}
+
     @classmethod
     async def calculate_snapshot(
         cls, 
@@ -155,15 +409,29 @@ class FinancialEngine:
         duty: Duty, 
         trip: Trip | None, 
         rate_card_version: RateCardVersion,
-        user_id: uuid.UUID | None = None
+        user_id: uuid.UUID | None = None,
+        *, side: str = "CUSTOMER", vendor_id: uuid.UUID | None = None,
+        booking: Booking | None = None, currency: str = "INR", vehicle_type: str | None = None,
+        pricing_run_id: uuid.UUID | None = None,
     ) -> FinancialSnapshot:
         """
         Evaluate a duty against a rate card version to produce a deterministic FinancialSnapshot.
         """
-        facts = cls.extract_operational_facts(duty, trip)
+        if side not in ("CUSTOMER", "VENDOR"):
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid rate schedule side")
+        if side == "VENDOR" and vendor_id is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A vendor is required to calculate vendor rates")
+        facts = cls.extract_operational_facts(duty, trip, booking, vendor_id, vehicle_type)
         
         # Lock in rules ordered by sequence
-        rules = sorted(rate_card_version.rules, key=lambda r: r.sequence)
+        rules = cls.resolve_rule_conflicts(
+            [rule for rule in rate_card_version.rules
+             if getattr(rule, "side", "CUSTOMER") == side
+             and (side == "CUSTOMER" or rule.vendor_id == vendor_id)],
+            facts,
+        )
+        if not rules:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"No {side.lower()} rate schedule matches this booking")
         
         snapshot = FinancialSnapshot(
             organisation_id=duty.organisation_id,
@@ -171,66 +439,29 @@ class FinancialEngine:
             duty_id=duty.id,
             trip_id=trip.id if trip else None,
             rate_card_version_id=rate_card_version.id,
+            side=side,
+            pricing_run_id=pricing_run_id or uuid.uuid4(),
+            vendor_id=vendor_id if side == "VENDOR" else None,
             operational_inputs={k: (str(v) if isinstance(v, Decimal) else v) for k, v in facts.items()},
-            currency="INR", # Could be inherited from rate card
+            currency=currency,
             is_finalized=False,
             created_by_user_id=user_id
         )
         
-        current_subtotal = Decimal("0.0")
-        current_taxable = Decimal("0.0")
-        total_discount = Decimal("0.0")
-        total_surcharge = Decimal("0.0")
-        total_tax = Decimal("0.0")
-        
-        lines: List[FinancialSnapshotLine] = []
-        
-        for rule in rules:
-            amount, qty, unit = cls.evaluate_rule(rule, facts, current_subtotal, current_taxable)
-            
-            if qty == Decimal("0.0") and amount == Decimal("0.0"):
-                continue # Skip non-applicable rules
-                
-            line = FinancialSnapshotLine(
-                rule_id=rule.id,
-                description=rule.name,
-                rule_type=rule.rule_type,
-                quantity=qty,
-                unit=unit,
-                unit_rate=rule.rate_per_unit if rule.rule_type not in [
-                    RateRuleType.PERCENTAGE_DISCOUNT, RateRuleType.PERCENTAGE_SURCHARGE, 
-                    RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST
-                ] else rule.percentage_value,
-                amount=amount,
-                is_tax=False
-            )
-            
-            if rule.rule_type == RateRuleType.PERCENTAGE_DISCOUNT:
-                total_discount += amount
-                # Discounts usually reduce taxable amount but maybe not subtotal depending on accounting
-                # We'll subtract from taxable here for typical behavior
-                current_taxable -= amount
-            elif rule.rule_type in [RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST]:
-                total_tax += amount
-                line.is_tax = True
-            else:
-                if rule.rule_type == RateRuleType.PERCENTAGE_SURCHARGE:
-                    total_surcharge += amount
-                else:
-                    current_subtotal += amount
-                current_taxable += amount
-                
-            lines.append(line)
-            
-        snapshot.subtotal = current_subtotal
-        snapshot.discount_amount = total_discount
-        snapshot.surcharge_amount = total_surcharge
-        snapshot.taxable_amount = current_taxable
-        snapshot.tax_amount = total_tax
-        snapshot.grand_total = current_subtotal + total_surcharge - total_discount + total_tax
-        
-        # Assign lines
-        snapshot.lines = lines
+        totals = cls._calculate_totals(rules, facts)
+        for field in ("subtotal", "discount_amount", "surcharge_amount", "taxable_amount", "tax_amount", "grand_total"):
+            setattr(snapshot, field, totals[field])
+        snapshot.lines = [
+            FinancialSnapshotLine(**{key: value for key, value in line.items() if key != "output_field_key"})
+            for line in totals["lines"]
+        ]
+        if booking:
+            calculated_fields = cls.calculated_output_fields(totals)
+            if calculated_fields:
+                booking.custom_fields = {
+                    **(booking.custom_fields if isinstance(booking.custom_fields, dict) else {}),
+                    **{field_key: float(amount) for field_key, amount in calculated_fields.items()},
+                }
         
         db.add(snapshot)
         await db.flush()

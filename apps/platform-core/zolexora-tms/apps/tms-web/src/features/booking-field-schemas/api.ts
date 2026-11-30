@@ -4,12 +4,14 @@ export type SchemaScope = 'ORG_SELF' | 'PARTNER_CLIENT' | 'PARTNER_VENDOR';
 export type PresetType = 'PASSENGER_STANDARD' | 'CARGO_STANDARD' | 'CUSTOM';
 export type StandardFieldRule = 'REQUIRED' | 'OPTIONAL' | 'HIDDEN';
 export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'boolean';
+export type CustomFieldMode = 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
 
 export interface CustomFieldDefinition {
   key: string;
   label: string;
   type: CustomFieldType;
   required: boolean;
+  field_mode?: CustomFieldMode;
   allowed: string[];
   not_allowed: string[];
   locked?: boolean;
@@ -100,6 +102,10 @@ export function findRuleOverlap(allowed: string[], notAllowed: string[]): string
   return notAllowed.filter((v) => allowedSet.has(v.toLowerCase()));
 }
 
+export function getFieldMode(field: CustomFieldDefinition): CustomFieldMode {
+  return field.field_mode ?? (field.required ? 'REQUIRED' : 'OPTIONAL');
+}
+
 export function validateSchemaDraft(
   schemaName: string,
   fields: CustomFieldDefinition[]
@@ -114,6 +120,9 @@ export function validateSchemaDraft(
     }
     if (!f.label.trim()) {
       return `Field label is required for "${f.key}".`;
+    }
+    if (getFieldMode(f) === 'CALCULATED' && f.type !== 'number') {
+      return `Calculated field "${f.label}" must use Number type.`;
     }
     if (seenKeys.has(f.key)) {
       return `Duplicate custom field key "${f.key}".`;
@@ -132,8 +141,9 @@ export function validateCustomFieldValues(
   values: Record<string, string>
 ): string | null {
   for (const f of fields) {
+    if (getFieldMode(f) === 'CALCULATED') continue;
     const raw = (values[f.key] ?? '').trim();
-    if (f.required && !raw) {
+    if (getFieldMode(f) === 'REQUIRED' && !raw) {
       return `"${f.label}" is required.`;
     }
     if (!raw) continue;
@@ -163,8 +173,12 @@ export async function upsertBookingFieldSchema(
 }
 
 export async function resolveBookingFieldSchema(
-  customerId?: string | null
+  customerId?: string | null,
+  serviceId?: string | null,
 ): Promise<ResolvedBookingFieldSchema> {
-  const q = customerId ? `?customer_id=${encodeURIComponent(customerId)}` : '';
+  const params = new URLSearchParams();
+  if (customerId) params.set('customer_id', customerId);
+  if (serviceId) params.set('service_id', serviceId);
+  const q = params.size ? `?${params.toString()}` : '';
   return apiClient<ResolvedBookingFieldSchema>(`/api/v1/booking-field-schemas/resolve${q}`);
 }

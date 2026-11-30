@@ -287,13 +287,25 @@ export interface VehicleCreate {
 
 export type BookingType = string;
 
+export interface ServiceCustomField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'date' | 'boolean';
+  required: boolean;
+  field_mode?: 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
+  allowed: string[];
+  not_allowed: string[];
+}
+
 export interface OrganisationService {
   id: string;
   organisation_id: string;
+  client_id?: string | null;
   name: string;
   code: string;
   service_category: BookingServiceType;
   description?: string | null;
+  custom_fields: ServiceCustomField[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -304,6 +316,8 @@ export interface OrganisationServiceCreate {
   code?: string;
   service_category: BookingServiceType;
   description?: string;
+  client_id?: string | null;
+  custom_fields?: ServiceCustomField[];
   is_active?: boolean;
 }
 

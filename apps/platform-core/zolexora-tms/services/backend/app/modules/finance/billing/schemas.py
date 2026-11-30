@@ -41,7 +41,6 @@ class RateCardBase(BaseModel):
     name: str
     customer_id: Optional[uuid.UUID] = None
     booking_type: str = "ADHOC"
-    vehicle_type: str = "SEDAN"
     is_active: bool = True
     active: bool = True # keep for compat
 

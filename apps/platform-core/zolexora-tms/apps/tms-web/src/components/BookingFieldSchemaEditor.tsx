@@ -3,6 +3,7 @@ import {
   PRESET_DEFAULTS,
   STANDARD_FIELD_LABELS,
   findRuleOverlap,
+  getFieldMode,
   parseCommaValues,
   type CustomFieldDefinition,
   type CustomFieldType,
@@ -22,6 +23,7 @@ interface Props {
   onChange: (next: SchemaDraftValue) => void;
   title?: string;
   subtitle?: string;
+  fieldsOnly?: boolean;
 }
 
 const inputCls =
@@ -37,7 +39,7 @@ function slugifyKey(label: string): string {
   return /^[a-z]/.test(cleaned) ? cleaned.slice(0, 64) : `f_${cleaned}`.slice(0, 64);
 }
 
-export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: Props) {
+export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fieldsOnly = false }: Props) {
   const handlePresetChange = (preset: PresetType) => {
     onChange({
       ...value,
@@ -64,6 +66,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
           label: `Custom Field ${idx}`,
           type: 'text',
           required: false,
+          field_mode: 'OPTIONAL',
           allowed: [],
           not_allowed: [],
         },
@@ -92,7 +95,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {!fieldsOnly && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-medium text-slate-300 mb-1">
             Schema Name *
@@ -120,9 +123,9 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
             <option value="CUSTOM">CUSTOM</option>
           </select>
         </div>
-      </div>
+      </div>}
 
-      <div>
+      {!fieldsOnly && <div>
         <p className="text-xs font-medium text-slate-300 mb-2">Standard Field Rules</p>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
           {Object.entries(STANDARD_FIELD_LABELS).map(([key, label]) => (
@@ -143,12 +146,12 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
             </div>
           ))}
         </div>
-      </div>
+      </div>}
 
       <div className="space-y-2.5">
         <div className="flex items-center justify-between">
           <p className="text-xs font-medium text-slate-300">
-            Custom Fields ({value.custom_fields.length})
+            {fieldsOnly ? 'Service Columns' : 'Custom Fields'} ({value.custom_fields.length})
           </p>
           <button
             type="button"
@@ -161,6 +164,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
 
         {value.custom_fields.map((field, idx) => {
           const overlap = findRuleOverlap(field.allowed, field.not_allowed);
+          const isCalculated = getFieldMode(field) === 'CALCULATED';
           return (
             <div
               key={idx}
@@ -207,17 +211,24 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
                     <option value="boolean">Boolean</option>
                   </select>
                 </div>
-                <div className="sm:col-span-2 flex items-center gap-2 pb-1.5">
-                  <input
-                    id={`req-field-${idx}`}
-                    type="checkbox"
-                    checked={field.required}
-                    onChange={(e) => updateField(idx, { required: e.target.checked })}
-                    className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-cyan-500"
-                  />
-                  <label htmlFor={`req-field-${idx}`} className="text-xs text-slate-300">
-                    Required
-                  </label>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">Use in</label>
+                  <select
+                    value={getFieldMode(field)}
+                    onChange={(e) => {
+                      const fieldMode = e.target.value as 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
+                      updateField(idx, {
+                        field_mode: fieldMode,
+                        required: fieldMode === 'REQUIRED',
+                        ...(fieldMode === 'CALCULATED' ? { type: 'number' } : {}),
+                      });
+                    }}
+                    className={inputCls}
+                  >
+                    <option value="CALCULATED">Calculated Field</option>
+                    <option value="REQUIRED">Required Field</option>
+                    <option value="OPTIONAL">Optional Field</option>
+                  </select>
                 </div>
                 <div className="sm:col-span-1 flex justify-end pb-1">
                   <button
@@ -231,7 +242,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {!isCalculated && <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <div>
                   <label className="block text-[11px] text-slate-400 mb-1">
                     Allowed Values (comma-separated)
@@ -282,9 +293,9 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle }: P
                     </div>
                   )}
                 </div>
-              </div>
+              </div>}
 
-              {overlap.length > 0 && (
+              {!isCalculated && overlap.length > 0 && (
                 <div className="flex items-center gap-1.5 text-xs text-amber-300">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   <span>

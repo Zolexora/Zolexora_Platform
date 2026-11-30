@@ -1,15 +1,18 @@
 import datetime
 import re
 import uuid
-from typing import Optional
+from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, Uuid, func, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, Uuid, func, or_, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.dependencies import OrgContext, get_org_context
 from app.db.base import Base
+from app.modules.crm.clients.models import Client
+from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefinition
 
 
 def _now() -> datetime.datetime:
@@ -27,10 +30,14 @@ class OrganisationService(Base):
     organisation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False
     )
+    client_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        Uuid, ForeignKey("clients.id", ondelete="RESTRICT"), nullable=True
+    )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     service_category: Mapped[str] = mapped_column(String(16), nullable=False, default="PASSENGER")
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    custom_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
@@ -41,6 +48,8 @@ class ServiceCatalogCreate(BaseModel):
     code: Optional[str] = Field(None, min_length=2, max_length=64)
     service_category: str = Field(default="PASSENGER", pattern="^(PASSENGER|CARGO)$")
     description: Optional[str] = None
+    client_id: Optional[uuid.UUID] = None
+    custom_fields: list[CustomFieldDefinition] = Field(default_factory=list)
     is_active: bool = True
 
 
@@ -48,6 +57,8 @@ class ServiceCatalogUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     service_category: Optional[str] = Field(None, pattern="^(PASSENGER|CARGO)$")
     description: Optional[str] = None
+    client_id: Optional[uuid.UUID] = None
+    custom_fields: Optional[list[CustomFieldDefinition]] = None
     is_active: Optional[bool] = None
 
 
@@ -56,10 +67,12 @@ class ServiceCatalogResponse(BaseModel):
 
     id: uuid.UUID
     organisation_id: uuid.UUID
+    client_id: Optional[uuid.UUID] = None
     name: str
     code: str
     service_category: str
     description: Optional[str] = None
+    custom_fields: list[dict[str, Any]] = Field(default_factory=list)
     is_active: bool
     created_at: datetime.datetime
     updated_at: datetime.datetime
@@ -77,6 +90,7 @@ router = APIRouter(prefix="/api/v1/services", tags=["Our Services"])
 async def list_services(
     active_only: bool = Query(False),
     service_category: Optional[str] = Query(None),
+    client_id: Optional[uuid.UUID] = Query(None),
     ctx: OrgContext = Depends(get_org_context),
 ):
     stmt = select(OrganisationService).where(
@@ -86,6 +100,8 @@ async def list_services(
         stmt = stmt.where(OrganisationService.is_active == True)  # noqa: E712
     if service_category:
         stmt = stmt.where(OrganisationService.service_category == service_category.upper())
+    if client_id:
+        stmt = stmt.where(or_(OrganisationService.client_id == client_id, OrganisationService.client_id.is_(None)))
     stmt = stmt.order_by(OrganisationService.name.asc())
     rows = (await ctx.db.execute(stmt)).scalars().all()
     return [ServiceCatalogResponse.model_validate(r) for r in rows]
@@ -109,6 +125,16 @@ async def _ensure_unique_name(
         )
 
 
+async def _ensure_client(ctx: OrgContext, client_id: Optional[uuid.UUID]) -> None:
+    if client_id is None:
+        return
+    exists = (await ctx.db.execute(
+        select(Client.id).where(Client.id == client_id, Client.organisation_id == ctx.organisation_id)
+    )).scalar_one_or_none()
+    if exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
+
+
 @router.post("", response_model=ServiceCatalogResponse, status_code=status.HTTP_201_CREATED)
 async def create_service(
     req: ServiceCatalogCreate,
@@ -116,13 +142,16 @@ async def create_service(
 ):
     clean_name = req.name.strip()
     await _ensure_unique_name(ctx, clean_name)
+    await _ensure_client(ctx, req.client_id)
     code = _slug_code(req.code) if req.code else _slug_code(clean_name)
     svc = OrganisationService(
         organisation_id=ctx.organisation_id,
+        client_id=req.client_id,
         name=clean_name,
         code=code,
         service_category=req.service_category.upper(),
         description=req.description.strip() if req.description else None,
+        custom_fields=[field.model_dump(exclude={"locked"}) for field in req.custom_fields],
         is_active=req.is_active,
     )
     ctx.db.add(svc)
@@ -162,6 +191,11 @@ async def update_service(
         svc.service_category = req.service_category.upper()
     if req.description is not None:
         svc.description = req.description.strip() or None
+    if req.client_id is not None:
+        await _ensure_client(ctx, req.client_id)
+        svc.client_id = req.client_id
+    if req.custom_fields is not None:
+        svc.custom_fields = [field.model_dump(exclude={"locked"}) for field in req.custom_fields]
     if req.is_active is not None:
         svc.is_active = req.is_active
     try:

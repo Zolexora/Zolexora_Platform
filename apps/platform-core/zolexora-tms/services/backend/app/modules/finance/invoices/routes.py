@@ -20,6 +20,9 @@ from app.modules.crm.customers.models import Customer
 from app.modules.finance.billing.engine import FinancialEngine
 from app.modules.finance.billing.models import RateCard, RateCardVersion
 from app.modules.operations.bookings.models import Booking
+from app.modules.finance.payables.models import Payable, PayableLine, PayableStatus
+from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.fleet.drivers.models import Driver
 
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
@@ -126,40 +129,80 @@ async def auto_generate_trip_invoice(
         if not booking or not booking.customer_id:
             return
 
+        rate_card = None
         rate_version = None
         if booking.rate_card_version_id:
-            rate_version = (
-                await db.execute(
-                    select(RateCardVersion)
-                    .options(selectinload(RateCardVersion.rules))
-                    .where(RateCardVersion.id == booking.rate_card_version_id)
+            pinned = await db.execute(
+                select(RateCard, RateCardVersion)
+                .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
+                .options(selectinload(RateCardVersion.rules))
+                .where(
+                    RateCardVersion.id == booking.rate_card_version_id,
+                    RateCard.organisation_id == org_id,
+                    (RateCard.customer_id == booking.customer_id) | (RateCard.customer_id.is_(None)),
                 )
-            ).scalars().first()
-        if not rate_version:
-            rate_version = (
-                await db.execute(
-                    select(RateCardVersion)
-                    .join(RateCard, RateCardVersion.rate_card_id == RateCard.id)
-                    .options(selectinload(RateCardVersion.rules))
-                    .where(
-                        RateCard.organisation_id == org_id,
-                        RateCard.customer_id == booking.customer_id,
-                        RateCard.is_active.is_(True),
-                    )
-                    .order_by(RateCardVersion.version_number.desc())
-                    .limit(1)
-                )
-            ).scalars().first()
-
-        snapshot = None
-        if rate_version:
-            snapshot = await FinancialEngine.calculate_snapshot(
-                db=db,
-                duty=duty,
-                trip=trip,
-                rate_card_version=rate_version,
-                user_id=actor_id,
             )
+            pinned_pair = pinned.first()
+            if pinned_pair:
+                rate_card, rate_version = pinned_pair
+        if not rate_version:
+            pickup_time = booking.pickup_datetime
+            active = await db.execute(
+                select(RateCard, RateCardVersion)
+                .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
+                .options(selectinload(RateCardVersion.rules))
+                .where(
+                    RateCard.organisation_id == org_id,
+                    (RateCard.customer_id == booking.customer_id) | (RateCard.customer_id.is_(None)),
+                    RateCard.is_active.is_(True),
+                    RateCard.booking_type == booking.booking_type,
+                    RateCardVersion.effective_from <= pickup_time,
+                    (RateCardVersion.effective_to.is_(None)) | (RateCardVersion.effective_to > pickup_time),
+                )
+                .order_by(RateCard.customer_id.is_(None), RateCardVersion.version_number.desc())
+                .limit(1)
+            )
+            active_pair = active.first()
+            if active_pair:
+                rate_card, rate_version = active_pair
+
+        if not rate_version:
+            log.warning("No active paired rate card found for completed booking %s", booking.booking_number)
+            return
+
+        vehicle_vendor_id = None
+        vehicle_type = None
+        if duty.vehicle_id:
+            vehicle_row = await db.execute(
+                select(Vehicle.vendor_id, Vehicle.vehicle_type, Vehicle.custom_vehicle_type)
+                .where(Vehicle.id == duty.vehicle_id, Vehicle.organisation_id == org_id)
+            )
+            vehicle_data = vehicle_row.first()
+            if vehicle_data:
+                vehicle_vendor_id = vehicle_data.vendor_id
+                vehicle_type = vehicle_data.custom_vehicle_type or str(
+                    getattr(vehicle_data.vehicle_type, "value", vehicle_data.vehicle_type)
+                )
+        driver_vendor_id = None
+        if duty.driver_id:
+            driver_vendor_id = (await db.execute(
+                select(Driver.vendor_id).where(Driver.id == duty.driver_id, Driver.organisation_id == org_id)
+            )).scalar_one_or_none()
+        vendor_id = booking.vendor_id or vehicle_vendor_id or driver_vendor_id
+        pricing_run_id = uuid.uuid4()
+
+        customer_snapshot = await FinancialEngine.calculate_snapshot(
+            db=db,
+            duty=duty,
+            trip=trip,
+            rate_card_version=rate_version,
+            user_id=actor_id,
+            side="CUSTOMER",
+            booking=booking,
+            currency=rate_card.currency,
+            vehicle_type=vehicle_type,
+            pricing_run_id=pricing_run_id,
+        )
 
         record = BillingRecord(
             id=uuid.uuid4(),
@@ -167,30 +210,87 @@ async def auto_generate_trip_invoice(
             customer_id=booking.customer_id,
             duty_id=duty.id,
             status=BillingStatus.PENDING,
-            snapshot_id=snapshot.id if snapshot else None,
+            snapshot_id=customer_snapshot.id,
         )
         db.add(record)
         await db.flush()
+        record.snapshot = customer_snapshot
 
-        if snapshot is not None:
-            record.snapshot = snapshot
-            now = datetime.datetime.now(datetime.timezone.utc)
-            custom_summary = ""
-            if getattr(booking, "custom_fields", None):
-                pairs = ", ".join(f"{k}={v}" for k, v in booking.custom_fields.items())
-                if pairs:
-                    schema_tag = f"[{booking.schema_name}] " if getattr(booking, "schema_name", None) else ""
-                    custom_summary = f" | {schema_tag}{pairs}"
-            await build_invoice_from_records(
-                db,
-                organisation_id=org_id,
-                customer_id=booking.customer_id,
-                records=[record],
-                invoice_date=now,
-                due_date=now + datetime.timedelta(days=14),
-                created_by_user_id=actor_id,
-                notes=f"Auto-generated on completion of trip {trip.trip_number}{custom_summary}",
-            )
+        if vendor_id:
+            try:
+                vendor_snapshot = await FinancialEngine.calculate_snapshot(
+                    db=db,
+                    duty=duty,
+                    trip=trip,
+                    rate_card_version=rate_version,
+                    user_id=actor_id,
+                    side="VENDOR",
+                    vendor_id=vendor_id,
+                    booking=booking,
+                    currency=rate_card.currency,
+                    vehicle_type=vehicle_type,
+                    pricing_run_id=pricing_run_id,
+                )
+            except HTTPException as exc:
+                if exc.status_code != status.HTTP_422_UNPROCESSABLE_ENTITY:
+                    raise
+                log.warning("No vendor rate schedule for vendor %s on rate card %s", vendor_id, rate_card.id)
+            else:
+                existing_payable = await db.execute(
+                    select(Payable.id).where(Payable.financial_snapshot_id == vendor_snapshot.id)
+                )
+                if existing_payable.scalar_one_or_none() is None:
+                    payable_lines = [
+                        PayableLine(
+                            description=line.description,
+                            amount=abs(line.amount),
+                            is_deduction=line.rule_type == "PERCENTAGE_DISCOUNT",
+                        )
+                        for line in vendor_snapshot.lines
+                    ]
+                    gross_margin = customer_snapshot.grand_total - vendor_snapshot.grand_total
+                    margin_percent = (
+                        (gross_margin / customer_snapshot.grand_total * Decimal("100"))
+                        if customer_snapshot.grand_total else Decimal("0")
+                    )
+                    db.add(Payable(
+                        organisation_id=org_id,
+                        vendor_id=vendor_id,
+                        duty_id=duty.id,
+                        financial_snapshot_id=vendor_snapshot.id,
+                        reference_number=f"PAY-{duty.duty_number}",
+                        subtotal=vendor_snapshot.subtotal + vendor_snapshot.surcharge_amount,
+                        deductions=vendor_snapshot.discount_amount,
+                        advances=Decimal("0"),
+                        grand_total=vendor_snapshot.grand_total,
+                        currency=vendor_snapshot.currency,
+                        status=PayableStatus.DRAFT,
+                        notes=(
+                            f"Generated from rate card {rate_card.id}, version {rate_version.version_number}; "
+                            f"pricing run {pricing_run_id}; gross margin {gross_margin} {rate_card.currency} "
+                            f"({margin_percent.quantize(Decimal('0.01'))}%)"
+                        ),
+                        created_by_user_id=actor_id,
+                        lines=payable_lines,
+                    ))
+
+        now = datetime.datetime.now(datetime.timezone.utc)
+        custom_summary = ""
+        if getattr(booking, "custom_fields", None):
+            pairs = ", ".join(f"{k}={v}" for k, v in booking.custom_fields.items())
+            if pairs:
+                schema_tag = f"[{booking.schema_name}] " if getattr(booking, "schema_name", None) else ""
+                custom_summary = f" | {schema_tag}{pairs}"
+        await build_invoice_from_records(
+            db,
+            organisation_id=org_id,
+            customer_id=booking.customer_id,
+            records=[record],
+            invoice_date=now,
+            due_date=now + datetime.timedelta(days=14),
+            created_by_user_id=actor_id,
+            notes=f"Auto-generated on completion of trip {trip.trip_number}; pricing run {pricing_run_id}{custom_summary}",
+        )
 
         await db.commit()
     except Exception as exc:

@@ -21,13 +21,15 @@ class Payable(Base):
     __table_args__ = (
         ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='RESTRICT', name='fk_payables_driver_id_drivers'),
         ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='SET NULL', name='fk_payables_duty_id_duties'),
+        ForeignKeyConstraint(['financial_snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_payables_financial_snapshot_id_financial_snapshots'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payables_organisation_id_organisations'),
         ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_payables_vendor_id_vendors'),
         PrimaryKeyConstraint('id', name='pk_payables'),
         Index('ix_payables_driver_id', 'driver_id'),
         Index('ix_payables_organisation_id', 'organisation_id'),
         Index('ix_payables_reference_number', 'reference_number'),
-        Index('ix_payables_vendor_id', 'vendor_id')
+        Index('ix_payables_vendor_id', 'vendor_id'),
+        Index('uq_payables_financial_snapshot_id', 'financial_snapshot_id', unique=True)
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -44,6 +46,7 @@ class Payable(Base):
     vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     driver_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     duty_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    financial_snapshot_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     notes: Mapped[Optional[str]] = mapped_column(Text)
     created_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
 

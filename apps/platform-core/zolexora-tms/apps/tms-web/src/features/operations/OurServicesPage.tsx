@@ -15,6 +15,8 @@ import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
+import { BookingFieldSchemaEditor } from '../../components/BookingFieldSchemaEditor';
+import type { CustomFieldDefinition } from '../booking-field-schemas/api';
 import type {
   BookingServiceType,
   OrganisationService,
@@ -37,6 +39,8 @@ export function OurServicesPage() {
     code: '',
     service_category: defaultCat,
     description: '',
+    client_id: '',
+    custom_fields: [],
     is_active: true,
   });
 
@@ -44,6 +48,11 @@ export function OurServicesPage() {
     queryKey: ['organisation-services'],
     queryFn: () => apiClient<OrganisationService[]>('/api/v1/services'),
   });
+  const { data: clients = [] } = useQuery({
+    queryKey: ['service-clients'],
+    queryFn: () => apiClient<{ id: string; name: string }[]>('/api/v1/crm/clients'),
+  });
+  const clientNames = new Map(clients.map((client) => [client.id, client.name]));
 
   const visibleServices = services.filter((s) => {
     if (serviceConfig.service_provider) {
@@ -62,6 +71,7 @@ export function OurServicesPage() {
           name: payload.name.trim(),
           code: payload.code?.trim() || undefined,
           description: payload.description?.trim() || undefined,
+          client_id: payload.client_id || undefined,
         }),
       }),
     onSuccess: () => {
@@ -92,7 +102,7 @@ export function OurServicesPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ name: '', code: '', service_category: defaultCat, description: '', is_active: true });
+    setForm({ name: '', code: '', service_category: defaultCat, description: '', client_id: '', custom_fields: [], is_active: true });
     setFormError('');
     setIsModalOpen(true);
   };
@@ -104,6 +114,8 @@ export function OurServicesPage() {
       code: svc.code,
       service_category: svc.service_category,
       description: svc.description || '',
+      client_id: svc.client_id || '',
+      custom_fields: svc.custom_fields || [],
       is_active: svc.is_active,
     });
     setFormError('');
@@ -123,6 +135,10 @@ export function OurServicesPage() {
       setFormError('Service name is required.');
       return;
     }
+    if (!form.client_id) {
+      setFormError('Select the client this service belongs to.');
+      return;
+    }
     const duplicate = services.some(
       (s) => s.id !== editing?.id && s.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
@@ -137,6 +153,8 @@ export function OurServicesPage() {
           name: cleanName,
           service_category: form.service_category,
           description: form.description?.trim() || '',
+          client_id: form.client_id || undefined,
+          custom_fields: form.custom_fields || [],
           is_active: form.is_active,
         },
       });
@@ -169,6 +187,7 @@ export function OurServicesPage() {
             <tr>
               <th className="px-5 py-3.5">Service Name</th>
               <th className="px-5 py-3.5">Code</th>
+              <th className="px-5 py-3.5">Client</th>
               <th className="px-5 py-3.5">Category</th>
               <th className="px-5 py-3.5">Description</th>
               <th className="px-5 py-3.5">Status</th>
@@ -178,13 +197,13 @@ export function OurServicesPage() {
           <tbody className="divide-y divide-slate-800/60">
             {isLoading ? (
               <tr>
-                <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                <td colSpan={7} className="px-5 py-8 text-center text-slate-500">
                   Loading services...
                 </td>
               </tr>
             ) : visibleServices.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center">
+                <td colSpan={7} className="px-5 py-12 text-center">
                   <Briefcase className="mx-auto h-8 w-8 text-slate-600 mb-2" />
                   <p className="text-sm font-semibold text-slate-300">No services added yet</p>
                   <p className="text-xs text-slate-500 mt-0.5">
@@ -197,6 +216,7 @@ export function OurServicesPage() {
                 <tr key={svc.id} className="hover:bg-slate-800/30 transition">
                   <td className="px-5 py-4 font-semibold text-white">{svc.name}</td>
                   <td className="px-5 py-4 font-mono text-xs text-silver-300">{svc.code}</td>
+                  <td className="px-5 py-4 text-xs text-slate-300">{svc.client_id ? clientNames.get(svc.client_id) || 'Client' : 'All clients'}</td>
                   <td className="px-5 py-4">
                     <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-700 bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-200">
                       {svc.service_category === 'CARGO' ? (
@@ -253,8 +273,8 @@ export function OurServicesPage() {
       </div>
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm">
+          <div className="my-8 w-full max-w-5xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h2 className="text-lg font-bold text-white">
                 {editing ? 'Edit Service' : 'Add New Service'}
@@ -271,7 +291,7 @@ export function OurServicesPage() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+            <form onSubmit={handleSubmit} className="grid gap-4 text-sm md:grid-cols-2">
               <div>
                 <label className="block text-xs font-medium text-slate-300">Service Name *</label>
                 <input
@@ -298,6 +318,19 @@ export function OurServicesPage() {
               )}
 
               <div>
+                <label className="block text-xs font-medium text-slate-300">Client *</label>
+                <select
+                  required
+                  value={form.client_id || ''}
+                  onChange={(e) => setForm({ ...form, client_id: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
+                >
+                  <option value="">Select client...</option>
+                  {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
+                </select>
+              </div>
+
+              <div>
                 <label className="block text-xs font-medium text-slate-300">Category *</label>
                 <select
                   value={form.service_category}
@@ -313,7 +346,7 @@ export function OurServicesPage() {
                 </select>
               </div>
 
-              <div>
+              <div className="md:col-span-2">
                 <label className="block text-xs font-medium text-slate-300">Description</label>
                 <textarea
                   rows={2}
@@ -324,7 +357,22 @@ export function OurServicesPage() {
                 />
               </div>
 
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
+              <div className="md:col-span-2">
+                <BookingFieldSchemaEditor
+                  fieldsOnly
+                  title="Service pricing columns"
+                  subtitle="Required and optional fields appear on bookings. Calculated number fields appear in rate cards and are filled by pricing."
+                  value={{
+                    schema_name: 'service_columns',
+                    preset_type: 'CUSTOM',
+                    standard_fields: {},
+                    custom_fields: (form.custom_fields || []) as CustomFieldDefinition[],
+                  }}
+                  onChange={(next) => setForm({ ...form, custom_fields: next.custom_fields })}
+                />
+              </div>
+
+              <div className="flex justify-end gap-3 border-t border-slate-800 pt-3 md:col-span-2">
                 <button
                   type="button"
                   onClick={closeModal}

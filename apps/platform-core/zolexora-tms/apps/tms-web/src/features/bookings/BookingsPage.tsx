@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarCheck,
@@ -310,12 +309,6 @@ export function BookingsPage() {
   const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
   const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', notes: '' });
 
-  const { data: resolvedRequestSchema } = useQuery({
-    queryKey: ['booking-field-schema-resolve', requestForm.customer_id],
-    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id),
-    enabled: isRequestModalOpen && !!requestForm.customer_id,
-  });
-
   // Queries
   const { data: customers } = useQuery({
     queryKey: ['customers'],
@@ -323,8 +316,16 @@ export function BookingsPage() {
   });
 
   const { data: orgServices = [] } = useQuery({
-    queryKey: ['organisation-services', 'active'],
-    queryFn: () => apiClient<OrganisationService[]>('/api/v1/services?active_only=true'),
+    queryKey: ['organisation-services', 'active', requestForm.customer_id],
+    queryFn: () => apiClient<OrganisationService[]>(`/api/v1/services?active_only=true&client_id=${encodeURIComponent(requestForm.customer_id)}`),
+    enabled: Boolean(requestForm.customer_id),
+  });
+
+  const selectedRequestService = orgServices.find((service) => service.code === requestForm.booking_type);
+  const { data: resolvedRequestSchema } = useQuery({
+    queryKey: ['booking-field-schema-resolve', requestForm.customer_id, selectedRequestService?.id],
+    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id, selectedRequestService?.id),
+    enabled: isRequestModalOpen && !!requestForm.customer_id && !!selectedRequestService?.id,
   });
 
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
@@ -1149,8 +1150,8 @@ export function BookingsPage() {
 
       {/* ── New Booking Request Modal ──────────────────────────────────────── */}
       {isRequestModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl my-8">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/70 p-[50px] backdrop-blur-sm">
+          <div className="flex max-h-full w-full max-w-none flex-col rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
               <div>
                 <h3 className="text-lg font-bold text-white">Create Booking Request</h3>
@@ -1186,7 +1187,7 @@ export function BookingsPage() {
                 }
                 createRequestMutation.mutate(requestForm);
               }}
-              className="space-y-4"
+              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-2"
             >
               {/* Customer */}
               <div>
@@ -1194,7 +1195,10 @@ export function BookingsPage() {
                 <select
                   required
                   value={requestForm.customer_id}
-                  onChange={(e) => setRequestForm({ ...requestForm, customer_id: e.target.value })}
+                  onChange={(e) => {
+                    setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '' });
+                    setRequestCustomValues({});
+                  }}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                 >
                   <option value="">Select a customer...</option>
@@ -1227,6 +1231,7 @@ export function BookingsPage() {
                       booking_type: code as BookingType,
                       service_type: match ? match.service_category : requestForm.service_type,
                     });
+                    setRequestCustomValues({});
                   }}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                 >
@@ -1248,13 +1253,9 @@ export function BookingsPage() {
                     </>
                   )}
                 </select>
-                {orgServices.length === 0 && (
-                  <p className="mt-1 text-[11px] text-amber-300">
-                    Add your services in{' '}
-                    <Link to="/create-services" className="underline font-semibold">
-                      Create Services
-                    </Link>{' '}
-                    first.
+                {requestForm.customer_id && orgServices.length > 0 && !requestForm.booking_type && (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Select a service to load its Required and Optional booking fields.
                   </p>
                 )}
               </div>
