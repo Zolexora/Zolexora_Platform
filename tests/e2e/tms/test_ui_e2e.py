@@ -1020,7 +1020,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=Customize Permissions (Assign or Remove)", timeout=15000)
             page.get_by_role("button", name="Cancel").click()
             page.get_by_role("button", name="Bulk Create").click()
-            page.wait_for_selector("text=Bulk Create Members & Logins", timeout=15000)
+            page.wait_for_selector("text=Bulk Create Members", timeout=15000)
             page.wait_for_selector("text=Download Template", timeout=15000)
             page.get_by_role("button", name="Cancel").click()
 
