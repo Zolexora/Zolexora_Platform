@@ -216,12 +216,32 @@ async def test_yatraago_corporate_and_captain_market_live_db():
             )
             assert done_corp.status_code == 200, done_corp.text
             assert done_corp.json()["status"] == "COMPLETED"
+
+            # Verify linked Corporate Booking auto-synced to COMPLETED and Payable generated
+            bk_after = await client.get(f"/api/v1/bookings/{claim['booking_id']}", headers=corp_headers)
+            assert bk_after.status_code == 200, bk_after.text
+            assert bk_after.json()["status"] == "COMPLETED"
+
+            payables_res = await client.get("/api/v1/payables", headers=corp_headers)
+            assert payables_res.status_code == 200, payables_res.text
+            cap_pay = next(
+                (p for p in payables_res.json() if p["reference_number"] == f"CAP-{corp_cap['request_number']}"),
+                None,
+            )
+            assert cap_pay is not None, payables_res.json()
+            assert cap_pay["status"] == "APPROVED"
+            assert float(cap_pay["grand_total"]) == 750.0
     finally:
         async with AsyncSessionLocal() as db:
             async with rls_bypass(db):
                 for rid in created_ride_ids:
                     await db.execute(text("DELETE FROM ride_requests WHERE id = :id"), {"id": rid})
                 if org_id:
+                    await db.execute(
+                        text("DELETE FROM payable_lines WHERE payable_id IN (SELECT id FROM payables WHERE organisation_id = :org)"),
+                        {"org": org_id},
+                    )
+                    await db.execute(text("DELETE FROM payables WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM booking_sequences WHERE service_provider_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM financial_snapshot_lines WHERE snapshot_id IN (SELECT id FROM financial_snapshots WHERE organisation_id = :org)"), {"org": org_id})
                     await db.execute(text("DELETE FROM financial_snapshots WHERE organisation_id = :org"), {"org": org_id})

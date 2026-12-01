@@ -12,6 +12,7 @@ import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
+import { apiClient } from '../../src/lib/api';
 import { dutiesService } from '../../src/services/dutiesService';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
@@ -71,9 +72,25 @@ function TripCard({ duty, onPress }: { duty: Duty; onPress: () => void }) {
   );
 }
 
+interface YatraagoRideItem {
+  id: string;
+  request_number: string;
+  status: string;
+  vehicle_category: string;
+  pickup_address: string;
+  drop_address: string;
+  boarding_pin?: string | null;
+  captain_name?: string | null;
+  captain_phone?: string | null;
+  source_organisation_name?: string | null;
+  booking_number?: string | null;
+  offered_fare?: number | null;
+  created_at: string;
+}
+
 export default function PassengerTripsScreen() {
   const router = useRouter();
-  const { activeOrg } = useAuth();
+  const { activeOrg, me } = useAuth();
   const [activeFilter, setActiveFilter] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
   const [searchText, setSearchText] = useState('');
 
@@ -83,6 +100,37 @@ export default function PassengerTripsScreen() {
     enabled: !!activeOrg?.organisation_id,
     refetchInterval: 20_000,
   });
+
+  const {
+    data: yatraaRides = [],
+    refetch: refetchRides,
+    isLoading: isRidesLoading,
+  } = useQuery({
+    queryKey: ['yatraago-my-rides', me?.id],
+    queryFn: () => apiClient<YatraagoRideItem[]>('/api/v1/yatraago/my-rides'),
+    enabled: !!me?.id,
+    refetchInterval: 20_000,
+  });
+
+  const filteredRides = useMemo(() => {
+    let list = yatraaRides;
+    if (activeFilter === 'ACTIVE') {
+      list = list.filter((r) => r.status !== 'COMPLETED' && r.status !== 'CANCELLED');
+    } else if (activeFilter === 'COMPLETED') {
+      list = list.filter((r) => r.status === 'COMPLETED');
+    }
+    if (searchText.trim()) {
+      const q = searchText.trim().toLowerCase();
+      list = list.filter((r) =>
+        r.request_number?.toLowerCase().includes(q) ||
+        r.vehicle_category?.toLowerCase().includes(q) ||
+        r.captain_name?.toLowerCase().includes(q) ||
+        r.pickup_address?.toLowerCase().includes(q) ||
+        r.drop_address?.toLowerCase().includes(q),
+      );
+    }
+    return list;
+  }, [yatraaRides, activeFilter, searchText]);
 
   const filtered = useMemo(() => {
     let list = duties;
@@ -108,7 +156,7 @@ export default function PassengerTripsScreen() {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>My Trips</Text>
-        <Text style={styles.count}>{filtered.length} shown</Text>
+        <Text style={styles.count}>{filtered.length + filteredRides.length} shown</Text>
       </View>
 
       <View style={styles.searchRow}>
@@ -142,7 +190,54 @@ export default function PassengerTripsScreen() {
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
         refreshControl={
-          <RefreshControl refreshing={isLoading} onRefresh={refetch} tintColor={theme.colors.primaryLight} />
+          <RefreshControl
+            refreshing={isLoading || isRidesLoading}
+            onRefresh={() => {
+              if (activeOrg?.organisation_id) refetch();
+              if (me?.id) refetchRides();
+            }}
+            tintColor={theme.colors.primaryLight}
+          />
+        }
+        ListHeaderComponent={
+          filteredRides.length > 0 ? (
+            <View style={{ gap: theme.spacing.md, marginBottom: filtered.length > 0 ? theme.spacing.md : 0 }}>
+              {filteredRides.map((r) => (
+                <Card key={r.id} style={styles.tripCard}>
+                  <View style={styles.tripCardHeader}>
+                    <View>
+                      <Text style={styles.tripNumber}>
+                        {r.request_number} · {r.vehicle_category}
+                      </Text>
+                      <Text style={styles.tripDate}>
+                        {new Date(r.created_at).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
+                      </Text>
+                    </View>
+                    <StatusBadge status={r.status} />
+                  </View>
+                  <View style={styles.routeContainer}>
+                    <View style={styles.routeRow}>
+                      <Text style={styles.routeIcon}>📍</Text>
+                      <Text style={styles.routeText} numberOfLines={1}>{r.pickup_address}</Text>
+                    </View>
+                    <View style={styles.routeDivider} />
+                    <View style={styles.routeRow}>
+                      <Text style={styles.routeIcon}>🏁</Text>
+                      <Text style={styles.routeText} numberOfLines={1}>{r.drop_address}</Text>
+                    </View>
+                  </View>
+                  <View style={styles.metaRow}>
+                    {r.boarding_pin && r.status !== 'COMPLETED' && r.status !== 'CANCELLED' ? (
+                      <Text style={styles.pinChip}>PIN {r.boarding_pin}</Text>
+                    ) : null}
+                    {r.captain_name ? <Text style={styles.metaChip}>Captain {r.captain_name}</Text> : null}
+                    {r.booking_number ? <Text style={styles.metaChip}>{r.booking_number}</Text> : null}
+                    {r.offered_fare ? <Text style={styles.metaChip}>Rs {r.offered_fare}</Text> : null}
+                  </View>
+                </Card>
+              ))}
+            </View>
+          ) : null
         }
         renderItem={({ item }) => (
           <TripCard
@@ -151,11 +246,13 @@ export default function PassengerTripsScreen() {
           />
         )}
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Text style={styles.emptyIcon}>🚖</Text>
-            <Text style={styles.emptyText}>No trips found</Text>
-            <Text style={styles.emptySub}>Book a ride from Home to track your trip, boarding PIN, and stops.</Text>
-          </View>
+          filteredRides.length === 0 ? (
+            <View style={styles.empty}>
+              <Text style={styles.emptyIcon}>🚖</Text>
+              <Text style={styles.emptyText}>No trips found</Text>
+              <Text style={styles.emptySub}>Book a ride from Home to track your trip, boarding PIN, and stops.</Text>
+            </View>
+          ) : null
         }
       />
     </SafeAreaView>
