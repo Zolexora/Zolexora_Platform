@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Shield, Plus, Edit2, Trash2, Ban } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
+import { canManageRoles as checkCanManageRoles } from '../../lib/permissions';
 import {
   deleteCentralRole,
   listCentralRoles,
@@ -13,8 +14,9 @@ import { RoleBuilder } from './RoleBuilder';
 
 export function RolesPage() {
   const queryClient = useQueryClient();
-  const { zolexoraOrgId, isCommander, hasAuthPermission } = useAuth();
-  const canManageRoles = isCommander || hasAuthPermission('org:roles:manage');
+  const auth = useAuth();
+  const { zolexoraOrgId } = auth;
+  const canManageRoles = checkCanManageRoles(auth);
 
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<CentralRole | null>(null);

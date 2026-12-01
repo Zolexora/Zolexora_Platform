@@ -19,9 +19,10 @@ export function canViewOperatingUnits(auth: AuthCheckContext): boolean {
 export function canManageRoles(auth: AuthCheckContext): boolean {
   return (
     auth.isCommander ||
-    auth.hasPermission('identity', 'users', 'manage') ||
+    auth.hasAuthPermission('org:roles:manage') ||
     auth.hasAuthPermission('org:roles:assign') ||
-    auth.hasAuthPermission('org:team:manage')
+    auth.hasAuthPermission('org:team:manage') ||
+    auth.hasPermission('identity', 'users', 'manage')
   );
 }
 

@@ -385,6 +385,50 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                         }),
                     )
                     return
+                if "/api/v1/catalog" in url:
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({
+                            "success": True,
+                            "org": [{"key": "org:profile:edit", "description": "Edit Org Profile"}],
+                            "common": [{"key": "org:profile:view", "description": "View Profile"}],
+                            "products": [
+                                {"product": "tms", "key": "tms:compliance_records:verify", "description": "Compliance — Verify Records", "status": "active"},
+                                {"product": "tms", "key": "tms:finance_rate_cards:create", "description": "Finance — Create Rate Card", "status": "active"},
+                            ],
+                        }),
+                    )
+                    return
+                if "/roles" in url and "/organizations/" in url:
+                    if method == "POST":
+                        route.fulfill(
+                            status=201,
+                            content_type="application/json",
+                            body=json.dumps({
+                                "success": True,
+                                "role": {
+                                    "id": "role-custom-1",
+                                    "scope": "tms",
+                                    "key": "custom_role",
+                                    "name": "ComplianceVerifier",
+                                    "built_in": False,
+                                    "disabled": False,
+                                    "permissions": ["tms:compliance_records:verify"],
+                                    "blocks": [],
+                                    "members": 0,
+                                },
+                            }),
+                        )
+                    else:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "roles": []}))
+                    return
+                if "/members" in url and "/organizations/" in url:
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "members": []}))
+                    return
+                if "/invites" in url and "/organizations/" in url:
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "invites": []}))
+                    return
                 if "/api/v1/auth/sessions" in url:
                     route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "sessions": []}))
                     return
@@ -953,6 +997,39 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             self.assertEqual(client_errors, [], f"Client dashboard errors: {client_errors}")
         finally:
             client_ctx.close()
+
+        # C. Commander flows: Role Builder catalog, Members & Access tabs, Compliance tabs, Org Profile -> Operating Units
+        cdr_errors: list[str] = []
+        cdr_ctx = self._create_authenticated_web_context(client_state, cdr_errors, is_commander=True)
+        try:
+            page = cdr_ctx.new_page()
+            page.goto(f"{WEB_URL}/settings/roles", wait_until="domcontentloaded")
+            page.wait_for_selector("h2:has-text('Roles & Permissions')", timeout=15000)
+            page.get_by_role("button", name="Create Role").click()
+            page.wait_for_selector("text=tms:compliance_records:verify", timeout=15000)
+            page.wait_for_selector("text=tms:finance_rate_cards:create", timeout=15000)
+            page.get_by_role("button", name="Cancel").click()
+
+            page.goto(f"{WEB_URL}/settings/members", wait_until="domcontentloaded")
+            page.wait_for_selector("h2:has-text('Members & Onboarding Hub')", timeout=15000)
+            page.get_by_role("button", name="Drivers", exact=True).click()
+            page.wait_for_selector("h1:has-text('Driver Onboarding')", timeout=15000)
+            page.get_by_role("button", name="Vendors", exact=True).click()
+            page.wait_for_selector("h1:has-text('Vendor Onboarding')", timeout=15000)
+
+            page.goto(f"{WEB_URL}/compliance", wait_until="domcontentloaded")
+            page.wait_for_selector("h2:has-text('Compliance & Party Management')", timeout=15000)
+            page.get_by_role("button", name="Clients", exact=True).click()
+            page.wait_for_selector("h1:has-text('Client Compliance & Management')", timeout=15000)
+
+            page.goto(f"{WEB_URL}/orgprofile", wait_until="domcontentloaded")
+            page.wait_for_selector("text=Manage Operating Units", timeout=15000)
+            page.get_by_role("link", name="Manage Operating Units").click()
+            page.wait_for_url("**/orgprofile/operating-units", timeout=15000)
+            page.wait_for_selector("h1:has-text('Operating Units')", timeout=15000)
+            self.assertEqual(cdr_errors, [], f"Commander flow errors: {cdr_errors}")
+        finally:
+            cdr_ctx.close()
 
 
 if __name__ == "__main__":
