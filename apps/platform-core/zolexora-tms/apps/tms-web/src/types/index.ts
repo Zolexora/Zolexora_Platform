@@ -305,6 +305,7 @@ export interface OrganisationService {
   code: string;
   service_category: BookingServiceType;
   description?: string | null;
+  standard_fields: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
   custom_fields: ServiceCustomField[];
   is_active: boolean;
   created_at: string;
@@ -313,10 +314,10 @@ export interface OrganisationService {
 
 export interface OrganisationServiceCreate {
   name: string;
-  code?: string;
   service_category: BookingServiceType;
   description?: string;
   client_id?: string | null;
+  standard_fields?: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
   custom_fields?: ServiceCustomField[];
   is_active?: boolean;
 }
@@ -351,8 +352,12 @@ export interface BookingAuditEntry {
 export interface BookingPassengerEntry {
   name: string;
   phone?: string;
+  email?: string;
   employee_id?: string;
   boarding_pin?: string;
+  pickup_address?: string;
+  drop_address?: string;
+  same_as_first?: boolean;
 }
 
 export interface BookingCargoItem {

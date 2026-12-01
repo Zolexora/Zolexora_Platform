@@ -78,14 +78,14 @@
   color-scheme: light;
 
   --bg-page:        #FFFFFF;
-  --bg-surface:     #F8FAFC;
-  --bg-elevated:    #F1F5F9;
+  --bg-surface:     #E2E8F0;
+  --bg-elevated:    #CBD5E1;
   --bg-glass:       rgba(255, 255, 255, 0.85);
   --text-primary:   #090D16;
   --text-secondary: #475569;
   --text-muted:     #64748B;
-  --border-subtle:  rgba(15, 23, 42, 0.09);
-  --border-strong:  rgba(15, 23, 42, 0.18);
+  --border-subtle:  rgba(15, 23, 42, 0.16);
+  --border-strong:  rgba(15, 23, 42, 0.32);
   --btn-primary-bg: #090D16;
   --btn-primary-fg: #FFFFFF;
   --accent:         #4D7C0F;
@@ -103,14 +103,14 @@
   --color-slate-400: #CBD5E1;
   --color-slate-500: #94A3B8;
   --color-slate-600: #64748B;
-  --color-slate-700: #CBD5E1;
-  --color-slate-800: #E2E8F0;
-  --color-slate-900: #F8FAFC;
-  --color-slate-950: #FFFFFF;
+  --color-slate-700: #64748B;
+  --color-slate-800: #94A3B8;
+  --color-slate-900: #E2E8F0;
+  --color-slate-950: #F8FAFC;
 
   --color-brand-black: #FFFFFF;
-  --color-brand-near: #F8FAFC;
-  --color-brand-charcoal: #E2E8F0;
+  --color-brand-near: #E2E8F0;
+  --color-brand-charcoal: #CBD5E1;
 }
 
 /* Slate is used for both surfaces and text. The light surface mapping above
@@ -127,6 +127,13 @@
 [data-theme="light"] .text-slate-900 { color: #0F172A; }
 [data-theme="light"] .text-brand-black,
 [data-theme="light"] .text-brand-near { color: #0F172A; }
+
+/* Private-app panels were written with slate utility classes. Increase their
+   separation in light mode so labels do not disappear into flat white cards. */
+[data-theme="light"] [class*="border-slate-800"] { border-color: #94A3B8; }
+[data-theme="light"] [class*="border-slate-700"] { border-color: #64748B; }
+[data-theme="light"] [class*="bg-slate-900/"] { background-color: rgba(203, 213, 225, 0.82); }
+[data-theme="light"] [class*="bg-slate-950/"] { background-color: rgba(248, 250, 252, 0.94); }
 
 /* Headings that were white on dark cards remain visible on the light cards. */
 [data-theme="light"] .text-white,
@@ -155,6 +162,47 @@
   [class*="bg-rose-"],
   [class*="bg-violet-"]
 ) .text-white { color: #FFFFFF; }
+
+/* Service form builder: its nested cards need stronger separation than the
+   general light surfaces, otherwise small labels and helper text blend in. */
+[data-theme="light"] .service-form-builder {
+  background: #E2E8F0;
+  border-color: #94A3B8;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+}
+[data-theme="light"] .service-form-builder .service-form-title { color: #0F172A; }
+[data-theme="light"] .service-form-builder .service-form-subtitle { color: #334155; }
+[data-theme="light"] .service-form-builder .service-form-builtins {
+  background: #CBD5E1;
+  border-color: #94A3B8;
+}
+[data-theme="light"] .service-form-builder .service-form-built-card,
+[data-theme="light"] .service-form-builder .service-form-custom-field {
+  background: #F8FAFC;
+  border-color: #94A3B8;
+}
+[data-theme="light"] .service-form-builder .service-form-templates {
+  background: #E0E7FF;
+  border-color: #818CF8;
+}
+[data-theme="light"] .service-form-builder .service-form-template-button {
+  background: #FFFFFF;
+  border-color: #818CF8;
+  color: #312E81;
+}
+[data-theme="light"] .service-form-builder .service-form-template-button:hover {
+  background: #C7D2FE;
+}
+[data-theme="light"] .service-form-builder .service-form-input,
+[data-theme="light"] .service-form-builder .service-form-select {
+  background: #FFFFFF;
+  border-color: #64748B;
+  color: #0F172A;
+}
+[data-theme="light"] .service-form-builder .service-form-input::placeholder { color: #64748B; }
+[data-theme="light"] .service-form-builder .text-slate-300 { color: #0F172A; }
+[data-theme="light"] .service-form-builder .text-slate-400 { color: #334155; }
+[data-theme="light"] .service-form-builder .text-slate-500 { color: #475569; }
 
 body {
   margin: 0;

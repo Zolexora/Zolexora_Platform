@@ -12,7 +12,20 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.auth.dependencies import OrgContext, get_org_context
 from app.db.base import Base
 from app.modules.crm.clients.models import Client
-from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefinition
+from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefinition, StandardFieldRule
+
+
+SERVICE_CONFIGURABLE_BOOKING_FIELDS = frozenset({
+    "rate_card_version",
+    "drop_datetime",
+    "intermediate_stops",
+    "vehicle_requirements",
+    "driver_requirements",
+    "operational_instructions",
+    "eway_bill_number",
+    "eway_bill_valid_until",
+    "escort_required",
+})
 
 
 def _now() -> datetime.datetime:
@@ -37,6 +50,7 @@ class OrganisationService(Base):
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     service_category: Mapped[str] = mapped_column(String(16), nullable=False, default="PASSENGER")
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    standard_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     custom_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
@@ -45,10 +59,10 @@ class OrganisationService(Base):
 
 class ServiceCatalogCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
-    code: Optional[str] = Field(None, min_length=2, max_length=64)
     service_category: str = Field(default="PASSENGER", pattern="^(PASSENGER|CARGO)$")
     description: Optional[str] = None
     client_id: Optional[uuid.UUID] = None
+    standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
     custom_fields: list[CustomFieldDefinition] = Field(default_factory=list)
     is_active: bool = True
 
@@ -58,6 +72,7 @@ class ServiceCatalogUpdate(BaseModel):
     service_category: Optional[str] = Field(None, pattern="^(PASSENGER|CARGO)$")
     description: Optional[str] = None
     client_id: Optional[uuid.UUID] = None
+    standard_fields: Optional[dict[str, StandardFieldRule]] = None
     custom_fields: Optional[list[CustomFieldDefinition]] = None
     is_active: Optional[bool] = None
 
@@ -72,6 +87,7 @@ class ServiceCatalogResponse(BaseModel):
     code: str
     service_category: str
     description: Optional[str] = None
+    standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
     custom_fields: list[dict[str, Any]] = Field(default_factory=list)
     is_active: bool
     created_at: datetime.datetime
@@ -81,6 +97,16 @@ class ServiceCatalogResponse(BaseModel):
 def _slug_code(name: str) -> str:
     cleaned = re.sub(r"[^A-Za-z0-9]+", "_", name.strip()).strip("_").upper()
     return (cleaned or f"SVC_{uuid.uuid4().hex[:6].upper()}")[:64]
+
+
+def _validate_standard_fields(fields: dict[str, StandardFieldRule]) -> dict[str, StandardFieldRule]:
+    unknown = set(fields) - SERVICE_CONFIGURABLE_BOOKING_FIELDS
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Unknown service booking field(s): {', '.join(sorted(unknown))}",
+        )
+    return fields
 
 
 router = APIRouter(prefix="/api/v1/services", tags=["Our Services"])
@@ -143,7 +169,8 @@ async def create_service(
     clean_name = req.name.strip()
     await _ensure_unique_name(ctx, clean_name)
     await _ensure_client(ctx, req.client_id)
-    code = _slug_code(req.code) if req.code else _slug_code(clean_name)
+    # Service codes are system-owned stable identifiers derived at creation.
+    code = _slug_code(clean_name)
     svc = OrganisationService(
         organisation_id=ctx.organisation_id,
         client_id=req.client_id,
@@ -151,6 +178,7 @@ async def create_service(
         code=code,
         service_category=req.service_category.upper(),
         description=req.description.strip() if req.description else None,
+        standard_fields=_validate_standard_fields(req.standard_fields),
         custom_fields=[field.model_dump(exclude={"locked"}) for field in req.custom_fields],
         is_active=req.is_active,
     )
@@ -194,6 +222,8 @@ async def update_service(
     if req.client_id is not None:
         await _ensure_client(ctx, req.client_id)
         svc.client_id = req.client_id
+    if req.standard_fields is not None:
+        svc.standard_fields = _validate_standard_fields(req.standard_fields)
     if req.custom_fields is not None:
         svc.custom_fields = [field.model_dump(exclude={"locked"}) for field in req.custom_fields]
     if req.is_active is not None:

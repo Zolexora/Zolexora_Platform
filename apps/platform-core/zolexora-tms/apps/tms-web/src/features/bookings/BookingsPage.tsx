@@ -316,7 +316,7 @@ function createEmptyRequest(
     route_info: {
       pickup_address: '',
       drop_address: '',
-      passengers: [{ name: '', phone: '', employee_id: '', boarding_pin: '' }],
+      passengers: [{ name: '', phone: '', email: '', employee_id: '', boarding_pin: '', pickup_address: '', drop_address: '' }],
       cargo_items: [{ material: '', weight_kg: '', quantity: '', notes: '' }],
     },
     vehicle_requirements: {
@@ -347,6 +347,34 @@ function createEmptyRequest(
 type BookingTab = 'bookings' | 'requests';
 type StatusFilter = 'ALL' | BookingOperationalStatus;
 type BookingCreationAction = 'request' | 'bulk';
+interface BookingRateCardVersion {
+  id: string;
+  version_number: number;
+  effective_from: string;
+  effective_to?: string | null;
+}
+
+interface BookingRateCard {
+  id: string;
+  name: string;
+  customer_id: string | null;
+  service_type: string;
+  is_active: boolean;
+  currency: string;
+  versions: BookingRateCardVersion[];
+}
+
+interface BookingRateCardOption extends BookingRateCardVersion {
+  cardName: string;
+  currency: string;
+}
+
+function isEffectiveRateCardVersion(version: BookingRateCardVersion, at = new Date()): boolean {
+  const effectiveFrom = new Date(version.effective_from);
+  const effectiveTo = version.effective_to ? new Date(version.effective_to) : null;
+  return !Number.isNaN(effectiveFrom.getTime()) && effectiveFrom <= at && (!effectiveTo || effectiveTo > at);
+}
+
 const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
   { label: 'All', value: 'ALL' },
   { label: 'Confirmed', value: 'CONFIRMED' },
@@ -428,11 +456,28 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const selectedRequestService = orgServices.find((service) => service.code === requestForm.booking_type);
+  const { data: rateCards = [], isLoading: isRateCardsLoading } = useQuery({
+    queryKey: ['rate-cards', 'booking-selector'],
+    queryFn: () => apiClient<BookingRateCard[]>('/api/v1/rate-cards'),
+    enabled: isRequestModalOpen && Boolean(requestForm.customer_id && requestForm.booking_type),
+  });
+  const selectableRateCardVersions: BookingRateCardOption[] = rateCards
+    .filter((card) => (
+      card.is_active
+      && card.customer_id === requestForm.customer_id
+      && card.service_type === requestForm.booking_type
+    ))
+    .flatMap((card) => card.versions
+      .filter((version) => isEffectiveRateCardVersion(version))
+      .map((version) => ({ ...version, cardName: card.name, currency: card.currency })));
   const { data: resolvedRequestSchema } = useQuery({
     queryKey: ['booking-field-schema-resolve', requestForm.customer_id, selectedRequestService?.id],
     queryFn: () => resolveBookingFieldSchema(requestForm.customer_id, selectedRequestService?.id),
     enabled: isRequestModalOpen && !!requestForm.customer_id && !!selectedRequestService?.id,
   });
+  const standardFieldRule = (field: string) => resolvedRequestSchema?.standard_fields?.[field] ?? 'OPTIONAL';
+  const isStandardFieldVisible = (field: string) => standardFieldRule(field) !== 'HIDDEN';
+  const isStandardFieldRequired = (field: string) => standardFieldRule(field) === 'REQUIRED';
 
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
     queryKey: ['bookings'],
@@ -456,8 +501,12 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         .map((p) => ({
           name: (p.name || '').trim(),
           ...(p.phone?.trim() ? { phone: p.phone.trim() } : {}),
+          ...(p.email?.trim() ? { email: p.email.trim() } : {}),
           ...(p.employee_id?.trim() ? { employee_id: p.employee_id.trim() } : {}),
           ...(p.boarding_pin?.trim() ? { boarding_pin: p.boarding_pin.trim() } : {}),
+          ...(p.pickup_address?.trim() ? { pickup_address: p.pickup_address.trim() } : {}),
+          ...(p.drop_address?.trim() ? { drop_address: p.drop_address.trim() } : {}),
+          ...(p.same_as_first ? { same_as_first: true } : {}),
         }));
       const cleanCargo: BookingCargoItem[] = (ri.cargo_items || [])
         .filter((c) => c.material?.trim())
@@ -469,8 +518,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         }));
 
       const cleanRouteInfo: Record<string, any> = {
-        pickup_address: String(ri.pickup_address || '').trim(),
-        drop_address: String(ri.drop_address || '').trim(),
+        pickup_address: String(cleanPassengers[0]?.pickup_address || ri.pickup_address || '').trim(),
+        drop_address: String(cleanPassengers[0]?.drop_address || ri.drop_address || '').trim(),
         ...(data.service_type === 'PASSENGER'
           ? {
               passengers: cleanPassengers,
@@ -564,6 +613,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           : {}),
         schema_name: resolvedRequestSchema?.schema_name ?? undefined,
         custom_fields: requestCustomValues,
+        rate_card_version_id: data.rate_card_version_id || undefined,
         status: amendingBooking ? 'DRAFT' : (data.status ?? initialStatus),
       };
       return apiClient<Booking>(amendingBooking ? `/api/v1/bookings/${amendingBooking.id}/amend` : '/api/v1/bookings', {
@@ -748,6 +798,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     setFormError('');
     setIsRecurringRoster(false);
     setAmendingBooking(booking);
+    const existingPassengers = booking.route_info?.passengers || [];
+    const amendmentPassengers = existingPassengers.map((passenger, index) => (
+      index === 0
+        ? {
+            ...passenger,
+            pickup_address: passenger.pickup_address ?? booking.route_info?.pickup_address ?? '',
+            drop_address: passenger.drop_address ?? booking.route_info?.drop_address ?? '',
+          }
+        : passenger
+    ));
     setRequestForm({
       ...createEmptyRequest(booking.service_type, 'DRAFT'),
       customer_id: booking.customer_id,
@@ -755,7 +815,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       service_type: booking.service_type,
       pickup_datetime: new Date(booking.pickup_datetime).toISOString().slice(0, 16),
       drop_datetime: booking.drop_datetime ? new Date(booking.drop_datetime).toISOString().slice(0, 16) : '',
-      route_info: { ...booking.route_info },
+      route_info: { ...booking.route_info, passengers: amendmentPassengers },
       vehicle_requirements: { ...booking.vehicle_requirements },
       driver_requirements: { ...booking.driver_requirements },
       stops: booking.stops ?? [],
@@ -789,6 +849,22 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       ...prev,
       route_info: { ...prev.route_info, passengers: next, count: next.length },
     }));
+
+  const updatePassenger = (index: number, changes: Partial<BookingPassengerEntry>) => {
+    const next = passengers.map((passenger, passengerIndex) =>
+      passengerIndex === index ? { ...passenger, ...changes } : passenger,
+    );
+    if (index === 0 && ('pickup_address' in changes || 'drop_address' in changes)) {
+      const first = next[0];
+      next.forEach((passenger, passengerIndex) => {
+        if (passengerIndex > 0 && passenger.same_as_first) {
+          passenger.pickup_address = first.pickup_address;
+          passenger.drop_address = first.drop_address;
+        }
+      });
+    }
+    updatePassengers(next);
+  };
 
   const updateCargoItems = (next: BookingCargoItem[]) =>
     setRequestForm((prev) => ({
@@ -1730,7 +1806,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     required
                     value={requestForm.customer_id}
                     onChange={(e) => {
-                      setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '' });
+                      setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '', rate_card_version_id: undefined });
                       setRequestCustomValues({});
                     }}
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -1763,6 +1839,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         ...requestForm,
                         booking_type: code as BookingType,
                         service_type: match ? match.service_category : requestForm.service_type,
+                        rate_card_version_id: undefined,
                       });
                       setRequestCustomValues({});
                     }}
@@ -1788,12 +1865,33 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </select>
                 </div>
 
-                <div>
-                  <p className="text-xs font-medium text-slate-400">Pricing</p>
-                  <p className="mt-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-400">
-                    A paired rate-card version will be selected and locked when this booking is confirmed.
+                {isStandardFieldVisible('rate_card_version') && <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version</label>
+                  <select
+                    required={isStandardFieldRequired('rate_card_version')}
+                    value={requestForm.rate_card_version_id ?? ''}
+                    disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading}
+                    onChange={(e) => setRequestForm({
+                      ...requestForm,
+                      rate_card_version_id: e.target.value || undefined,
+                    })}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <option value="">
+                      {isRateCardsLoading ? 'Loading rate cards...' : 'Select automatically at confirmation'}
+                    </option>
+                    {selectableRateCardVersions.map((version) => (
+                      <option key={version.id} value={version.id}>
+                        {version.cardName} · v{version.version_number} · {version.currency}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {requestForm.customer_id && requestForm.booking_type && !isRateCardsLoading && selectableRateCardVersions.length === 0
+                      ? 'No active paired rate-card version is available for this client and service.'
+                      : 'A selected version is checked now and locked again when the booking is confirmed.'}
                   </p>
-                </div>
+                </div>}
               </div>
 
               {/* R4 + R5 + R6: Multi-Passenger OR Multi-Cargo Details */}
@@ -1810,7 +1908,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     </div>
                     <button
                       type="button"
-                      onClick={() => updatePassengers([...passengers, { name: '', phone: '', employee_id: '', boarding_pin: '' }])}
+                      onClick={() => updatePassengers([...passengers, {
+                        name: '', phone: '', email: '', employee_id: '', boarding_pin: '', pickup_address: '', drop_address: '',
+                      }])}
                       className="inline-flex items-center gap-1 rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-xs font-semibold text-indigo-300 hover:bg-indigo-500/20"
                     >
                       <Plus className="h-3.5 w-3.5" /> Add Passenger
@@ -1818,52 +1918,47 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </div>
                   <div className="space-y-2">
                     {passengers.map((p, idx) => (
-                      <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                        <input
-                          type="text"
-                          placeholder="Passenger name"
-                          value={p.name ?? ''}
-                          onChange={(e) =>
-                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, name: e.target.value } : row)))
-                          }
-                          className="col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Phone (+91...)"
-                          value={p.phone ?? ''}
-                          onChange={(e) =>
-                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, phone: e.target.value } : row)))
-                          }
-                          className="col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                        />
-                        <input
-                          type="text"
-                          placeholder="Employee ID"
-                          value={p.employee_id ?? ''}
-                          onChange={(e) =>
-                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, employee_id: e.target.value } : row)))
-                          }
-                          className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                        />
-                        <input
-                          type="text"
-                          maxLength={8}
-                          placeholder="PIN (auto)"
-                          value={p.boarding_pin ?? ''}
-                          onChange={(e) =>
-                            updatePassengers(passengers.map((row, i) => (i === idx ? { ...row, boarding_pin: e.target.value } : row)))
-                          }
-                          className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-600"
-                        />
-                        <button
-                          type="button"
-                          disabled={passengers.length <= 1}
-                          onClick={() => updatePassengers(passengers.filter((_, i) => i !== idx))}
-                          className="col-span-1 flex justify-center text-rose-400 hover:text-rose-300 disabled:opacity-30"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                      <div key={idx} className="rounded-lg border border-slate-800 bg-slate-900/40 p-3">
+                        <div className="mb-2 flex items-center justify-between gap-3">
+                          <span className="text-xs font-semibold text-slate-300">Passenger {idx + 1}</span>
+                          <div className="flex items-center gap-3">
+                            {idx > 0 && (
+                              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] text-indigo-300">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(p.same_as_first)}
+                                  onChange={(e) => updatePassenger(idx, e.target.checked
+                                    ? {
+                                        same_as_first: true,
+                                        pickup_address: passengers[0]?.pickup_address ?? '',
+                                        drop_address: passengers[0]?.drop_address ?? '',
+                                      }
+                                    : { same_as_first: false })}
+                                  className="rounded border-slate-700"
+                                />
+                                Same as first passenger
+                              </label>
+                            )}
+                            <button
+                              type="button"
+                              disabled={passengers.length <= 1}
+                              onClick={() => updatePassengers(passengers.filter((_, i) => i !== idx))}
+                              className="text-rose-400 hover:text-rose-300 disabled:opacity-30"
+                              aria-label={`Remove passenger ${idx + 1}`}
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
+                          <input type="text" placeholder="Passenger name" value={p.name ?? ''} onChange={(e) => updatePassenger(idx, { name: e.target.value })} className="md:col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
+                          <input type="text" placeholder="Phone (+91...)" value={p.phone ?? ''} onChange={(e) => updatePassenger(idx, { phone: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
+                          <input type="email" placeholder="Email (optional)" value={p.email ?? ''} onChange={(e) => updatePassenger(idx, { email: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
+                          <input type="text" placeholder="Employee ID" value={p.employee_id ?? ''} onChange={(e) => updatePassenger(idx, { employee_id: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
+                          <input type="text" maxLength={8} placeholder="PIN (auto)" value={p.boarding_pin ?? ''} onChange={(e) => updatePassenger(idx, { boarding_pin: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-600" />
+                          <input type="text" required={idx === 0} disabled={Boolean(p.same_as_first)} placeholder="Pickup address" value={p.pickup_address ?? ''} onChange={(e) => updatePassenger(idx, { pickup_address: e.target.value })} className="md:col-span-6 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600 disabled:cursor-not-allowed disabled:opacity-50" />
+                          <input type="text" required={idx === 0} disabled={Boolean(p.same_as_first)} placeholder="Drop / destination" value={p.drop_address ?? ''} onChange={(e) => updatePassenger(idx, { drop_address: e.target.value })} className="md:col-span-6 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600 disabled:cursor-not-allowed disabled:opacity-50" />
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1940,18 +2035,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 </div>
               )}
 
-              {/* Addresses */}
+              {/* Cargo addresses remain with the cargo workflow. */}
+              {requestForm.service_type === 'CARGO' && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Address *</label>
                   <input
                     type="text"
                     required
-                    placeholder={
-                      requestForm.service_type === 'PASSENGER'
-                        ? 'e.g. Electronic City Phase 1 / Employee Pickup'
-                        : 'e.g. Warehouse 3, Bhiwandi Logistics Park'
-                    }
+                    placeholder="e.g. Warehouse 3, Bhiwandi Logistics Park"
                     value={requestForm.route_info?.pickup_address ?? ''}
                     onChange={(e) =>
                       setRequestForm({ ...requestForm, route_info: { ...requestForm.route_info, pickup_address: e.target.value } })
@@ -1964,11 +2056,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   <input
                     type="text"
                     required
-                    placeholder={
-                      requestForm.service_type === 'PASSENGER'
-                        ? 'e.g. Manyata Tech Park Gate 2 / Airport T1'
-                        : 'e.g. JNPT Port Container Terminal 2'
-                    }
+                    placeholder="e.g. JNPT Port Container Terminal 2"
                     value={requestForm.route_info?.drop_address ?? ''}
                     onChange={(e) =>
                       setRequestForm({ ...requestForm, route_info: { ...requestForm.route_info, drop_address: e.target.value } })
@@ -1977,6 +2065,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   />
                 </div>
               </div>
+              )}
 
               {/* Make this a Recurring Roster toggle + Schedule */}
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
@@ -2103,21 +2192,22 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                       />
                     </div>
-                    <div>
+                    {isStandardFieldVisible('drop_datetime') && <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">Drop Date &amp; Time</label>
                       <input
                         type="datetime-local"
+                        required={isStandardFieldRequired('drop_datetime')}
                         value={requestForm.drop_datetime ?? ''}
                         onChange={(e) => setRequestForm({ ...requestForm, drop_datetime: e.target.value })}
                         className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                       />
-                    </div>
+                    </div>}
                   </div>
                 )}
               </div>
 
               {/* R9: Escort toggle (PASSENGER only) */}
-              {requestForm.service_type === 'PASSENGER' && (
+              {requestForm.service_type === 'PASSENGER' && isStandardFieldVisible('escort_required') && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5 text-xs">
                   <label className="flex items-center gap-2 text-slate-200 cursor-pointer">
                     <input
@@ -2138,38 +2228,40 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               )}
 
               {/* R8: Cargo Compliance (CARGO only) */}
-              {requestForm.service_type === 'CARGO' && (
+              {requestForm.service_type === 'CARGO' && (isStandardFieldVisible('eway_bill_number') || isStandardFieldVisible('eway_bill_valid_until')) && (
                 <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
                   <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
                     Cargo Compliance (e-Way Bill)
                   </div>
                   <div className="grid grid-cols-2 gap-4">
-                    <div>
+                    {isStandardFieldVisible('eway_bill_number') && <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">GST e-Way Bill Number</label>
                       <input
                         type="text"
+                        required={isStandardFieldRequired('eway_bill_number')}
                         maxLength={32}
                         placeholder="12-digit NIC e-Way Bill number"
                         value={requestForm.eway_bill_number ?? ''}
                         onChange={(e) => setRequestForm({ ...requestForm, eway_bill_number: e.target.value })}
                         className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-sm text-white placeholder-slate-600"
                       />
-                    </div>
-                    <div>
+                    </div>}
+                    {isStandardFieldVisible('eway_bill_valid_until') && <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">Valid Until</label>
                       <input
                         type="datetime-local"
+                        required={isStandardFieldRequired('eway_bill_valid_until')}
                         value={requestForm.eway_bill_valid_until ?? ''}
                         onChange={(e) => setRequestForm({ ...requestForm, eway_bill_valid_until: e.target.value })}
                         className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-1.5 text-sm text-white"
                       />
-                    </div>
+                    </div>}
                   </div>
                 </div>
               )}
 
               {/* R7: Vehicle & Driver Requirements (Collapsible) */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60">
+              {(isStandardFieldVisible('vehicle_requirements') || isStandardFieldVisible('driver_requirements')) && <div className="rounded-xl border border-slate-800 bg-slate-950/60">
                 <button
                   type="button"
                   onClick={() => setShowRequirements(!showRequirements)}
@@ -2181,7 +2273,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 {showRequirements && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 p-4 text-xs">
                     {/* Vehicle Requirements */}
-                    <div className="space-y-2.5">
+                    {isStandardFieldVisible('vehicle_requirements') && <div className="space-y-2.5">
                       <div className="font-semibold text-slate-300">Vehicle Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
                         <select
@@ -2259,10 +2351,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         }
                         className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                       />
-                    </div>
+                    </div>}
 
                     {/* Driver Requirements */}
-                    <div className="space-y-2.5">
+                    {isStandardFieldVisible('driver_requirements') && <div className="space-y-2.5">
                       <div className="font-semibold text-slate-300">Driver Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
                         <select
@@ -2334,13 +2426,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         }
                         className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                       />
-                    </div>
+                    </div>}
                   </div>
                 )}
-              </div>
+              </div>}
 
               {/* R10: Multi-Stop Waypoints (Collapsible) */}
-              <div className="rounded-xl border border-slate-800 bg-slate-950/60">
+              {isStandardFieldVisible('intermediate_stops') && <div className="rounded-xl border border-slate-800 bg-slate-950/60">
                 <button
                   type="button"
                   onClick={() => setShowStops(!showStops)}
@@ -2429,19 +2521,20 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     )}
                   </div>
                 )}
-              </div>
+              </div>}
 
               {/* Operational instructions */}
-              <div>
+              {isStandardFieldVisible('operational_instructions') && <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Operational Instructions</label>
                 <textarea
                   rows={2}
+                  required={isStandardFieldRequired('operational_instructions')}
                   placeholder="Escort required, gate pass details, fragile cargo..."
                   value={requestForm.operational_instructions ?? ''}
                   onChange={(e) => setRequestForm({ ...requestForm, operational_instructions: e.target.value })}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                 />
-              </div>
+              </div>}
 
               <BookingCustomFieldsSection
                 schema={resolvedRequestSchema}

@@ -55,6 +55,14 @@ class BookingBase(BaseModel):
     @model_validator(mode="after")
     def _validate_route_info(self) -> "BookingBase":
         ri = dict(self.route_info or {})
+        passengers = ri.get("passengers")
+        first_passenger = passengers[0] if isinstance(passengers, list) and passengers and isinstance(passengers[0], dict) else {}
+        # Passenger bookings may now carry an individual route for every rider.
+        # The first passenger's route remains the operational booking route.
+        if not ri.get("pickup_address"):
+            ri["pickup_address"] = first_passenger.get("pickup_address")
+        if not ri.get("drop_address"):
+            ri["drop_address"] = first_passenger.get("drop_address")
         pickup = str(ri.get("pickup_address") or "").strip()
         drop = str(ri.get("drop_address") or "").strip()
         if len(pickup) < 3:

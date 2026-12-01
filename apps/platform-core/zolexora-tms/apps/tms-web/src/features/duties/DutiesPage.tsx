@@ -282,17 +282,26 @@ export function DutiesPage() {
             Assign drivers, vehicles, and trip supervisors, then dispatch duties.
           </p>
         </div>
-        <button
-          onClick={() => {
-            if (!duties || duties.length === 0) return;
-            downloadDutiesCSV(filteredDuties || duties);
-          }}
-          disabled={!duties || duties.length === 0}
-          className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed self-start"
-        >
-          <Download className="h-4 w-4" />
-          Export CSV
-        </button>
+        <div className="flex flex-wrap gap-2 self-start">
+          <button
+            type="button"
+            className="inline-flex items-center gap-2 rounded-xl border border-navy-600/40 bg-navy-600/10 px-4 py-2.5 text-sm font-semibold text-silver-300 transition hover:bg-navy-600/20"
+          >
+            <ClipboardList className="h-4 w-4" />
+            Configure Master Sheet
+          </button>
+          <button
+            onClick={() => {
+              if (!duties || duties.length === 0) return;
+              downloadDutiesCSV(filteredDuties || duties);
+            }}
+            disabled={!duties || duties.length === 0}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <Download className="h-4 w-4" />
+            Export CSV
+          </button>
+        </div>
       </div>
 
       {/* Inline action error */}

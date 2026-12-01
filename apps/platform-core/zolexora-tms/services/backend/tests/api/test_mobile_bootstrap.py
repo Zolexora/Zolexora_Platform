@@ -171,10 +171,11 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
 
         svc_res = await client.post(
             "/api/v1/services",
-            json={"name": "Mobile Test Service", "code": "SPOT", "service_category": "CARGO", "client_id": customer_id},
+            json={"name": "Mobile Test Service", "service_category": "CARGO", "client_id": customer_id},
             headers=owner_headers,
         )
         assert svc_res.status_code == 201, svc_res.text
+        service_code = svc_res.json()["code"]
         rc_res = await client.post(
             "/api/v1/rate-cards",
             json={
@@ -198,6 +199,8 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
             "/api/v1/bookings",
             json={
                 "customer_id": customer_id,
+                "booking_type": service_code,
+                "service_type": "CARGO",
                 "pickup_datetime": "2026-12-01T10:00:00Z",
                 "route_info": {
                     "pickup_address": "Peenya Industrial Area, Bengaluru",

@@ -90,7 +90,18 @@ def _normalize_route_info(service_type_value: str, raw: dict[str, Any]) -> dict[
     if service_type_value == "PASSENGER":
         passengers = ri.get("passengers")
         if isinstance(passengers, list):
-            clean_pax = [p for p in passengers if isinstance(p, dict) and any(str(p.get(k) or "").strip() for k in ("name", "phone", "employee_id"))]
+            clean_pax = [
+                {
+                    **p,
+                    **{
+                        field: str(p[field]).strip()
+                        for field in ("name", "phone", "email", "employee_id", "boarding_pin", "pickup_address", "drop_address")
+                        if p.get(field) is not None and str(p[field]).strip()
+                    },
+                }
+                for p in passengers
+                if isinstance(p, dict) and any(str(p.get(k) or "").strip() for k in ("name", "phone", "employee_id"))
+            ]
             if clean_pax:
                 ri["passengers"] = clean_pax
                 ri["count"] = len(clean_pax)
@@ -98,6 +109,8 @@ def _normalize_route_info(service_type_value: str, raw: dict[str, Any]) -> dict[
                     ri["name"] = clean_pax[0]["name"]
                 if not ri.get("phone") and clean_pax[0].get("phone"):
                     ri["phone"] = clean_pax[0]["phone"]
+                ri["pickup_address"] = str(clean_pax[0].get("pickup_address") or ri.get("pickup_address") or "").strip()
+                ri["drop_address"] = str(clean_pax[0].get("drop_address") or ri.get("drop_address") or "").strip()
             elif "count" not in ri:
                 ri["count"] = 1
     elif service_type_value == "CARGO":
@@ -144,6 +157,45 @@ async def _auto_confirm_requested_bookings(ctx: OrgContext) -> bool:
     ).scalar_one())
 
 
+STANDARD_FIELD_LABELS = {
+    "rate_card_version": "Rate-card version",
+    "drop_datetime": "Drop date & time",
+    "intermediate_stops": "Intermediate stops",
+    "vehicle_requirements": "Vehicle requirements",
+    "driver_requirements": "Driver requirements",
+    "operational_instructions": "Operational instructions",
+    "eway_bill_number": "E-Way Bill Number",
+    "eway_bill_valid_until": "E-Way Bill validity",
+    "escort_required": "Escort requirement",
+}
+
+
+def _has_booking_field_value(value: Any) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (dict, list, tuple, set)):
+        return bool(value)
+    return True
+
+
+def validate_booking_standard_fields(resolved_schema: Any, values: dict[str, Any]) -> None:
+    """Apply a service's built-in field rules to every booking entry path."""
+    for field, rule in (resolved_schema.standard_fields or {}).items():
+        value = values.get(field)
+        if rule == "HIDDEN" and _has_booking_field_value(value):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{STANDARD_FIELD_LABELS.get(field, field)} is not enabled for this service.",
+            )
+        if rule == "REQUIRED" and not _has_booking_field_value(value):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{STANDARD_FIELD_LABELS.get(field, field)} is required for this service.",
+            )
+
+
 async def create_booking(
     ctx: OrgContext,
     req: BookingCreate,
@@ -157,10 +209,18 @@ async def create_booking(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="New bookings must start as DRAFT or REQUESTED. Confirm the booking to lock its rate card.",
         )
+    selected_rate = None
     if req.rate_card_version_id is not None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="A rate card is selected only when the booking is confirmed.",
+        # A user may choose a pricing version while preparing a booking.  It is
+        # only a proposed selection until confirmation, when it is validated
+        # once more and becomes immutable.
+        selected_rate = await select_rate_card_version(
+            ctx.db,
+            organisation_id=ctx.organisation_id,
+            customer_id=req.customer_id,
+            service_code=req.booking_type,
+            effective_at=datetime.datetime.now(datetime.timezone.utc),
+            requested_version_id=req.rate_card_version_id,
         )
     resolved_schema = await resolve_effective_schema(
         ctx.db, ctx.organisation_id, customer_id=req.customer_id, service_code=req.booking_type
@@ -168,6 +228,17 @@ async def create_booking(
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
     ri = _normalize_route_info(req.service_type.value, req.route_info)
+    validate_booking_standard_fields(resolved_schema, {
+        "rate_card_version": req.rate_card_version_id,
+        "drop_datetime": req.drop_datetime,
+        "intermediate_stops": req.stops,
+        "vehicle_requirements": req.vehicle_requirements,
+        "driver_requirements": req.driver_requirements,
+        "operational_instructions": req.operational_instructions,
+        "eway_bill_number": req.eway_bill_number,
+        "eway_bill_valid_until": req.eway_bill_valid_until,
+        "escort_required": req.escort_required,
+    })
     if ri.get("pickup_lat") is None or ri.get("pickup_lng") is None:
         p_geo = await geocoding_service.geocode(str(ri.get("pickup_address") or ""))
         if p_geo:
@@ -178,7 +249,9 @@ async def create_booking(
         if d_geo:
             ri["drop_lat"], ri["drop_lng"] = d_geo.latitude, d_geo.longitude
 
-    data = req.model_dump(exclude={"status", "rate_card_version_id"})
+    data = req.model_dump(exclude={"status"})
+    if selected_rate:
+        data["rate_card_version_id"] = selected_rate[1].id
     pin, escort = passenger_safety_defaults(
         req.service_type.value,
         req.pickup_datetime,
@@ -200,6 +273,8 @@ async def create_booking(
         parent_booking_id=parent_booking_id,
         audit_timestamps=[make_audit_entry(audit_event, ctx.user_id)],
     )
+    if selected_rate:
+        append_booking_audit(booking, "RATE_CARD_SELECTED", ctx.user_id)
     ctx.db.add(booking)
     await ctx.db.flush()
     if booking.status == BookingStatus.REQUESTED and await _auto_confirm_requested_bookings(ctx):
@@ -212,6 +287,7 @@ async def create_booking(
             "booking_number": booking.booking_number,
             "customer_id": str(req.customer_id),
             "status": booking.status.value,
+            **({"rate_card_version_id": str(booking.rate_card_version_id)} if booking.rate_card_version_id else {}),
             **({"parent_booking_id": str(parent_booking_id)} if parent_booking_id else {}),
         },
     )
@@ -257,7 +333,6 @@ async def create_amendment(ctx: OrgContext, booking_id: uuid.UUID, req: BookingC
 
     amendment = req.model_copy(update={
         "status": BookingStatus.DRAFT,
-        "rate_card_version_id": None,
         "source": "AMENDMENT",
     })
     return await create_booking(
@@ -325,7 +400,7 @@ async def bulk_create_bookings(
 
     created_bookings: list[Booking] = []
     errors: list[BookingBulkItemError] = []
-    schema_cache: dict[uuid.UUID, Any] = {}
+    schema_cache: dict[tuple[uuid.UUID, str], Any] = {}
 
     for idx, raw in enumerate(items, start=1):
         cleaned = {
@@ -391,11 +466,17 @@ async def bulk_create_bookings(
             if cargo_entry:
                 ri.setdefault("cargo_items", [cargo_entry])
 
-        if resolved_cid not in schema_cache:
-            schema_cache[resolved_cid] = await resolve_effective_schema(
-                ctx.db, ctx.organisation_id, customer_id=resolved_cid
-            )
-        resolved_schema = schema_cache[resolved_cid]
+        booking_type = str(cleaned.get("booking_type") or "ETS").upper()
+        cache_key = (resolved_cid, booking_type)
+        if cache_key not in schema_cache:
+            try:
+                schema_cache[cache_key] = await resolve_effective_schema(
+                    ctx.db, ctx.organisation_id, customer_id=resolved_cid, service_code=booking_type
+                )
+            except HTTPException as exc:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
+                continue
+        resolved_schema = schema_cache[cache_key]
         raw_custom = dict(cleaned.get("custom_fields") or {})
         for cf in resolved_schema.custom_fields:
             if cf.key in cleaned and cf.key not in raw_custom:
@@ -410,7 +491,7 @@ async def bulk_create_bookings(
             "customer_id": resolved_cid,
             "schema_name": cleaned.get("schema_name") or resolved_schema.schema_name,
             "custom_fields": validated_custom,
-            "booking_type": str(cleaned.get("booking_type") or "ETS").upper(),
+            "booking_type": booking_type,
             "service_type": svc_type,
             "pickup_datetime": pickup_dt,
             "drop_datetime": drop_dt,
@@ -422,7 +503,21 @@ async def bulk_create_bookings(
         }
         try:
             req = BookingCreate.model_validate(payload)
-        except ValidationError as exc:
+            validate_booking_standard_fields(resolved_schema, {
+                "rate_card_version": req.rate_card_version_id,
+                "drop_datetime": req.drop_datetime,
+                "intermediate_stops": req.stops,
+                "vehicle_requirements": req.vehicle_requirements,
+                "driver_requirements": req.driver_requirements,
+                "operational_instructions": req.operational_instructions,
+                "eway_bill_number": req.eway_bill_number,
+                "eway_bill_valid_until": req.eway_bill_valid_until,
+                "escort_required": req.escort_required,
+            })
+        except (ValidationError, HTTPException) as exc:
+            if isinstance(exc, HTTPException):
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
+                continue
             msg = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
             errors.append(BookingBulkItemError(row=idx, reference=ref, error=msg))
             continue
@@ -526,13 +621,14 @@ async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResp
 
 
 async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "CONFIRMED") -> None:
-    """Select and permanently pin the only usable paired rate-card version."""
+    """Validate the selected version (or select one) and permanently pin it."""
     selected_rate = await select_rate_card_version(
         ctx.db,
         organisation_id=ctx.organisation_id,
         customer_id=booking.customer_id,
         service_code=booking.booking_type,
         effective_at=datetime.datetime.now(datetime.timezone.utc),
+        requested_version_id=booking.rate_card_version_id,
     )
     if not selected_rate:
         raise HTTPException(

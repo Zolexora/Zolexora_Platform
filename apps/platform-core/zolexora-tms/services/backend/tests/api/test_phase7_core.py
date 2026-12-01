@@ -78,10 +78,12 @@ async def test_booking_to_duty_lifecycle():
         # Provision a service and active rate card for client (required before booking)
         svc_res = await client.post(
             "/api/v1/services",
-            json={"name": "Phase7 Cargo Spot", "code": "SPOT", "service_category": "CARGO", "client_id": cust_id},
+            json={"name": "Phase7 Cargo Spot", "service_category": "CARGO", "client_id": cust_id},
             headers=headers,
         )
         assert svc_res.status_code == 201, svc_res.text
+        service_code = svc_res.json()["code"]
+        assert service_code == "PHASE7_CARGO_SPOT"
         rc_res = await client.post(
             "/api/v1/rate-cards",
             json={
@@ -99,6 +101,11 @@ async def test_booking_to_duty_lifecycle():
             headers=headers,
         )
         assert rc_res.status_code in (200, 201), rc_res.text
+        rate_cards_res = await client.get("/api/v1/rate-cards", headers=headers)
+        assert rate_cards_res.status_code == 200, rate_cards_res.text
+        selected_version_id = next(
+            card for card in rate_cards_res.json() if card["id"] == rc_res.json()["id"]
+        )["versions"][0]["id"]
 
         settings_res = await client.put(
             "/api/v1/organisations/booking-settings",
@@ -113,9 +120,10 @@ async def test_booking_to_duty_lifecycle():
             "/api/v1/bookings",
             json={
                 "customer_id": cust_id,
-                "booking_type": "SPOT",
+                "booking_type": service_code,
                 "service_type": "CARGO",
                 "status": "REQUESTED",
+                "rate_card_version_id": selected_version_id,
                 "pickup_datetime": "2026-10-01T10:00:00Z",
                 "route_info": {
                     "pickup_address": "Test Pickup",
@@ -127,13 +135,13 @@ async def test_booking_to_duty_lifecycle():
         assert res.status_code == 201, res.text
         booking_id = res.json()["id"]
         assert res.json()["status"] == "CONFIRMED"
-        assert res.json()["rate_card_version_id"]
+        assert res.json()["rate_card_version_id"] == selected_version_id
 
         amendment = await client.post(
             f"/api/v1/bookings/{booking_id}/amend",
             json={
                 "customer_id": cust_id,
-                "booking_type": "SPOT",
+                "booking_type": service_code,
                 "service_type": "CARGO",
                 "pickup_datetime": "2026-10-01T11:00:00Z",
                 "route_info": {
@@ -200,7 +208,7 @@ async def test_booking_to_duty_lifecycle():
             f"/api/v1/bookings/{booking_id}/amend",
             json={
                 "customer_id": cust_id,
-                "booking_type": "SPOT",
+                "booking_type": service_code,
                 "service_type": "CARGO",
                 "pickup_datetime": "2026-10-01T12:00:00Z",
                 "route_info": {"pickup_address": "Later Pickup", "drop_address": "Test Drop"},

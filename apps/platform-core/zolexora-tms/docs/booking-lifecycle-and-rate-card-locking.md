@@ -14,8 +14,8 @@ locks the exact rate-card version used for the rest of the lifecycle.
 
 | Status | Who creates it | Meaning | Rate-card version |
 |---|---|---|---|
-| `DRAFT` | Service provider | Still being prepared. The service provider is creating the booking/duty requirement itself. | Not selected or locked. |
-| `REQUESTED` | Client | Awaiting service-provider review and approval. | Not selected or locked. |
+| `DRAFT` | Service provider | Still being prepared. The service provider is creating the booking/duty requirement itself. | An eligible version may be selected, but is not locked. |
+| `REQUESTED` | Client | Awaiting service-provider review and approval. | An eligible version may be selected, but is not locked. |
 | `CONFIRMED` | Service provider | The booking has been accepted and is ready for operations to create a duty. | Resolved and permanently locked. |
 
 Both `DRAFT` and `REQUESTED` bookings can be reviewed, amended, or cancelled.
@@ -42,8 +42,15 @@ When a service provider creates the booking directly, it starts as `DRAFT`.
 When a client sends the booking to the service provider, it starts as
 `REQUESTED`.
 
-There is no financial commitment at this stage. The system must not resolve or
-store a `rate_card_version_id` while the booking is `DRAFT` or `REQUESTED`.
+There is no financial commitment at this stage. After the client and service
+are chosen, the user may select an active paired rate-card version. The system
+checks that it belongs to that exact client and service and is effective at
+selection time, then stores it as the booking's proposed version. Leaving it
+empty keeps automatic selection available at confirmation.
+
+A proposed `rate_card_version_id` is not a financial lock: it can be replaced
+by creating or editing the draft/request before confirmation, and it is
+validated again at confirmation.
 
 ## 2. Booking is reviewed and confirmed
 
@@ -63,8 +70,8 @@ After validation, the provider changes the booking to `CONFIRMED`.
 
 ### Rate-card locking at confirmation
 
-When a booking is confirmed, the system resolves exactly one active paired
-rate-card version using:
+When a booking is confirmed, the system validates the proposed rate-card
+version, or resolves one automatically when none was proposed, using:
 
 - the service-provider organisation;
 - the booking client;

@@ -76,11 +76,12 @@ async def test_gap_features_end_to_end():
         # Create a service then a rate card for client (service_id is required by the API)
         svc_res = await client.post(
             "/api/v1/services",
-            json={"name": "ETS Service", "code": "ETS", "service_category": "PASSENGER", "client_id": client_id},
+            json={"name": "ETS Service", "service_category": "PASSENGER", "client_id": client_id},
             headers=headers,
         )
         assert svc_res.status_code == 201, svc_res.text
         service_id = svc_res.json()["id"]
+        service_code = svc_res.json()["code"]
 
         rc_res = await client.post(
             "/api/v1/rate-cards",
@@ -105,7 +106,7 @@ async def test_gap_features_end_to_end():
             "/api/v1/bookings",
             json={
                 "customer_id": client_id,
-                "booking_type": "ETS",
+                "booking_type": service_code,
                 "service_type": "PASSENGER",
                 "pickup_datetime": now.isoformat(),
                 "route_info": {
@@ -257,7 +258,7 @@ async def test_gap_features_end_to_end():
             "/api/v1/bookings",
             json={
                 "customer_id": client_id,
-                "booking_type": "ETS",
+                "booking_type": service_code,
                 "service_type": "PASSENGER",
                 "route_info": {
                     "pickup_address": "Tech Park Night Gate",
@@ -326,7 +327,7 @@ async def test_gap_features_end_to_end():
                 "customer_id": client_id,
                 "route_code": f"R-{uuid.uuid4().hex[:6].upper()}",
                 "route_name": "Whitefield Night Drop",
-                "booking_type": "ETS",
+                "booking_type": service_code,
                 "shift_label": "Night 22:00",
                 "shift_time": "22:00",
                 "weekdays": [0, 1, 2, 3, 4, 5, 6],
@@ -351,7 +352,7 @@ async def test_gap_features_end_to_end():
             "/api/v1/bookings",
             json={
                 "customer_id": client_id,
-                "booking_type": "ETS",
+                "booking_type": service_code,
                 "service_type": "PASSENGER",
                 "status": "REQUESTED",
                 "pickup_datetime": "2026-12-01T17:30:00Z",  # 23:00 IST -> night shift

@@ -72,6 +72,53 @@ export const STANDARD_FIELD_LABELS: Record<string, string> = {
   passenger_name: 'Passenger Name',
   eway_bill_number: 'E-Way Bill Number',
   special_instructions: 'Special Instructions',
+  rate_card_version: 'Rate-card version',
+  drop_datetime: 'Drop date & time',
+  intermediate_stops: 'Intermediate stops',
+  vehicle_requirements: 'Vehicle requirements',
+  driver_requirements: 'Driver requirements',
+  operational_instructions: 'Operational instructions',
+  eway_bill_valid_until: 'E-Way Bill validity',
+  escort_required: 'Escort requirement',
+};
+
+export const SERVICE_BOOKING_FIELD_KEYS = [
+  'rate_card_version',
+  'drop_datetime',
+  'intermediate_stops',
+  'vehicle_requirements',
+  'driver_requirements',
+  'operational_instructions',
+  'eway_bill_number',
+  'eway_bill_valid_until',
+  'escort_required',
+] as const;
+
+export const SERVICE_BOOKING_FIELD_GROUPS = [
+  {
+    label: 'Commercial & Schedule',
+    fields: ['rate_card_version', 'drop_datetime'],
+  },
+  {
+    label: 'Operations',
+    fields: ['intermediate_stops', 'vehicle_requirements', 'driver_requirements', 'operational_instructions'],
+  },
+  {
+    label: 'Compliance & Safety',
+    fields: ['eway_bill_number', 'eway_bill_valid_until', 'escort_required'],
+  },
+] as const;
+
+export const STANDARD_FIELD_DESCRIPTIONS: Record<string, string> = {
+  rate_card_version: 'Select a proposed card version during booking.',
+  drop_datetime: 'Planned completion time for the journey.',
+  intermediate_stops: 'Extra pickup and drop waypoints.',
+  vehicle_requirements: 'Vehicle type, capacity, body, and AC needs.',
+  driver_requirements: 'Licence, language, uniform, and badge needs.',
+  operational_instructions: 'Dispatcher notes and special handling.',
+  eway_bill_number: 'GST e-Way Bill reference for cargo bookings.',
+  eway_bill_valid_until: 'Expiry timestamp for the e-Way Bill.',
+  escort_required: 'Passenger escort requirement.',
 };
 
 export function parseCommaValues(raw: string): string[] {

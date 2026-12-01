@@ -16,7 +16,7 @@ import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
 import { BookingFieldSchemaEditor } from '../../components/BookingFieldSchemaEditor';
-import type { CustomFieldDefinition } from '../booking-field-schemas/api';
+import { SERVICE_BOOKING_FIELD_KEYS, SERVICE_BOOKING_FIELD_GROUPS, type CustomFieldDefinition } from '../booking-field-schemas/api';
 import type {
   BookingServiceType,
   OrganisationService,
@@ -36,10 +36,10 @@ export function OurServicesPage() {
   const [formError, setFormError] = useState('');
   const [form, setForm] = useState<OrganisationServiceCreate>({
     name: '',
-    code: '',
     service_category: defaultCat,
     description: '',
     client_id: '',
+    standard_fields: {},
     custom_fields: [],
     is_active: true,
   });
@@ -69,7 +69,6 @@ export function OurServicesPage() {
         body: JSON.stringify({
           ...payload,
           name: payload.name.trim(),
-          code: payload.code?.trim() || undefined,
           description: payload.description?.trim() || undefined,
           client_id: payload.client_id || undefined,
         }),
@@ -102,7 +101,7 @@ export function OurServicesPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ name: '', code: '', service_category: defaultCat, description: '', client_id: '', custom_fields: [], is_active: true });
+    setForm({ name: '', service_category: defaultCat, description: '', client_id: '', standard_fields: {}, custom_fields: [], is_active: true });
     setFormError('');
     setIsModalOpen(true);
   };
@@ -111,10 +110,10 @@ export function OurServicesPage() {
     setEditing(svc);
     setForm({
       name: svc.name,
-      code: svc.code,
       service_category: svc.service_category,
       description: svc.description || '',
       client_id: svc.client_id || '',
+      standard_fields: svc.standard_fields || {},
       custom_fields: svc.custom_fields || [],
       is_active: svc.is_active,
     });
@@ -154,6 +153,7 @@ export function OurServicesPage() {
           service_category: form.service_category,
           description: form.description?.trim() || '',
           client_id: form.client_id || undefined,
+          standard_fields: form.standard_fields || {},
           custom_fields: form.custom_fields || [],
           is_active: form.is_active,
         },
@@ -304,19 +304,6 @@ export function OurServicesPage() {
                 />
               </div>
 
-              {!editing && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-300">Service Code (optional)</label>
-                  <input
-                    type="text"
-                    value={form.code || ''}
-                    onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
-                    placeholder="Auto-generated from name if left blank"
-                    className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-              )}
-
               <div>
                 <label className="block text-xs font-medium text-slate-300">Client *</label>
                 <select
@@ -360,15 +347,21 @@ export function OurServicesPage() {
               <div className="md:col-span-2">
                 <BookingFieldSchemaEditor
                   fieldsOnly
-                  title="Service pricing columns"
-                  subtitle="Required and optional fields appear on bookings. Calculated number fields appear in rate cards and are filled by pricing."
+                  title="Service Booking Form Builder"
+                  subtitle="Build the booking form for this service: choose which existing sections are required, optional, or hidden, then add service-specific fields."
+                  standardFieldKeys={SERVICE_BOOKING_FIELD_KEYS}
+                  standardFieldGroups={SERVICE_BOOKING_FIELD_GROUPS}
                   value={{
                     schema_name: 'service_columns',
                     preset_type: 'CUSTOM',
-                    standard_fields: {},
+                    standard_fields: form.standard_fields || {},
                     custom_fields: (form.custom_fields || []) as CustomFieldDefinition[],
                   }}
-                  onChange={(next) => setForm({ ...form, custom_fields: next.custom_fields })}
+                  onChange={(next) => setForm({
+                    ...form,
+                    standard_fields: next.standard_fields,
+                    custom_fields: next.custom_fields,
+                  })}
                 />
               </div>
 

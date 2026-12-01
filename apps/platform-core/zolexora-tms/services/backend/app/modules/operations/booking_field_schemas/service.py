@@ -293,6 +293,7 @@ async def _merge_service_fields(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
     if customer_id is not None and service.client_id not in (None, customer_id):
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Service does not belong to this client")
+    standard_fields = _merge_standard_fields(resolved.standard_fields, service.standard_fields or {})
     fields = list(resolved.custom_fields)
     present_keys = {field.key for field in fields}
     fields.extend(
@@ -302,6 +303,7 @@ async def _merge_service_fields(
     names = [resolved.schema_name, service.name]
     return resolved.model_copy(update={
         "schema_name": " + ".join(name for name in names if name) or None,
+        "standard_fields": standard_fields,
         "custom_fields": fields,
     })
 
