@@ -14,6 +14,10 @@ import {
   Briefcase,
   Moon,
   Sun,
+  Users,
+  Building2,
+  Navigation,
+  LocateFixed,
 } from 'lucide-react';
 import { useAuth } from '../features/auth/useAuth';
 import { useApplicationRuntime } from '../providers/ApplicationRuntimeProvider';
@@ -51,15 +55,25 @@ const navigation: NavGroup[] = [
       { name: 'Book Transport', href: '/client-bookings', icon: CalendarCheck, visible: (c) => c.client },
       { name: 'Duties', href: '/duties', icon: ClipboardList, visible: (c) => c.service_provider },
       { name: 'Dispatch Board', href: '/dispatch', icon: Radio, visible: (c) => c.service_provider },
-      { name: 'Trip Tracking', href: '/client-duties', icon: Radio, visible: (c) => c.client },
       { name: 'SLA & Safety Audit', href: '/reports/sla-safety', icon: Shield, visible: (c) => c.service_provider && c.passenger },
+    ],
+  },
+  {
+    section: 'GPS & Tracking',
+    items: [
+      { name: 'Live Tracking', href: '/tracking/live', icon: Navigation, visible: (c) => c.service_provider },
+      { name: 'GPS Devices', href: '/tracking/devices', icon: LocateFixed, visible: (c) => c.service_provider },
+      { name: 'Trip Tracking', href: '/client-duties', icon: Navigation, visible: (c) => c.client },
     ],
   },
   {
     section: 'Compliance & Fleet',
     items: [
       { name: 'Compliance & Rules', href: '/compliance', icon: Shield, visible: (c) => c.service_provider },
-      { name: 'Vehicles', href: '/compliance/vehicles', icon: Truck, visible: (c) => c.service_provider },
+      { name: 'Vehicle Compliance', href: '/compliance/vehicles', icon: Truck, visible: (c) => c.service_provider },
+      { name: 'Driver Compliance', href: '/compliance/drivers', icon: Users, visible: (c) => c.service_provider },
+      { name: 'Client Compliance', href: '/compliance/customers', icon: Building2, visible: (c) => c.service_provider },
+      { name: 'Vendor Compliance', href: '/compliance/vendors', icon: Building2, visible: (c) => c.service_provider },
     ],
   },
   {

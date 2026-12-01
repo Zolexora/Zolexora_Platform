@@ -11,9 +11,9 @@ Zolexora TMS is a multi-tenant product in `apps/platform-core/zolexora-tms` with
 | --- | --- |
 | `apps/tms-web` | React 19 + Vite SPA for service-provider workspaces and client portal workflows |
 | `apps/tms-admin` | Separate React 19 + Vite SPA for platform administration |
-| `apps/tms-mobile-c` | Corporate Expo SDK 54 / React Native app; retains the existing EAS project and native app identifiers |
-| `apps/tms-mobile-u` | User Expo app starter with a separate Expo slug and native app identifiers |
-| `apps/tms-mobile-r` | Rider Expo app starter; store name remains undecided |
+| `apps/tms-mobile-c` | Corporate Expo SDK 54 / React Native app (`Zolexora TMS Corporate`); retains the existing EAS project and native app identifiers |
+| `apps/tms-mobile-u` | User Expo app starter (`YatraaGo`) with a separate Expo slug and native app identifiers |
+| `apps/tms-mobile-r` | Rider Expo app starter (`YatraaGo Captain`) |
 | `services/backend` | FastAPI, async SQLAlchemy, Alembic, PostgreSQL, and Dramatiq/Redis integration |
 
 The User and Rider directories currently start from the same mobile workflows as Corporate; their audience-specific behavior has not been split yet. Only Corporate is connected to the existing EAS project.

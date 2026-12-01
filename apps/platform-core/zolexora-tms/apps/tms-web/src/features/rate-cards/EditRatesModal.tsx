@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Plus, X } from 'lucide-react';
+import { CheckCircle2, Plus } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
 import { makeDefaultRules, RateRulesEditor, type RateRuleDraft } from './RateRulesEditor';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 
@@ -98,18 +99,22 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
-      <div className="my-8 flex max-h-[92vh] w-full max-w-5xl flex-col rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 p-6">
-          <div>
-            <h2 className="text-xl font-bold text-white">Edit paired rates</h2>
-            <p className="text-sm text-slate-400">{card.name} · saving creates a new immutable version</p>
-          </div>
-          <button type="button" onClick={onClose} className="text-slate-500 hover:text-white"><X className="h-5 w-5" /></button>
-        </div>
-
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
-          {error && <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>}
+    <FormModal
+      onClose={onClose}
+      size="wide"
+      title="Edit paired rates"
+      subtitle={`${card.name} · saving creates a new immutable version`}
+      error={error}
+      bodyClassName="space-y-5"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
+          <button type="button" onClick={save} disabled={updateMutation.isPending || !vendors.length} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-6 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50 transition">
+            <CheckCircle2 className="h-4 w-4" /> {updateMutation.isPending ? 'Saving…' : 'Save new version'}
+          </button>
+        </>
+      }
+    >
           <label className="block max-w-xs text-sm text-slate-400">New version effective from
             <input required type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
@@ -147,15 +152,6 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
               </div>
             ))}
           </section>
-        </div>
-
-        <div className="flex justify-end gap-3 border-t border-slate-800 p-6">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-400 hover:text-white">Cancel</button>
-          <button type="button" onClick={save} disabled={updateMutation.isPending || !vendors.length} className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-6 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50">
-            <CheckCircle2 className="h-4 w-4" /> {updateMutation.isPending ? 'Saving…' : 'Save new version'}
-          </button>
-        </div>
-      </div>
-    </div>
+    </FormModal>
   );
 }

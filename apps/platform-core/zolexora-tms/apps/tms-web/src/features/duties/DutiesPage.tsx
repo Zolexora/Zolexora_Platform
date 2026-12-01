@@ -15,8 +15,13 @@ import {
   Download,
   ArrowRight,
   UserCog,
+  Navigation,
+  ExternalLink,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
+import { TripLiveMapCard } from '../../components/TripLiveMapCard';
+import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
 import { useAuth } from '../auth/useAuth';
 import type {
@@ -113,9 +118,12 @@ const ASSIGNABLE_STATUSES = new Set<DutyLifecycleStatus>([
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function DutiesPage() {
+export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } = {}) {
   const queryClient = useQueryClient();
   const { zolexoraOrgId } = useAuth();
+  const { wsConnected } = useOpsWebSocket({
+    invalidateKeys: [['duties'], ['trip-events']],
+  });
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
@@ -277,19 +285,35 @@ export function DutiesPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Duty Management &amp; Allocation</h1>
+          <h1 className="text-2xl font-bold text-white">
+            {clientPortal ? 'Live Trip Tracking' : 'Duty Management & Allocation'}
+          </h1>
           <p className="text-sm text-slate-400">
-            Assign drivers, vehicles, and trip supervisors, then dispatch duties.
+            {clientPortal
+              ? 'Monitor assigned vehicles, real-time GPS coordinates, and trip milestones.'
+              : 'Assign drivers, vehicles, and trip supervisors, then dispatch duties.'}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 self-start">
-          <button
-            type="button"
-            className="inline-flex items-center gap-2 rounded-xl border border-navy-600/40 bg-navy-600/10 px-4 py-2.5 text-sm font-semibold text-silver-300 transition hover:bg-navy-600/20"
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${
+              wsConnected
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-slate-700 bg-slate-800 text-slate-400'
+            }`}
           >
-            <ClipboardList className="h-4 w-4" />
-            Configure Master Sheet
-          </button>
+            <span className={`h-2 w-2 rounded-full ${wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
+            {wsConnected ? 'WebSocket Live' : 'Live Sync'}
+          </div>
+          {!clientPortal && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-2 rounded-xl border border-navy-600/40 bg-navy-600/10 px-4 py-2.5 text-sm font-semibold text-silver-300 transition hover:bg-navy-600/20"
+            >
+              <ClipboardList className="h-4 w-4" />
+              Configure Master Sheet
+            </button>
+          )}
           <button
             onClick={() => {
               if (!duties || duties.length === 0) return;
@@ -433,12 +457,16 @@ export function DutiesPage() {
                       <button
                         onClick={() => setViewDuty(duty)}
                         className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition"
-                        title="View duty details"
+                        title={duty.trip ? 'View duty details & live GPS map' : 'View duty details'}
                       >
-                        <Eye className="h-3.5 w-3.5 text-silver-300" />
-                        View
+                        {duty.trip ? (
+                          <Navigation className="h-3.5 w-3.5 text-cyan-400" />
+                        ) : (
+                          <Eye className="h-3.5 w-3.5 text-silver-300" />
+                        )}
+                        {duty.trip ? 'Track Live' : 'View'}
                       </button>
-                      {ASSIGNABLE_STATUSES.has(duty.status) && (
+                      {!clientPortal && ASSIGNABLE_STATUSES.has(duty.status) && (
                         <>
                           <button
                             onClick={() => openAssignModal(duty)}
@@ -458,7 +486,7 @@ export function DutiesPage() {
                           )}
                         </>
                       )}
-                      {duty.status === 'DISPATCHED' && (
+                      {!clientPortal && duty.status === 'DISPATCHED' && (
                         <button
                           onClick={() => acceptMutation.mutate(duty.id)}
                           disabled={acceptMutation.isPending}
@@ -477,38 +505,69 @@ export function DutiesPage() {
         </table>
       </div>
 
-      {/* ── View Duty Detail Modal ─────────────────────────────────────────── */}
+      {/* ── View Duty Detail & Live GPS Modal ──────────────────────────────── */}
       {viewDuty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-start justify-between border-b border-slate-800 pb-4">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-lg font-bold text-white font-mono">{viewDuty.duty_number}</h2>
-                  <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${dutyStatusClass(viewDuty.status)}`}>
-                    {viewDuty.status}
-                  </span>
-                </div>
-                {viewDuty.booking && (
-                  <p className="text-xs text-slate-400 mt-1">
-                    Booking <span className="font-mono text-silver-300">{viewDuty.booking.booking_number}</span>
-                    {viewDuty.booking.customer_name && ` · ${viewDuty.booking.customer_name}`}
-                  </p>
-                )}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => downloadDutiesCSV([viewDuty], `duty_${viewDuty.duty_number}.csv`)}
+        <FormModal
+          onClose={() => setViewDuty(null)}
+          size={viewDuty.trip ? 'wide' : 'compact'}
+          title={
+            <span className="inline-flex flex-wrap items-center gap-2.5">
+              <span className="font-mono">{viewDuty.duty_number}</span>
+              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${dutyStatusClass(viewDuty.status)}`}>
+                {viewDuty.status}
+              </span>
+            </span>
+          }
+          subtitle={
+            viewDuty.booking
+              ? `Booking ${viewDuty.booking.booking_number}${viewDuty.booking.customer_name ? ` · ${viewDuty.booking.customer_name}` : ''}`
+              : undefined
+          }
+          headerActions={
+            <>
+              {viewDuty.trip?.share_token && (
+                <a
+                  href={`/t/${viewDuty.trip.share_token}`}
+                  target="_blank"
+                  rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
                 >
-                  <Download className="h-3.5 w-3.5" />
-                  CSV
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  Public Map
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={() => downloadDutiesCSV([viewDuty], `duty_${viewDuty.duty_number}.csv`)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV
+              </button>
+            </>
+          }
+          footer={
+            <>
+              {!clientPortal && ASSIGNABLE_STATUSES.has(viewDuty.status) && (
+                <button
+                  type="button"
+                  onClick={() => openAssignModal(viewDuty)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                >
+                  <ShieldCheck className="h-4 w-4 text-silver-300" />
+                  {viewDuty.driver_id && viewDuty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew'}
                 </button>
-                <button onClick={() => setViewDuty(null)} className="text-slate-400 hover:text-white">
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewDuty(null)}
+                className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition"
+              >
+                Close
+              </button>
+            </>
+          }
+        >
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               {/* Allocation Card */}
@@ -585,63 +644,56 @@ export function DutiesPage() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              {ASSIGNABLE_STATUSES.has(viewDuty.status) && (
-                <button
-                  onClick={() => openAssignModal(viewDuty)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                >
-                  <ShieldCheck className="h-4 w-4 text-silver-300" />
-                  {viewDuty.driver_id && viewDuty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew'}
-                </button>
-              )}
-              <button
-                onClick={() => setViewDuty(null)}
-                className="rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+            {viewDuty.trip && (
+              <div className="border-t border-slate-800 pt-4">
+                <TripLiveMapCard
+                  tripId={viewDuty.trip.id}
+                  tripNumber={viewDuty.trip.trip_number}
+                  compact
+                />
+              </div>
+            )}
+        </FormModal>
       )}
 
       {/* ── Allocation Modal (Driver, Vehicle & Supervisor) ────────────────── */}
       {isAssignModalOpen && selectedDuty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
-              <div>
-                <h3 className="text-lg font-bold text-white">Allocate Driver, Vehicle &amp; Supervisor</h3>
-                <p className="text-xs text-slate-400">
-                  Duty <span className="font-mono text-silver-400 font-semibold">{selectedDuty.duty_number}</span>
-                </p>
-              </div>
+        <FormModal
+          onClose={() => setIsAssignModalOpen(false)}
+          size="compact"
+          title="Allocate Driver, Vehicle & Supervisor"
+          subtitle={
+            <>
+              Duty <span className="font-mono text-silver-400 font-semibold">{selectedDuty.duty_number}</span>
+            </>
+          }
+          error={formError}
+          onSubmit={(e) => {
+            e.preventDefault();
+            assignMutation.mutate({
+              dutyId: selectedDuty.id,
+              data: assignmentForm,
+            });
+          }}
+          footer={
+            <>
               <button
+                type="button"
                 onClick={() => setIsAssignModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
               >
-                <X className="h-5 w-5" />
+                Cancel
               </button>
-            </div>
-
-            {formError && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm text-rose-400">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                assignMutation.mutate({
-                  dutyId: selectedDuty.id,
-                  data: assignmentForm,
-                });
-              }}
-              className="space-y-4"
-            >
+              <button
+                type="submit"
+                disabled={assignMutation.isPending}
+                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
+              >
+                {assignMutation.isPending ? 'Verifying & Allocating...' : 'Confirm Allocation'}
+              </button>
+            </>
+          }
+        >
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Select Driver *</label>
                 <select
@@ -757,26 +809,7 @@ export function DutiesPage() {
                 </div>
                 Checks driver commercial license validity and rejects overlapping duty assignments for drivers and vehicles.
               </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsAssignModalOpen(false)}
-                  className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={assignMutation.isPending}
-                  className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
-                >
-                  {assignMutation.isPending ? 'Verifying & Allocating...' : 'Confirm Allocation'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        </FormModal>
       )}
     </div>
   );

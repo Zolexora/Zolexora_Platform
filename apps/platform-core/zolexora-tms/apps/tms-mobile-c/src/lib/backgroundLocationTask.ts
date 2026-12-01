@@ -100,7 +100,7 @@ export async function startBackgroundTripTracking(tripId: string): Promise<boole
       showsBackgroundLocationIndicator: true,
       pausesUpdatesAutomatically: false,
       foregroundService: {
-        notificationTitle: 'Zolexora TMS — Live Trip Tracking',
+        notificationTitle: 'Zolexora TMS Corporate — Live Trip Tracking',
         notificationBody: 'Sharing GPS location while your trip is in transit.',
         notificationColor: '#1A56DB',
       },

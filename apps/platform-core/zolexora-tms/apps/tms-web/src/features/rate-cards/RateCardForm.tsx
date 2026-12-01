@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Plus, X } from 'lucide-react';
+import { CheckCircle2, Plus } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
 import { useCreateRateCard } from './hooks';
 import { makeDefaultRules, RateRulesEditor, type RateRuleDraft } from './RateRulesEditor';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
@@ -112,18 +113,25 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
   const clientReservedOutputFields = vendorSchedules.flatMap((schedule) => outputFieldKeys(schedule.rules));
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
-      <div className="my-8 flex max-h-[92vh] w-full max-w-5xl flex-col rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 p-6">
-          <div>
-            <h2 className="text-xl font-bold text-white">Create paired rate card</h2>
-            <p className="text-sm text-slate-400">One client price schedule and vendor-specific cost schedules share the same card ID and version.</p>
-          </div>
-          <button type="button" onClick={onClose} className="text-slate-500 hover:text-white"><X className="h-5 w-5" /></button>
-        </div>
-
-        <form noValidate onSubmit={submit} className="flex-1 space-y-5 overflow-y-auto p-6">
-          {formError && <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300">{formError}</div>}
+    <FormModal
+      onClose={onClose}
+      size="wide"
+      zIndexClass="z-[60]"
+      title="Create paired rate card"
+      subtitle="One client price schedule and vendor-specific cost schedules share the same card ID and version."
+      error={formError}
+      onSubmit={submit}
+      noValidate
+      bodyClassName="space-y-5"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
+          <button type="submit" disabled={createMutation.isPending || !clients.length || !vendors.length} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50 transition">
+            <CheckCircle2 className="h-4 w-4" /> {createMutation.isPending ? 'Saving…' : 'Create paired rate card'}
+          </button>
+        </>
+      }
+    >
 
           <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
             <label className="text-sm text-slate-400 lg:col-span-2">Rate card name
@@ -184,15 +192,6 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
               );
             })}
           </section>
-
-          <div className="flex justify-end gap-3 border-t border-slate-800 pt-4">
-            <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white">Cancel</button>
-            <button type="submit" disabled={createMutation.isPending || !clients.length || !vendors.length} className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50">
-              <CheckCircle2 className="h-4 w-4" /> {createMutation.isPending ? 'Saving…' : 'Create paired rate card'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    </FormModal>
   );
 }

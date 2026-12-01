@@ -183,6 +183,8 @@ def _has_booking_field_value(value: Any) -> bool:
 def validate_booking_standard_fields(resolved_schema: Any, values: dict[str, Any]) -> None:
     """Apply a service's built-in field rules to every booking entry path."""
     for field, rule in (resolved_schema.standard_fields or {}).items():
+        if field not in values:
+            continue
         value = values.get(field)
         if rule == "HIDDEN" and _has_booking_field_value(value):
             raise HTTPException(

@@ -28,3 +28,11 @@ def test_service_required_and_hidden_fields_are_enforced():
         })
 
     validate_booking_standard_fields(schema, {"drop_datetime": "2026-12-01T10:00:00Z"})
+
+
+def test_legacy_unknown_standard_field_keys_do_not_block_bookings():
+    schema = SimpleNamespace(standard_fields={
+        "passenger_name": "REQUIRED",
+        "special_instructions": "OPTIONAL",
+    })
+    validate_booking_standard_fields(schema, {"drop_datetime": None})

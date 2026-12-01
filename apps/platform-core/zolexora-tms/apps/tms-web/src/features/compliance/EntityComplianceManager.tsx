@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useComplianceRecords, useComplianceRequirements, useUpdateComplianceRecord, useUploadComplianceDocument, useVerifyComplianceRecord, useWaiveComplianceRecord } from './hooks';
 import { ComplianceEntityType } from './api';
 import { FileWarning, ShieldCheck, Clock, Upload, CheckCircle, XCircle, FileText } from 'lucide-react';
+import { FormModal } from '../../components/FormModal';
 
 const formatDate = (dateString: string) => {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date(dateString));
@@ -169,120 +170,121 @@ export function EntityComplianceManager({ entityType, entityId }: { entityType: 
         )}
       </div>
 
-      {uploadModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-silver-900 bg-brand-black p-6 shadow-xl">
-            <h2 className="text-xl font-bold text-white mb-4">Upload Compliance Document</h2>
-            <form onSubmit={handleUploadSubmit} className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-silver-500">Document Number / ID</label>
-                <input
-                  type="text"
-                  required
-                  value={documentNumber}
-                  onChange={(e) => setDocumentNumber(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                  placeholder="e.g. DL-142023001"
-                />
-              </div>
-              
-              <div>
-                <label className="block text-sm font-medium text-silver-500">Expiry Date</label>
-                <input
-                  type="date"
-                  required
-                  value={expiryDate}
-                  onChange={(e) => setExpiryDate(e.target.value)}
-                  className="mt-1 w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-
-              <label className="block cursor-pointer rounded-xl border border-dashed border-silver-800 p-6 text-center">
-                <Upload className="mx-auto h-8 w-8 text-silver-500 mb-2" />
-                <p className="text-sm text-silver-500">{file ? file.name : 'Choose a PDF or image (max 10 MB)'}</p>
-                <input
-                  type="file"
-                  required
-                  accept="application/pdf,image/jpeg,image/png,image/webp"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                  className="sr-only"
-                />
-              </label>
-
-              {uploadDocument.isError && (
-                <p className="text-sm text-red-500">{uploadDocument.error.message}</p>
-              )}
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-silver-900">
-                <button
-                  type="button"
-                  onClick={() => setUploadModalOpen(false)}
-                  className="rounded-lg px-4 py-2 text-sm font-medium text-silver-500 hover:text-white transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={uploadDocument.isPending || !file}
-                  className="rounded-lg bg-navy-600 px-4 py-2 text-sm font-medium text-white hover:bg-navy-600 transition disabled:opacity-50"
-                >
-                  {uploadDocument.isPending ? 'Uploading...' : 'Submit Document'}
-                </button>
-              </div>
-            </form>
-          </div>
+      <FormModal
+        isOpen={uploadModalOpen}
+        onClose={() => setUploadModalOpen(false)}
+        size="compact"
+        title="Upload Compliance Document"
+        error={uploadDocument.isError ? uploadDocument.error.message : undefined}
+        onSubmit={handleUploadSubmit}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setUploadModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={uploadDocument.isPending || !file}
+              className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition disabled:opacity-50"
+            >
+              {uploadDocument.isPending ? 'Uploading...' : 'Submit Document'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Document Number / ID</label>
+          <input
+            type="text"
+            required
+            value={documentNumber}
+            onChange={(e) => setDocumentNumber(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            placeholder="e.g. DL-142023001"
+          />
         </div>
-      )}
+
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Expiry Date</label>
+          <input
+            type="date"
+            required
+            value={expiryDate}
+            onChange={(e) => setExpiryDate(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+          />
+        </div>
+
+        <label className="block cursor-pointer rounded-xl border border-dashed border-slate-700 p-6 text-center hover:border-slate-500 transition">
+          <Upload className="mx-auto h-8 w-8 text-slate-400 mb-2" />
+          <p className="text-sm text-slate-400">{file ? file.name : 'Choose a PDF or image (max 10 MB)'}</p>
+          <input
+            type="file"
+            required
+            accept="application/pdf,image/jpeg,image/png,image/webp"
+            onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+            className="sr-only"
+          />
+        </label>
+      </FormModal>
+
       {/* Waiver Modal */}
-      {waivingRecordId && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-silver-900 bg-brand-black shadow-xl overflow-hidden p-6">
-            <h2 className="text-xl font-bold text-white mb-4">Waive Requirement</h2>
-            <div className="space-y-4">
-              <div>
-                <label className="block text-sm font-medium text-silver-500 mb-1">Reason for Waiver</label>
-                <input
-                  type="text"
-                  value={waiverReason}
-                  onChange={(e) => setWaiverReason(e.target.value)}
-                  className="w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-white"
-                  placeholder="e.g. RTO delay, official receipt held"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-silver-500 mb-1">Valid Until</label>
-                <input
-                  type="date"
-                  value={waiverDate}
-                  onChange={(e) => setWaiverDate(e.target.value)}
-                  className="w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-white"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-4">
-                <button
-                  onClick={() => setWaivingRecordId(null)}
-                  className="rounded-lg px-4 py-2 text-sm text-silver-500 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={async () => {
-                    if (!waiverReason || !waiverDate) return;
-                    await waiveRecord.mutateAsync({ id: waivingRecordId, reason: waiverReason, valid_until: waiverDate });
-                    setWaivingRecordId(null);
-                    setWaiverReason('');
-                    setWaiverDate('');
-                  }}
-                  disabled={!waiverReason || !waiverDate || waiveRecord.isPending}
-                  className="rounded-lg bg-silver-700 px-4 py-2 text-sm font-bold text-white hover:bg-silver-700 disabled:opacity-50"
-                >
-                  {waiveRecord.isPending ? 'Saving...' : 'Grant Waiver'}
-                </button>
-              </div>
-            </div>
-          </div>
+      <FormModal
+        isOpen={Boolean(waivingRecordId)}
+        onClose={() => setWaivingRecordId(null)}
+        size="compact"
+        zIndexClass="z-[60]"
+        title="Waive Requirement"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setWaivingRecordId(null)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!waivingRecordId || !waiverReason || !waiverDate) return;
+                await waiveRecord.mutateAsync({ id: waivingRecordId, reason: waiverReason, valid_until: waiverDate });
+                setWaivingRecordId(null);
+                setWaiverReason('');
+                setWaiverDate('');
+              }}
+              disabled={!waiverReason || !waiverDate || waiveRecord.isPending}
+              className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {waiveRecord.isPending ? 'Saving...' : 'Grant Waiver'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Reason for Waiver</label>
+          <input
+            type="text"
+            value={waiverReason}
+            onChange={(e) => setWaiverReason(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            placeholder="e.g. RTO delay, official receipt held"
+          />
         </div>
-      )}
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Valid Until</label>
+          <input
+            type="date"
+            value={waiverDate}
+            onChange={(e) => setWaiverDate(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+          />
+        </div>
+      </FormModal>
     </div>
   );
 }

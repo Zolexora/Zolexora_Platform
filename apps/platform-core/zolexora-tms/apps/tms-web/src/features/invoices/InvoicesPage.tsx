@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, Download, XCircle, PlusCircle, MinusCircle } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
 
 export function InvoicesPage() {
   const queryClient = useQueryClient();
@@ -203,86 +204,96 @@ export function InvoicesPage() {
       )}
 
       {/* Modals */}
-      {cancelModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-white">Cancel Invoice</h2>
-            <div className="mt-2 rounded-lg bg-silver-900/30 p-3 text-sm text-silver-500 border border-silver-700/20">
-              Warning: This action changes the invoice lifecycle and creates an audit record. The snapshot will be unlocked.
-            </div>
-            <div className="mt-4">
-              <label className="mb-1 block text-sm font-medium text-slate-300">Reason</label>
-              <textarea
-                value={cancelReason}
-                onChange={e => setCancelReason(e.target.value)}
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500"
-                rows={3}
-                required
-              />
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setCancelModalOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
-              >
-                Keep Invoice
-              </button>
-              <button
-                onClick={() => cancelMutation.mutate()}
-                disabled={!cancelReason || cancelMutation.isPending}
-                className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-50"
-              >
-                {cancelMutation.isPending ? 'Cancelling...' : 'Cancel Invoice'}
-              </button>
-            </div>
-          </div>
+      <FormModal
+        isOpen={cancelModalOpen}
+        onClose={() => setCancelModalOpen(false)}
+        size="compact"
+        title="Cancel Invoice"
+        subtitle="Warning: This action changes the invoice lifecycle and creates an audit record. The snapshot will be unlocked."
+        onSubmit={(e) => {
+          e.preventDefault();
+          cancelMutation.mutate();
+        }}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCancelModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Keep Invoice
+            </button>
+            <button
+              type="submit"
+              disabled={!cancelReason || cancelMutation.isPending}
+              className="rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-50 transition"
+            >
+              {cancelMutation.isPending ? 'Cancelling...' : 'Cancel Invoice'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Reason</label>
+          <textarea
+            value={cancelReason}
+            onChange={e => setCancelReason(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            rows={3}
+            required
+          />
         </div>
-      )}
+      </FormModal>
 
-      {adjModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-white">Create {adjType === 'CREDIT' ? 'Credit' : 'Debit'} Note</h2>
-            <div className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-300">Amount</label>
-                <input
-                  type="number"
-                  value={adjAmount}
-                  onChange={e => setAdjAmount(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500"
-                  required
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-300">Reason / Notes</label>
-                <textarea
-                  value={adjReason}
-                  onChange={e => setAdjReason(e.target.value)}
-                  className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500"
-                  rows={2}
-                  required
-                />
-              </div>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                onClick={() => setAdjModalOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => adjMutation.mutate()}
-                disabled={!adjAmount || !adjReason || adjMutation.isPending}
-                className="rounded-lg bg-navy-600 px-4 py-2 text-sm font-medium text-white hover:bg-navy-600 disabled:opacity-50"
-              >
-                {adjMutation.isPending ? 'Saving...' : 'Create Note'}
-              </button>
-            </div>
-          </div>
+      <FormModal
+        isOpen={adjModalOpen}
+        onClose={() => setAdjModalOpen(false)}
+        size="compact"
+        title={`Create ${adjType === 'CREDIT' ? 'Credit' : 'Debit'} Note`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          adjMutation.mutate();
+        }}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setAdjModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={!adjAmount || !adjReason || adjMutation.isPending}
+              className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {adjMutation.isPending ? 'Saving...' : 'Create Note'}
+            </button>
+          </>
+        }
+      >
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Amount</label>
+          <input
+            type="number"
+            value={adjAmount}
+            onChange={e => setAdjAmount(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            required
+          />
         </div>
-      )}
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Reason / Notes</label>
+          <textarea
+            value={adjReason}
+            onChange={e => setAdjReason(e.target.value)}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            rows={2}
+            required
+          />
+        </div>
+      </FormModal>
     </div>
   );
 }

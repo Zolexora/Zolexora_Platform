@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, get_org_context
 from app.core.audit import record_audit
-from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus, BookingType
+from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.schemas import BookingStop
 from app.modules.operations.bookings.service import (
@@ -99,7 +99,7 @@ class GenerateDutiesResponse(BaseModel):
 class RosterCsvImportRequest(BaseModel):
     customer_id: uuid.UUID
     csv_text: str = Field(..., min_length=10)
-    default_booking_type: BookingType = Field(default=BookingType.ETS)
+    default_booking_type: str = Field(default="ETS", min_length=1, max_length=64)
     default_duration_minutes: int = Field(default=120, ge=15, le=720)
     update_existing: bool = True
 
@@ -488,8 +488,8 @@ async def import_rosters_csv(
         shift_label = first.get("shift_label") or f"Shift {shift_time}"
         route_name = first.get("route_name") or route_code
         weekdays = _parse_weekdays(first.get("weekdays"))
-        b_type_raw = (first.get("booking_type") or req.default_booking_type.value).upper()
-        b_type = b_type_raw if b_type_raw in BookingType._value2member_map_ else req.default_booking_type.value
+        default_bt = req.default_booking_type.strip().upper() or "ETS"
+        b_type = (first.get("booking_type") or "").strip().upper() or default_bt
 
         escort_raw = (first.get("escort_required") or "").lower()
         escort = (

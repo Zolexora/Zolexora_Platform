@@ -8,6 +8,7 @@ import { resolveServiceConfig } from '../../lib/serviceConfig';
 import type { Vehicle, VehicleBodyType, VehicleCreate, Vendor } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
+import { FormModal } from '../../components/FormModal';
 
 // ── Vehicle Type Options (Public Transport default + Cargo + Custom) ─────────
 
@@ -400,8 +401,8 @@ export function VehiclesPage() {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Fleet Vehicles</h1>
-          <p className="text-sm text-slate-400">Manage public transport &amp; commercial vehicles, vendor linking, and tracking devices.</p>
+          <h1 className="text-2xl font-bold text-white">Vehicle Compliance</h1>
+          <p className="text-sm text-slate-400">Manage vehicle compliance documents, tracking devices, and fleet registrations.</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -561,18 +562,46 @@ export function VehiclesPage() {
       </div>
 
       {/* Bulk Import Modal */}
-      {isBulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Upload className="h-5 w-5 text-navy-400" />
-                Bulk Import Vehicles
-              </h2>
-              <button onClick={closeBulkModal} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
+      <FormModal
+        isOpen={isBulkOpen}
+        onClose={closeBulkModal}
+        size="compact"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Upload className="h-5 w-5 text-navy-400" />
+            Bulk Import Vehicles
+          </span>
+        }
+        footer={
+          !bulkResult ? (
+            <>
+              <button
+                type="button"
+                onClick={closeBulkModal}
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+              >
+                Cancel
               </button>
-            </div>
+              <button
+                type="button"
+                disabled={bulkRows.length === 0 || bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate(bulkRows)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+              >
+                {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length || ''} Vehicles`}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              onClick={closeBulkModal}
+              className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition"
+            >
+              Done
+            </button>
+          )
+        }
+      >
 
             {!bulkResult ? (
               <div className="space-y-4 text-sm">
@@ -658,19 +687,6 @@ export function VehiclesPage() {
                     </div>
                   </div>
                 )}
-
-                <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                  <button type="button" onClick={closeBulkModal} className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white">
-                    Cancel
-                  </button>
-                  <button
-                    disabled={bulkRows.length === 0 || bulkMutation.isPending}
-                    onClick={() => bulkMutation.mutate(bulkRows)}
-                    className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                  >
-                    {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length || ''} Vehicles`}
-                  </button>
-                </div>
               </div>
             ) : (
               <div className="space-y-4 text-sm">
@@ -706,16 +722,9 @@ export function VehiclesPage() {
                     </table>
                   </div>
                 )}
-                <div className="flex justify-end pt-3 border-t border-slate-800">
-                  <button onClick={closeBulkModal} className="rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition">
-                    Done
-                  </button>
-                </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
+      </FormModal>
 
       {/* ── Merged Vehicle Profile & Compliance Modal ─────────────────────── */}
       {profileVehicle && (
@@ -1020,17 +1029,33 @@ export function VehiclesPage() {
       )}
 
       {/* Single Vehicle Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">Register Vehicle</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 text-sm">
+      <FormModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        size="compact"
+        title="Register Vehicle"
+        error={formError}
+        onSubmit={handleSubmit}
+        bodyClassName="space-y-4 text-sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {createMutation.isPending ? 'Registering...' : 'Register Vehicle'}
+            </button>
+          </>
+        }
+      >
               <div>
                 <label className="block text-xs font-medium text-slate-300">Registration Number (Number Plate) *</label>
                 <input
@@ -1209,34 +1234,7 @@ export function VehiclesPage() {
                   />
                 </div>
               </div>
-
-              {formError && (
-                <p className="flex items-center gap-1 text-xs text-red-400">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  {formError}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {createMutation.isPending ? 'Registering...' : 'Register Vehicle'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
     </div>

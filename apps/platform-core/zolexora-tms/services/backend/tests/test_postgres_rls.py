@@ -230,3 +230,88 @@ async def test_fastag_transactions_rls_isolation():
         await s.execute(text(f"DELETE FROM fastag_transactions WHERE id IN ('{ft_a}', '{ft_b}')"))
         await s.execute(text(f"DELETE FROM organisations WHERE id IN ('{org_a}', '{org_b}')"))
         await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_services_sequences_and_quotas_rls_isolation():
+    """organisation_services, booking_sequences, and tenant_quotas enforce forced RLS with app.current_organisation_id."""
+    org_a = uuid.uuid4()
+    org_b = uuid.uuid4()
+    svc_a = uuid.uuid4()
+    svc_b = uuid.uuid4()
+    quota_a = uuid.uuid4()
+    quota_b = uuid.uuid4()
+
+    async with AsyncSessionLocal() as s:
+        await s.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
+        for oid, name in [(org_a, f"RLS-Svc-A-{org_a.hex[:6]}"), (org_b, f"RLS-Svc-B-{org_b.hex[:6]}")]:
+            await s.execute(
+                text(
+                    "INSERT INTO organisations (id, name, organisation_type, status, created_at, updated_at) "
+                    "VALUES (:id, :name, 'Private Limited Company', 'ACTIVE', NOW(), NOW())"
+                ),
+                {"id": oid, "name": name},
+            )
+        for sid, oid, code in [(svc_a, org_a, f"SVC_A_{svc_a.hex[:6]}"), (svc_b, org_b, f"SVC_B_{svc_b.hex[:6]}")]:
+            await s.execute(
+                text(
+                    "INSERT INTO organisation_services (id, organisation_id, name, code, service_category, is_active) "
+                    "VALUES (:id, :org, :name, :code, 'PASSENGER', true)"
+                ),
+                {"id": sid, "org": oid, "name": f"Service {code}", "code": code},
+            )
+        for oid in (org_a, org_b):
+            await s.execute(
+                text("INSERT INTO booking_sequences (service_provider_id, year, last_seq) VALUES (:org, 2099, 1)"),
+                {"org": oid},
+            )
+        for qid, oid in [(quota_a, org_a), (quota_b, org_b)]:
+            await s.execute(
+                text(
+                    "INSERT INTO tenant_quotas (id, organisation_id, tier, max_members, max_vehicles, max_duties_per_month) "
+                    "VALUES (:id, :org, 'STANDARD', 50, 100, 1000)"
+                ),
+                {"id": qid, "org": oid},
+            )
+        await s.commit()
+
+    # Org A sees only its own rows
+    async with AsyncSessionLocal() as s:
+        await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
+        await s.execute(text("SELECT set_config('app.current_organisation_id', :o, true)"), {"o": str(org_a)})
+        svc_rows = (await s.execute(text(f"SELECT id FROM organisation_services WHERE id IN ('{svc_a}', '{svc_b}')"))).fetchall()
+        seq_rows = (await s.execute(text(f"SELECT service_provider_id FROM booking_sequences WHERE service_provider_id IN ('{org_a}', '{org_b}')"))).fetchall()
+        q_rows = (await s.execute(text(f"SELECT id FROM tenant_quotas WHERE id IN ('{quota_a}', '{quota_b}')"))).fetchall()
+        assert [r[0] for r in svc_rows] == [svc_a]
+        assert [r[0] for r in seq_rows] == [org_a]
+        assert [r[0] for r in q_rows] == [quota_a]
+
+    # Unset context returns 0 rows
+    async with AsyncSessionLocal() as s:
+        await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
+        assert (await s.execute(text(f"SELECT id FROM organisation_services WHERE id IN ('{svc_a}', '{svc_b}')"))).fetchall() == []
+        assert (await s.execute(text(f"SELECT service_provider_id FROM booking_sequences WHERE service_provider_id IN ('{org_a}', '{org_b}')"))).fetchall() == []
+        assert (await s.execute(text(f"SELECT id FROM tenant_quotas WHERE id IN ('{quota_a}', '{quota_b}')"))).fetchall() == []
+
+    # Cross-tenant insert rejected by WITH CHECK
+    async with AsyncSessionLocal() as s:
+        await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
+        await s.execute(text("SELECT set_config('app.current_organisation_id', :o, true)"), {"o": str(org_a)})
+        with pytest.raises(Exception) as excinfo:
+            await s.execute(
+                text(
+                    "INSERT INTO organisation_services (id, organisation_id, name, code, service_category, is_active) "
+                    "VALUES (:id, :org, 'Tamper', 'TAMPER_SVC', 'PASSENGER', true)"
+                ),
+                {"id": uuid.uuid4(), "org": org_b},
+            )
+            await s.flush()
+        assert "violates row-level security policy" in str(excinfo.value).lower()
+
+    async with AsyncSessionLocal() as s:
+        await s.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
+        await s.execute(text(f"DELETE FROM organisation_services WHERE id IN ('{svc_a}', '{svc_b}')"))
+        await s.execute(text(f"DELETE FROM booking_sequences WHERE service_provider_id IN ('{org_a}', '{org_b}')"))
+        await s.execute(text(f"DELETE FROM tenant_quotas WHERE id IN ('{quota_a}', '{quota_b}')"))
+        await s.execute(text(f"DELETE FROM organisations WHERE id IN ('{org_a}', '{org_b}')"))
+        await s.commit()

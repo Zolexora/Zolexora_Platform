@@ -643,6 +643,16 @@ export interface Trip {
   updated_at: string;
 }
 
+export interface TripEvent {
+  id: string;
+  trip_id: string;
+  event_type: string;
+  timestamp: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  notes?: string | null;
+}
+
 export interface DispatchBoardItem {
   id: string;
   duty_number: string;

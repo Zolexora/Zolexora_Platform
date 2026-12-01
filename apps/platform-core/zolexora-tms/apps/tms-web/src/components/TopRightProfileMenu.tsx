@@ -240,9 +240,9 @@ export const SP_ADMIN_MENU_ITEMS: ProfileMenuItem[] = [
   { label: 'Workspace & RBAC', href: '/settings', icon: Settings },
   { label: 'Roles & Permissions', href: '/settings/roles', icon: Shield },
   { label: 'Members & Access', href: '/settings/members', icon: Users },
-  { label: 'Drivers', href: '/compliance/drivers', icon: Users },
-  { label: 'Clients', href: '/compliance/customers', icon: Building2 },
-  { label: 'Vendors', href: '/compliance/vendors', icon: Building2 },
+  { label: 'Drivers', href: '/settings/drivers', icon: Users },
+  { label: 'Clients', href: '/settings/clients', icon: Building2 },
+  { label: 'Vendors', href: '/settings/vendors', icon: Building2 },
   { label: 'Operating Units', href: '/settings/operating-units', icon: Building2 },
 ];
 

@@ -27,14 +27,15 @@ _RULE_PRIORITY: Dict[str, int] = {
 
 PRESET_STANDARD_FIELDS: Dict[str, Dict[str, StandardFieldRule]] = {
     "PASSENGER_STANDARD": {
-        "passenger_name": "REQUIRED",
         "eway_bill_number": "HIDDEN",
-        "special_instructions": "OPTIONAL",
+        "eway_bill_valid_until": "HIDDEN",
+        "escort_required": "OPTIONAL",
+        "operational_instructions": "OPTIONAL",
     },
     "CARGO_STANDARD": {
-        "passenger_name": "HIDDEN",
+        "escort_required": "HIDDEN",
         "eway_bill_number": "REQUIRED",
-        "special_instructions": "OPTIONAL",
+        "operational_instructions": "OPTIONAL",
     },
     "CUSTOM": {},
 }

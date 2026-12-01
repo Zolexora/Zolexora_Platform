@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
+import { FormModal } from '../../components/FormModal';
 import {
   createCentralInvite,
   createEmployeeDirect,
@@ -430,14 +431,22 @@ export function MembersPage() {
 
       {/* Manage Member Modal */}
       {liveSelected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-5 max-h-[90vh] overflow-y-auto">
-            <div>
-              <h3 className="text-lg font-semibold text-white">
-                Manage {liveSelected.display_name || liveSelected.email || liveSelected.zolexora_id}
-              </h3>
-              <p className="text-xs font-mono text-slate-400">{liveSelected.zolexora_id} · {liveSelected.kind}</p>
-            </div>
+        <FormModal
+          onClose={() => setSelectedMember(null)}
+          size="compact"
+          title={`Manage ${liveSelected.display_name || liveSelected.email || liveSelected.zolexora_id}`}
+          subtitle={<span className="font-mono">{liveSelected.zolexora_id} · {liveSelected.kind}</span>}
+          bodyClassName="space-y-5"
+          footer={
+            <button
+              type="button"
+              onClick={() => setSelectedMember(null)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Close
+            </button>
+          }
+        >
 
             {canManage && (
               <label className="block text-xs font-medium text-slate-300">
@@ -563,78 +572,75 @@ export function MembersPage() {
                 </button>
               </div>
             )}
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setSelectedMember(null)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
+        </FormModal>
       )}
 
       {/* Explain Access Modal */}
-      {explainMemberId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto">
-            <h3 className="text-lg font-semibold text-white">Effective Access &amp; Explanation</h3>
-            {accessLoading ? (
-              <div className="text-sm text-slate-400">Resolving access rules…</div>
-            ) : memberAccess ? (
-              <div className="space-y-4 text-xs">
-                <div className="flex flex-wrap gap-2">
-                  <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-slate-200">
-                    Role: {memberAccess.role || 'member'}
-                  </span>
-                  {memberAccess.is_owner && (
-                    <span className="rounded-full border border-amber-600/40 bg-amber-950/40 px-3 py-1 text-amber-300">
-                      Owner (Full Access)
-                    </span>
-                  )}
-                </div>
-                <div>
-                  <p className="font-semibold text-slate-300 mb-2">
-                    Granted Permissions ({memberAccess.permissions.length})
-                  </p>
-                  <div className="max-h-48 overflow-y-auto space-y-1 rounded-xl border border-slate-800 bg-slate-950 p-3">
-                    {memberAccess.permissions.map((p) => (
-                      <div key={p} className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-cyan-300">{p}</span>
-                        <span className="text-slate-500">{(memberAccess.explain[p] || []).join(', ')}</span>
-                      </div>
-                    ))}
+      <FormModal
+        isOpen={Boolean(explainMemberId)}
+        onClose={() => setExplainMemberId(null)}
+        size="compact"
+        title="Effective Access & Explanation"
+        footer={
+          <button
+            type="button"
+            onClick={() => setExplainMemberId(null)}
+            className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+          >
+            Close
+          </button>
+        }
+      >
+        {accessLoading ? (
+          <div className="text-sm text-slate-400">Resolving access rules…</div>
+        ) : memberAccess ? (
+          <div className="space-y-4 text-xs">
+            <div className="flex flex-wrap gap-2">
+              <span className="rounded-full border border-slate-700 bg-slate-950 px-3 py-1 text-slate-200">
+                Role: {memberAccess.role || 'member'}
+              </span>
+              {memberAccess.is_owner && (
+                <span className="rounded-full border border-amber-600/40 bg-amber-950/40 px-3 py-1 text-amber-300">
+                  Owner (Full Access)
+                </span>
+              )}
+            </div>
+            <div>
+              <p className="font-semibold text-slate-300 mb-2">
+                Granted Permissions ({memberAccess.permissions.length})
+              </p>
+              <div className="max-h-48 overflow-y-auto space-y-1 rounded-xl border border-slate-800 bg-slate-950 p-3">
+                {memberAccess.permissions.map((p) => (
+                  <div key={p} className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-cyan-300">{p}</span>
+                    <span className="text-slate-500">{(memberAccess.explain[p] || []).join(', ')}</span>
                   </div>
-                </div>
+                ))}
               </div>
-            ) : null}
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={() => setExplainMemberId(null)}
-                className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-slate-800"
-              >
-                Close
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        ) : null}
+      </FormModal>
 
       {/* Invite Member Modal */}
-      {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <form
-            className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              inviteMutation.mutate();
-            }}
-          >
-            <h3 className="text-lg font-semibold text-white">Invite Team Member</h3>
+      <FormModal
+        isOpen={showInviteModal}
+        onClose={() => setShowInviteModal(false)}
+        size="compact"
+        title="Invite Team Member"
+        onSubmit={(e) => {
+          e.preventDefault();
+          inviteMutation.mutate();
+        }}
+        footer={
+          <>
+            <button type="button" onClick={() => setShowInviteModal(false)} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
+            <button type="submit" disabled={inviteMutation.isPending} className="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition">
+              {inviteMutation.isPending ? 'Sending…' : 'Send Invite'}
+            </button>
+          </>
+        }
+      >
             <div className="grid grid-cols-2 rounded-xl bg-slate-950 p-1 border border-slate-800 text-xs">
               {(['person', 'employee'] as const).map((k) => (
                 <button
@@ -688,28 +694,28 @@ export function MembersPage() {
                 ))}
               </select>
             </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowInviteModal(false)} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
-              <button type="submit" disabled={inviteMutation.isPending} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
-                {inviteMutation.isPending ? 'Sending…' : 'Send Invite'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      </FormModal>
 
       {/* Direct Create Employee Modal */}
-      {showEmployeeModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-          <form
-            className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              createEmployeeMutation.mutate();
-            }}
-          >
-            <h3 className="text-lg font-semibold text-white">Create Staff Login Directly</h3>
-            <p className="text-xs text-slate-400">Creates a Track 2 employee login (`ZX-...`) belonging to {zolexoraOrgId}.</p>
+      <FormModal
+        isOpen={showEmployeeModal}
+        onClose={() => setShowEmployeeModal(false)}
+        size="compact"
+        title="Create Staff Login Directly"
+        subtitle={`Creates a Track 2 employee login (ZX-...) belonging to ${zolexoraOrgId}.`}
+        onSubmit={(e) => {
+          e.preventDefault();
+          createEmployeeMutation.mutate();
+        }}
+        footer={
+          <>
+            <button type="button" onClick={() => setShowEmployeeModal(false)} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
+            <button type="submit" disabled={createEmployeeMutation.isPending} className="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition">
+              {createEmployeeMutation.isPending ? 'Creating…' : 'Create Staff'}
+            </button>
+          </>
+        }
+      >
             <label className="block text-xs font-medium text-slate-300">
               Corporate Email (optional if phone set)
               <input type="email" className={`${inputCls} mt-1.5`} placeholder="staff@company.com" value={empEmail} onChange={(e) => setEmpEmail(e.target.value)} />
@@ -740,15 +746,7 @@ export function MembersPage() {
                 ))}
               </select>
             </label>
-            <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setShowEmployeeModal(false)} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
-              <button type="submit" disabled={createEmployeeMutation.isPending} className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50">
-                {createEmployeeMutation.isPending ? 'Creating…' : 'Create Staff'}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
+      </FormModal>
     </div>
   );
 }

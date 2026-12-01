@@ -6,6 +6,7 @@ import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulk
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { ZolexoraTmsUserToggle } from '../../components/ZolexoraTmsUserToggle';
+import { FormModal } from '../../components/FormModal';
 import {
   BookingFieldSchemaEditor,
   type SchemaDraftValue,
@@ -332,7 +333,7 @@ function CustomerFormFields({
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function CustomersPage() {
+export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boolean } = {}) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -437,7 +438,7 @@ export function CustomersPage() {
 
   const openProfile = (c: Customer) => {
     setProfileCustomer(c);
-    setProfileTab('details');
+    setProfileTab(complianceOnly ? 'docs' : 'details');
     setIsEditingProfile(false);
     setEditError('');
   };
@@ -563,8 +564,12 @@ export function CustomersPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Customers &amp; Clients</h1>
-          <p className="text-sm text-slate-400">Manage client billing, credit limits, and contact information.</p>
+          <h1 className="text-2xl font-bold text-white">{complianceOnly ? 'Client Compliance' : 'Customers & Clients'}</h1>
+          <p className="text-sm text-slate-400">
+            {complianceOnly
+              ? 'Review and manage client compliance documents and verification status.'
+              : 'Manage client billing, credit limits, and contact information.'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -585,20 +590,24 @@ export function CustomersPage() {
             <Download className="h-4 w-4" />
             Export All
           </button>
-          <button
-            onClick={() => setIsBulkOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
-          >
-            <Upload className="h-4 w-4" />
-            Bulk Import
-          </button>
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Add Customer
-          </button>
+          {!complianceOnly && (
+            <>
+              <button
+                onClick={() => setIsBulkOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+              >
+                <Upload className="h-4 w-4" />
+                Bulk Import
+              </button>
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
+              >
+                <Plus className="h-4 w-4" />
+                Add Customer
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -709,7 +718,11 @@ export function CustomersPage() {
                   <div className="flex flex-col items-center justify-center text-center">
                     <Building2 className="h-8 w-8 text-slate-600 mb-2" />
                     <p className="text-sm font-semibold text-slate-300">No customers registered</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Click 'Add Customer' to create a new client account.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {complianceOnly
+                        ? 'Add clients from the Admin menu before managing their compliance documents here.'
+                        : "Click 'Add Customer' to create a new client account."}
+                    </p>
                   </div>
                 </td>
               </tr>
@@ -905,14 +918,16 @@ export function CustomersPage() {
                       <Download className="h-4 w-4 text-silver-300" />
                       Download
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => startEditProfile(profileCustomer)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                    >
-                      <Pencil className="h-4 w-4 text-silver-300" />
-                      Edit Details
-                    </button>
+                    {!complianceOnly && (
+                      <button
+                        type="button"
+                        onClick={() => startEditProfile(profileCustomer)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                      >
+                        <Pencil className="h-4 w-4 text-silver-300" />
+                        Edit Details
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setProfileCustomer(null)}
@@ -944,64 +959,72 @@ export function CustomersPage() {
       )}
 
       {/* Add Customer Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">Add New Customer</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <FormModal
+        isOpen={!complianceOnly && isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        size="wide"
+        title="Add New Customer"
+        subtitle="Enter billing details, payment terms, and default booking column schema."
+        error={formError}
+        onSubmit={handleSubmit}
+        bodyClassName="space-y-4 text-sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {createMutation.isPending ? 'Saving...' : 'Save Customer'}
+            </button>
+          </>
+        }
+      >
+        <CustomerFormFields value={formData} onChange={setFormData} />
 
-            <form onSubmit={handleSubmit} className="space-y-4 text-sm">
-              <CustomerFormFields value={formData} onChange={setFormData} />
-
-              <BookingFieldSchemaEditor
-                title="Booking Field Schema (Required)"
-                subtitle="Choose a booking preset or custom fields for this client."
-                value={clientSchemaDraft}
-                onChange={setClientSchemaDraft}
-              />
-
-              {formError && (
-                <p className="flex items-center gap-1 text-xs text-red-400">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  {formError}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {createMutation.isPending ? 'Saving...' : 'Save Customer'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+        <BookingFieldSchemaEditor
+          title="Booking Field Schema (Required)"
+          subtitle="Choose a booking preset or custom fields for this client."
+          value={clientSchemaDraft}
+          onChange={setClientSchemaDraft}
+        />
+      </FormModal>
 
       {/* Bulk Import Modal */}
-      {isBulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">Bulk Import Customers</h2>
-              <button onClick={closeBulk} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
+      <FormModal
+        isOpen={!complianceOnly && isBulkOpen}
+        onClose={closeBulk}
+        size="compact"
+        title="Bulk Import Customers"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeBulk}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              {bulkResult ? 'Close' : 'Cancel'}
+            </button>
+            {!bulkResult && (
+              <button
+                type="button"
+                disabled={bulkRows.length === 0 || bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate(bulkRows)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+              >
+                {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Customers`}
               </button>
-            </div>
+            )}
+          </>
+        }
+      >
 
             <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
               <span className="text-slate-400">
@@ -1114,29 +1137,7 @@ export function CustomersPage() {
                 )}
               </div>
             )}
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={closeBulk}
-                className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-              >
-                {bulkResult ? 'Close' : 'Cancel'}
-              </button>
-              {!bulkResult && (
-                <button
-                  type="button"
-                  disabled={bulkRows.length === 0 || bulkMutation.isPending}
-                  onClick={() => bulkMutation.mutate(bulkRows)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Customers`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
     </div>

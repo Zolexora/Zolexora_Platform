@@ -54,9 +54,9 @@ agy mcp add <name> <commandOrUrl> [args...]
 - **Structure** (`apps/platform-core/zolexora-tms/`):
   - `apps/tms-web` (`@zolexora/tms-web`): client app — Vite + React 19, dev port 3031.
   - `apps/tms-admin` (`@zolexora/tms-admin`): admin dashboard — Vite + React 19, dev port 3032.
-  - `apps/tms-mobile-c` (`@zolexora/tms-mobile-c`): Corporate Expo app.
-  - `apps/tms-mobile-u` (`@zolexora/tms-mobile-u`): User Expo app.
-  - `apps/tms-mobile-r` (`@zolexora/tms-mobile-r`): Rider Expo app (store name TBD).
+  - `apps/tms-mobile-c` (`@zolexora/tms-mobile-c`): Corporate Expo app (`Zolexora TMS Corporate`).
+  - `apps/tms-mobile-u` (`@zolexora/tms-mobile-u`): User Expo app (`YatraaGo`).
+  - `apps/tms-mobile-r` (`@zolexora/tms-mobile-r`): Rider Expo app (`YatraaGo Captain`).
   - `services/backend`: FastAPI API (port 4030 in Docker, host `4031`).
   - `compose.yaml` + `nginx-conf.d/`: Docker stack, gateway on host `3090`.
 - **Development Scripts** (run from the repo root):

@@ -208,7 +208,7 @@ export default function LoginScreen() {
             style={styles.logo}
             resizeMode="contain"
           />
-          <Text style={styles.appName}>ZOLEXORA TMS</Text>
+          <Text style={styles.appName}>ZOLEXORA TMS CORPORATE</Text>
           <Text style={styles.appTagline}>Drivers · Vendors · Dispatch · Clients</Text>
         </View>
 
@@ -296,7 +296,7 @@ export default function LoginScreen() {
             <>
               <Text style={styles.cardTitle}>Choose Workspace</Text>
               <Text style={styles.cardSubtitle}>
-                Select which business workspace to open in Zolexora TMS
+                Select which business workspace to open in Zolexora TMS Corporate
               </Text>
               {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}
 

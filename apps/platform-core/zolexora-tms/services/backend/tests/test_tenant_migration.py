@@ -55,3 +55,137 @@ async def test_migration_idempotency_and_state_machine():
         token = make_test_token(uuid4())
         res = await client.post(f"/api/v1/platform/tenants/{org_id}/migration/dry-run", headers={"Authorization": f"Bearer {token}"})
         assert res.status_code in (401, 403)
+
+
+@pytest.mark.asyncio
+async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(tmp_path):
+    """Verify TenantDataExporter and TenantDataReconciler query every current tenant table cleanly."""
+    from sqlalchemy import text
+    from app.db.session import AsyncSessionLocal, rls_bypass
+    from app.services.tenant_migration.exporter import TenantDataExporter
+    from app.services.tenant_migration.reconciler import TenantDataReconciler
+    from app.services.tenant_migration.validator import TenantRuntimeValidator
+
+    org_id = uuid4()
+    client_id = uuid4()
+    rc_id = uuid4()
+    rcv_id = uuid4()
+    booking_id = uuid4()
+    duty_id = uuid4()
+    trip_id = uuid4()
+    event_id = uuid4()
+
+    async with AsyncSessionLocal() as s:
+        async with rls_bypass(s):
+            await s.execute(
+                text(
+                    "INSERT INTO organisations (id, name, organisation_type, status, created_at, updated_at) "
+                    "VALUES (:id, :name, 'Private Limited Company', 'ACTIVE', NOW(), NOW())"
+                ),
+                {"id": org_id, "name": f"MigOrg-{org_id.hex[:6]}"},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO clients (id, organisation_id, name, payment_terms_days, credit_limit, status, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Client', 30, 0, 'ACTIVE', NOW(), NOW())"
+                ),
+                {"id": client_id, "org": org_id},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO rate_cards (id, organisation_id, customer_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "
+                    "VALUES (:id, :org, :cid, 'Mig RC', 'SPOT', 'SEDAN', true, NOW(), NOW())"
+                ),
+                {"id": rc_id, "org": org_id, "cid": client_id},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO rate_card_versions (id, rate_card_id, version_number, is_immutable, effective_from) "
+                    "VALUES (:id, :rcid, 1, false, NOW())"
+                ),
+                {"id": rcv_id, "rcid": rc_id},
+            )
+            await s.execute(
+                text("INSERT INTO booking_sequences (service_provider_id, year, last_seq) VALUES (:org, 2099, 1)"),
+                {"org": org_id},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO bookings (id, booking_number, service_provider_id, customer_id, rate_card_version_id, booking_type, service_type, route_info, vehicle_requirements, driver_requirements, status, source, metadata, audit_timestamps, stops, escort_required, custom_fields) "
+                    "VALUES (:id, :bn, :org, :cid, :rcvid, 'SPOT', 'PASSENGER', '{\"pickup_address\":\"A\",\"drop_address\":\"B\"}'::jsonb, '{}'::jsonb, '{}'::jsonb, 'CONFIRMED', 'MANUAL', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, false, '{}'::jsonb)"
+                ),
+                {"id": booking_id, "bn": f"BK-2099-{booking_id.hex[:6]}", "org": org_id, "cid": client_id, "rcvid": rcv_id},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO duties (id, duty_number, organisation_id, booking_id, scheduled_start_time, scheduled_end_time, status, created_at, updated_at) "
+                    "VALUES (:id, :dn, :org, :bid, NOW(), NOW() + interval '1 hour', 'UNASSIGNED', NOW(), NOW())"
+                ),
+                {"id": duty_id, "dn": f"DTY-{duty_id.hex[:6]}", "org": org_id, "bid": booking_id},
+            )
+            driver_id = uuid4()
+            vehicle_id = uuid4()
+            await s.execute(
+                text(
+                    "INSERT INTO drivers (id, organisation_id, full_name, phone, license_number, license_type, driver_type, status, documents, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Driver', :ph, :lic, 'LMV', 'PERMANENT', 'AVAILABLE', '{}', NOW(), NOW())"
+                ),
+                {"id": driver_id, "org": org_id, "ph": f"+9199{driver_id.hex[:8]}", "lic": f"DL-{driver_id.hex[:8]}"},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO vehicles (id, organisation_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                    "VALUES (:id, :org, :reg, 'SEDAN', 'OWNED', 'DIESEL', 0, 'AVAILABLE', '{}', NOW(), NOW())"
+                ),
+                {"id": vehicle_id, "org": org_id, "reg": f"KA01{vehicle_id.hex[:6].upper()}"},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO trips (id, trip_number, organisation_id, duty_id, driver_id, vehicle_id, start_odometer, start_location, end_location, toll_amount, fuel_amount, parking_amount, waiting_minutes, status, operational_receipts, created_at, updated_at) "
+                    "VALUES (:id, :tn, :org, :did, :drid, :vid, 100, '{}'::jsonb, '{}'::jsonb, 0, 0, 0, 0, 'IN_TRANSIT', '[]'::jsonb, NOW(), NOW())"
+                ),
+                {"id": trip_id, "tn": f"TR-{trip_id.hex[:6]}", "org": org_id, "did": duty_id, "drid": driver_id, "vid": vehicle_id},
+            )
+            await s.execute(
+                text(
+                    "INSERT INTO trip_events (id, trip_id, event_type, timestamp) VALUES (:id, :tid, 'TRIP_STARTED', NOW())"
+                ),
+                {"id": event_id, "tid": trip_id},
+            )
+            await s.commit()
+
+        try:
+            async with rls_bypass(s):
+                exporter = TenantDataExporter(s, str(org_id))
+                assert "booking_requests" not in exporter.tenant_tables
+                schema = await exporter.get_table_schema()
+                assert set(schema.keys()) == set(exporter.tenant_tables)
+
+                importer = TenantDataImporter(str(tmp_path / "pilot.db"))
+                importer.prepare_schema(schema)
+                for tbl in exporter.tenant_tables:
+                    rows = await exporter.export_table(tbl)
+                    importer.import_table(tbl, [TenantDataTransformer.transform_row(r) for r in rows])
+
+                reconciler = TenantDataReconciler(s, importer, str(org_id))
+                report = await reconciler.reconcile(exporter.tenant_tables)
+                assert report["counts_match"] is True, report["details"]
+                assert report["financials_match"] is True, report["details"]
+                assert report["tables"]["bookings"]["source_count"] == 1
+                assert report["tables"]["trip_events"]["source_count"] == 1
+                assert report["tables"]["rate_card_versions"]["source_count"] == 1
+                assert TenantRuntimeValidator(importer).run_validation()["success"] is True
+        finally:
+            async with rls_bypass(s):
+                await s.execute(text("DELETE FROM trip_events WHERE id = :id"), {"id": event_id})
+                await s.execute(text("DELETE FROM trips WHERE id = :id"), {"id": trip_id})
+                await s.execute(text("DELETE FROM duties WHERE id = :id"), {"id": duty_id})
+                await s.execute(text("DELETE FROM bookings WHERE id = :id"), {"id": booking_id})
+                await s.execute(text("DELETE FROM booking_sequences WHERE service_provider_id = :org"), {"org": org_id})
+                await s.execute(text("DELETE FROM rate_card_versions WHERE id = :id"), {"id": rcv_id})
+                await s.execute(text("DELETE FROM rate_cards WHERE id = :id"), {"id": rc_id})
+                await s.execute(text("DELETE FROM drivers WHERE id = :id"), {"id": driver_id})
+                await s.execute(text("DELETE FROM vehicles WHERE id = :id"), {"id": vehicle_id})
+                await s.execute(text("DELETE FROM clients WHERE id = :id"), {"id": client_id})
+                await s.execute(text("DELETE FROM organisations WHERE id = :id"), {"id": org_id})
+                await s.commit()

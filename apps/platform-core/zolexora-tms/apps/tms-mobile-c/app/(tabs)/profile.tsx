@@ -187,7 +187,7 @@ export default function ProfileScreen() {
 
         <View style={styles.actions}>
           <Button title="Sign Out" variant="danger" onPress={handleLogout} size="lg" />
-          <Text style={styles.versionNote}>Zolexora TMS Mobile · v0.1.0</Text>
+          <Text style={styles.versionNote}>Zolexora TMS Corporate · v0.1.0</Text>
         </View>
       </ScrollView>
     </SafeAreaView>

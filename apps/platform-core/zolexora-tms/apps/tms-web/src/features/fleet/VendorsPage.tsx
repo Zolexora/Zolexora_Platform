@@ -6,6 +6,7 @@ import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemErro
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { ZolexoraTmsUserToggle } from '../../components/ZolexoraTmsUserToggle';
+import { FormModal } from '../../components/FormModal';
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
@@ -356,7 +357,7 @@ function VendorFormFields({
   );
 }
 
-export function VendorsPage() {
+export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boolean } = {}) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -425,7 +426,7 @@ export function VendorsPage() {
 
   const openProfile = (v: Vendor) => {
     setProfileVendor(v);
-    setProfileTab('details');
+    setProfileTab(complianceOnly ? 'docs' : 'details');
     setIsEditingProfile(false);
     setEditError('');
   };
@@ -548,8 +549,12 @@ export function VendorsPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Vendors &amp; Partners</h1>
-          <p className="text-sm text-slate-400">Market suppliers, agencies, and maintenance partners.</p>
+          <h1 className="text-2xl font-bold text-white">{complianceOnly ? 'Vendor Compliance' : 'Vendors & Partners'}</h1>
+          <p className="text-sm text-slate-400">
+            {complianceOnly
+              ? 'Review and manage vendor compliance documents and verification status.'
+              : 'Market suppliers, agencies, and maintenance partners.'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -570,20 +575,24 @@ export function VendorsPage() {
             <Download className="h-4 w-4" />
             Export All
           </button>
-          <button
-            onClick={() => setIsBulkOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
-          >
-            <Upload className="h-4 w-4" />
-            Bulk Import
-          </button>
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Add Vendor
-          </button>
+          {!complianceOnly && (
+            <>
+              <button
+                onClick={() => setIsBulkOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+              >
+                <Upload className="h-4 w-4" />
+                Bulk Import
+              </button>
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
+              >
+                <Plus className="h-4 w-4" />
+                Add Vendor
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -699,7 +708,11 @@ export function VendorsPage() {
                   <div className="flex flex-col items-center justify-center text-center">
                     <Building2 className="h-8 w-8 text-slate-600 mb-2" />
                     <p className="text-sm font-semibold text-slate-300">No vendors registered</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Click 'Add Vendor' to onboard a new supplier.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {complianceOnly
+                        ? 'Add vendors from the Admin menu before managing their compliance documents here.'
+                        : "Click 'Add Vendor' to onboard a new supplier."}
+                    </p>
                   </div>
                 </td>
               </tr>
@@ -898,14 +911,16 @@ export function VendorsPage() {
                       <Download className="h-4 w-4 text-silver-300" />
                       Download
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => startEditProfile(profileVendor)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                    >
-                      <Pencil className="h-4 w-4 text-silver-300" />
-                      Edit Details
-                    </button>
+                    {!complianceOnly && (
+                      <button
+                        type="button"
+                        onClick={() => startEditProfile(profileVendor)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                      >
+                        <Pencil className="h-4 w-4 text-silver-300" />
+                        Edit Details
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setProfileVendor(null)}
@@ -937,61 +952,72 @@ export function VendorsPage() {
       )}
 
       {/* Add Vendor Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">Add New Vendor</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 text-sm">
-              <VendorFormFields value={formData} onChange={setFormData} />
-
-              {formError && (
-                <p className="flex items-center gap-1 text-xs text-red-400">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  {formError}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {createMutation.isPending ? 'Saving...' : 'Save Vendor'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <FormModal
+        isOpen={!complianceOnly && isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        size="compact"
+        title="Add New Vendor"
+        error={formError}
+        onSubmit={handleSubmit}
+        bodyClassName="space-y-4 text-sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {createMutation.isPending ? 'Saving...' : 'Save Vendor'}
+            </button>
+          </>
+        }
+      >
+        <VendorFormFields value={formData} onChange={setFormData} />
+      </FormModal>
 
       {/* Bulk Import Modal */}
-      {isBulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-5 my-8">
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white flex items-center gap-2">
-                <Upload className="h-5 w-5 text-silver-300" />
-                Bulk Import Vendors
-              </h2>
-              <button onClick={closeBulk} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
+      <FormModal
+        isOpen={!complianceOnly && isBulkOpen}
+        onClose={closeBulk}
+        size="compact"
+        title={
+          <span className="inline-flex items-center gap-2">
+            <Upload className="h-5 w-5 text-silver-300" />
+            Bulk Import Vendors
+          </span>
+        }
+        bodyClassName="space-y-5"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeBulk}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              {bulkResult ? 'Close' : 'Cancel'}
+            </button>
+            {!bulkResult && (
+              <button
+                type="button"
+                disabled={validBulkRows.length === 0 || bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate(validBulkRows)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+              >
+                {bulkMutation.isPending
+                  ? 'Importing…'
+                  : `Import ${validBulkRows.length} Vendor${validBulkRows.length !== 1 ? 's' : ''}`}
               </button>
-            </div>
+            )}
+          </>
+        }
+      >
 
             {/* Template download */}
             <div className="rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3 flex items-center justify-between gap-3">
@@ -1119,32 +1145,7 @@ export function VendorsPage() {
                 )}
               </div>
             )}
-
-            {/* Footer */}
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={closeBulk}
-                className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-              >
-                {bulkResult ? 'Close' : 'Cancel'}
-              </button>
-              {!bulkResult && (
-                <button
-                  type="button"
-                  disabled={validBulkRows.length === 0 || bulkMutation.isPending}
-                  onClick={() => bulkMutation.mutate(validBulkRows)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {bulkMutation.isPending
-                    ? 'Importing…'
-                    : `Import ${validBulkRows.length} Vendor${validBulkRows.length !== 1 ? 's' : ''}`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
     </div>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   RefreshCw,
@@ -18,8 +18,9 @@ import {
   Share2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient, getApiBaseUrl } from '../../lib/api';
-import { getSessionToken } from '../../lib/session';
+import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
+import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import type {
   DispatchBoardItem,
   DutyLifecycleStatus,
@@ -142,7 +143,6 @@ interface DispatchBoardResponse {
 
 export function DispatchPage() {
   const queryClient = useQueryClient();
-  const [wsConnected, setWsConnected] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStage, setSelectedStage] = useState<DutyLifecycleStatus | 'ALL'>('ALL');
   const [hideEmptyColumns, setHideEmptyColumns] = useState(false);
@@ -178,80 +178,29 @@ export function DispatchPage() {
   });
 
   // Real-time WebSocket connection to /ws/ops/{org_id}
-  useEffect(() => {
-    let ws: WebSocket | null = null;
-    let reconnectTimeout: ReturnType<typeof setTimeout>;
-
-    const connectWebSocket = async () => {
-      try {
-        const authMe = await apiClient<{ organisation_id: string }>('/api/v1/auth/me');
-        if (!authMe.organisation_id) return;
-
-        const token = getSessionToken();
-        if (!token) return;
-        const base = new URL(getApiBaseUrl() || window.location.origin, window.location.origin);
-        base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
-        ws = new WebSocket(`${base.origin}/ws/ops/${authMe.organisation_id}`);
-
-        // The token goes in the first message (never the URL); the server answers auth_ok
-        ws.onopen = () => {
-          ws?.send(JSON.stringify({ type: 'auth', token }));
-        };
-
-        ws.onmessage = (event) => {
-          if (event.data === 'pong') return;
-          try {
-            const msg = JSON.parse(event.data);
-            if (msg?.type === 'auth_ok') {
-              setWsConnected(true);
-              return;
-            }
-            if (msg?.event === 'trip.exception') {
-              const isSos = msg?.data?.event_type === 'SOS_EMERGENCY';
-              if (isSos) playSOSBeep();
-              const text = isSos
-                ? `🆘 EMERGENCY SOS on ${msg?.data?.trip_number || 'active trip'}`
-                : `⚠️ Trip exception (${msg?.data?.event_type}) on ${msg?.data?.trip_number || 'trip'}`;
-              setLiveAlert(text);
-              toast.error(text);
-            } else if (msg?.event === 'fastag.toll_synced' && msg?.data?.duplicate_flag) {
-              const text = `🚨 Duplicate FASTag toll detected at ${msg?.data?.plaza_name}`;
-              setLiveAlert(text);
-              toast.error(text);
-            } else if (msg?.event === 'duty.safe_drop_confirmed') {
-              toast.success('🏠 Night-shift safe drop confirmed');
-            } else if (msg?.event === 'duty.passenger_alert') {
-              toast.success(`📩 Boarding PIN dispatched for ${msg?.data?.duty_number || 'duty'}`);
-            }
-          } catch {
-            // non-JSON event: treat as an ops update
-          }
-          // Reactively invalidate queries when ops events arrive
-          queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
-          queryClient.invalidateQueries({ queryKey: ['duties'] });
-          queryClient.invalidateQueries({ queryKey: ['trips'] });
-        };
-
-        ws.onclose = () => {
-          setWsConnected(false);
-          reconnectTimeout = setTimeout(connectWebSocket, 5000);
-        };
-
-        ws.onerror = () => {
-          ws?.close();
-        };
-      } catch {
-        // Fallback silently to REST polling
+  const { wsConnected } = useOpsWebSocket({
+    invalidateKeys: [['dispatch-board'], ['duties'], ['trips'], ['trip-events']],
+    onEvent: (msg) => {
+      const data = msg.data || {};
+      if (msg.event === 'trip.exception') {
+        const isSos = data.event_type === 'SOS_EMERGENCY';
+        if (isSos) playSOSBeep();
+        const text = isSos
+          ? `🆘 EMERGENCY SOS on ${String(data.trip_number || 'active trip')}`
+          : `⚠️ Trip exception (${String(data.event_type || 'ALERT')}) on ${String(data.trip_number || 'trip')}`;
+        setLiveAlert(text);
+        toast.error(text);
+      } else if (msg.event === 'fastag.toll_synced' && data.duplicate_flag) {
+        const text = `🚨 Duplicate FASTag toll detected at ${String(data.plaza_name || 'toll plaza')}`;
+        setLiveAlert(text);
+        toast.error(text);
+      } else if (msg.event === 'duty.safe_drop_confirmed') {
+        toast.success('🏠 Night-shift safe drop confirmed');
+      } else if (msg.event === 'duty.passenger_alert') {
+        toast.success(`📩 Boarding PIN dispatched for ${String(data.duty_number || 'duty')}`);
       }
-    };
-
-    connectWebSocket();
-
-    return () => {
-      clearTimeout(reconnectTimeout);
-      ws?.close();
-    };
-  }, [queryClient]);
+    },
+  });
 
   // Milestone Mutations
   const arrivePickupMutation = useMutation({
@@ -848,98 +797,89 @@ export function DispatchPage() {
 
       {/* Modal: Start Trip */}
       {startTripModalDuty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
-              <div>
-                <h3 className="text-lg font-bold text-white">Initiate Trip Execution</h3>
-                <p className="text-xs text-slate-400">
-                  Duty <span className="font-mono text-silver-400 font-semibold">{startTripModalDuty.duty_number}</span>
-                </p>
-              </div>
+        <FormModal
+          onClose={() => setStartTripModalDuty(null)}
+          size="compact"
+          title="Initiate Trip Execution"
+          subtitle={
+            <>
+              Duty <span className="font-mono text-silver-400 font-semibold">{startTripModalDuty.duty_number}</span>
+            </>
+          }
+          error={formError}
+          onSubmit={handleStartTripSubmit}
+          footer={
+            <>
               <button
+                type="button"
                 onClick={() => setStartTripModalDuty(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
               >
-                <X className="h-5 w-5" />
+                Cancel
               </button>
-            </div>
-
-            {formError && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm text-rose-400">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleStartTripSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Starting Odometer (KM) *</label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={startOdo}
-                  onChange={(e) => setStartOdo(e.target.value)}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-
-              {startTripModalDuty.pickup_address && (
-                <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-xs text-slate-400">
-                  <span className="font-semibold text-slate-300">Starting Location: </span>
-                  {startTripModalDuty.pickup_address}
-                </div>
-              )}
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setStartTripModalDuty(null)}
-                  className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={startTripMutation.isPending}
-                  className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
-                >
-                  {startTripMutation.isPending ? 'Starting...' : 'Confirm Trip Start'}
-                </button>
-              </div>
-            </form>
+              <button
+                type="submit"
+                disabled={startTripMutation.isPending}
+                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
+              >
+                {startTripMutation.isPending ? 'Starting...' : 'Confirm Trip Start'}
+              </button>
+            </>
+          }
+        >
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Starting Odometer (KM) *</label>
+            <input
+              type="number"
+              step="0.01"
+              required
+              value={startOdo}
+              onChange={(e) => setStartOdo(e.target.value)}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            />
           </div>
-        </div>
+
+          {startTripModalDuty.pickup_address && (
+            <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-xs text-slate-400">
+              <span className="font-semibold text-slate-300">Starting Location: </span>
+              {startTripModalDuty.pickup_address}
+            </div>
+          )}
+        </FormModal>
       )}
 
       {/* Modal: Complete Trip */}
       {completeTripModalDuty && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
-              <div>
-                <h3 className="text-lg font-bold text-white">Complete Trip & Finalize Duty</h3>
-                <p className="text-xs text-slate-400">
-                  Duty <span className="font-mono text-silver-400 font-semibold">{completeTripModalDuty.duty_number}</span>
-                </p>
-              </div>
+        <FormModal
+          onClose={() => setCompleteTripModalDuty(null)}
+          size="compact"
+          title="Complete Trip & Finalize Duty"
+          subtitle={
+            <>
+              Duty <span className="font-mono text-silver-400 font-semibold">{completeTripModalDuty.duty_number}</span>
+            </>
+          }
+          error={formError}
+          onSubmit={handleCompleteTripSubmit}
+          footer={
+            <>
               <button
+                type="button"
                 onClick={() => setCompleteTripModalDuty(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
               >
-                <X className="h-5 w-5" />
+                Cancel
               </button>
-            </div>
-
-            {formError && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm text-rose-400">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleCompleteTripSubmit} className="space-y-4">
+              <button
+                type="submit"
+                disabled={completeTripMutation.isPending}
+                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-silver-700 transition disabled:opacity-50"
+              >
+                {completeTripMutation.isPending ? 'Finalizing...' : 'Finalize Trip & Complete Duty'}
+              </button>
+            </>
+          }
+        >
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Ending Odometer (KM) * (Must be &ge; Starting Odometer)
@@ -997,26 +937,7 @@ export function DispatchPage() {
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                 />
               </div>
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setCompleteTripModalDuty(null)}
-                  className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={completeTripMutation.isPending}
-                  className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-silver-700 transition disabled:opacity-50"
-                >
-                  {completeTripMutation.isPending ? 'Finalizing...' : 'Finalize Trip & Complete Duty'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        </FormModal>
       )}
     </div>
   );

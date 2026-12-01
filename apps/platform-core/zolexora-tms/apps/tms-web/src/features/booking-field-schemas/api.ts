@@ -52,32 +52,27 @@ export interface ResolvedBookingFieldSchema {
 
 export const PRESET_DEFAULTS: Record<PresetType, Record<string, StandardFieldRule>> = {
   PASSENGER_STANDARD: {
-    passenger_name: 'REQUIRED',
     eway_bill_number: 'HIDDEN',
-    special_instructions: 'OPTIONAL',
+    eway_bill_valid_until: 'HIDDEN',
+    escort_required: 'OPTIONAL',
+    operational_instructions: 'OPTIONAL',
   },
   CARGO_STANDARD: {
-    passenger_name: 'HIDDEN',
+    escort_required: 'HIDDEN',
     eway_bill_number: 'REQUIRED',
-    special_instructions: 'OPTIONAL',
+    operational_instructions: 'OPTIONAL',
   },
-  CUSTOM: {
-    passenger_name: 'OPTIONAL',
-    eway_bill_number: 'OPTIONAL',
-    special_instructions: 'OPTIONAL',
-  },
+  CUSTOM: {},
 };
 
 export const STANDARD_FIELD_LABELS: Record<string, string> = {
-  passenger_name: 'Passenger Name',
-  eway_bill_number: 'E-Way Bill Number',
-  special_instructions: 'Special Instructions',
   rate_card_version: 'Rate-card version',
   drop_datetime: 'Drop date & time',
   intermediate_stops: 'Intermediate stops',
   vehicle_requirements: 'Vehicle requirements',
   driver_requirements: 'Driver requirements',
   operational_instructions: 'Operational instructions',
+  eway_bill_number: 'E-Way Bill Number',
   eway_bill_valid_until: 'E-Way Bill validity',
   escort_required: 'Escort requirement',
 };

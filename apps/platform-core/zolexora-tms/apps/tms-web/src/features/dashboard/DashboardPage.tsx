@@ -216,7 +216,7 @@ export function DashboardPage() {
         </Link>
 
         <Link
-          to="/compliance/drivers"
+          to="/settings/drivers"
           className="group rounded-xl border border-slate-800 bg-slate-900/60 p-5 shadow-sm hover:border-slate-700 transition"
         >
           <div className="flex items-center justify-between">
@@ -349,7 +349,7 @@ export function DashboardPage() {
             <h2 className="text-lg font-bold text-white">Operations Snapshot</h2>
             <div className="space-y-3 text-sm">
               <Link
-                to="/compliance/customers"
+                to="/settings/clients"
                 className="flex items-center justify-between rounded-xl border border-slate-800/80 bg-slate-950/60 px-3.5 py-2.5 hover:border-slate-700 transition"
               >
                 <span className="flex items-center gap-2 text-slate-300">

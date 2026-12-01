@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, IndianRupee, Plus, Upload } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
 
 export function PaymentsPage() {
   const queryClient = useQueryClient();
@@ -118,36 +119,41 @@ export function PaymentsPage() {
         </div>
       )}
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-white">Record Payment</h2>
-            <div className="mt-4 space-y-4">
-              <div>
-                <label className="mb-1 block text-sm text-slate-300">Amount</label>
-                <input type="number" value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm text-slate-300">Reference / UTR</label>
-                <input type="text" value={refId} onChange={e => setRefId(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white" />
-              </div>
-              <div>
-                <label className="mb-1 block text-sm text-slate-300">Allocate to Invoice (Optional)</label>
-                <select value={invoiceId} onChange={e => setInvoiceId(e.target.value)} className="w-full rounded-lg border border-slate-700 bg-slate-950 p-2 text-white">
-                  <option value="">-- No Allocation --</option>
-                  {allocatableInvoices.map(inv => (
-                    <option key={inv.id} value={inv.id}>{inv.invoice_number} (Due: {inv.amount_due})</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="mt-6 flex justify-end gap-3">
-              <button onClick={() => setModalOpen(false)} className="rounded-lg px-4 py-2 text-sm text-slate-300 hover:bg-slate-800">Cancel</button>
-              <button onClick={() => createMutation.mutate()} disabled={createMutation.isPending || !amount} className="rounded-lg bg-navy-600 px-4 py-2 text-sm text-white hover:bg-navy-600">Save</button>
-            </div>
-          </div>
+      <FormModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+        size="compact"
+        title="Record Payment"
+        subtitle="Log an incoming customer receipt and optionally allocate it to an invoice."
+        onSubmit={(e) => {
+          e.preventDefault();
+          createMutation.mutate();
+        }}
+        footer={
+          <>
+            <button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
+            <button type="submit" disabled={createMutation.isPending || !amount} className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition">Save</button>
+          </>
+        }
+      >
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Amount</label>
+          <input type="number" required value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
         </div>
-      )}
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Reference / UTR</label>
+          <input type="text" value={refId} onChange={e => setRefId(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Allocate to Invoice (Optional)</label>
+          <select value={invoiceId} onChange={e => setInvoiceId(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none">
+            <option value="">-- No Allocation --</option>
+            {allocatableInvoices.map(inv => (
+              <option key={inv.id} value={inv.id}>{inv.invoice_number} (Due: {inv.amount_due})</option>
+            ))}
+          </select>
+        </div>
+      </FormModal>
     </div>
   );
 }

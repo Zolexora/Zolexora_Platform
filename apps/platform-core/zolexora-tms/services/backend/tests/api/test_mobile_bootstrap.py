@@ -1,4 +1,5 @@
 """Mobile bootstrap and caller-linked Driver / Vendor resolution."""
+import datetime
 import uuid
 
 from httpx import ASGITransport, AsyncClient
@@ -260,11 +261,19 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert other_duties.status_code == 200
         assert other_duties.json() == []
 
-        # Enriched dispatch board
+        # Enriched dispatch board (+ search filter)
         board_res = await client.get("/api/v1/dispatch/board", headers=owner_headers)
         assert board_res.status_code == 200
         allocated = board_res.json()["lanes"]["ALLOCATED"]
         assert any(item["id"] == duty_id and item["driver"]["id"] == combo_driver_id for item in allocated)
+
+        board_match = await client.get("/api/v1/dispatch/board?search=Combo%20Operator", headers=owner_headers)
+        assert board_match.status_code == 200
+        assert any(item["id"] == duty_id for item in board_match.json()["lanes"]["ALLOCATED"])
+
+        board_miss = await client.get("/api/v1/dispatch/board?search=NO_SUCH_DISPATCH_99999", headers=owner_headers)
+        assert board_miss.status_code == 200
+        assert board_miss.json()["total_active"] == 0
 
         # 6. Permission-gated GPS tracking + coordinate extraction ({latitude, longitude})
         assert (await client.post(f"/api/v1/duties/{duty_id}/dispatch", headers=owner_headers)).status_code == 200
@@ -283,7 +292,7 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
                 "event_type": "location_update",
                 "latitude": 13.0285,
                 "longitude": 77.5401,
-                "timestamp": "2026-12-01T10:15:00Z",
+                "timestamp": (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(minutes=5)).isoformat(),
             },
             headers=cmb_headers,
         )

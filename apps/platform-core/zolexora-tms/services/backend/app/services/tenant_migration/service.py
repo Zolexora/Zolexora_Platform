@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
+import os
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text, select
 
+from app.db.session import rls_bypass
 from app.modules.core.platform.models import TenantMigrationJob, MigrationStatus, ProviderType, PlatformAuditLog
 from .exporter import TenantDataExporter
 from .transformer import TenantDataTransformer
@@ -44,6 +45,8 @@ class TenantMigrationService:
             
             # Using a local sqlite file for D1 adapter representation
             db_path = f"/tmp/pilot_{org_id}.db"
+            if os.path.exists(db_path):
+                os.remove(db_path)
             importer = TenantDataImporter(db_path)
 
             # 3. SCHEMA PREPARATION
@@ -57,10 +60,11 @@ class TenantMigrationService:
             # 4. EXPORT & TRANSFORM & IMPORT
             row_counts = {}
             for table_name in exporter.tenant_tables:
-                # EXPORT
+                # EXPORT (each commit clears transaction-local RLS GUC, so re-enable bypass per query)
                 job.status = MigrationStatus.DATA_EXPORT
                 await self.db.commit()
-                rows = await exporter.export_table(table_name)
+                async with rls_bypass(self.db):
+                    rows = await exporter.export_table(table_name)
                 
                 # TRANSFORM
                 job.status = MigrationStatus.DATA_TRANSFORMATION
@@ -82,7 +86,8 @@ class TenantMigrationService:
             await self.db.commit()
             
             reconciler = TenantDataReconciler(self.db, importer, str(org_id))
-            recon_report = await reconciler.reconcile(exporter.tenant_tables)
+            async with rls_bypass(self.db):
+                recon_report = await reconciler.reconcile(exporter.tenant_tables)
             job.reconciliation_result = recon_report
             
             if not recon_report["counts_match"] or not recon_report["financials_match"]:

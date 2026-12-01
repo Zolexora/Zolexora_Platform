@@ -382,7 +382,7 @@ async def test_gap_features_end_to_end():
         )
         imp_res = await client.post(
             "/api/v1/rosters/import-csv",
-            json={"customer_id": client_id, "csv_text": csv_text},
+            json={"customer_id": client_id, "csv_text": csv_text, "default_booking_type": service_code},
             headers=headers,
         )
         assert imp_res.status_code == 200, imp_res.text

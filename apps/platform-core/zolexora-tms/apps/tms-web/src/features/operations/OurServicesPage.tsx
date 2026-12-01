@@ -5,8 +5,6 @@ import {
   Plus,
   Pencil,
   Trash2,
-  X,
-  AlertCircle,
   CheckCircle2,
   Package,
   Users,
@@ -16,6 +14,7 @@ import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
 import { BookingFieldSchemaEditor } from '../../components/BookingFieldSchemaEditor';
+import { FormModal } from '../../components/FormModal';
 import { SERVICE_BOOKING_FIELD_KEYS, SERVICE_BOOKING_FIELD_GROUPS, type CustomFieldDefinition } from '../booking-field-schemas/api';
 import type {
   BookingServiceType,
@@ -272,123 +271,110 @@ export function OurServicesPage() {
         </table>
       </div>
 
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/70 p-4 backdrop-blur-sm">
-          <div className="my-8 w-full max-w-5xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">
-                {editing ? 'Edit Service' : 'Add New Service'}
-              </h2>
-              <button onClick={closeModal} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
+      <FormModal
+        isOpen={isModalOpen}
+        onClose={closeModal}
+        size="wide"
+        title={editing ? 'Edit Service' : 'Add New Service'}
+        subtitle="Configure service metadata, client assignment, and booking form columns."
+        error={formError}
+        onSubmit={handleSubmit}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeModal}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending || updateMutation.isPending}
+              className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {createMutation.isPending || updateMutation.isPending
+                ? 'Saving...'
+                : editing
+                ? 'Save Changes'
+                : 'Add Service'}
+            </button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Service Name *</label>
+            <input
+              type="text"
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              placeholder="e.g. Airport Transfer, ETS Shuttle, Express Cargo"
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+            />
+          </div>
 
-            {formError && (
-              <div className="flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm text-rose-400">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Client *</label>
+            <select
+              required
+              value={form.client_id || ''}
+              onChange={(e) => setForm({ ...form, client_id: e.target.value })}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            >
+              <option value="">Select client...</option>
+              {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
+            </select>
+          </div>
 
-            <form onSubmit={handleSubmit} className="grid gap-4 text-sm md:grid-cols-2">
-              <div>
-                <label className="block text-xs font-medium text-slate-300">Service Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  placeholder="e.g. Airport Transfer, ETS Shuttle, Express Cargo"
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                />
-              </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Category *</label>
+            <select
+              value={form.service_category}
+              onChange={(e) => setForm({ ...form, service_category: e.target.value as BookingServiceType })}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            >
+              {(!serviceConfig.service_provider || serviceConfig.passenger) && (
+                <option value="PASSENGER">Passenger</option>
+              )}
+              {(!serviceConfig.service_provider || serviceConfig.cargo) && (
+                <option value="CARGO">Cargo</option>
+              )}
+            </select>
+          </div>
 
-              <div>
-                <label className="block text-xs font-medium text-slate-300">Client *</label>
-                <select
-                  required
-                  value={form.client_id || ''}
-                  onChange={(e) => setForm({ ...form, client_id: e.target.value })}
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                >
-                  <option value="">Select client...</option>
-                  {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-300">Category *</label>
-                <select
-                  value={form.service_category}
-                  onChange={(e) => setForm({ ...form, service_category: e.target.value as BookingServiceType })}
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                >
-                  {(!serviceConfig.service_provider || serviceConfig.passenger) && (
-                    <option value="PASSENGER">Passenger</option>
-                  )}
-                  {(!serviceConfig.service_provider || serviceConfig.cargo) && (
-                    <option value="CARGO">Cargo</option>
-                  )}
-                </select>
-              </div>
-
-              <div className="md:col-span-2">
-                <label className="block text-xs font-medium text-slate-300">Description</label>
-                <textarea
-                  rows={2}
-                  value={form.description || ''}
-                  onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  placeholder="Optional details about this service..."
-                  className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="md:col-span-2">
-                <BookingFieldSchemaEditor
-                  fieldsOnly
-                  title="Service Booking Form Builder"
-                  subtitle="Build the booking form for this service: choose which existing sections are required, optional, or hidden, then add service-specific fields."
-                  standardFieldKeys={SERVICE_BOOKING_FIELD_KEYS}
-                  standardFieldGroups={SERVICE_BOOKING_FIELD_GROUPS}
-                  value={{
-                    schema_name: 'service_columns',
-                    preset_type: 'CUSTOM',
-                    standard_fields: form.standard_fields || {},
-                    custom_fields: (form.custom_fields || []) as CustomFieldDefinition[],
-                  }}
-                  onChange={(next) => setForm({
-                    ...form,
-                    standard_fields: next.standard_fields,
-                    custom_fields: next.custom_fields,
-                  })}
-                />
-              </div>
-
-              <div className="flex justify-end gap-3 border-t border-slate-800 pt-3 md:col-span-2">
-                <button
-                  type="button"
-                  onClick={closeModal}
-                  className="rounded-xl px-4 py-2 text-sm text-slate-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending || updateMutation.isPending}
-                  className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
-                >
-                  {createMutation.isPending || updateMutation.isPending
-                    ? 'Saving...'
-                    : editing
-                    ? 'Save Changes'
-                    : 'Add Service'}
-                </button>
-              </div>
-            </form>
+          <div className="md:col-span-3">
+            <label className="block text-xs font-medium text-slate-400 mb-1">Description</label>
+            <textarea
+              rows={2}
+              value={form.description || ''}
+              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              placeholder="Optional details about this service..."
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+            />
           </div>
         </div>
-      )}
+
+        <BookingFieldSchemaEditor
+          fieldsOnly
+          title="Service Booking Form Builder"
+          subtitle="Build the booking form for this service: choose which existing sections are required, optional, or hidden, then add service-specific fields."
+          standardFieldKeys={SERVICE_BOOKING_FIELD_KEYS}
+          standardFieldGroups={SERVICE_BOOKING_FIELD_GROUPS}
+          value={{
+            schema_name: 'service_columns',
+            preset_type: 'CUSTOM',
+            standard_fields: form.standard_fields || {},
+            custom_fields: (form.custom_fields || []) as CustomFieldDefinition[],
+          }}
+          onChange={(next) => setForm({
+            ...form,
+            standard_fields: next.standard_fields,
+            custom_fields: next.custom_fields,
+          })}
+        />
+      </FormModal>
     </div>
   );
 }

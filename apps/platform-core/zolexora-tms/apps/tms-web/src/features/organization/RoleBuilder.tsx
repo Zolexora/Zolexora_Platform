@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { X, Shield, Check } from 'lucide-react';
+import { Shield, Check } from 'lucide-react';
+import { FormModal } from '../../components/FormModal';
 import {
   createCentralRole,
   getPermissionCatalog,
@@ -94,27 +95,33 @@ export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
-      <div className="flex max-h-[90vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-800 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <Shield className="h-5 w-5 text-cyan-400" />
-            <h3 className="text-lg font-semibold text-white">
-              {isBuiltIn ? `Configure Built-in Role: ${role?.name}` : role ? `Edit Role: ${role.name}` : 'Create Centralised Role'}
-            </h3>
-          </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
-            <X className="h-5 w-5" />
+    <FormModal
+      onClose={onClose}
+      size="wide"
+      title={
+        <span className="inline-flex items-center gap-2.5">
+          <Shield className="h-5 w-5 text-cyan-400" />
+          {isBuiltIn ? `Configure Built-in Role: ${role?.name}` : role ? `Edit Role: ${role.name}` : 'Create Centralised Role'}
+        </span>
+      }
+      error={error}
+      onSubmit={handleSubmit}
+      bodyClassName="space-y-6"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">
+            Cancel
           </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto p-6 space-y-6">
-            {error && (
-              <div className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-400">
-                {error}
-              </div>
-            )}
+          <button
+            type="submit"
+            disabled={saveMutation.isPending}
+            className="rounded-xl bg-cyan-600 px-6 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition"
+          >
+            {saveMutation.isPending ? 'Saving…' : isBuiltIn ? 'Save Blocks' : role ? 'Update Role' : 'Create Role'}
+          </button>
+        </>
+      }
+    >
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
@@ -192,22 +199,6 @@ export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProp
                 </div>
               )}
             </div>
-          </div>
-
-          <div className="flex items-center justify-end gap-3 border-t border-slate-800 bg-slate-900/50 px-6 py-4">
-            <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800">
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saveMutation.isPending}
-              className="rounded-lg bg-cyan-600 px-6 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
-            >
-              {saveMutation.isPending ? 'Saving…' : isBuiltIn ? 'Save Blocks' : role ? 'Update Role' : 'Create Role'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+    </FormModal>
   );
 }

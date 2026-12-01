@@ -10,6 +10,8 @@ import { DashboardPage } from './features/dashboard/DashboardPage';
 import { BookingsPage } from './features/bookings/BookingsPage';
 import { DutiesPage } from './features/duties/DutiesPage';
 import { DispatchPage } from './features/dispatch/DispatchPage';
+import { LiveTrackingPage } from './features/tracking/LiveTrackingPage';
+import { GpsDevicesPage } from './features/tracking/GpsDevicesPage';
 import { OurServicesPage as CreateServicesPage } from './features/operations/OurServicesPage';
 import { VehiclesPage } from './features/fleet/VehiclesPage';
 import { DriversPage } from './features/fleet/DriversPage';
@@ -118,12 +120,18 @@ export function App() {
                 <Route path="/bookings" element={<BookingsPage />} />
                 <Route path="/duties" element={<DutiesPage />} />
                 <Route path="/dispatch" element={<DispatchPage />} />
+                <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
+                <Route path="/tracking/live" element={<LiveTrackingPage />} />
+                <Route path="/tracking/devices" element={<GpsDevicesPage />} />
                 <Route path="/create-services" element={<CreateServicesPage />} />
                 <Route path="/settings/operating-units" element={<OperatingUnitsPage />} />
                 <Route path="/compliance/vehicles" element={<VehiclesPage />} />
-                <Route path="/compliance/drivers" element={<DriversPage />} />
-                <Route path="/compliance/customers" element={<CustomersPage />} />
-                <Route path="/compliance/vendors" element={<VendorsPage />} />
+                <Route path="/compliance/drivers" element={<DriversPage complianceOnly />} />
+                <Route path="/compliance/customers" element={<CustomersPage complianceOnly />} />
+                <Route path="/compliance/vendors" element={<VendorsPage complianceOnly />} />
+                <Route path="/settings/drivers" element={<DriversPage />} />
+                <Route path="/settings/clients" element={<CustomersPage />} />
+                <Route path="/settings/vendors" element={<VendorsPage />} />
                 <Route path="/rate-cards" element={<RateCardsPage />} />
                 <Route path="/rate-cards/customers" element={<Navigate to="/rate-cards" replace />} />
                 <Route path="/rate-cards/vendors" element={<Navigate to="/rate-cards" replace />} />

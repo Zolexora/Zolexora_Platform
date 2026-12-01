@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useComplianceRequirements, useCreateComplianceRequirement } from './hooks';
 import { Shield, Plus, Building2, Truck, Users, XCircle, Filter } from 'lucide-react';
+import { FormModal } from '../../components/FormModal';
 import type { ComplianceRequirement, ComplianceEntityType, ComplianceCategory } from './api';
 
 export function ComplianceRuleManager() {
@@ -158,22 +159,34 @@ export function ComplianceRuleManager() {
         )}
       </div>
 
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-xl rounded-2xl border border-silver-900 bg-brand-black shadow-xl flex flex-col max-h-[90vh]">
-            <div className="p-6 border-b border-silver-900 flex justify-between items-center flex-shrink-0">
-              <h2 className="text-xl font-bold text-white">Create Compliance Rule</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-silver-500 hover:text-white">
-                <XCircle className="h-5 w-5" />
-              </button>
-            </div>
-            
-            <div className="overflow-y-auto p-6 space-y-6">
-              {formError && (
-                <div className="rounded-lg bg-red-500/10 p-3 text-sm text-red-500 border border-red-500/20">
-                  {formError}
-                </div>
-              )}
+      <FormModal
+        isOpen={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        size="compact"
+        title="Create Compliance Rule"
+        subtitle="Define document requirements, applicability filters, and enforcement behavior."
+        error={formError}
+        bodyClassName="space-y-6"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleSubmit}
+              disabled={createRequirement.isPending}
+              className="rounded-xl bg-navy-600 px-6 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition disabled:opacity-50"
+            >
+              {createRequirement.isPending ? 'Saving...' : 'Save Rule'}
+            </button>
+          </>
+        }
+      >
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="col-span-2">
@@ -340,28 +353,7 @@ export function ComplianceRuleManager() {
                   </div>
                 </label>
               </div>
-            </div>
-
-            <div className="p-6 border-t border-silver-900 flex justify-end gap-3 flex-shrink-0 bg-brand-black">
-              <button
-                type="button"
-                onClick={() => setIsModalOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-silver-500 hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSubmit}
-                disabled={createRequirement.isPending}
-                className="rounded-lg bg-navy-600 px-6 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
-              >
-                {createRequirement.isPending ? 'Saving...' : 'Save Rule'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      </FormModal>
     </div>
   );
 }

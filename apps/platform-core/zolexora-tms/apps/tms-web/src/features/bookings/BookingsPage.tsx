@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
+import { FormModal } from '../../components/FormModal';
 import {
   resolveBookingFieldSchema,
   validateCustomFieldValues,
@@ -1754,50 +1755,50 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       )}
 
       {/* ── New Booking Modal ──────────────────────────────────────────────── */}
-      {isRequestModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/70 p-[50px] backdrop-blur-sm">
-          <div className="flex max-h-full w-full max-w-none flex-col rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
-              <div>
-                <h3 className="text-lg font-bold text-white">{amendingBooking ? 'Create Booking Amendment' : 'Create Booking'}</h3>
-                <p className="text-xs text-slate-400">
-                  {amendingBooking
-                    ? `Edit the new revision of ${amendingBooking.booking_number}. The original remains unchanged until this draft is confirmed.`
-                    : 'Select client, service, and journey details.'}
-                </p>
-              </div>
-              <button
-                onClick={() => setIsRequestModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {formError && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm text-rose-400">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (resolvedRequestSchema?.custom_fields?.length) {
-                  const err = validateCustomFieldValues(
-                    resolvedRequestSchema.custom_fields,
-                    requestCustomValues
-                  );
-                  if (err) {
-                    setFormError(err);
-                    return;
-                  }
-                }
-                createRequestMutation.mutate(requestForm);
-              }}
-              className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-2"
+      <FormModal
+        isOpen={isRequestModalOpen}
+        onClose={() => setIsRequestModalOpen(false)}
+        size="wide"
+        title={amendingBooking ? 'Create Booking Amendment' : 'Create Booking'}
+        subtitle={
+          amendingBooking
+            ? `Edit the new revision of ${amendingBooking.booking_number}. The original remains unchanged until this draft is confirmed.`
+            : 'Select client, service, and journey details.'
+        }
+        error={formError}
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (resolvedRequestSchema?.custom_fields?.length) {
+            const err = validateCustomFieldValues(
+              resolvedRequestSchema.custom_fields,
+              requestCustomValues
+            );
+            if (err) {
+              setFormError(err);
+              return;
+            }
+          }
+          createRequestMutation.mutate(requestForm);
+        }}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsRequestModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
             >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createRequestMutation.isPending}
+              className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
+            >
+              {createRequestMutation.isPending ? 'Creating...' : isRecurringRoster ? 'Create Recurring Roster' : amendingBooking ? 'Create Amendment Draft' : 'Create Booking'}
+            </button>
+          </>
+        }
+      >
               {/* Customer & Service */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
@@ -2541,127 +2542,105 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 values={requestCustomValues}
                 onChange={setRequestCustomValues}
               />
-
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsRequestModalOpen(false)}
-                  className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createRequestMutation.isPending}
-                  className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
-                >
-                  {createRequestMutation.isPending ? 'Creating...' : isRecurringRoster ? 'Create Recurring Roster' : amendingBooking ? 'Create Amendment Draft' : 'Create Booking'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      </FormModal>
 
       {/* ── Standalone Generate Duty Modal (from table row) ────────────────── */}
       {isDutyModalOpen && dutyBooking && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
-              <div>
-                <h3 className="text-lg font-bold text-white">Generate Duty Roster</h3>
-                <p className="text-xs text-slate-400">
-                  Creating operational duty for Booking{' '}
-                  <span className="font-mono text-silver-400 font-semibold">{dutyBooking.booking_number}</span>
-                </p>
-              </div>
+        <FormModal
+          onClose={() => setIsDutyModalOpen(false)}
+          size="compact"
+          title="Generate Duty Roster"
+          subtitle={
+            <>
+              Creating operational duty for Booking{' '}
+              <span className="font-mono text-silver-400 font-semibold">{dutyBooking.booking_number}</span>
+            </>
+          }
+          error={formError}
+          onSubmit={(e) => { e.preventDefault(); createDutyMutation.mutate(dutyBooking.id); }}
+          footer={
+            <>
               <button
+                type="button"
                 onClick={() => setIsDutyModalOpen(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition"
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
               >
-                <X className="h-5 w-5" />
+                Cancel
               </button>
+              <button
+                type="submit"
+                disabled={createDutyMutation.isPending}
+                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
+              >
+                {createDutyMutation.isPending ? 'Generating...' : 'Confirm & Generate Duty'}
+              </button>
+            </>
+          }
+        >
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">Scheduled Start *</label>
+              <input
+                type="datetime-local"
+                required
+                value={dutyForm.scheduled_start_time}
+                onChange={(e) => setDutyForm({ ...dutyForm, scheduled_start_time: e.target.value })}
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+              />
             </div>
-
-            {formError && (
-              <div className="mb-4 flex items-center gap-2 rounded-xl bg-rose-500/10 border border-rose-500/20 p-3 text-sm text-rose-400">
-                <AlertCircle className="h-4 w-4 flex-shrink-0" />
-                <span>{formError}</span>
-              </div>
-            )}
-
-            <form
-              onSubmit={(e) => { e.preventDefault(); createDutyMutation.mutate(dutyBooking.id); }}
-              className="space-y-4"
-            >
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Scheduled Start *</label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={dutyForm.scheduled_start_time}
-                    onChange={(e) => setDutyForm({ ...dutyForm, scheduled_start_time: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Scheduled End *</label>
-                  <input
-                    type="datetime-local"
-                    required
-                    value={dutyForm.scheduled_end_time}
-                    onChange={(e) => setDutyForm({ ...dutyForm, scheduled_end_time: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Duty Notes</label>
-                <textarea
-                  rows={3}
-                  placeholder="Driver reporting point, escort / passenger pickup notes, gate pass requirements..."
-                  value={dutyForm.notes}
-                  onChange={(e) => setDutyForm({ ...dutyForm, notes: e.target.value })}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-              <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsDutyModalOpen(false)}
-                  className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createDutyMutation.isPending}
-                  className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
-                >
-                  {createDutyMutation.isPending ? 'Generating...' : 'Confirm & Generate Duty'}
-                </button>
-              </div>
-            </form>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1">Scheduled End *</label>
+              <input
+                type="datetime-local"
+                required
+                value={dutyForm.scheduled_end_time}
+                onChange={(e) => setDutyForm({ ...dutyForm, scheduled_end_time: e.target.value })}
+                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+              />
+            </div>
           </div>
-        </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Duty Notes</label>
+            <textarea
+              rows={3}
+              placeholder="Driver reporting point, escort / passenger pickup notes, gate pass requirements..."
+              value={dutyForm.notes}
+              onChange={(e) => setDutyForm({ ...dutyForm, notes: e.target.value })}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+            />
+          </div>
+        </FormModal>
       )}
 
       {/* ── Bulk Import Bookings Modal ─────────────────────────────────────── */}
-      {isBulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-3xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h2 className="text-lg font-bold text-white">Bulk Import Bookings</h2>
-                <p className="text-xs text-slate-400">
-                  Upload a CSV to create confirmed bookings in bulk (up to 5,000 rows).
-                </p>
-              </div>
-              <button onClick={closeBulk} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
+      <FormModal
+        isOpen={isBulkOpen}
+        onClose={closeBulk}
+        size="compact"
+        title="Bulk Import Bookings"
+        subtitle="Upload a CSV to create confirmed bookings in bulk (up to 5,000 rows)."
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeBulk}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              {bulkResult ? 'Close' : 'Cancel'}
+            </button>
+            {!bulkResult && (
+              <button
+                type="button"
+                disabled={bulkRows.length === 0 || bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate(bulkRows)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
+              >
+                {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Bookings`}
               </button>
-            </div>
+            )}
+          </>
+        }
+      >
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
               <span className="text-slate-400">
@@ -2779,29 +2758,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 )}
               </div>
             )}
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={closeBulk}
-                className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-              >
-                {bulkResult ? 'Close' : 'Cancel'}
-              </button>
-              {!bulkResult && (
-                <button
-                  type="button"
-                  disabled={bulkRows.length === 0 || bulkMutation.isPending}
-                  onClick={() => bulkMutation.mutate(bulkRows)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Bookings`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      </FormModal>
     </div>
   );
 }

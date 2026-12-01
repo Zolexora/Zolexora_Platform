@@ -181,8 +181,8 @@ export function ComplianceDashboard() {
                         </td>
                         <td className="p-6 align-middle">
                           <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-silver-400 focus:ring-offset-2 dark:focus:ring-offset-brand-black ${
-                            record.status === 'VALID' ? 'border-transparent bg-silver-200 text-silver-200 dark:bg-silver-900/30 dark:text-silver-300' :
-                            record.status === 'EXPIRING_SOON' ? 'border-transparent bg-silver-200 text-silver-200 dark:bg-silver-900/30 dark:text-silver-500' :
+                            record.status === 'VALID' ? 'border-transparent bg-emerald-500/15 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300' :
+                            record.status === 'EXPIRING_SOON' ? 'border-transparent bg-amber-500/15 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300' :
                             record.status === 'VERIFICATION_REQUIRED' ? 'text-blue-500 bg-blue-500/10 dark:text-blue-400' :
                             'border-transparent bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400'
                           }`}>

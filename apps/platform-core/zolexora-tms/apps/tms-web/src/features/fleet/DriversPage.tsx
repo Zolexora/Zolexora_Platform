@@ -5,6 +5,7 @@ import { apiClient } from '../../lib/api';
 import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
+import { FormModal } from '../../components/FormModal';
 
 // ── CSV Helpers (aligned 1-to-1 with Single Entry) ───────────────────────────
 
@@ -311,7 +312,7 @@ function DriverFormFields({
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function DriversPage() {
+export function DriversPage({ complianceOnly = false }: { complianceOnly?: boolean } = {}) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -392,7 +393,7 @@ export function DriversPage() {
 
   const openProfile = (d: Driver) => {
     setProfileDriver(d);
-    setProfileTab('details');
+    setProfileTab(complianceOnly ? 'docs' : 'details');
     setIsEditingProfile(false);
     setEditError('');
   };
@@ -502,8 +503,12 @@ export function DriversPage() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">Drivers Roster</h1>
-          <p className="text-sm text-slate-400">Driver roster, commercial license verification, and compliance tracking.</p>
+          <h1 className="text-2xl font-bold text-white">{complianceOnly ? 'Driver Compliance' : 'Drivers Roster'}</h1>
+          <p className="text-sm text-slate-400">
+            {complianceOnly
+              ? 'Review and manage driver compliance documents, commercial licenses, and verification status.'
+              : 'Driver roster, commercial license verification, and compliance tracking.'}
+          </p>
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -524,20 +529,24 @@ export function DriversPage() {
             <Download className="h-4 w-4" />
             Export All
           </button>
-          <button
-            onClick={() => setIsBulkOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
-          >
-            <Upload className="h-4 w-4" />
-            Bulk Import
-          </button>
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Enroll Driver
-          </button>
+          {!complianceOnly && (
+            <>
+              <button
+                onClick={() => setIsBulkOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+              >
+                <Upload className="h-4 w-4" />
+                Bulk Import
+              </button>
+              <button
+                onClick={() => setIsModalOpen(true)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
+              >
+                <Plus className="h-4 w-4" />
+                Enroll Driver
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -641,7 +650,11 @@ export function DriversPage() {
                   <div className="flex flex-col items-center justify-center text-center">
                     <Users className="h-8 w-8 text-slate-600 mb-2" />
                     <p className="text-sm font-semibold text-slate-300">No drivers registered</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Click 'Enroll Driver' to add transport drivers with commercial licenses.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      {complianceOnly
+                        ? 'Add drivers from the Admin menu before managing their compliance documents here.'
+                        : "Click 'Enroll Driver' to add transport drivers with commercial licenses."}
+                    </p>
                   </div>
                 </td>
               </tr>
@@ -843,14 +856,16 @@ export function DriversPage() {
                       <Download className="h-4 w-4 text-silver-300" />
                       Download
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => startEditProfile(profileDriver)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                    >
-                      <Pencil className="h-4 w-4 text-silver-300" />
-                      Edit Details
-                    </button>
+                    {!complianceOnly && (
+                      <button
+                        type="button"
+                        onClick={() => startEditProfile(profileDriver)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                      >
+                        <Pencil className="h-4 w-4 text-silver-300" />
+                        Edit Details
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setProfileDriver(null)}
@@ -882,57 +897,64 @@ export function DriversPage() {
       )}
 
       {/* Enroll Driver Modal */}
-      {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">Enroll New Driver</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-4 text-sm">
-              <DriverFormFields value={formData} onChange={setFormData} />
-
-              {formError && (
-                <p className="flex items-center gap-1 text-xs text-red-400">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  {formError}
-                </p>
-              )}
-
-              <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={createMutation.isPending}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {createMutation.isPending ? 'Enrolling...' : 'Enroll Driver'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <FormModal
+        isOpen={!complianceOnly && isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        size="compact"
+        title="Enroll New Driver"
+        error={formError}
+        onSubmit={handleSubmit}
+        bodyClassName="space-y-4 text-sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={createMutation.isPending}
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+            >
+              {createMutation.isPending ? 'Enrolling...' : 'Enroll Driver'}
+            </button>
+          </>
+        }
+      >
+        <DriverFormFields value={formData} onChange={setFormData} />
+      </FormModal>
 
       {/* Bulk Import Modal */}
-      {isBulkOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4 overflow-y-auto">
-          <div className="w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-900 p-6 shadow-2xl space-y-4 my-8">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h2 className="text-lg font-bold text-white">Bulk Import Drivers</h2>
-              <button onClick={closeBulk} className="text-slate-400 hover:text-white">
-                <X className="h-5 w-5" />
+      <FormModal
+        isOpen={!complianceOnly && isBulkOpen}
+        onClose={closeBulk}
+        size="compact"
+        title="Bulk Import Drivers"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={closeBulk}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+            >
+              {bulkResult ? 'Close' : 'Cancel'}
+            </button>
+            {!bulkResult && (
+              <button
+                type="button"
+                disabled={bulkRows.length === 0 || bulkMutation.isPending}
+                onClick={() => bulkMutation.mutate(bulkRows)}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+              >
+                {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Drivers`}
               </button>
-            </div>
+            )}
+          </>
+        }
+      >
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
               <span className="text-slate-400">
@@ -1042,29 +1064,7 @@ export function DriversPage() {
                 )}
               </div>
             )}
-
-            <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={closeBulk}
-                className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white"
-              >
-                {bulkResult ? 'Close' : 'Cancel'}
-              </button>
-              {!bulkResult && (
-                <button
-                  type="button"
-                  disabled={bulkRows.length === 0 || bulkMutation.isPending}
-                  onClick={() => bulkMutation.mutate(bulkRows)}
-                  className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
-                >
-                  {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Drivers`}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
     </div>

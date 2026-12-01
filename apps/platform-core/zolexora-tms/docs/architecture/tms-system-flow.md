@@ -13,9 +13,9 @@ Zolexora TMS runs as 4 Docker services orchestrated by [compose.yaml](../../comp
 | **Gateway (`nginx`)** | `Dockerfile.nginx`, `nginx-conf.d/` | Nginx | Host `${TMS_PORT:-3090}` → `80` | Single entrypoint routing traffic to web, admin, and backend API/WebSockets |
 | **Web Portal (`tms-web`)** | `apps/tms-web` | Vite + React + React Query + React Router | Internal `80` | Public marketing site, Service Provider workspace (`/sp/*`), Client Portal (`/client/*`), Public tracking (`/t/:token`) |
 | **Admin Portal (`tms-admin`)** | `apps/tms-admin` | Vite + React + React Query | Internal `80` | Platform-admin tenant & member management (`/`) |
-| **Corporate App (`tms-mobile-c`)** | `apps/tms-mobile-c` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Existing EAS project (`com.zolexora.tms`) | Existing driver, dispatcher, operations & passenger/client mobile workflows |
-| **User App (`tms-mobile-u`)** | `apps/tms-mobile-u` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.user`) | Runnable starter; currently shares the existing mobile workflows |
-| **Rider App (`tms-mobile-r`)** | `apps/tms-mobile-r` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.rider`) | Runnable starter; store name and audience-specific workflows TBD |
+| **Corporate App (`tms-mobile-c` · Zolexora TMS Corporate)** | `apps/tms-mobile-c` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Existing EAS project (`com.zolexora.tms`) | Existing driver, dispatcher, operations & passenger/client mobile workflows |
+| **User App (`tms-mobile-u` · YatraaGo)** | `apps/tms-mobile-u` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.user`) | Runnable starter; currently shares the existing mobile workflows |
+| **Rider App (`tms-mobile-r` · YatraaGo Captain)** | `apps/tms-mobile-r` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.rider`) | Runnable starter; audience-specific workflows TBD |
 | **Backend (`backend`)** | `services/backend` | FastAPI + SQLAlchemy (async) + Alembic + PostgreSQL RLS | Host `${TMS_BACKEND_PORT:-4031}` → `4030` | Multi-tenant REST API, WebSocket ops hub (`/ws/ops/{org_id}`), billing/invoicing engine, push & webhook dispatch |
 
 ```mermaid

@@ -21,7 +21,7 @@ const queryClient = new QueryClient({
 
 export default function RootLayout() {
   return (
-    <ErrorBoundary fallbackLabel="Zolexora TMS hit an unexpected error">
+    <ErrorBoundary fallbackLabel="YatraaGo Captain hit an unexpected error">
       <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>

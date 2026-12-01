@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, FileUp, X } from 'lucide-react';
+import { Download, FileUp } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 
 interface Party { id: string; name: string }
@@ -99,17 +100,20 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
-      <div className="my-8 w-full max-w-2xl rounded-2xl border border-slate-800 bg-slate-950 p-6 shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800 pb-4">
-          <div>
-            <h2 className="text-xl font-bold text-white">Import paired rate card</h2>
-            <p className="mt-1 text-sm text-slate-400">Upload client and vendor rate files separately. They are validated and combined into one paired rate card.</p>
-          </div>
-          <button type="button" onClick={onClose} className="text-slate-500 hover:text-white"><X className="h-5 w-5" /></button>
-        </div>
-        <div className="mt-5 space-y-4">
-          {error && <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>}
+    <FormModal
+      onClose={onClose}
+      size="compact"
+      zIndexClass="z-[60]"
+      title="Import paired rate card"
+      subtitle="Upload client and vendor rate files separately. They are validated and combined into one paired rate card."
+      error={error}
+      footer={
+        <>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
+          <button type="button" disabled={!clientFile || !vendorFile || upload.isPending} onClick={() => upload.mutate()} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-bold text-white disabled:opacity-50 transition"><FileUp className="h-4 w-4" /> {upload.isPending ? 'Combining…' : 'Combine and import'}</button>
+        </>
+      }
+    >
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-xs text-slate-400">Client
               <select value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setTemplateColumnValues({}); setClientOutputFieldKey(''); setVendorOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
@@ -192,12 +196,6 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
               <span className="mt-2 block text-xs font-normal text-slate-500">Same fields, vendor_name from the database, and rate-deciding booking columns.</span>
             </label>
           </div>
-        </div>
-        <div className="mt-6 flex justify-end gap-3 border-t border-slate-800 pt-4">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-slate-400 hover:text-white">Cancel</button>
-          <button type="button" disabled={!clientFile || !vendorFile || upload.isPending} onClick={() => upload.mutate()} className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-5 py-2 text-sm font-bold text-white disabled:opacity-50"><FileUp className="h-4 w-4" /> {upload.isPending ? 'Combining…' : 'Combine and import'}</button>
-        </div>
-      </div>
-    </div>
+    </FormModal>
   );
 }

@@ -1,71 +1,102 @@
+from typing import Any, Dict, List
+from sqlalchemy import Table, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import text, MetaData
-from typing import List, Dict, Any
+
 from app.db.base import Base
 
+# Maps each exported tenant table to (FROM alias + JOINs, WHERE clause on :org_id).
+# Order respects parent-before-child dependencies.
+TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
+    "clients": ("public.clients t", "t.organisation_id = :org_id"),
+    "vendors": ("public.vendors t", "t.organisation_id = :org_id"),
+    "drivers": ("public.drivers t", "t.organisation_id = :org_id"),
+    "vehicles": ("public.vehicles t", "t.organisation_id = :org_id"),
+    "rate_cards": ("public.rate_cards t", "t.organisation_id = :org_id"),
+    "rate_card_versions": (
+        "public.rate_card_versions t JOIN public.rate_cards rc ON rc.id = t.rate_card_id",
+        "rc.organisation_id = :org_id",
+    ),
+    "rate_card_rules": (
+        "public.rate_card_rules t "
+        "JOIN public.rate_card_versions rcv ON rcv.id = t.rate_card_version_id "
+        "JOIN public.rate_cards rc ON rc.id = rcv.rate_card_id",
+        "rc.organisation_id = :org_id",
+    ),
+    "booking_sequences": ("public.booking_sequences t", "t.service_provider_id = :org_id"),
+    "bookings": ("public.bookings t", "t.service_provider_id = :org_id"),
+    "duties": ("public.duties t", "t.organisation_id = :org_id"),
+    "duty_assignments": (
+        "public.duty_assignments t JOIN public.duties d ON d.id = t.duty_id",
+        "d.organisation_id = :org_id",
+    ),
+    "trips": ("public.trips t", "t.organisation_id = :org_id"),
+    "trip_events": (
+        "public.trip_events t JOIN public.trips tr ON tr.id = t.trip_id",
+        "tr.organisation_id = :org_id",
+    ),
+    "financial_snapshots": ("public.financial_snapshots t", "t.organisation_id = :org_id"),
+    "financial_snapshot_lines": (
+        "public.financial_snapshot_lines t JOIN public.financial_snapshots fs ON fs.id = t.snapshot_id",
+        "fs.organisation_id = :org_id",
+    ),
+    "billing_records": ("public.billing_records t", "t.organisation_id = :org_id"),
+    "invoices": ("public.invoices t", "t.organisation_id = :org_id"),
+    "invoice_lines": (
+        "public.invoice_lines t JOIN public.invoices inv ON inv.id = t.invoice_id",
+        "inv.organisation_id = :org_id",
+    ),
+    "invoice_tax_lines": (
+        "public.invoice_tax_lines t JOIN public.invoices inv ON inv.id = t.invoice_id",
+        "inv.organisation_id = :org_id",
+    ),
+    "payments": ("public.payments t", "t.organisation_id = :org_id"),
+    "payment_allocations": (
+        "public.payment_allocations t JOIN public.payments p ON p.id = t.payment_id",
+        "p.organisation_id = :org_id",
+    ),
+    "payables": ("public.payables t", "t.organisation_id = :org_id"),
+    "payable_lines": (
+        "public.payable_lines t JOIN public.payables py ON py.id = t.payable_id",
+        "py.organisation_id = :org_id",
+    ),
+    "settlements": (
+        "public.settlements t JOIN public.payables py ON py.id = t.payable_id",
+        "py.organisation_id = :org_id",
+    ),
+    "expenses": ("public.expenses t", "t.organisation_id = :org_id"),
+    "compliance_records": ("public.compliance_records t", "t.organisation_id = :org_id"),
+    "compliance_verifications": ("public.compliance_verifications t", "t.organisation_id = :org_id"),
+    "financial_audit_logs": ("public.financial_audit_logs t", "t.organisation_id = :org_id"),
+    "audit_logs": ("public.audit_logs t", "t.organisation_id = :org_id"),
+}
+
+
+def build_tenant_table_query(table_name: str, projection: str = "t.*") -> str:
+    """Build a tenant-scoped SELECT SQL statement for a whitelisted tenant table."""
+    if table_name not in TENANT_TABLE_QUERIES:
+        raise ValueError(f"Table {table_name} is not a valid tenant table.")
+    from_clause, where_clause = TENANT_TABLE_QUERIES[table_name]
+    return f"SELECT {projection} FROM {from_clause} WHERE {where_clause}"
+
+
 class TenantDataExporter:
-    """
-    Exports data for a specific organisation from PostgreSQL.
-    """
+    """Exports data for a specific organisation from PostgreSQL."""
+
     def __init__(self, db: AsyncSession, organisation_id: str):
         self.db = db
         self.organisation_id = organisation_id
-        
-        # Explicitly define tenant tables to avoid exporting platform control plane tables
-        self.tenant_tables = [
-            "customers",
-            "vendors",
-            "drivers",
-            "vehicles",
-            "rate_cards",
-            "rate_card_versions",
-            "rate_card_rules",
-            "booking_requests",
-            "bookings",
-            "duties",
-            "duty_assignments",
-            "trips",
-            "trip_events",
-            "financial_snapshots",
-            "financial_snapshot_lines",
-            "billing_records",
-            "invoices",
-            "invoice_lines",
-            "invoice_tax_lines",
-            "payments",
-            "payment_allocations",
-            "payment_events",
-            "payables",
-            "payable_lines",
-            "settlements",
-            "expenses",
-            "compliance_records",
-            "compliance_verifications",
-            "financial_audit_logs",
-            "audit_logs"
-        ]
+        self.tenant_tables: List[str] = list(TENANT_TABLE_QUERIES.keys())
 
-    async def get_table_schema(self) -> Dict[str, Any]:
-        """
-        Gets the schema for tenant tables. We rely on SQLAlchemy metadata.
-        """
-        schema = {}
-        for table_name, table in Base.metadata.tables.items():
-            if table_name in self.tenant_tables:
-                schema[table_name] = table
-        return schema
+    async def get_table_schema(self) -> Dict[str, Table]:
+        """Return SQLAlchemy Table definitions for exported tenant tables."""
+        return {
+            table_name: Base.metadata.tables[table_name]
+            for table_name in self.tenant_tables
+            if table_name in Base.metadata.tables
+        }
 
     async def export_table(self, table_name: str) -> List[Dict[str, Any]]:
-        """
-        Exports rows for a single table associated with the organisation.
-        """
-        if table_name not in self.tenant_tables:
-            raise ValueError(f"Table {table_name} is not a valid tenant table.")
-            
-        # All tenant tables must have organisation_id
-        query = text(f"SELECT * FROM public.{table_name} WHERE organisation_id = :org_id")
+        """Export all rows belonging to the target organisation for one table."""
+        query = text(build_tenant_table_query(table_name, "t.*"))
         result = await self.db.execute(query, {"org_id": self.organisation_id})
-        
-        # Convert to list of dicts
         return [dict(row) for row in result.mappings()]
-

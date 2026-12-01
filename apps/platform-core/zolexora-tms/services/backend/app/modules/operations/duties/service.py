@@ -273,6 +273,37 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
     return enriched
 
 
+def apply_duty_search_filter(stmt, organisation_id: uuid.UUID, search: Optional[str]):
+    """Filter a Duty query by duty number, booking number/addresses, vehicle registration, or driver name."""
+    if not search or not search.strip():
+        return stmt
+    q = f"%{search.strip()}%"
+    matching_bookings = select(Booking.id).where(
+        Booking.service_provider_id == organisation_id,
+        or_(
+            Booking.booking_number.ilike(q),
+            Booking.route_info["pickup_address"].astext.ilike(q),
+            Booking.route_info["drop_address"].astext.ilike(q),
+        ),
+    )
+    matching_vehicles = select(Vehicle.id).where(
+        Vehicle.organisation_id == organisation_id,
+        Vehicle.registration_number.ilike(q),
+    )
+    matching_drivers = select(Driver.id).where(
+        Driver.organisation_id == organisation_id,
+        Driver.full_name.ilike(q),
+    )
+    return stmt.where(
+        or_(
+            Duty.duty_number.ilike(q),
+            Duty.booking_id.in_(matching_bookings),
+            Duty.vehicle_id.in_(matching_vehicles),
+            Duty.driver_id.in_(matching_drivers),
+        )
+    )
+
+
 async def list_duties(
     ctx: OrgContext,
     status_filter: Optional[DutyStatus] = None,
@@ -300,32 +331,7 @@ async def list_duties(
         stmt = stmt.where(Duty.scheduled_start_time >= date_from)
     if date_to:
         stmt = stmt.where(Duty.scheduled_start_time <= date_to)
-    if search and search.strip():
-        q = f"%{search.strip()}%"
-        matching_bookings = select(Booking.id).where(
-            Booking.service_provider_id == ctx.organisation_id,
-            or_(
-                Booking.booking_number.ilike(q),
-                Booking.route_info["pickup_address"].astext.ilike(q),
-                Booking.route_info["drop_address"].astext.ilike(q),
-            ),
-        )
-        matching_vehicles = select(Vehicle.id).where(
-            Vehicle.organisation_id == ctx.organisation_id,
-            Vehicle.registration_number.ilike(q),
-        )
-        matching_drivers = select(Driver.id).where(
-            Driver.organisation_id == ctx.organisation_id,
-            Driver.full_name.ilike(q),
-        )
-        stmt = stmt.where(
-            or_(
-                Duty.duty_number.ilike(q),
-                Duty.booking_id.in_(matching_bookings),
-                Duty.vehicle_id.in_(matching_vehicles),
-                Duty.driver_id.in_(matching_drivers),
-            )
-        )
+    stmt = apply_duty_search_filter(stmt, ctx.organisation_id, search)
     stmt = stmt.order_by(Duty.created_at.desc()).limit(limit).offset(skip)
     res = await ctx.db.execute(stmt)
     return await enrich_duties(ctx.db, list(res.scalars().all()))
