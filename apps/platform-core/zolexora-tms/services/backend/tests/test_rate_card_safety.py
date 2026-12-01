@@ -17,6 +17,7 @@ from app.modules.finance.billing.routes import (
     VendorRateCardCreate,
     _validate_output_field_schedule_ownership,
     _validate_paired_rate_card_payload,
+    _validate_unique_rule_combinations,
 )
 from app.modules.finance.billing.selection import select_rate_card_version
 
@@ -179,3 +180,70 @@ def test_all_declarative_models_are_registered_for_tests():
         "financial_snapshots",
     }
     assert required_tables <= set(Base.metadata.tables)
+
+
+def test_multiple_calculated_fields_on_same_deciding_factors_allowed_and_evaluated():
+    deciding = {"zone": "North", "cab_type": "Sedan"}
+    trip_rule = RuleIn(
+        rule_type="FIXED_TRIP",
+        name="trip_amount",
+        base_amount=1200,
+        application_mode="EXCLUSIVE",
+        conflict_group="BASE_RATE:trip_amount",
+        conditions={"custom_fields": deciding, "output_field_key": "trip_amount"},
+    )
+    guard_rule = RuleIn(
+        rule_type="FIXED_TRIP",
+        name="guard_rate",
+        base_amount=300,
+        application_mode="EXCLUSIVE",
+        conflict_group="BASE_RATE:guard_rate",
+        conditions={"custom_fields": deciding, "output_field_key": "guard_rate"},
+    )
+    _validate_unique_rule_combinations([("Client sell rate", [trip_rule, guard_rule])])
+    with pytest.raises(HTTPException, match="same calculated column"):
+        _validate_unique_rule_combinations([("Client sell rate", [trip_rule, trip_rule])])
+
+    result = FinancialEngine.evaluate_pair(
+        SimpleNamespace(rules=[
+            RateCardRule(
+                id=uuid.uuid4(),
+                rate_card_version_id=uuid.uuid4(),
+                side="CUSTOMER",
+                vendor_id=None,
+                rule_type=RateRuleType.FIXED_TRIP,
+                name="Trip Amount",
+                base_amount=Decimal("1200"),
+                quantity_included=Decimal("0"),
+                rate_per_unit=Decimal("0"),
+                is_percentage=False,
+                percentage_value=Decimal("0"),
+                sequence=10,
+                application_mode="EXCLUSIVE",
+                conflict_group="BASE_RATE",
+                conditions={"custom_fields": deciding, "output_field_key": "trip_amount"},
+            ),
+            RateCardRule(
+                id=uuid.uuid4(),
+                rate_card_version_id=uuid.uuid4(),
+                side="CUSTOMER",
+                vendor_id=None,
+                rule_type=RateRuleType.FIXED_TRIP,
+                name="Guard Rate",
+                base_amount=Decimal("300"),
+                quantity_included=Decimal("0"),
+                rate_per_unit=Decimal("0"),
+                is_percentage=False,
+                percentage_value=Decimal("0"),
+                sequence=20,
+                application_mode="EXCLUSIVE",
+                conflict_group="BASE_RATE",
+                conditions={"custom_fields": deciding, "output_field_key": "guard_rate"},
+            ),
+        ]),
+        {"custom_fields": deciding},
+    )
+    assert result["customer"]["calculated_fields"] == {
+        "trip_amount": Decimal("1200.00"),
+        "guard_rate": Decimal("300.00"),
+    }

@@ -110,6 +110,47 @@ def _make_initial_state() -> dict:
                     "service_configurable": True,
                     "service_field_key": "route_info",
                     "system_managed": False,
+                    "json_fields": [
+                        {
+                            "key": "pickup_address",
+                            "path": "route_info.pickup_address",
+                            "label": "Pickup Address",
+                            "data_type": "TEXT",
+                            "field_type": "text",
+                            "use_in_export": True,
+                            "supports_allowed_rules": True,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": False,
+                            "system_managed": False,
+                        },
+                        {
+                            "key": "drop_address",
+                            "path": "route_info.drop_address",
+                            "label": "Drop Address",
+                            "data_type": "TEXT",
+                            "field_type": "text",
+                            "use_in_export": True,
+                            "supports_allowed_rules": True,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": False,
+                            "system_managed": False,
+                        },
+                        {
+                            "key": "passengers[].name",
+                            "path": "route_info.passengers[].name",
+                            "label": "Passenger Name",
+                            "data_type": "TEXT",
+                            "field_type": "text",
+                            "use_in_export": True,
+                            "supports_allowed_rules": True,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": True,
+                            "system_managed": False,
+                        },
+                    ],
                 },
                 {
                     "key": "operational_instructions",
@@ -479,12 +520,25 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                     for col in state["master_sheet"]["columns"]:
                         if col["source"] == "DATABASE" and col["key"] in db_map:
                             upd = db_map[col["key"]]
+                            jf_upd_map = {item["key"]: item for item in upd.get("json_fields", [])}
+                            updated_jf = [
+                                {
+                                    **jf,
+                                    "label": jf_upd_map[jf["key"]].get("label") or jf["label"],
+                                    "use_in_export": bool(jf_upd_map[jf["key"]].get("use_in_export", jf["use_in_export"])),
+                                    "allowed": jf_upd_map[jf["key"]].get("allowed", []),
+                                    "not_allowed": jf_upd_map[jf["key"]].get("not_allowed", []),
+                                }
+                                if jf["key"] in jf_upd_map else jf
+                                for jf in col.get("json_fields", [])
+                            ]
                             col = {
                                 **col,
                                 "label": upd.get("label") or col["label"],
                                 "use_in_export": bool(upd.get("use_in_export", True)),
                                 "allowed": upd.get("allowed", []),
                                 "not_allowed": upd.get("not_allowed", []),
+                                **({"json_fields": updated_jf} if updated_jf else {}),
                             }
                         if col["source"] == "DATABASE":
                             updated_cols.append(col)
@@ -711,9 +765,12 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.get_by_role("button", name="Configure Master Sheet").first.click()
             page.wait_for_selector("text=Configure Master Sheet (bookings table)", timeout=10000)
 
-            # DB column types & DB-type allowed-rule locks are enforced visibly
+            # DB column types & DB-type allowed-rule locks are enforced visibly, and JSONB columns open into sub-fields
             self.assertGreater(page.locator("text=TIMESTAMPTZ").count(), 0)
             self.assertGreater(page.locator("text=Locked by DB type (TIMESTAMPTZ)").count(), 0)
+            self.assertGreater(page.locator("text=route_info.pickup_address").count(), 0)
+            self.assertGreater(page.locator("text=route_info.drop_address").count(), 0)
+            self.assertGreater(page.locator("text=route_info.passengers[].name").count(), 0)
 
             # Add Cost Center + Client Sell Amount + Vendor Cost Amount columns exclusively inside Master Sheet
             page.get_by_role("button", name="+ Cost Center").click()
@@ -775,6 +832,23 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=BK-2026-000101", timeout=10000)
 
             # 4. Separate Client Rate Card & Vendor Rate Card creation linked with the same Rate Card ID
+            state["services"].append({
+                "id": "svc-2way",
+                "organisation_id": ORG_ID,
+                "client_id": CLIENT_ID,
+                "name": "Zone Cab Shuttle",
+                "code": "ZONE_CAB_SHUTTLE",
+                "service_category": "PASSENGER",
+                "description": None,
+                "standard_fields": {},
+                "custom_fields": [
+                    {"key": "zone", "label": "Zone", "type": "text", "required": True, "field_mode": "REQUIRED", "allowed": ["North", "South"], "not_allowed": []},
+                    {"key": "cab_type", "label": "Cab Type", "type": "text", "required": True, "field_mode": "REQUIRED", "allowed": ["Sedan", "SUV"], "not_allowed": []},
+                    {"key": "trip_amount", "label": "Trip Amount", "type": "number", "required": False, "field_mode": "CALCULATED", "allowed": [], "not_allowed": []},
+                    {"key": "guard_rate", "label": "Guard Rate", "type": "number", "required": False, "field_mode": "CALCULATED", "allowed": [], "not_allowed": []},
+                ],
+                "is_active": True,
+            })
             page.goto(f"{WEB_URL}/rate-cards", wait_until="domcontentloaded")
             page.get_by_role("button", name="Create Client Rate Card", exact=True).click()
             page.wait_for_selector("h3:has-text('Create client rate card')", timeout=15000)
@@ -805,6 +879,33 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             self.assertEqual(state["rate_cards"][0]["id"], "rc-1")
             self.assertEqual(len(state["rate_cards"][0]["vendor_schedules"]), 1)
             self.assertEqual(state["rate_cards"][0]["vendor_schedules"][0]["vendor_id"], VENDOR_ID)
+
+            # Edit client rate card modal must NOT expose Vendor cost schedules
+            page.get_by_role("button", name="Edit rates").first.click()
+            page.wait_for_selector("h3:has-text('Edit client rate card')", timeout=15000)
+            self.assertEqual(page.locator("text=Vendor cost schedules").count(), 0)
+            page.get_by_role("button", name="Cancel").click()
+
+            # Rate Card CSV import modal: Client + Service auto-selects calculation columns & 2-way deciding factors
+            page.get_by_role("button", name="Import CSV", exact=True).click()
+            page.wait_for_selector("h3:has-text('Import client rate card CSV')", timeout=15000)
+            page.locator("select").nth(0).select_option(CLIENT_ID)
+            page.locator("select").nth(1).select_option("svc-2way")
+            page.wait_for_selector("option[value='trip_amount']", state="attached", timeout=15000)
+            page.wait_for_selector("option[value='guard_rate']", state="attached", timeout=15000)
+            with page.expect_download() as dl_info:
+                page.get_by_role("button", name="Download client template (8 rows)").click()
+            csv_path = dl_info.value.path()
+            with open(csv_path, encoding="utf-8") as fh:
+                csv_lines = fh.read().strip().splitlines()
+            self.assertEqual(
+                csv_lines[0],
+                "rate_card_name,client_id,service_id,currency,calculated_value_column,base_amount,zone,cab_type",
+            )
+            self.assertEqual(len(csv_lines), 9)  # header + (2 zone * 2 cab_type * 2 calculated columns)
+            self.assertTrue(any("trip_amount" in line and "North,Sedan" in line for line in csv_lines[1:]))
+            self.assertTrue(any("guard_rate" in line and "South,SUV" in line for line in csv_lines[1:]))
+            page.get_by_role("button", name="Cancel").click()
 
             self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
             self.assertEqual(errors, [], f"Web errors: {errors}")

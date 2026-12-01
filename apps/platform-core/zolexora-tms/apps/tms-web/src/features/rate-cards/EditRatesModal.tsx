@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Plus } from 'lucide-react';
+import { CheckCircle2 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import {
   asApiRules,
-  makeDefaultRules,
   outputFieldKeys,
   RateRulesEditor,
   validateRateRules,
@@ -27,20 +26,14 @@ interface RateCard {
   rules?: RateRuleDraft[];
   vendor_schedules?: VendorSchedule[];
 }
-interface Vendor { id: string; name: string }
 
 export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [customerRules, setCustomerRules] = useState(card.customer_rules ?? card.rules ?? []);
-  const [vendorSchedules, setVendorSchedules] = useState(card.vendor_schedules ?? []);
-  const [selectedVendorId, setSelectedVendorId] = useState('');
+  const vendorSchedules = card.vendor_schedules ?? [];
   const [error, setError] = useState('');
   const [effectiveFrom, setEffectiveFrom] = useState(() => new Date(Date.now() + 60_000).toISOString().slice(0, 16));
 
-  const { data: vendors = [] } = useQuery({
-    queryKey: ['rate-card-vendors'],
-    queryFn: () => apiClient<Vendor[]>('/api/v1/vendors?limit=200'),
-  });
   const { data: pricingSchema } = useQuery({
     queryKey: ['rate-card-pricing-fields', card.customer_id, card.service_id],
     queryFn: () => resolveBookingFieldSchema(card.customer_id, card.service_id),
@@ -66,22 +59,12 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
     onError: (cause: Error) => setError(cause.message),
   });
 
-  const availableVendors = vendors.filter((vendor) => !vendorSchedules.some((schedule) => schedule.vendor_id === vendor.id));
   const clientReservedOutputFields = vendorSchedules.flatMap((schedule) => outputFieldKeys(schedule.rules));
-  const addVendor = () => {
-    const vendor = vendors.find((item) => item.id === selectedVendorId);
-    if (!vendor || vendorSchedules.some((schedule) => schedule.vendor_id === vendor.id)) return;
-    setVendorSchedules((current) => [...current, { vendor_id: vendor.id, vendor_name: vendor.name, rules: makeDefaultRules() }]);
-    setSelectedVendorId('');
-  };
 
   const save = () => {
     setError('');
     if (!effectiveFrom) return setError('Choose when this rate version becomes effective.');
-    const rulesError = validateRateRules(
-      [...customerRules, ...vendorSchedules.flatMap((schedule) => schedule.rules)],
-      'creating this version',
-    );
+    const rulesError = validateRateRules(customerRules, 'creating this version');
     if (rulesError) return setError(rulesError);
     updateMutation.mutate();
   };
@@ -90,8 +73,8 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
     <FormModal
       onClose={onClose}
       size="wide"
-      title="Edit rate card"
-      subtitle={`${card.name} · saving creates a new immutable version`}
+      title="Edit client rate card"
+      subtitle={`${card.name} · saving creates a new immutable client rate version`}
       error={error}
       bodyClassName="space-y-5"
       footer={
@@ -107,39 +90,6 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
             <input required type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
           <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} unavailableOutputFieldKeys={clientReservedOutputFields} />
-          <section className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
-            <div>
-              <h3 className="font-semibold text-white">Vendor cost schedules</h3>
-              <p className="mt-1 text-xs text-slate-500">Each vendor has its own rules under this same rate card version.</p>
-            </div>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <select value={selectedVendorId} onChange={(event) => setSelectedVendorId(event.target.value)} className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white">
-                <option value="">Select vendor to add</option>
-                {availableVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
-              </select>
-              <button type="button" onClick={addVendor} disabled={!selectedVendorId} className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-800 px-4 py-2 text-sm font-medium text-white disabled:opacity-40"><Plus className="h-4 w-4" /> Add vendor</button>
-            </div>
-            {vendorSchedules.map((schedule) => (
-              <div key={schedule.vendor_id} className="space-y-3 rounded-xl border border-slate-700 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium text-slate-200">{schedule.vendor_name || vendors.find((vendor) => vendor.id === schedule.vendor_id)?.name || 'Vendor'}</span>
-                  <button type="button" onClick={() => setVendorSchedules((current) => current.filter((item) => item.vendor_id !== schedule.vendor_id))} className="text-xs text-rose-300">Remove vendor</button>
-                </div>
-                <RateRulesEditor
-                  title="Vendor cost rates"
-                  rules={schedule.rules}
-                  onChange={(rules) => setVendorSchedules((current) => current.map((item) => item.vendor_id === schedule.vendor_id ? { ...item, rules } : item))}
-                  pricingFields={pricingSchema?.custom_fields ?? []}
-                  unavailableOutputFieldKeys={[
-                    ...outputFieldKeys(customerRules),
-                    ...vendorSchedules
-                      .filter((other) => other.vendor_id !== schedule.vendor_id)
-                      .flatMap((other) => outputFieldKeys(other.rules)),
-                  ]}
-                />
-              </div>
-            ))}
-          </section>
     </FormModal>
   );
 }

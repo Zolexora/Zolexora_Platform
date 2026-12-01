@@ -11,6 +11,7 @@ from app.modules.operations.booking_field_schemas.schemas import (
     CustomFieldDefinition,
     CustomFieldType,
     MasterSheetColumnResponse,
+    MasterSheetJsonFieldResponse,
     MasterSheetResponse,
     MasterSheetUpsert,
 )
@@ -59,6 +60,109 @@ _SYSTEM_ENUM_OR_LOCKED_KEYS = frozenset({
     "schema_name",
     "parent_booking_id",
 })
+
+
+def _jf(
+    key: str,
+    label: str,
+    data_type: str = "TEXT",
+    field_type: CustomFieldType = "text",
+    *,
+    export: bool = True,
+    supports_allowed: bool = True,
+    is_array_item: bool = False,
+    system: bool = False,
+) -> Dict[str, Any]:
+    return {
+        "key": key,
+        "label": label,
+        "data_type": data_type,
+        "field_type": field_type,
+        "export": export,
+        "supports_allowed": supports_allowed,
+        "is_array_item": is_array_item,
+        "system": system,
+    }
+
+
+_JSONB_SUBFIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
+    "route_info": [
+        _jf("pickup_address", "Pickup Address", "TEXT", "text"),
+        _jf("drop_address", "Drop Address", "TEXT", "text"),
+        _jf("count", "Passenger Count", "INTEGER", "number", export=False),
+        _jf("name", "Primary Passenger / Contact Name", "TEXT", "text", export=False),
+        _jf("phone", "Primary Passenger / Contact Phone", "TEXT", "text", export=False),
+        _jf("material", "Primary Cargo Material", "TEXT", "text", export=False),
+        _jf("weight_kg", "Total Cargo Weight (kg)", "NUMBER", "number", export=False),
+        _jf("passengers[].name", "Passenger Name", "TEXT", "text", is_array_item=True),
+        _jf("passengers[].phone", "Passenger Phone", "TEXT", "text", is_array_item=True),
+        _jf("passengers[].email", "Passenger Email", "TEXT", "text", export=False, is_array_item=True),
+        _jf("passengers[].employee_id", "Passenger Employee ID", "TEXT", "text", export=False, is_array_item=True),
+        _jf("passengers[].boarding_pin", "Passenger Boarding PIN", "VARCHAR(8)", "text", export=False, supports_allowed=False, is_array_item=True),
+        _jf("passengers[].pickup_address", "Passenger Pickup Address", "TEXT", "text", export=False, is_array_item=True),
+        _jf("passengers[].drop_address", "Passenger Drop Address", "TEXT", "text", export=False, is_array_item=True),
+        _jf("cargo_items[].material", "Cargo Item Material", "TEXT", "text", is_array_item=True),
+        _jf("cargo_items[].weight_kg", "Cargo Item Weight (kg)", "NUMBER", "number", is_array_item=True),
+        _jf("cargo_items[].quantity", "Cargo Item Quantity", "NUMBER", "number", export=False, is_array_item=True),
+        _jf("cargo_items[].notes", "Cargo Item Notes", "TEXT", "text", export=False, is_array_item=True),
+    ],
+    "vehicle_requirements": [
+        _jf("vehicle_type", "Vehicle Type", "TEXT", "text"),
+        _jf("min_capacity", "Minimum Seat / Load Capacity", "NUMBER", "number"),
+        _jf("body_type", "Vehicle Body Type", "TEXT", "text"),
+        _jf("ac_required", "AC Required", "BOOLEAN", "boolean", supports_allowed=False),
+        _jf("category", "Vehicle Category", "TEXT", "text"),
+        _jf("notes", "Vehicle Notes", "TEXT", "text", export=False),
+    ],
+    "driver_requirements": [
+        _jf("license_class", "Licence Class", "TEXT", "text"),
+        _jf("language", "Driver Language", "TEXT", "text"),
+        _jf("uniform_required", "Uniform Required", "BOOLEAN", "boolean", supports_allowed=False),
+        _jf("badge_required", "Badge Required", "BOOLEAN", "boolean", supports_allowed=False),
+        _jf("notes", "Driver Notes", "TEXT", "text", export=False),
+    ],
+    "stops": [
+        _jf("seq", "Stop Sequence", "INTEGER", "number", supports_allowed=False, is_array_item=True),
+        _jf("stop_type", "Stop Type (PICKUP / DROP)", "TEXT", "select", is_array_item=True),
+        _jf("address", "Stop Address", "TEXT", "text", is_array_item=True),
+        _jf("lat", "Stop Latitude", "NUMBER", "number", export=False, supports_allowed=False, is_array_item=True),
+        _jf("lng", "Stop Longitude", "NUMBER", "number", export=False, supports_allowed=False, is_array_item=True),
+        _jf("contact_name", "Stop Contact Name", "TEXT", "text", is_array_item=True),
+        _jf("contact_phone", "Stop Contact Phone", "TEXT", "text", is_array_item=True),
+        _jf("employee_id", "Stop Employee ID", "TEXT", "text", export=False, is_array_item=True),
+        _jf("boarding_pin", "Stop Boarding PIN", "VARCHAR(8)", "text", export=False, supports_allowed=False, is_array_item=True),
+        _jf("status", "Stop Status", "TEXT", "text", is_array_item=True),
+        _jf("arrived_at", "Stop Arrived At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
+        _jf("boarded_at", "Stop Boarded At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
+        _jf("dropped_at", "Stop Dropped At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
+        _jf("delivered_at", "Stop Delivered At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
+        _jf("pod_url", "Stop POD URL", "TEXT", "text", export=False, supports_allowed=False, is_array_item=True),
+        _jf("notes", "Stop Notes", "TEXT", "text", export=False, is_array_item=True),
+    ],
+    "metadata": [
+        _jf("captain_request_id", "Captain Request ID", "UUID", "text", export=False, supports_allowed=False, system=True),
+        _jf("captain_request_number", "Captain Request #", "TEXT", "text", export=False, supports_allowed=False, system=True),
+        _jf("captain_status", "Captain Status", "TEXT", "text", export=False, supports_allowed=False, system=True),
+        _jf("captain_name", "Captain Name", "TEXT", "text", export=False, supports_allowed=False, system=True),
+        _jf("captain_phone", "Captain Phone", "TEXT", "text", export=False, supports_allowed=False, system=True),
+    ],
+    "audit_timestamps": [
+        _jf("event", "Audit Event Name", "TEXT", "text", export=False, supports_allowed=False, is_array_item=True, system=True),
+        _jf("at", "Audit Event Timestamp", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True, system=True),
+        _jf("user_id", "Audit Actor User ID", "UUID", "text", export=False, supports_allowed=False, is_array_item=True, system=True),
+    ],
+    "weekdays": [
+        _jf("weekday_index", "Scheduled Weekday (0-6)", "INTEGER", "number", export=False, is_array_item=True),
+    ],
+}
+
+
+def _jsonb_path(parent_key: str, sub_key: str, *, is_array_item: bool) -> str:
+    if sub_key == "weekday_index":
+        return "weekdays[]"
+    if parent_key in ("stops", "audit_timestamps") and is_array_item:
+        return f"{parent_key}[].{sub_key}"
+    return f"{parent_key}.{sub_key}"
 
 
 def master_sheet_partner_id(organisation_id: uuid.UUID) -> uuid.UUID:
@@ -133,6 +237,7 @@ def _db_column_specs() -> List[Dict[str, Any]]:
             "service_configurable": bool(meta.get("service_key")),
             "service_field_key": meta.get("service_key"),
             "system_managed": bool(meta.get("system", key not in meta_by_key)),
+            "json_fields": _JSONB_SUBFIELD_SPECS.get(key, []),
         })
     return specs
 
@@ -169,7 +274,45 @@ async def get_master_sheet(
     columns: List[MasterSheetColumnResponse] = []
     for spec in _db_column_specs():
         saved = saved_db_cols.get(spec["key"]) or {}
+        saved_jf = saved.get("json_fields") if isinstance(saved.get("json_fields"), dict) else {}
         supports_allowed = spec["supports_allowed_rules"]
+        if spec["key"] == "custom_fields":
+            jf_items = [
+                MasterSheetJsonFieldResponse(
+                    key=cf.key,
+                    path=f"custom_fields.{cf.key}",
+                    label=cf.label,
+                    data_type=f"CUSTOM ({cf.type.upper()})",
+                    field_type=cf.type,
+                    use_in_export=bool(cf.use_in_export),
+                    supports_allowed_rules=_custom_supports_allowed_rules(cf),
+                    allowed=cf.allowed if _custom_supports_allowed_rules(cf) else [],
+                    not_allowed=cf.not_allowed if _custom_supports_allowed_rules(cf) else [],
+                    is_array_item=False,
+                    system_managed=False,
+                )
+                for cf in saved_custom
+            ]
+        else:
+            jf_items = []
+            for sub in spec.get("json_fields", []):
+                sub_saved = saved_jf.get(sub["key"]) if isinstance(saved_jf.get(sub["key"]), dict) else {}
+                sub_supports = bool(sub["supports_allowed"])
+                jf_items.append(
+                    MasterSheetJsonFieldResponse(
+                        key=sub["key"],
+                        path=_jsonb_path(spec["key"], sub["key"], is_array_item=bool(sub["is_array_item"])),
+                        label=str(sub_saved.get("label") or sub["label"]),
+                        data_type=sub["data_type"],
+                        field_type=sub["field_type"],
+                        use_in_export=bool(sub_saved.get("use_in_export", sub["export"])),
+                        supports_allowed_rules=sub_supports,
+                        allowed=_clean_values(sub_saved.get("allowed", [])) if sub_supports else [],
+                        not_allowed=_clean_values(sub_saved.get("not_allowed", [])) if sub_supports else [],
+                        is_array_item=bool(sub["is_array_item"]),
+                        system_managed=bool(sub["system"]),
+                    )
+                )
         columns.append(
             MasterSheetColumnResponse(
                 key=spec["key"],
@@ -185,6 +328,7 @@ async def get_master_sheet(
                 service_configurable=spec["service_configurable"],
                 service_field_key=spec["service_field_key"],
                 system_managed=spec["system_managed"],
+                json_fields=jf_items,
             )
         )
 
@@ -241,11 +385,40 @@ async def upsert_master_sheet(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"'{col_upd.key}' has overlapping allowed and not_allowed values",
             )
+        jf_specs = {sub["key"]: sub for sub in spec.get("json_fields", [])}
+        jf_map: Dict[str, Dict[str, Any]] = {}
+        for jf_upd in col_upd.json_fields:
+            sub_spec = jf_specs.get(jf_upd.key)
+            if sub_spec is None:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Unknown JSONB field '{jf_upd.key}' for column '{col_upd.key}'",
+                )
+            jf_allowed = _clean_values(jf_upd.allowed)
+            jf_not_allowed = _clean_values(jf_upd.not_allowed)
+            if not sub_spec["supports_allowed"] and (jf_allowed or jf_not_allowed):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Allowed/Not Allowed rules are not supported for JSONB field '{col_upd.key}.{jf_upd.key}' ({sub_spec['data_type']})",
+                )
+            jf_overlap = {v.lower() for v in jf_allowed} & {v.lower() for v in jf_not_allowed}
+            if jf_overlap:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"'{col_upd.key}.{jf_upd.key}' has overlapping allowed and not_allowed values",
+                )
+            jf_map[jf_upd.key] = {
+                "label": (jf_upd.label or sub_spec["label"]).strip(),
+                "use_in_export": bool(jf_upd.use_in_export),
+                "allowed": jf_allowed,
+                "not_allowed": jf_not_allowed,
+            }
         db_config_map[col_upd.key] = {
             "label": (col_upd.label or spec["label"]).strip(),
             "use_in_export": bool(col_upd.use_in_export),
             "allowed": allowed,
             "not_allowed": not_allowed,
+            **({"json_fields": jf_map} if jf_map else {}),
         }
 
     custom_by_key: Dict[str, Dict[str, Any]] = {}
@@ -332,12 +505,49 @@ async def get_master_sheet_custom_columns(
     return out
 
 
+def _enforce_value_rule(raw_val: Any, label: str, rule: Dict[str, Any]) -> None:
+    if raw_val is None or isinstance(raw_val, (dict, list)):
+        return
+    text = str(raw_val).strip()
+    if not text:
+        return
+    low = text.lower()
+    not_allowed = [str(v).strip() for v in (rule.get("not_allowed") or []) if str(v).strip()]
+    if any(item.lower() == low for item in not_allowed):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Value '{text}' is not allowed for '{label}'.",
+        )
+    allowed = [str(v).strip() for v in (rule.get("allowed") or []) if str(v).strip()]
+    if allowed and not any(item.lower() == low for item in allowed):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Value '{text}' for '{label}' must be one of: {', '.join(allowed)}.",
+        )
+
+
+def _iter_json_path_values(container: Any, sub_key: str) -> List[Any]:
+    if sub_key == "weekday_index":
+        return container if isinstance(container, list) else []
+    if "[]." in sub_key:
+        arr_key, leaf_key = sub_key.split("[].", 1)
+        items = container.get(arr_key) if isinstance(container, dict) else None
+        if not isinstance(items, list):
+            return []
+        return [item.get(leaf_key) for item in items if isinstance(item, dict)]
+    if isinstance(container, list):
+        return [item.get(sub_key) for item in container if isinstance(item, dict)]
+    if isinstance(container, dict):
+        return [container.get(sub_key)]
+    return []
+
+
 async def validate_master_db_column_rules(
     db: AsyncSession,
     organisation_id: uuid.UUID,
     values: Dict[str, Any],
 ) -> None:
-    """Enforce software-level allowed / not_allowed rules configured on booking DB columns."""
+    """Enforce software-level allowed / not_allowed rules on booking DB and JSONB subfield columns."""
     row = await _get_master_sheet_row(db, organisation_id)
     if row is None or not isinstance(row.standard_fields, dict):
         return
@@ -349,22 +559,12 @@ async def validate_master_db_column_rules(
         if not isinstance(rule, dict):
             continue
         raw_val = values.get(db_key)
-        if raw_val is None:
-            continue
-        text = str(raw_val).strip()
-        if not text:
-            continue
-        label = str(rule.get("label") or db_key)
-        low = text.lower()
-        not_allowed = [str(v).strip() for v in (rule.get("not_allowed") or []) if str(v).strip()]
-        if any(item.lower() == low for item in not_allowed):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Value '{text}' is not allowed for '{label}'.",
-            )
-        allowed = [str(v).strip() for v in (rule.get("allowed") or []) if str(v).strip()]
-        if allowed and not any(item.lower() == low for item in allowed):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Value '{text}' for '{label}' must be one of: {', '.join(allowed)}.",
-            )
+        _enforce_value_rule(raw_val, str(rule.get("label") or db_key), rule)
+        jf_rules = rule.get("json_fields")
+        if isinstance(jf_rules, dict) and raw_val is not None:
+            for sub_key, sub_rule in jf_rules.items():
+                if not isinstance(sub_rule, dict):
+                    continue
+                sub_label = str(sub_rule.get("label") or f"{db_key}.{sub_key}")
+                for item_val in _iter_json_path_values(raw_val, sub_key):
+                    _enforce_value_rule(item_val, sub_label, sub_rule)

@@ -428,7 +428,22 @@ export function OurServicesPage() {
                   const rule = (form.standard_fields || {})[fieldKey] ?? 'HIDDEN';
                   return (
                     <tr key={col.key} className="hover:bg-slate-900/40">
-                      <td className="px-3 py-2 font-medium text-white">{col.label}</td>
+                      <td className="px-3 py-2 font-medium text-white">
+                        <div>{col.label}</div>
+                        {(col.json_fields?.length ?? 0) > 0 && (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {col.json_fields!.map((jf) => (
+                              <span
+                                key={jf.path}
+                                title={`${jf.label} (${jf.data_type})`}
+                                className="rounded border border-slate-800 bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-normal text-slate-400"
+                              >
+                                {jf.key}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-3 py-2 font-mono text-[11px] text-cyan-300">{col.key}</td>
                       <td className="px-3 py-2 font-mono text-[11px] text-slate-400">{col.db_type}</td>
                       <td className="px-3 py-2">

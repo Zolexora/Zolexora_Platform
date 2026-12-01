@@ -106,20 +106,28 @@ async def _validate_custom_field_conditions(
 
 
 def _validate_unique_rule_combinations(groups: list[tuple[str, list["RuleIn"]]]) -> None:
-    """A pricing side may have only one rule for an exact set of booking-column values."""
+    """A pricing side may have one rule per calculated column and booking-column combination."""
     for group_name, rules in groups:
         seen: dict[str, int] = {}
         for index, rule in enumerate(rules, start=1):
             conditions = rule.conditions if isinstance(rule.conditions, dict) else {}
             custom_fields = conditions.get("custom_fields", {})
-            key = json.dumps(custom_fields if isinstance(custom_fields, dict) else {}, sort_keys=True, separators=(",", ":"))
+            output_field_key = conditions.get("output_field_key") if isinstance(conditions.get("output_field_key"), str) else ""
+            key = json.dumps(
+                {
+                    "output_field_key": output_field_key,
+                    "custom_fields": custom_fields if isinstance(custom_fields, dict) else {},
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            )
             previous = seen.get(key)
             if previous:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=(
                         f"{group_name} rules {previous} and {index} use the same "
-                        "rate-deciding booking-column combination"
+                        "calculated column and rate-deciding booking-column combination"
                     ),
                 )
             seen[key] = index
@@ -783,6 +791,21 @@ async def import_rate_card_csv(
         service_code=service.code,
     )
     pricing_fields = {field.key.lower(): field.key for field in pricing_schema.custom_fields}
+    output_key_lookup = {
+        field.key.lower(): field.key
+        for field in pricing_schema.custom_fields
+        if field.field_mode == "CALCULATED" and field.type == "number"
+    }
+    output_label_counts: dict[str, int] = {}
+    for field in pricing_schema.custom_fields:
+        if field.field_mode == "CALCULATED" and field.type == "number":
+            label_key = field.label.strip().lower()
+            output_label_counts[label_key] = output_label_counts.get(label_key, 0) + 1
+    for field in pricing_schema.custom_fields:
+        if field.field_mode == "CALCULATED" and field.type == "number":
+            label_key = field.label.strip().lower()
+            if output_label_counts.get(label_key) == 1:
+                output_key_lookup.setdefault(label_key, field.key)
     accepted_columns = _CSV_REQUIRED_COLUMNS | {"currency", "vendor_name"} | set(pricing_fields)
     for side, source_rows in (("Customer", client_rows), ("Vendor", vendor_rows)):
         if not source_rows:
@@ -801,7 +824,11 @@ async def import_rate_card_csv(
         if side not in ("CUSTOMER", "VENDOR"):
             raise HTTPException(status_code=422, detail=f"Row {row_number}: side must be CUSTOMER or VENDOR")
         try:
-            output_field_key = pricing_fields.get(row.get("calculated_value_column", "").strip().lower(), row.get("calculated_value_column", "").strip())
+            raw_output_col = row.get("calculated_value_column", "").strip()
+            output_field_key = output_key_lookup.get(
+                raw_output_col.lower(),
+                pricing_fields.get(raw_output_col.lower(), raw_output_col),
+            )
             rule = RuleIn.model_validate({
                 "rule_type": "FIXED_TRIP",
                 "name": output_field_key,
@@ -812,7 +839,7 @@ async def import_rate_card_csv(
                 "percentage_value": "0",
                 "sequence": row_number * 10,
                 "application_mode": "EXCLUSIVE",
-                "conflict_group": "BASE_RATE",
+                "conflict_group": f"BASE_RATE:{output_field_key}" if output_field_key else "BASE_RATE",
                 "priority": 0,
                 "conditions": {
                     **({

@@ -63,10 +63,62 @@ function formatMasterBookingValue(d: Duty, col: MasterSheetColumn): string {
   return String(raw);
 }
 
+function extractJsonSubfieldValues(raw: unknown, subKey: string): string {
+  if (raw === undefined || raw === null) return '';
+  if (subKey === 'weekday_index' && Array.isArray(raw)) {
+    return raw.join(', ');
+  }
+  if (subKey.includes('[].')) {
+    const [arrKey, leafKey] = subKey.split('[].');
+    const arr = raw && typeof raw === 'object' ? (raw as Record<string, unknown>)[arrKey] : undefined;
+    if (!Array.isArray(arr)) return '';
+    return arr
+      .map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>)[leafKey] : undefined))
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map(String)
+      .join(' | ');
+  }
+  if (Array.isArray(raw)) {
+    return raw
+      .map((item) => (item && typeof item === 'object' ? (item as Record<string, unknown>)[subKey] : undefined))
+      .filter((v) => v !== undefined && v !== null && String(v).trim() !== '')
+      .map(String)
+      .join(' | ');
+  }
+  if (typeof raw === 'object') {
+    const val = (raw as Record<string, unknown>)[subKey];
+    return val !== undefined && val !== null ? String(val) : '';
+  }
+  return '';
+}
+
 function downloadDutiesCSV(rows: Duty[], masterColumns: MasterSheetColumn[] = [], filename = 'duties_export.csv') {
-  const exportMasterCols = masterColumns.filter((c) => c.use_in_export);
-  const bookingHeaders = exportMasterCols.length > 0
-    ? exportMasterCols.map((c) => c.label)
+  const exportCols: { header: string; getValue: (d: Duty) => string }[] = [];
+  for (const col of masterColumns) {
+    if (col.source === 'DATABASE' && col.db_type === 'JSONB' && col.key !== 'custom_fields' && (col.json_fields?.length ?? 0) > 0) {
+      const activeSubfields = col.json_fields!.filter((jf) => jf.use_in_export);
+      if (activeSubfields.length > 0) {
+        for (const jf of activeSubfields) {
+          exportCols.push({
+            header: jf.label,
+            getValue: (d) => {
+              const b = (d.booking ?? {}) as unknown as Record<string, unknown>;
+              return extractJsonSubfieldValues(b[col.key], jf.key);
+            },
+          });
+        }
+        continue;
+      }
+    }
+    if (col.use_in_export) {
+      exportCols.push({
+        header: col.label,
+        getValue: (d) => formatMasterBookingValue(d, col),
+      });
+    }
+  }
+  const bookingHeaders = exportCols.length > 0
+    ? exportCols.map((c) => c.header)
     : ['Booking #', 'Client'];
   const dutyHeaders = [
     'Duty #', 'Duty Status', 'Driver', 'Driver Phone', 'Vehicle',
@@ -86,8 +138,8 @@ function downloadDutiesCSV(rows: Duty[], masterColumns: MasterSheetColumn[] = []
       new Date(d.scheduled_end_time).toLocaleString('en-IN'),
       d.notes || '',
     ];
-    const bookingVals = exportMasterCols.length > 0
-      ? exportMasterCols.map((col) => formatMasterBookingValue(d, col))
+    const bookingVals = exportCols.length > 0
+      ? exportCols.map((col) => col.getValue(d))
       : [d.booking?.booking_number || d.booking_id, d.booking?.customer_name || ''];
     lines.push([...dutyVals, ...bookingVals].map(escapeCsvField).join(','));
   }

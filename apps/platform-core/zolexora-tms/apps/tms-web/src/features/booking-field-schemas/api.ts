@@ -18,6 +18,28 @@ export interface CustomFieldDefinition {
   locked?: boolean;
 }
 
+export interface MasterSheetJsonField {
+  key: string;
+  path: string;
+  label: string;
+  data_type: string;
+  field_type: CustomFieldType;
+  use_in_export: boolean;
+  supports_allowed_rules: boolean;
+  allowed: string[];
+  not_allowed: string[];
+  is_array_item: boolean;
+  system_managed: boolean;
+}
+
+export interface MasterSheetJsonFieldUpdate {
+  key: string;
+  label?: string;
+  use_in_export: boolean;
+  allowed: string[];
+  not_allowed: string[];
+}
+
 export interface MasterSheetColumn {
   key: string;
   label: string;
@@ -32,6 +54,7 @@ export interface MasterSheetColumn {
   service_configurable: boolean;
   service_field_key?: string | null;
   system_managed: boolean;
+  json_fields?: MasterSheetJsonField[];
 }
 
 export interface MasterSheetResponse {
@@ -45,6 +68,7 @@ export interface MasterSheetDbColumnUpdate {
   use_in_export: boolean;
   allowed: string[];
   not_allowed: string[];
+  json_fields?: MasterSheetJsonFieldUpdate[];
 }
 
 export interface MasterSheetUpsert {

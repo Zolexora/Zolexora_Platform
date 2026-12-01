@@ -118,15 +118,17 @@ export function RateRulesEditor({
     update(index, {
       conditions: next,
       name: field?.label || rules[index].name,
+      conflict_group: fieldKey ? `BASE_RATE:${fieldKey}` : 'BASE_RATE',
       _combinationLocked: false,
     });
   };
 
-  const combinationKey = (rule: RateRuleDraft) => JSON.stringify(
-    Object.entries(customConditions(rule))
+  const combinationKey = (rule: RateRuleDraft) => JSON.stringify({
+    output_field_key: typeof rule.conditions.output_field_key === 'string' ? rule.conditions.output_field_key : '',
+    custom_fields: Object.entries(customConditions(rule))
       .map(([key, value]) => [key, Array.isArray(value) ? [...value].sort() : value])
       .sort(([left], [right]) => String(left).localeCompare(String(right))),
-  );
+  });
 
   const isCombinationLocked = (rule: RateRuleDraft) => rule._combinationLocked !== false;
 

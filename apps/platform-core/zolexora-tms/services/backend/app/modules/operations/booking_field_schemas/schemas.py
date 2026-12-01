@@ -131,6 +131,28 @@ class ResolvedBookingFieldSchemaResponse(BaseModel):
     custom_fields: List[CustomFieldDefinition] = Field(default_factory=list)
 
 
+class MasterSheetJsonFieldResponse(BaseModel):
+    key: str
+    path: str
+    label: str
+    data_type: str
+    field_type: CustomFieldType
+    use_in_export: bool = True
+    supports_allowed_rules: bool = False
+    allowed: List[str] = Field(default_factory=list)
+    not_allowed: List[str] = Field(default_factory=list)
+    is_array_item: bool = False
+    system_managed: bool = False
+
+
+class MasterSheetJsonFieldUpdate(BaseModel):
+    key: str = Field(..., min_length=1, max_length=120)
+    label: Optional[str] = Field(None, min_length=1, max_length=120)
+    use_in_export: bool = True
+    allowed: List[str] = Field(default_factory=list)
+    not_allowed: List[str] = Field(default_factory=list)
+
+
 class MasterSheetColumnResponse(BaseModel):
     key: str
     label: str
@@ -145,6 +167,7 @@ class MasterSheetColumnResponse(BaseModel):
     service_configurable: bool = False
     service_field_key: Optional[str] = None
     system_managed: bool = False
+    json_fields: List[MasterSheetJsonFieldResponse] = Field(default_factory=list)
 
 
 class MasterSheetDbColumnUpdate(BaseModel):
@@ -153,6 +176,7 @@ class MasterSheetDbColumnUpdate(BaseModel):
     use_in_export: bool = True
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
+    json_fields: List[MasterSheetJsonFieldUpdate] = Field(default_factory=list)
 
 
 class MasterSheetUpsert(BaseModel):

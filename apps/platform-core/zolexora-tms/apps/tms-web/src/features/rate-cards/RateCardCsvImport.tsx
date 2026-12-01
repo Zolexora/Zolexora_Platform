@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileUp, Link2 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
+import { resolveBookingFieldSchema, type CustomFieldDefinition } from '../booking-field-schemas/api';
 import { outputFieldKeys, type RateRuleDraft } from './RateRulesEditor';
 
 interface Party { id: string; name: string }
@@ -21,10 +21,34 @@ interface LinkedRateCard {
 }
 
 const BASE_CSV_HEADERS = ['rate_card_name', 'client_id', 'service_id', 'currency', 'calculated_value_column', 'base_amount'];
+const ALL_CALCULATED_KEY = '__ALL__';
 
 function csvCell(value: string | number) {
   const text = String(value);
   return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function buildFactorCombinations(
+  fields: CustomFieldDefinition[],
+  overrideValues: Record<string, string>,
+  maxRows = 250,
+): Record<string, string>[] {
+  if (!fields.length) return [{}];
+  let combinations: Record<string, string>[] = [{}];
+  for (const field of fields) {
+    const manual = (overrideValues[field.key] ?? '').trim();
+    const candidates = manual ? [manual] : (field.allowed.length ? field.allowed : ['']);
+    const next: Record<string, string>[] = [];
+    for (const combo of combinations) {
+      for (const candidate of candidates) {
+        next.push({ ...combo, [field.key]: candidate });
+        if (next.length >= maxRows) break;
+      }
+      if (next.length >= maxRows) break;
+    }
+    combinations = next;
+  }
+  return combinations;
 }
 
 export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
@@ -90,6 +114,8 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
     onError: (cause: Error) => setError(cause.message),
   });
 
+  const selectedClient = clients.find((client) => client.id === clientId);
+  const selectedService = services.find((service) => service.id === serviceId);
   const selectedVendor = vendors.find((vendor) => vendor.id === vendorId);
   const pricingFields = pricingSchema?.custom_fields ?? [];
   const bookingFields = pricingFields.filter((field) => field.field_mode !== 'CALCULATED');
@@ -104,29 +130,66 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
     (field) => field.field_mode === 'CALCULATED' && field.type === 'number' && !reservedOutputKeys.has(field.key),
   );
 
+  const schemaScopeKey = `${mode}:${activeClientId}:${activeServiceId}:${linkedRateCardId}`;
+  useEffect(() => {
+    if (!pricingSchema || !activeServiceId) return;
+    setTemplateColumnKeys(bookingFields.map((field) => field.key));
+    setTemplateColumnValues({});
+    setOutputFieldKey(
+      outputFields.length > 1
+        ? ALL_CALCULATED_KEY
+        : (outputFields[0]?.key ?? ''),
+    );
+  // Reset template defaults whenever client, service, card, or resolved schema changes.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schemaScopeKey, pricingSchema]);
+
+  const targetOutputFields = outputFieldKey === ALL_CALCULATED_KEY
+    ? outputFields
+    : outputFields.filter((field) => field.key === outputFieldKey);
+  const previewCombinations = activeServiceId
+    ? buildFactorCombinations(
+        selectedPricingFields,
+        templateColumnValues,
+        Math.max(1, Math.floor(250 / Math.max(1, targetOutputFields.length))),
+      )
+    : [];
+  const plannedTemplateRowCount = targetOutputFields.length * previewCombinations.length;
+
   const downloadTemplate = () => {
     setError('');
     if (mode === 'CLIENT') {
       if (!clientId || !serviceId || !outputFieldKey) {
-        setError('Select a client, service, and calculated-value column before downloading the client template.');
+        setError('Select a client, service, and calculation column before downloading the client template.');
         return;
       }
     } else {
       if (!selectedCard || !selectedCard.service_id || !vendorId || !outputFieldKey) {
-        setError('Select a linked client rate card, vendor, and calculated-value column before downloading the vendor template.');
+        setError('Select a linked client rate card, vendor, and calculation column before downloading the vendor template.');
         return;
       }
     }
+    if (!outputFields.length || !targetOutputFields.length) {
+      setError('No calculated number columns are available for this service yet.');
+      return;
+    }
 
     const pricingHeaders = selectedPricingFields.map((field) => field.key);
-    const pricingExampleValues = selectedPricingFields.map((field) => templateColumnValues[field.key] ?? field.allowed[0] ?? '');
     const headers = mode === 'CLIENT'
       ? [...BASE_CSV_HEADERS, ...pricingHeaders]
       : [...BASE_CSV_HEADERS, 'vendor_name', ...pricingHeaders];
-    const row = mode === 'CLIENT'
-      ? ['Client rate card', clientId, serviceId, 'INR', outputFieldKey, '1200', ...pricingExampleValues]
-      : [selectedCard!.name, selectedCard!.customer_id, selectedCard!.service_id!, selectedCard!.currency || 'INR', outputFieldKey, '900', selectedVendor?.name || '', ...pricingExampleValues];
-    const csv = [headers, row].map((r) => r.map(csvCell).join(',')).join('\n');
+    const clientRateCardName = [selectedClient?.name, selectedService?.name, 'Rate Card'].filter(Boolean).join(' - ') || 'Client rate card';
+    const maxCombos = Math.max(1, Math.floor(250 / targetOutputFields.length));
+    const combinations = buildFactorCombinations(selectedPricingFields, templateColumnValues, maxCombos);
+    const rows = targetOutputFields.flatMap((calcField) =>
+      combinations.map((combo) => {
+        const factorValues = selectedPricingFields.map((field) => combo[field.key] ?? '');
+        return mode === 'CLIENT'
+          ? [clientRateCardName, clientId, serviceId, 'INR', calcField.key, '1200', ...factorValues]
+          : [selectedCard!.name, selectedCard!.customer_id, selectedCard!.service_id!, selectedCard!.currency || 'INR', calcField.key, '900', selectedVendor?.name || '', ...factorValues];
+      }),
+    );
+    const csv = [headers, ...rows].map((r) => r.map(csvCell).join(',')).join('\n');
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const anchor = document.createElement('a');
     anchor.href = url;
@@ -220,23 +283,50 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
       {vendorsError && <p className="text-xs text-rose-300">{vendorsError.message}</p>}
 
       {activeServiceId && (
-        <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300 space-y-2">
-          <label className="block text-slate-200">
-            {mode === 'CLIENT' ? 'Client sell amount column' : 'Vendor cost amount column'}
+        <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300 space-y-3">
+          <div>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-slate-200 font-medium">
+                {mode === 'CLIENT' ? 'Client rate calculation column' : 'Vendor cost calculation column'}
+              </span>
+              {outputFields.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {outputFields.map((field) => (
+                    <span key={field.key} className="rounded bg-indigo-500/15 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                      {field.label}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
             <select
               value={outputFieldKey}
               onChange={(event) => {
                 setOutputFieldKey(event.target.value);
                 setTemplateColumnKeys((current) => current.filter((key) => key !== event.target.value));
               }}
-              className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+              className="mt-1.5 block w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
             >
-              <option value="">{outputFields.length ? 'Select a number column' : 'No unused calculated number columns available'}</option>
-              {outputFields.map((field) => <option key={field.key} value={field.key}>{field.label} ({field.key})</option>)}
+              {!outputFields.length && <option value="">No unused calculated number columns available</option>}
+              {outputFields.length > 1 && (
+                <option value={ALL_CALCULATED_KEY}>
+                  All calculated columns ({outputFields.map((field) => field.label).join(', ')})
+                </option>
+              )}
+              {outputFields.map((field) => (
+                <option key={field.key} value={field.key}>
+                  {field.label} ({field.key})
+                </option>
+              ))}
             </select>
-          </label>
-          <p className="font-medium text-cyan-200">Choose rate-deciding booking columns and their template values</p>
-          {pricingFields.length ? (
+          </div>
+          <div>
+            <p className="font-medium text-cyan-200">Deciding factor columns (CSV columns)</p>
+            <p className="mt-0.5 text-[11px] text-slate-400">
+              All service deciding factors are selected by default so 2-way combinations download as columns automatically.
+            </p>
+          </div>
+          {bookingFields.length ? (
             <div className="grid gap-2 sm:grid-cols-2">
               {bookingFields.map((field) => (
                 <label key={field.key} className="text-slate-400">
@@ -253,13 +343,21 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
                   </span>
                   {templateColumnKeys.includes(field.key) && field.allowed.length ? (
                     <select
-                      value={templateColumnValues[field.key] ?? field.allowed[0] ?? ''}
+                      value={templateColumnValues[field.key] ?? ''}
                       onChange={(event) => setTemplateColumnValues((current) => ({ ...current, [field.key]: event.target.value }))}
                       className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
                     >
+                      <option value="">All allowed values ({field.allowed.length})</option>
                       {field.allowed.map((value) => <option key={value} value={value}>{value}</option>)}
                     </select>
-                  ) : templateColumnKeys.includes(field.key) ? <span className="block text-slate-500">Enter this column’s booking value in the CSV.</span> : null}
+                  ) : templateColumnKeys.includes(field.key) ? (
+                    <input
+                      value={templateColumnValues[field.key] ?? ''}
+                      onChange={(event) => setTemplateColumnValues((current) => ({ ...current, [field.key]: event.target.value }))}
+                      placeholder={`Optional sample ${field.label}`}
+                      className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+                    />
+                  ) : null}
                 </label>
               ))}
             </div>
@@ -268,7 +366,10 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
       )}
 
       <button type="button" onClick={downloadTemplate} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-sm text-slate-200 hover:bg-slate-800">
-        <Download className="h-4 w-4" /> {mode === 'CLIENT' ? 'Download client template' : 'Download vendor template'}
+        <Download className="h-4 w-4" />{' '}
+        {mode === 'CLIENT'
+          ? `Download client template${plannedTemplateRowCount > 0 ? ` (${plannedTemplateRowCount} row${plannedTemplateRowCount === 1 ? '' : 's'})` : ''}`
+          : `Download vendor template${plannedTemplateRowCount > 0 ? ` (${plannedTemplateRowCount} row${plannedTemplateRowCount === 1 ? '' : 's'})` : ''}`}
       </button>
 
       {mode === 'CLIENT' ? (

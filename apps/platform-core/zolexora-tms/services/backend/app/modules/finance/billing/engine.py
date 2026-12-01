@@ -310,18 +310,26 @@ class FinancialEngine:
         exclusive_groups: Dict[str, list[RateCardRule]] = {}
         for rule in matches:
             if getattr(rule, "application_mode", "STACK") == "EXCLUSIVE":
-                exclusive_groups.setdefault(rule.conflict_group or "__ungrouped__", []).append(rule)
+                group_key = rule.conflict_group or "__ungrouped__"
+                if (
+                    group_key == "BASE_RATE"
+                    and isinstance(rule.conditions, dict)
+                    and isinstance(rule.conditions.get("output_field_key"), str)
+                    and rule.conditions["output_field_key"]
+                ):
+                    group_key = f"BASE_RATE:{rule.conditions['output_field_key']}"
+                exclusive_groups.setdefault(group_key, []).append(rule)
         for group_rules in exclusive_groups.values():
             selected.append(min(
                 group_rules,
                 key=lambda rule: (
-                    -getattr(rule, "priority", 0),
+                    -(getattr(rule, "priority", 0) or 0),
                     -cls.rule_specificity(rule),
-                    rule.sequence,
+                    rule.sequence or 0,
                     str(rule.id),
                 ),
             ))
-        return sorted(selected, key=lambda rule: (rule.sequence, str(rule.id)))
+        return sorted(selected, key=lambda rule: (rule.sequence or 0, str(rule.id)))
 
     @classmethod
     def _calculate_totals(cls, rules: list[RateCardRule], facts: Dict[str, Any]) -> Dict[str, Any]:
