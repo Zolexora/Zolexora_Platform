@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
 import { dutiesService } from '../../src/services/dutiesService';
@@ -30,8 +30,26 @@ interface BookingSummary {
   };
 }
 
+interface YatraagoRide {
+  id: string;
+  request_number: string;
+  status: string;
+  vehicle_category: string;
+  pickup_address: string;
+  drop_address: string;
+  boarding_pin?: string | null;
+  captain_name?: string | null;
+  captain_phone?: string | null;
+  source_organisation_name?: string | null;
+  booking_number?: string | null;
+  booking_status?: string | null;
+  duty_status?: string | null;
+  offered_fare?: number | null;
+}
+
 export default function PassengerHomeScreen() {
   const router = useRouter();
+  const qc = useQueryClient();
   const { me, activeOrg } = useAuth();
 
   const { data: duties = [], refetch, isLoading } = useQuery({
@@ -47,10 +65,30 @@ export default function PassengerHomeScreen() {
     enabled: !!activeOrg?.organisation_id,
   });
 
+  const { data: myRides = [], refetch: refetchRides } = useQuery({
+    queryKey: ['yatraago-my-rides', me?.id],
+    queryFn: () => apiClient<YatraagoRide[]>('/api/v1/yatraago/my-rides'),
+    enabled: !!me?.id,
+    refetchInterval: 15_000,
+  });
+
+  const cancelRideMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiClient(`/api/v1/yatraago/rides/${id}/cancel`, { method: 'POST' }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['yatraago-my-rides'] });
+    },
+  });
+
+  const activeYatraaRide = myRides.find(
+    (r) => r.status !== 'COMPLETED' && r.status !== 'CANCELLED',
+  );
   const activeTrip = duties.find(
     (d) => d.status !== DutyStatus.DUTY_COMPLETED && d.status !== DutyStatus.CANCELLED,
   );
-  const completedCount = duties.filter((d) => d.status === DutyStatus.DUTY_COMPLETED).length;
+  const completedCount =
+    duties.filter((d) => d.status === DutyStatus.DUTY_COMPLETED).length +
+    myRides.filter((r) => r.status === 'COMPLETED').length;
   const boardingPin =
     activeTrip?.booking?.boarding_pin ||
     activeTrip?.booking?.stops?.find((s) => String(s.stop_type).toUpperCase() === 'PICKUP')?.boarding_pin ||
@@ -74,8 +112,11 @@ export default function PassengerHomeScreen() {
           <RefreshControl
             refreshing={isLoading}
             onRefresh={() => {
-              refetch();
-              refetchBookings();
+              if (activeOrg?.organisation_id) {
+                refetch();
+                refetchBookings();
+              }
+              if (me?.id) refetchRides();
             }}
             tintColor={theme.colors.primaryLight}
           />
@@ -107,11 +148,11 @@ export default function PassengerHomeScreen() {
 
         <View style={styles.statsRow}>
           <Card style={styles.statCard}>
-            <Text style={styles.statValue}>{activeTrip ? 1 : 0}</Text>
+            <Text style={styles.statValue}>{activeTrip || activeYatraaRide ? 1 : 0}</Text>
             <Text style={styles.statLabel}>Active Ride</Text>
           </Card>
           <Card style={styles.statCard}>
-            <Text style={styles.statValue}>{bookings.length}</Text>
+            <Text style={styles.statValue}>{bookings.length + myRides.length}</Text>
             <Text style={styles.statLabel}>Requests</Text>
           </Card>
           <Card style={styles.statCard}>
@@ -119,6 +160,53 @@ export default function PassengerHomeScreen() {
             <Text style={styles.statLabel}>Completed</Text>
           </Card>
         </View>
+
+        {activeYatraaRide && (
+          <Card style={styles.activeTripCard} highlight>
+            <View style={styles.activeTripHeader}>
+              <Text style={styles.activeTripTitle}>🚖  {activeYatraaRide.request_number}</Text>
+              <StatusBadge status={activeYatraaRide.status} />
+            </View>
+            {activeYatraaRide.boarding_pin && (
+              <View style={styles.pinBanner}>
+                <Text style={styles.pinBannerLabel}>Share Boarding PIN</Text>
+                <Text style={styles.pinBannerValue}>{activeYatraaRide.boarding_pin}</Text>
+              </View>
+            )}
+            <View style={styles.addressRow}>
+              <Text style={styles.addressIcon}>📍</Text>
+              <Text style={styles.addressText} numberOfLines={1}>{activeYatraaRide.pickup_address}</Text>
+            </View>
+            <View style={styles.addressArrow} />
+            <View style={styles.addressRow}>
+              <Text style={styles.addressIcon}>🏁</Text>
+              <Text style={styles.addressText} numberOfLines={1}>{activeYatraaRide.drop_address}</Text>
+            </View>
+            {activeYatraaRide.captain_name && (
+              <Text style={styles.stopsCount}>
+                Captain: {activeYatraaRide.captain_name}
+                {activeYatraaRide.captain_phone ? ` (${activeYatraaRide.captain_phone})` : ''}
+              </Text>
+            )}
+            {activeYatraaRide.booking_number && (
+              <Text style={styles.stopsCount}>
+                Operator: {activeYatraaRide.source_organisation_name || 'Fleet Partner'} · {activeYatraaRide.booking_number}
+                {activeYatraaRide.duty_status ? ` · ${activeYatraaRide.duty_status}` : ''}
+              </Text>
+            )}
+            {activeYatraaRide.status === 'OPEN' && (
+              <View style={{ marginTop: 10 }}>
+                <Button
+                  title="Cancel Ride Request"
+                  variant="outline"
+                  size="sm"
+                  loading={cancelRideMutation.isPending}
+                  onPress={() => cancelRideMutation.mutate(activeYatraaRide.id)}
+                />
+              </View>
+            )}
+          </Card>
+        )}
 
         {activeTrip && (
           <TouchableOpacity
@@ -164,6 +252,27 @@ export default function PassengerHomeScreen() {
               <Text style={styles.tapHint}>Tap for live tracking, PIN & stops →</Text>
             </Card>
           </TouchableOpacity>
+        )}
+
+        {myRides.length > 0 && (
+          <View style={{ marginBottom: theme.spacing.lg }}>
+            <Text style={styles.sectionTitle}>YatraaGo Rides</Text>
+            {myRides.slice(0, 4).map((r) => (
+              <Card key={r.id} style={styles.bookingCard}>
+                <View style={styles.bookingRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.bookingNum}>
+                      {r.request_number} · {r.vehicle_category}
+                    </Text>
+                    <Text style={styles.bookingRoute} numberOfLines={1}>
+                      {r.pickup_address} → {r.drop_address}
+                    </Text>
+                  </View>
+                  <StatusBadge status={r.status} />
+                </View>
+              </Card>
+            ))}
+          </View>
         )}
 
         {bookings.length > 0 && (

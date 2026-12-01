@@ -16,6 +16,7 @@ import { apiClient } from '../../src/lib/api';
 import { PERSONA_META } from '../../src/lib/personas';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
+import { CaptainMarketSection } from '../../src/components/CaptainMarketSection';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { DutyStatus } from '../../src/types/tms';
 
@@ -168,6 +169,8 @@ export default function DashboardScreen() {
             </Text>
           </Card>
         </View>
+
+        <CaptainMarketSection enabled={!!me?.id} />
 
         {/* Active Duty Card */}
         {activeDuty && (

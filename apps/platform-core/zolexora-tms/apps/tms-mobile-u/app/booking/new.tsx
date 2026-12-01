@@ -31,6 +31,7 @@ interface StopDraft {
 }
 
 const BOOKING_TYPES = ['ETS', 'FIXED', 'SPOT', 'AIRPORT', 'RENTAL', 'CORPORATE'] as const;
+const VEHICLE_CATEGORIES = ['AUTO', 'MOTO', 'SEDAN', 'SUV', 'MINI_BUS'] as const;
 
 export default function NewPassengerBookingScreen() {
   const router = useRouter();
@@ -45,6 +46,8 @@ export default function NewPassengerBookingScreen() {
 
   const [customerId, setCustomerId] = useState('');
   const [bookingType, setBookingType] = useState<(typeof BOOKING_TYPES)[number]>('SPOT');
+  const [vehicleCategory, setVehicleCategory] = useState<(typeof VEHICLE_CATEGORIES)[number]>('SEDAN');
+  const [offeredFare, setOfferedFare] = useState('');
   const [pickupAddress, setPickupAddress] = useState('');
   const [dropAddress, setDropAddress] = useState('');
   const [stops, setStops] = useState<StopDraft[]>([]);
@@ -98,6 +101,30 @@ export default function NewPassengerBookingScreen() {
           ]
         : undefined;
 
+      const isCorporateBooking = !!activeOrg?.organisation_id && !!customerId;
+      if (!isCorporateBooking) {
+        const yatraaStops = extraStops.map((s) => ({
+          seq: s.seq - 1,
+          stop_type: s.stop_type,
+          address: s.address,
+        }));
+        const createdRide = await apiClient<{ request_number: string; boarding_pin?: string }>('/api/v1/yatraago/rides', {
+          method: 'POST',
+          body: JSON.stringify({
+            pickup_address: pickupAddress.trim(),
+            drop_address: dropAddress.trim(),
+            pickup_datetime: pickupDt,
+            vehicle_category: vehicleCategory,
+            stops: yatraaStops,
+            offered_fare: offeredFare.trim() ? Number(offeredFare) : undefined,
+            requester_name: passengerName.trim() || undefined,
+            requester_phone: passengerPhone.trim() || undefined,
+            notes: instructions.trim() || undefined,
+          }),
+        });
+        return { mode: 'yatraago' as const, number: createdRide.request_number, pin: createdRide.boarding_pin };
+      }
+
       const created = await apiClient<{ id: string; booking_number: string }>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
@@ -120,14 +147,17 @@ export default function NewPassengerBookingScreen() {
         }),
       });
       await apiClient(`/api/v1/bookings/${created.id}/submit`, { method: 'POST' });
-      return created;
+      return { mode: 'corporate' as const, number: created.booking_number, pin: undefined };
     },
-    onSuccess: (created) => {
+    onSuccess: (res) => {
       qc.invalidateQueries({ queryKey: ['passenger-bookings'] });
       qc.invalidateQueries({ queryKey: ['passenger-duties'] });
+      qc.invalidateQueries({ queryKey: ['yatraago-my-rides'] });
       Alert.alert(
-        'Ride Request Submitted',
-        `Booking request ${created.booking_number} has been submitted.`,
+        res.mode === 'yatraago' ? 'YatraaGo Ride Requested' : 'Ride Request Submitted',
+        res.pin
+          ? `Ride ${res.number} published! Share Boarding PIN ${res.pin} at pickup.`
+          : `Booking request ${res.number} has been submitted.`,
         [{ text: 'Done', onPress: () => router.back() }],
       );
     },
@@ -137,10 +167,6 @@ export default function NewPassengerBookingScreen() {
   });
 
   const handleSubmit = () => {
-    if (!customerId) {
-      Alert.alert('Account Required', 'No rider/client account found in this workspace.');
-      return;
-    }
     if (pickupAddress.trim().length < 3 || dropAddress.trim().length < 3) {
       Alert.alert('Location Required', 'Enter valid pickup and drop points.');
       return;
@@ -176,18 +202,38 @@ export default function NewPassengerBookingScreen() {
           )}
 
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Ride Type</Text>
+            <Text style={styles.sectionTitle}>{customerId ? 'Ride Type' : 'Vehicle Category'}</Text>
             <View style={styles.chipRow}>
-              {BOOKING_TYPES.map((b) => (
-                <TouchableOpacity
-                  key={b}
-                  style={[styles.chip, bookingType === b && styles.chipActive]}
-                  onPress={() => setBookingType(b)}
-                >
-                  <Text style={[styles.chipText, bookingType === b && styles.chipTextActive]}>{b}</Text>
-                </TouchableOpacity>
-              ))}
+              {(customerId ? BOOKING_TYPES : VEHICLE_CATEGORIES).map((b) => {
+                const active = customerId ? bookingType === b : vehicleCategory === b;
+                return (
+                  <TouchableOpacity
+                    key={b}
+                    style={[styles.chip, active && styles.chipActive]}
+                    onPress={() =>
+                      customerId
+                        ? setBookingType(b as (typeof BOOKING_TYPES)[number])
+                        : setVehicleCategory(b as (typeof VEHICLE_CATEGORIES)[number])
+                    }
+                  >
+                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{b}</Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
+            {!customerId && (
+              <>
+                <Text style={[styles.label, { marginTop: 12 }]}>Offered Fare (Rs, optional)</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="numeric"
+                  placeholder="e.g. 220"
+                  placeholderTextColor={theme.colors.textMuted}
+                  value={offeredFare}
+                  onChangeText={setOfferedFare}
+                />
+              </>
+            )}
           </Card>
 
           <Card style={styles.section}>

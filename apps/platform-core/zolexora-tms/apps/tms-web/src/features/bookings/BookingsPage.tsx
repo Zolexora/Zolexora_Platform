@@ -28,6 +28,7 @@ import {
 import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
 import { FormModal } from '../../components/FormModal';
+import { RequestCaptainModal, YatraaGoIntakePanel } from './RideMarketSection';
 import {
   resolveBookingFieldSchema,
   validateCustomFieldValues,
@@ -422,6 +423,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [amendingBooking, setAmendingBooking] = useState<Booking | null>(null);
   const [formError, setFormError] = useState('');
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
+  const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
 
   // Bulk import state
   const [isBulkOpen, setIsBulkOpen] = useState(false);
@@ -1183,6 +1185,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           )}
                           {booking.status === 'CONFIRMED' && (
                             <button
+                              onClick={() => setCaptainBooking(booking)}
+                              className="inline-flex items-center gap-1 rounded border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+                              title="Publish booking to individual YatraaGo Captains"
+                            >
+                              Captain
+                            </button>
+                          )}
+                          {booking.status === 'CONFIRMED' && (
+                            <button
                               onClick={() => setCancelConfirm(booking)}
                               className="rounded bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 transition"
                               title="Cancel booking"
@@ -1203,7 +1214,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
       {/* ── Table: Booking Requests ────────────────────────────────────────── */}
       {activeTab === 'requests' && (
-        <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
+        <div className="space-y-5">
+          <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <tr>
@@ -1300,8 +1312,12 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               )}
             </tbody>
           </table>
+          </div>
+          <YatraaGoIntakePanel />
         </div>
       )}
+
+      <RequestCaptainModal booking={captainBooking} onClose={() => setCaptainBooking(null)} />
 
       {/* ── Booking Detail Modal ───────────────────────────────────────────── */}
       {selectedBooking && (

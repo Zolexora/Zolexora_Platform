@@ -175,7 +175,7 @@ export const authApi = {
 
   async getValidAccessToken(): Promise<string | null> {
     const session = await storage.getBusinessSession();
-    if (!session) return storage.getToken();
+    if (!session) return (await storage.getPersonalToken()) ?? (await storage.getToken());
     if (session.expires_at - Date.now() > 60_000) return session.access_token;
     const refreshed = await this.refreshSession().catch(() => null);
     return refreshed?.access_token ?? session.access_token;

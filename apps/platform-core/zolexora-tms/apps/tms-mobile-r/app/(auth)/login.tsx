@@ -28,6 +28,7 @@ export default function LoginScreen() {
   const {
     loginTrack1,
     selectTrack1Business,
+    continuePersonalMode,
     loginTrack2,
     completeTrack2Mfa,
     isLoading,
@@ -115,27 +116,12 @@ export default function LoginScreen() {
       } else {
         const orgs = await loginTrack1({ identifier, password, turnstileToken });
         if (orgs.length === 0) {
-          setError('No businesses found on this Zolexora account. Create or join one on the web portal first.');
-          resetTurnstile();
+          await continuePersonalMode();
+          router.replace('/(tabs)');
           return;
         }
-        if (orgs.length === 1) {
-          try {
-            await selectTrack1Business(orgs[0].zolexora_org_id);
-            router.replace('/(tabs)');
-          } catch (openErr: any) {
-            if (openErr?.code === 'AUTH_MFA_REQUIRED') {
-              setSelectedTrack1Org(orgs[0].zolexora_org_id);
-              setStep('mfa');
-              setError(null);
-            } else {
-              throw openErr;
-            }
-          }
-        } else {
-          setBusinesses(orgs);
-          setStep('choose_business');
-        }
+        setBusinesses(orgs);
+        setStep('choose_business');
       }
     } catch (err: any) {
       setError(err?.message || 'Sign-in failed. Please check your details.');
@@ -320,6 +306,18 @@ export default function LoginScreen() {
                 ))}
               </View>
 
+              {track === 'track1' && (
+                <Button
+                  title="Drive as Individual Captain (No Workspace)"
+                  variant="secondary"
+                  onPress={async () => {
+                    await continuePersonalMode();
+                    router.replace('/(tabs)');
+                  }}
+                  style={styles.loginBtn}
+                />
+              )}
+
               <Button title="Back" variant="outline" onPress={() => resetFlow()} style={styles.loginBtn} />
             </>
           )}
@@ -348,6 +346,18 @@ export default function LoginScreen() {
                 size="lg"
                 style={styles.loginBtn}
               />
+              {track === 'track1' && (
+                <Button
+                  title="Drive as Individual Captain (No Workspace)"
+                  variant="secondary"
+                  onPress={async () => {
+                    await continuePersonalMode();
+                    router.replace('/(tabs)');
+                  }}
+                  style={styles.loginBtn}
+                />
+              )}
+
               <Button title="Back" variant="outline" onPress={() => resetFlow()} style={styles.loginBtn} />
             </>
           )}
