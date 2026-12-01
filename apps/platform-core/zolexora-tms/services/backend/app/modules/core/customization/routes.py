@@ -5,7 +5,7 @@ from sqlalchemy import select
 from typing import List, Dict, Any
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import get_current_active_organisation, require_org_admin_or_commander, AuthenticatedUser
 from app.modules.identity.organisations.models import Organisation
 from .models import (
     ApplicationStatus,
@@ -142,7 +142,7 @@ class ServiceConfigPayload(BaseModel):
 @router.put("/service-config", response_model=ServiceConfigPayload)
 async def update_service_config(
     payload: ServiceConfigPayload,
-    user: AuthenticatedUser = Depends(get_current_active_organisation),
+    user: AuthenticatedUser = Depends(require_org_admin_or_commander),
     db: AsyncSession = Depends(get_db),
 ):
     """Enable/disable Service Provider (Cargo, Passenger) and Client features for the workspace."""

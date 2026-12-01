@@ -14,7 +14,7 @@ import zipfile
 
 from app.core.storage import download_document_bytes, upload_document_to_r2
 from app.db.session import get_db
-from app.auth.dependencies import get_current_user, require_permission
+from app.auth.dependencies import AuthenticatedUser, require_permission, require_any_permission
 from app.modules.identity.users.models import Profile
 from app.modules.core.compliance.models import (
     ComplianceRequirement,
@@ -37,10 +37,29 @@ from app.modules.core.compliance.engine import ComplianceEngine
 
 router = APIRouter(prefix="/api/v1/compliance", tags=["Compliance"])
 
+_COMPLIANCE_VIEW_DEP = require_any_permission(
+    "compliance.view",
+    "compliance.verify",
+    "compliance.manage_rules",
+    "fleet.vehicles.view",
+    "fleet.drivers.view",
+    "crm.clients.view",
+    "crm.vendors.view",
+)
+_COMPLIANCE_EDIT_DEP = require_any_permission(
+    "compliance.verify",
+    "compliance.manage_rules",
+    "fleet.vehicles.edit",
+    "fleet.drivers.edit",
+    "crm.clients.edit",
+    "crm.vendors.edit",
+)
+
+
 @router.get("/requirements", response_model=List[ComplianceRequirementResponse])
 async def list_requirements(
     entity_type: Optional[ComplianceEntityType] = None,
-    current_user: Profile = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(ComplianceRequirement).where(
@@ -72,7 +91,7 @@ async def list_records(
     entity_type: Optional[ComplianceEntityType] = None,
     entity_id: Optional[uuid.UUID] = None,
     status: Optional[ComplianceStatus] = None,
-    current_user: Profile = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(ComplianceRecord).where(ComplianceRecord.organisation_id == current_user.organisation_id)
@@ -121,7 +140,7 @@ async def _upsert_record(req: ComplianceRecordCreate, org_id: uuid.UUID, db: Asy
 @router.post("/records", response_model=ComplianceRecordResponse)
 async def create_or_update_record(
     req: ComplianceRecordCreate,
-    current_user: Profile = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(_COMPLIANCE_EDIT_DEP),
     db: AsyncSession = Depends(get_db),
 ):
     return await _upsert_record(req, current_user.organisation_id, db)
@@ -139,7 +158,7 @@ async def upload_record_document(
     entity_id: uuid.UUID = Form(...),
     document_number: Optional[str] = Form(None),
     expiry_date: Optional[datetime.date] = Form(None),
-    current_user: Profile = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(_COMPLIANCE_EDIT_DEP),
     db: AsyncSession = Depends(get_db),
 ):
     """Stores the document in R2 and attaches it to the entity's compliance record."""
@@ -214,7 +233,7 @@ async def evaluate_compliance(
     customer_id: Optional[uuid.UUID] = None,
     service_type: Optional[str] = None,
     state_code: Optional[str] = None,
-    current_user: Profile = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
     return await ComplianceEngine.evaluate(
@@ -272,7 +291,7 @@ def _safe_zip_segment(raw: str, fallback: str) -> str:
 async def export_compliance_docs(
     entity_type: ComplianceEntityType = Query(...),
     entity_id: Optional[uuid.UUID] = Query(None),
-    current_user: Profile = Depends(get_current_user),
+    current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
     """Exports uploaded compliance documents as a ZIP grouped into folders by

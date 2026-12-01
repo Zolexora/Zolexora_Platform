@@ -3,8 +3,20 @@ import {
   loadBusinessSession,
   refreshBusinessSession,
 } from '@zolexora/auth-client/business-session';
-import { expireSession, getPersonalToken } from './session';
+import { expireSession, getActiveOrgId, getPersonalToken } from './session';
 import { AUTH_SERVICE_PUBLIC_URL, runtimeEnv } from './runtime';
+
+export class ApiError extends Error {
+  status: number;
+  missingPermission?: string | null;
+
+  constructor(message: string, status: number, missingPermission?: string | null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.missingPermission = missingPermission;
+  }
+}
 
 export function getApiBaseUrl(): string {
   return runtimeEnv('VITE_API_BASE_URL');
@@ -30,7 +42,7 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
-    const activeOrgId = localStorage.getItem('zolexora_active_org_id');
+    const activeOrgId = getActiveOrgId();
     if (activeOrgId) {
       headers.set('X-Organization-Id', activeOrgId);
     }
@@ -65,7 +77,7 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
     } catch {
       // ignore
     }
-    throw new Error(errorDetail);
+    throw new ApiError(errorDetail, response.status, response.headers.get('X-Missing-Permission'));
   }
 
   if (response.status === 204 || response.headers.get('content-length') === '0') {
@@ -79,7 +91,7 @@ export async function downloadApiBlob(endpoint: string, fallbackFilename: string
   const buildHeaders = (token: string | null) => {
     const headers = new Headers();
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    const activeOrgId = localStorage.getItem('zolexora_active_org_id');
+    const activeOrgId = getActiveOrgId();
     if (activeOrgId) headers.set('X-Organization-Id', activeOrgId);
     return headers;
   };

@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.auth.dependencies import OrgContext, get_org_context
+from app.auth.dependencies import OrgContext, require_org_permission, require_org_any_permission
 from app.db.base import Base
 from app.modules.crm.clients.models import Client
 from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefinition, StandardFieldRule
@@ -121,7 +121,7 @@ async def list_services(
     active_only: bool = Query(False),
     service_category: Optional[str] = Query(None),
     client_id: Optional[uuid.UUID] = Query(None),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_any_permission("operations.services.view", "operations.bookings.view", "operations.bookings.create", "finance.rate_cards.view")),
 ):
     stmt = select(OrganisationService).where(
         OrganisationService.organisation_id == ctx.organisation_id
@@ -205,7 +205,7 @@ async def _resolve_service_custom_fields(
 @router.post("", response_model=ServiceCatalogResponse, status_code=status.HTTP_201_CREATED)
 async def create_service(
     req: ServiceCatalogCreate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.services.create")),
 ):
     clean_name = req.name.strip()
     await _ensure_unique_name(ctx, clean_name)
@@ -241,7 +241,7 @@ async def create_service(
 async def update_service(
     service_id: uuid.UUID,
     req: ServiceCatalogUpdate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.services.edit")),
 ):
     svc = (
         await ctx.db.execute(
@@ -285,7 +285,7 @@ async def update_service(
 @router.delete("/{service_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_service(
     service_id: uuid.UUID,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.services.edit")),
 ):
     svc = (
         await ctx.db.execute(

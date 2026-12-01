@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, s
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import CurrentUserContext, get_current_active_organisation, identity_from_token, resolve_membership
+from app.auth.dependencies import CurrentUserContext, identity_from_token, require_permission, resolve_membership
 from app.core.websocket import ws_manager
 from app.db.session import AsyncSessionLocal, get_db
 from app.modules.operations.duties.models import Duty, DutyStatus
@@ -19,7 +19,7 @@ router = APIRouter(tags=["Dispatch"])
 @router.get("/api/v1/dispatch/board")
 async def get_dispatch_board(
     search: Optional[str] = Query(None, max_length=100),
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_permission("operations.dispatch.view")),
     db: AsyncSession = Depends(get_db),
 ):
     """

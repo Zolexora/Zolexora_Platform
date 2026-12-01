@@ -12,10 +12,19 @@ import {
   Users,
 } from 'lucide-react';
 
+import {
+  canManageMembers,
+  canManageRoles,
+  canViewOperatingUnits,
+  canViewOrgProfile,
+} from '../lib/permissions';
+import type { AuthCheckContext } from './PermissionRoute';
+
 export interface ProfileMenuItem {
   label: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
+  allow?: (auth: AuthCheckContext) => boolean;
 }
 
 interface TopRightProfileMenuProps {
@@ -237,15 +246,13 @@ export function TopRightProfileMenu({
 }
 
 export const SP_ADMIN_MENU_ITEMS: ProfileMenuItem[] = [
-  { label: 'Workspace & RBAC', href: '/settings', icon: Settings },
-  { label: 'Roles & Permissions', href: '/settings/roles', icon: Shield },
-  { label: 'Members & Access', href: '/settings/members', icon: Users },
-  { label: 'Drivers', href: '/settings/drivers', icon: Users },
-  { label: 'Clients', href: '/settings/clients', icon: Building2 },
-  { label: 'Vendors', href: '/settings/vendors', icon: Building2 },
-  { label: 'Operating Units', href: '/settings/operating-units', icon: Building2 },
+  { label: 'Org Profile', href: '/orgprofile', icon: Settings, allow: canViewOrgProfile },
+  { label: 'Operating Units', href: '/orgprofile/operating-units', icon: Building2, allow: canViewOperatingUnits },
+  { label: 'Roles & Permissions', href: '/settings/roles', icon: Shield, allow: canManageRoles },
+  { label: 'Members & Access', href: '/settings/members', icon: Users, allow: canManageMembers },
 ];
 
 export const CLIENT_ADMIN_MENU_ITEMS: ProfileMenuItem[] = [
-  { label: 'Settings & Team', href: '/client/settings', icon: Settings },
+  { label: 'Org Profile', href: '/orgprofile', icon: Settings, allow: canViewOrgProfile },
+  { label: 'Members & Access', href: '/settings/members', icon: Users, allow: canManageMembers },
 ];

@@ -2,7 +2,11 @@ import uuid
 from typing import Optional
 from fastapi import APIRouter, Body, Depends, Query, status
 
-from app.auth.dependencies import OrgContext, get_org_context
+from app.auth.dependencies import (
+    OrgContext,
+    require_org_permission,
+    require_org_any_permission,
+)
 from app.modules.operations.bookings.schemas import (
     BookingBulkCreateRequest,
     BookingBulkCreateResponse,
@@ -21,7 +25,7 @@ router = APIRouter(prefix="/api/v1/bookings", tags=["Bookings"])
 @router.post("", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
 async def create_booking(
     req: BookingCreate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.create")),
 ):
     return await service.create_booking(ctx, req)
 
@@ -29,7 +33,7 @@ async def create_booking(
 @router.post("/bulk", response_model=BookingBulkCreateResponse, status_code=status.HTTP_201_CREATED)
 async def bulk_create_bookings(
     req: BookingBulkCreateRequest,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.create")),
 ):
     return await service.bulk_create_bookings(ctx, req.bookings)
 
@@ -40,7 +44,7 @@ async def list_bookings(
     customer_id: Optional[uuid.UUID] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.view")),
 ):
     return await service.list_bookings(ctx, status, customer_id, skip, limit)
 
@@ -48,7 +52,7 @@ async def list_bookings(
 @router.get("/{booking_id}", response_model=BookingResponse)
 async def get_booking(
     booking_id: uuid.UUID,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.view")),
 ):
     return await service.get_booking(ctx, booking_id)
 
@@ -57,7 +61,7 @@ async def get_booking(
 async def update_booking(
     booking_id: uuid.UUID,
     req: BookingUpdate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
 ):
     return await service.update_booking(ctx, booking_id, req)
 
@@ -65,7 +69,7 @@ async def update_booking(
 @router.post("/eway-bill/check-expiring", response_model=EwayBillCheckResponse)
 async def check_expiring_eway_bills(
     warn_hours: int = Query(24, ge=1, le=72),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.view")),
 ):
     return await service.check_expiring_eway_bills(ctx, warn_hours=warn_hours)
 
@@ -74,7 +78,7 @@ async def check_expiring_eway_bills(
 async def update_eway_bill(
     booking_id: uuid.UUID,
     req: EwayBillUpdateRequest,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
 ):
     return await service.update_eway_bill(ctx, booking_id, req.eway_bill_number, req.eway_bill_valid_until)
 
@@ -82,7 +86,7 @@ async def update_eway_bill(
 @router.post("/{booking_id}/submit", response_model=BookingResponse)
 async def submit_booking(
     booking_id: uuid.UUID,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_any_permission("operations.bookings.create", "operations.bookings.edit")),
 ):
     return await service.submit_booking(ctx, booking_id)
 
@@ -90,7 +94,7 @@ async def submit_booking(
 @router.post("/{booking_id}/confirm", response_model=BookingResponse)
 async def confirm_booking(
     booking_id: uuid.UUID,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
 ):
     return await service.confirm_booking(ctx, booking_id)
 
@@ -99,7 +103,7 @@ async def confirm_booking(
 async def create_booking_amendment(
     booking_id: uuid.UUID,
     req: BookingCreate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
 ):
     return await service.create_amendment(ctx, booking_id, req)
 
@@ -108,7 +112,7 @@ async def create_booking_amendment(
 async def cancel_booking(
     booking_id: uuid.UUID,
     reason: Optional[str] = Body(None, embed=True),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_any_permission("operations.bookings.cancel", "operations.bookings.edit")),
 ):
     return await service.cancel_booking(ctx, booking_id, reason)
 
@@ -117,7 +121,7 @@ async def cancel_booking(
 async def create_duty_from_booking(
     booking_id: uuid.UUID,
     req: dict = Body(...),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_any_permission("operations.dispatch.assign", "operations.bookings.edit")),
 ):
     from app.modules.operations.duties.schemas import DutyCreate, DutyResponse
     from app.modules.operations.duties import service as duty_service

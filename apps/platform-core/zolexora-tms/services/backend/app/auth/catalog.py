@@ -16,9 +16,12 @@ PRODUCT = "tms"
 _EXTRA_LEGACY_TO_AUTH: Dict[str, str] = {
     "users.manage": "org:team:manage",
     "identity.users.manage": "org:team:manage",
+    "compliance.view": "tms:compliance_records:view",
     "compliance.manage_rules": "tms:compliance_records:manage_rules",
     "compliance.verify": "tms:compliance_records:verify",
     "compliance.override": "tms:compliance_records:override",
+    "operating_units.view": "tms:crm_operating_units:view",
+    "operating_units.manage": "tms:crm_operating_units:edit",
 }
 
 
@@ -26,6 +29,7 @@ def _build_catalog() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str]]:
     catalog: Dict[str, str] = {}
     legacy_to_auth: Dict[str, str] = dict(_EXTRA_LEGACY_TO_AUTH)
     auth_to_legacy: Dict[str, str] = {
+        "tms:compliance_records:view": "compliance.view",
         "tms:compliance_records:manage_rules": "compliance.manage_rules",
         "tms:compliance_records:verify": "compliance.verify",
         "tms:compliance_records:override": "compliance.override",
@@ -42,9 +46,6 @@ def _build_catalog() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str]]:
                     legacy_to_auth[legacy_key] = auth_key
                 auth_to_legacy.setdefault(auth_key, legacy_key)
 
-    catalog["tms:compliance_records:manage_rules"] = "Compliance — Rules: Manage Compliance Rules"
-    catalog["tms:compliance_records:verify"] = "Compliance — Records: Verify Compliance Records"
-    catalog["tms:compliance_records:override"] = "Compliance — Records: Override Compliance Status"
     return catalog, legacy_to_auth, auth_to_legacy
 
 

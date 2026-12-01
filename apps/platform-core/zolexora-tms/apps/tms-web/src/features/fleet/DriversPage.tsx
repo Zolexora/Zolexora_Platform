@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useAuth } from '../auth/useAuth';
+import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
@@ -312,7 +315,20 @@ function DriverFormFields({
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function DriversPage({ complianceOnly = false }: { complianceOnly?: boolean } = {}) {
+export function DriversPage({
+  complianceOnly = false,
+  onboardingOnly = false,
+}: { complianceOnly?: boolean; onboardingOnly?: boolean } = {}) {
+  const auth = useAuth();
+  const canCreateDriver =
+    !complianceOnly &&
+    hasAnyPermission(auth, [['fleet', 'drivers', 'create'], ['identity', 'users', 'manage']]);
+  const canEditDriver = hasAnyPermission(auth, [
+    ['fleet', 'drivers', 'edit'],
+    ['compliance', 'records', 'verify'],
+    ['identity', 'users', 'manage'],
+  ]);
+  const showOnboardingShortcut = complianceOnly && canManageMembers(auth);
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -503,14 +519,36 @@ export function DriversPage({ complianceOnly = false }: { complianceOnly?: boole
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">{complianceOnly ? 'Driver Compliance' : 'Drivers Roster'}</h1>
+          <h1 className="text-2xl font-bold text-white">
+            {onboardingOnly ? 'Driver Onboarding' : complianceOnly ? 'Driver Compliance & Management' : 'Drivers Roster'}
+          </h1>
           <p className="text-sm text-slate-400">
-            {complianceOnly
-              ? 'Review and manage driver compliance documents, commercial licenses, and verification status.'
-              : 'Driver roster, commercial license verification, and compliance tracking.'}
+            {onboardingOnly
+              ? 'Enroll new drivers (single or bulk CSV). Ongoing license verification, documents, and profile updates happen in Compliance Dashboard.'
+              : complianceOnly
+                ? 'Manage driver profiles, commercial license verification, and compliance documents.'
+                : 'Driver roster, commercial license verification, and compliance tracking.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {showOnboardingShortcut && (
+            <Link
+              to="/settings/members?tab=drivers"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-700/40 bg-cyan-950/30 px-4 py-2.5 text-sm font-semibold text-cyan-300 hover:bg-cyan-900/40 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Onboard in Members &amp; Access
+            </Link>
+          )}
+          {onboardingOnly && (
+            <Link
+              to="/compliance/drivers"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Manage in Compliance
+            </Link>
+          )}
           <button
             onClick={() =>
               drivers &&
@@ -529,7 +567,7 @@ export function DriversPage({ complianceOnly = false }: { complianceOnly?: boole
             <Download className="h-4 w-4" />
             Export All
           </button>
-          {!complianceOnly && (
+          {canCreateDriver && (
             <>
               <button
                 onClick={() => setIsBulkOpen(true)}
@@ -652,7 +690,7 @@ export function DriversPage({ complianceOnly = false }: { complianceOnly?: boole
                     <p className="text-sm font-semibold text-slate-300">No drivers registered</p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {complianceOnly
-                        ? 'Add drivers from the Admin menu before managing their compliance documents here.'
+                        ? 'Create drivers in Members & Access before managing their details and compliance documents here.'
                         : "Click 'Enroll Driver' to add transport drivers with commercial licenses."}
                     </p>
                   </div>
@@ -856,7 +894,7 @@ export function DriversPage({ complianceOnly = false }: { complianceOnly?: boole
                       <Download className="h-4 w-4 text-silver-300" />
                       Download
                     </button>
-                    {!complianceOnly && (
+                    {canEditDriver && (
                       <button
                         type="button"
                         onClick={() => startEditProfile(profileDriver)}
@@ -898,7 +936,7 @@ export function DriversPage({ complianceOnly = false }: { complianceOnly?: boole
 
       {/* Enroll Driver Modal */}
       <FormModal
-        isOpen={!complianceOnly && isModalOpen}
+        isOpen={canCreateDriver && isModalOpen}
         onClose={() => setIsModalOpen(false)}
         size="compact"
         title="Enroll New Driver"
@@ -929,7 +967,7 @@ export function DriversPage({ complianceOnly = false }: { complianceOnly?: boole
 
       {/* Bulk Import Modal */}
       <FormModal
-        isOpen={!complianceOnly && isBulkOpen}
+        isOpen={canCreateDriver && isBulkOpen}
         onClose={closeBulk}
         size="compact"
         title="Bulk Import Drivers"

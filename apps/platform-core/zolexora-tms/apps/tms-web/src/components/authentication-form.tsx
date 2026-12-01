@@ -18,6 +18,7 @@ import { useAuth } from '../features/auth/useAuth';
 import { apiClient } from '../lib/api';
 import { listActivityGroups, type ActivityGroup } from '../lib/authServiceApi';
 import { AUTH_SERVICE_PUBLIC_URL, TURNSTILE_SITE_KEY } from '../lib/runtime';
+import { setActiveOrgId } from '../lib/session';
 import { firebaseAuth } from '../lib/firebase';
 
 type OwnerMode = 'flow' | 'reset' | 'reset_confirm';
@@ -378,7 +379,7 @@ function WorkspaceSetup() {
                 zolexora_org_id: businessSession?.org.zolexora_org_id,
               }),
             });
-            localStorage.setItem('zolexora_active_org_id', created.organisation.id);
+            setActiveOrgId(created.organisation.id);
             await queryClient.invalidateQueries({ queryKey: ['auth-bootstrap'] });
             navigate('/dashboard', { replace: true });
           });

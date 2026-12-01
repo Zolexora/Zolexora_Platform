@@ -274,3 +274,68 @@ async def test_resolve_membership_employee_uses_single_query_when_active(monkeyp
     row = await dependencies.resolve_membership(db, identity, None)
     assert row == expected
     assert db.execute.await_count == 1
+
+
+async def test_org_admin_or_commander_rejects_default_profile_view():
+    from app.auth import catalog
+
+    org_id = uuid.uuid4()
+    uid = uuid.uuid4()
+    db = AsyncMock()
+
+    default_member = dependencies.AuthenticatedUser(
+        id=uid,
+        organisation_id=org_id,
+        is_commander=False,
+        is_business_session=True,
+        permissions={"org:profile:view", "operations.bookings.view"},
+    )
+    with pytest.raises(HTTPException) as exc:
+        await dependencies.require_org_admin_or_commander(user=default_member, db=db)
+    assert exc.value.status_code == 403
+    assert exc.value.headers["X-Missing-Permission"] == "org:profile:edit"
+
+    org_editor = dependencies.AuthenticatedUser(
+        id=uid,
+        organisation_id=org_id,
+        is_commander=False,
+        is_business_session=True,
+        permissions={"org:profile:edit"},
+    )
+    assert await dependencies.require_org_admin_or_commander(user=org_editor, db=db) is org_editor
+
+    commander = dependencies.AuthenticatedUser(
+        id=uid,
+        organisation_id=org_id,
+        is_commander=True,
+    )
+    assert await dependencies.require_org_admin_or_commander(user=commander, db=db) is commander
+
+    assert catalog.to_auth_permission("compliance.view") == "tms:compliance_records:view"
+    assert catalog.to_auth_permission("finance.rate_cards.create") == "tms:finance_rate_cards:create"
+    assert catalog.to_auth_permission("finance.expenses.approve") == "tms:finance_expenses:approve"
+    assert catalog.to_auth_permission("operations.services.create") == "tms:operations_services:create"
+    assert catalog.to_auth_permission("operations.devices.manage") == "tms:operations_devices:manage"
+
+
+async def test_require_any_permission_and_org_permission():
+    org_id = uuid.uuid4()
+    uid = uuid.uuid4()
+    db = AsyncMock()
+
+    dispatcher = dependencies.AuthenticatedUser(
+        id=uid,
+        organisation_id=org_id,
+        is_commander=False,
+        is_business_session=True,
+        permissions={"tms:operations_dispatch:view", "operations.dispatch.view"},
+    )
+
+    dep_allow = dependencies.require_any_permission("fleet.drivers.view", "operations.dispatch.view")
+    assert await dep_allow(user=dispatcher, db=db) is dispatcher
+
+    dep_deny = dependencies.require_org_permission("crm.clients.create")
+    with pytest.raises(HTTPException) as exc:
+        await dep_deny(user=dispatcher, db=db)
+    assert exc.value.status_code == 403
+    assert exc.value.headers["X-Missing-Permission"] == "crm.clients.create"

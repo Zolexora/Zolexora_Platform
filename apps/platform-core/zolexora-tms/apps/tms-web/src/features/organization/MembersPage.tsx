@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Users,
@@ -13,10 +14,15 @@ import {
   RotateCcw,
   Copy,
   Eye,
+  Building2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
 import { FormModal } from '../../components/FormModal';
+import { hasAnyPermission } from '../../lib/permissions';
+import { CustomersPage } from '../fleet/CustomersPage';
+import { DriversPage } from '../fleet/DriversPage';
+import { VendorsPage } from '../fleet/VendorsPage';
 import {
   createCentralInvite,
   createEmployeeDirect,
@@ -37,14 +43,38 @@ import {
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
 
+type MembersTab = 'team' | 'clients' | 'drivers' | 'vendors';
+
 export function MembersPage() {
   const queryClient = useQueryClient();
-  const { zolexoraOrgId, isCommander, hasAuthPermission } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const auth = useAuth();
+  const { zolexoraOrgId, isCommander, hasAuthPermission } = auth;
 
   const canInvite = isCommander || hasAuthPermission('org:team:invite');
   const canManage = isCommander || hasAuthPermission('org:team:manage');
   const canAssignProductRole = isCommander || hasAuthPermission('org:roles:assign');
   const canOverride = isCommander || hasAuthPermission('org:access:override');
+  const canManageTeam = hasAnyPermission(auth, [
+    ['identity', 'users', 'manage'],
+    ['identity', 'users', 'view'],
+    'org:team:invite',
+    'org:team:manage',
+  ]);
+  const canOnboardClients = hasAnyPermission(auth, [['crm', 'clients', 'create'], ['identity', 'users', 'manage']]);
+  const canOnboardDrivers = hasAnyPermission(auth, [['fleet', 'drivers', 'create'], ['identity', 'users', 'manage']]);
+  const canOnboardVendors = hasAnyPermission(auth, [['crm', 'vendors', 'create'], ['identity', 'users', 'manage']]);
+
+  const availableTabs: Array<{ id: MembersTab; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+    ...(canManageTeam ? [{ id: 'team' as const, label: 'Staff & Access', icon: Users }] : []),
+    ...(canOnboardClients ? [{ id: 'clients' as const, label: 'Clients', icon: Building2 }] : []),
+    ...(canOnboardDrivers ? [{ id: 'drivers' as const, label: 'Drivers', icon: Users }] : []),
+    ...(canOnboardVendors ? [{ id: 'vendors' as const, label: 'Vendors', icon: Building2 }] : []),
+  ];
+  const requestedTab = searchParams.get('tab') as MembersTab | null;
+  const activeTab: MembersTab =
+    (requestedTab && availableTabs.some((t) => t.id === requestedTab) ? requestedTab : availableTabs[0]?.id) ?? 'team';
+  const setActiveTab = (tab: MembersTab) => setSearchParams({ tab }, { replace: true });
 
   const [selectedMember, setSelectedMember] = useState<CentralMember | null>(null);
   const [showInviteModal, setShowInviteModal] = useState(false);
@@ -73,31 +103,31 @@ export function MembersPage() {
   const { data: members = [], isLoading: membersLoading } = useQuery({
     queryKey: ['central-members', zolexoraOrgId],
     queryFn: () => listCentralMembers(zolexoraOrgId!),
-    enabled: !!zolexoraOrgId,
+    enabled: !!zolexoraOrgId && activeTab === 'team' && canManageTeam,
   });
 
   const { data: roles = [], isLoading: rolesLoading } = useQuery({
     queryKey: ['central-roles', zolexoraOrgId],
     queryFn: () => listCentralRoles(zolexoraOrgId!),
-    enabled: !!zolexoraOrgId,
+    enabled: !!zolexoraOrgId && activeTab === 'team' && canManageTeam,
   });
 
   const { data: invites = [] } = useQuery({
     queryKey: ['central-invites', zolexoraOrgId],
     queryFn: () => listCentralInvites(zolexoraOrgId!),
-    enabled: !!zolexoraOrgId && canInvite,
+    enabled: !!zolexoraOrgId && activeTab === 'team' && canInvite,
   });
 
   const { data: catalog } = useQuery({
     queryKey: ['central-catalog', 'tms'],
     queryFn: () => getPermissionCatalog('tms'),
-    enabled: !!zolexoraOrgId && canOverride,
+    enabled: !!zolexoraOrgId && activeTab === 'team' && canOverride,
   });
 
   const { data: memberAccess, isLoading: accessLoading } = useQuery({
     queryKey: ['central-member-access', zolexoraOrgId, explainMemberId],
     queryFn: () => getMemberAccess(zolexoraOrgId!, explainMemberId!),
-    enabled: !!zolexoraOrgId && !!explainMemberId,
+    enabled: !!zolexoraOrgId && activeTab === 'team' && !!explainMemberId,
   });
 
   const orgRoles = roles.filter((r) => r.scope === 'org' && !r.disabled);
@@ -241,19 +271,19 @@ export function MembersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
         <div>
           <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
             <Users className="h-6 w-6 text-cyan-400" />
-            Team & User Management
+            Members &amp; Onboarding Hub
           </h2>
           <p className="mt-1 text-sm text-slate-400">
-            Centralised people, staff logins, business &amp; TMS roles, overrides, and invitations for{' '}
-            <span className="font-mono text-slate-300">{zolexoraOrgId}</span>.
+            Centralised staff access, roles/overrides, and creation for Clients, Drivers, and Vendors ({' '}
+            <span className="font-mono text-slate-300">{zolexoraOrgId}</span>). Ongoing operations and compliance live in Compliance Dashboard.
           </p>
         </div>
 
-        {canInvite && (
+        {activeTab === 'team' && canInvite && (
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -272,6 +302,36 @@ export function MembersPage() {
           </div>
         )}
       </div>
+
+      {/* Onboarding & Access Sub-Navigation */}
+      <div className="flex flex-wrap gap-2">
+        {availableTabs.map((tab) => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition ${
+                active
+                  ? 'border-cyan-500/60 bg-cyan-950/40 text-cyan-200'
+                  : 'border-slate-800 bg-slate-900/60 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+              }`}
+            >
+              <Icon className="h-3.5 w-3.5" />
+              {tab.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {activeTab === 'clients' && <CustomersPage onboardingOnly />}
+      {activeTab === 'drivers' && <DriversPage onboardingOnly />}
+      {activeTab === 'vendors' && <VendorsPage onboardingOnly />}
+
+      {activeTab === 'team' && (
+        <>
 
       {shareLink && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-700/40 bg-cyan-950/30 p-4 text-xs">
@@ -747,6 +807,8 @@ export function MembersPage() {
               </select>
             </label>
       </FormModal>
+        </>
+      )}
     </div>
   );
 }

@@ -2,7 +2,18 @@ import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ZolexoraAuthProvider } from '@zolexora/auth-client/react';
+import { setBusinessSessionStorageMode } from '@zolexora/auth-client/business-session';
 import { AUTH_SERVICE_PUBLIC_URL, TURNSTILE_SITE_KEY } from './lib/runtime';
+import { purgeLegacyLocalSessions } from './lib/session';
+import { PermissionRoute } from './components/PermissionRoute';
+import {
+  canManageMembers,
+  canManageRoles,
+  canViewComplianceDashboard,
+  canViewOperatingUnits,
+  canViewOrgProfile,
+  hasAnyPermission,
+} from './lib/permissions';
 import { AuthenticationForm } from './components/authentication-form';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { DashboardLayout } from './layouts/DashboardLayout';
@@ -50,6 +61,9 @@ import { UserProfilePage } from './features/profile/UserProfilePage';
 import { AcceptInvitePage } from './pages/AcceptInvitePage';
 import { PublicTrackingPage } from './pages/PublicTrackingPage';
 
+setBusinessSessionStorageMode('session');
+purgeLegacyLocalSessions();
+
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -89,7 +103,7 @@ export function App() {
   }
   return (
     <QueryClientProvider client={queryClient}>
-      <ZolexoraAuthProvider authUrl={authUrl} product="zolexora-tms" optimisticHydration>
+      <ZolexoraAuthProvider authUrl={authUrl} product="zolexora-tms" storageMode="session" optimisticHydration>
           <BrowserRouter>
           <Routes>
             {/* Public Editorial Marketing Pages */}
@@ -117,44 +131,57 @@ export function App() {
             <Route element={<ProtectedRoute />}>
               <Route element={<ApplicationRuntimeProvider><DashboardLayout /></ApplicationRuntimeProvider>}>
                 <Route path="/dashboard" element={<DashboardPage />} />
-                <Route path="/bookings" element={<BookingsPage />} />
-                <Route path="/duties" element={<DutiesPage />} />
-                <Route path="/dispatch" element={<DispatchPage />} />
+                <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']])}><BookingsPage /></PermissionRoute>} />
+                <Route path="/duties" element={<PermissionRoute allow={(a) => a.hasPermission('operations', 'duties', 'view')}><DutiesPage /></PermissionRoute>} />
+                <Route path="/dispatch" element={<PermissionRoute allow={(a) => a.hasPermission('operations', 'dispatch', 'view')}><DispatchPage /></PermissionRoute>} />
                 <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
-                <Route path="/tracking/live" element={<LiveTrackingPage />} />
-                <Route path="/tracking/devices" element={<GpsDevicesPage />} />
-                <Route path="/create-services" element={<CreateServicesPage />} />
-                <Route path="/settings/operating-units" element={<OperatingUnitsPage />} />
-                <Route path="/compliance/vehicles" element={<VehiclesPage />} />
-                <Route path="/compliance/drivers" element={<DriversPage complianceOnly />} />
-                <Route path="/compliance/customers" element={<CustomersPage complianceOnly />} />
-                <Route path="/compliance/vendors" element={<VendorsPage complianceOnly />} />
-                <Route path="/settings/drivers" element={<DriversPage />} />
-                <Route path="/settings/clients" element={<CustomersPage />} />
-                <Route path="/settings/vendors" element={<VendorsPage />} />
-                <Route path="/rate-cards" element={<RateCardsPage />} />
+                <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'duties', 'view']])}><LiveTrackingPage /></PermissionRoute>} />
+                <Route path="/tracking/devices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'tracking', 'view'], ['fleet', 'vehicles', 'view']])}><GpsDevicesPage /></PermissionRoute>} />
+                <Route path="/create-services" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'services', 'view'], ['operations', 'services', 'create'], ['operations', 'bookings', 'view']])}><CreateServicesPage /></PermissionRoute>} />
+
+                {/* Org Profile & Operating Units under Org */}
+                <Route path="/orgprofile" element={<PermissionRoute allow={canViewOrgProfile} title="Organisation Profile Restricted"><WorkspaceSettingsPage /></PermissionRoute>} />
+                <Route path="/orgprofile/operating-units" element={<PermissionRoute allow={canViewOperatingUnits}><OperatingUnitsPage /></PermissionRoute>} />
+                <Route path="/settings" element={<Navigate to="/orgprofile" replace />} />
+                <Route path="/settings/operating-units" element={<Navigate to="/orgprofile/operating-units" replace />} />
+                <Route path="/settings/roles" element={<PermissionRoute allow={canManageRoles}><RolesPage /></PermissionRoute>} />
+                <Route path="/settings/members" element={<PermissionRoute allow={canManageMembers}><MembersPage /></PermissionRoute>} />
+
+                {/* Compliance Dashboard & Ongoing Party Management */}
+                <Route path="/compliance" element={<PermissionRoute allow={canViewComplianceDashboard}><CompliancePage /></PermissionRoute>} />
+                <Route path="/compliance/vehicles" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['fleet', 'vehicles', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><VehiclesPage /></PermissionRoute>} />
+                <Route path="/compliance/drivers" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['fleet', 'drivers', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><DriversPage complianceOnly /></PermissionRoute>} />
+                <Route path="/compliance/customers" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['crm', 'clients', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><CustomersPage complianceOnly /></PermissionRoute>} />
+                <Route path="/compliance/vendors" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['crm', 'vendors', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><VendorsPage complianceOnly /></PermissionRoute>} />
+                <Route path="/settings/drivers" element={<Navigate to="/compliance/drivers" replace />} />
+                <Route path="/settings/clients" element={<Navigate to="/compliance/customers" replace />} />
+                <Route path="/settings/vendors" element={<Navigate to="/compliance/vendors" replace />} />
+
+                {/* Finance & Reports */}
+                <Route path="/rate-cards" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'rate_cards', 'view'], ['finance', 'billing', 'view']])}><RateCardsPage /></PermissionRoute>} />
                 <Route path="/rate-cards/customers" element={<Navigate to="/rate-cards" replace />} />
                 <Route path="/rate-cards/vendors" element={<Navigate to="/rate-cards" replace />} />
-                <Route path="/billing" element={<BillingPage />} />
-                <Route path="/invoices" element={<InvoicesPage />} />
-                <Route path="/payments" element={<PaymentsPage />} />
-                <Route path="/payables" element={<PayablesPage />} />
-                <Route path="/vendor-settlements" element={<VendorSettlementsPage />} />
-                <Route path="/vendor-payments" element={<VendorPaymentHistoryPage />} />
-                <Route path="/receivables" element={<ReceivablesAgeingPage />} />
-                <Route path="/financial-periods" element={<FinancialPeriodsPage />} />
-                <Route path="/expenses" element={<ExpensesPage />} />
-                <Route path="/reports/pnl" element={<PnLReportsPage />} />
-                <Route path="/reports/sla-safety" element={<SlaSafetyReportPage />} />
-                <Route path="/compliance" element={<CompliancePage />} />
-                <Route path="/settings" element={<WorkspaceSettingsPage />} />
-                <Route path="/settings/roles" element={<RolesPage />} />
-                <Route path="/settings/members" element={<MembersPage />} />
-                <Route path="/profile" element={<UserProfilePage />} />
-                <Route path="/client-bookings" element={<ClientBookingsPage />} />
-                <Route path="/client-duties" element={<ClientDutiesPage />} />
-                <Route path="/client-invoices" element={<ClientInvoicesPage />} />
-                <Route path="/client-payments" element={<ClientPaymentsPage />} />
+                <Route path="/billing" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><BillingPage /></PermissionRoute>} />
+                <Route path="/invoices" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><InvoicesPage /></PermissionRoute>} />
+                <Route path="/payments" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><PaymentsPage /></PermissionRoute>} />
+                <Route path="/payables" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'vendor_payments', 'view')}><PayablesPage /></PermissionRoute>} />
+                <Route path="/vendor-settlements" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'vendor_payments', 'view')}><VendorSettlementsPage /></PermissionRoute>} />
+                <Route path="/vendor-payments" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'vendor_payments', 'view')}><VendorPaymentHistoryPage /></PermissionRoute>} />
+                <Route path="/receivables" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><ReceivablesAgeingPage /></PermissionRoute>} />
+                <Route path="/financial-periods" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']])}><FinancialPeriodsPage /></PermissionRoute>} />
+                <Route path="/expenses" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create'], ['finance', 'billing', 'view']])}><ExpensesPage /></PermissionRoute>} />
+                <Route path="/reports/pnl" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']])}><PnLReportsPage /></PermissionRoute>} />
+                <Route path="/reports/sla-safety" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'operations', 'view'], ['operations', 'duties', 'view']])}><SlaSafetyReportPage /></PermissionRoute>} />
+
+                {/* Personal User Profile (always accessible to any signed-in user) */}
+                <Route path="/userprofile" element={<UserProfilePage />} />
+                <Route path="/profile" element={<Navigate to="/userprofile" replace />} />
+
+                {/* Client Portal Views */}
+                <Route path="/client-bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']])}><ClientBookingsPage /></PermissionRoute>} />
+                <Route path="/client-duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'tracking', 'view'], ['operations', 'bookings', 'view']])}><ClientDutiesPage /></PermissionRoute>} />
+                <Route path="/client-invoices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']])}><ClientInvoicesPage /></PermissionRoute>} />
+                <Route path="/client-payments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']])}><ClientPaymentsPage /></PermissionRoute>} />
               </Route>
             </Route>
 

@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useAuth } from '../auth/useAuth';
+import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
@@ -333,7 +336,20 @@ function CustomerFormFields({
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boolean } = {}) {
+export function CustomersPage({
+  complianceOnly = false,
+  onboardingOnly = false,
+}: { complianceOnly?: boolean; onboardingOnly?: boolean } = {}) {
+  const auth = useAuth();
+  const canCreateClient =
+    !complianceOnly &&
+    hasAnyPermission(auth, [['crm', 'clients', 'create'], ['identity', 'users', 'manage']]);
+  const canEditClient = hasAnyPermission(auth, [
+    ['crm', 'clients', 'edit'],
+    ['compliance', 'records', 'verify'],
+    ['identity', 'users', 'manage'],
+  ]);
+  const showOnboardingShortcut = complianceOnly && canManageMembers(auth);
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -564,14 +580,36 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">{complianceOnly ? 'Client Compliance' : 'Customers & Clients'}</h1>
+          <h1 className="text-2xl font-bold text-white">
+            {onboardingOnly ? 'Client Onboarding' : complianceOnly ? 'Client Compliance & Management' : 'Customers & Clients'}
+          </h1>
           <p className="text-sm text-slate-400">
-            {complianceOnly
-              ? 'Review and manage client compliance documents and verification status.'
-              : 'Manage client billing, credit limits, and contact information.'}
+            {onboardingOnly
+              ? 'Create new clients (single or bulk CSV) and invite them as Zolexora TMS users. Ongoing profile and compliance management happens in Compliance Dashboard.'
+              : complianceOnly
+                ? 'Manage client details, booking schemas, compliance documents, and verification status.'
+                : 'Manage client billing, credit limits, and contact information.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {showOnboardingShortcut && (
+            <Link
+              to="/settings/members?tab=clients"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-700/40 bg-cyan-950/30 px-4 py-2.5 text-sm font-semibold text-cyan-300 hover:bg-cyan-900/40 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Onboard in Members &amp; Access
+            </Link>
+          )}
+          {onboardingOnly && (
+            <Link
+              to="/compliance/customers"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Manage in Compliance
+            </Link>
+          )}
           <button
             onClick={() =>
               customers &&
@@ -590,7 +628,7 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
             <Download className="h-4 w-4" />
             Export All
           </button>
-          {!complianceOnly && (
+          {canCreateClient && (
             <>
               <button
                 onClick={() => setIsBulkOpen(true)}
@@ -604,7 +642,7 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
                 className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
               >
                 <Plus className="h-4 w-4" />
-                Add Customer
+                Add Client
               </button>
             </>
           )}
@@ -720,8 +758,8 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
                     <p className="text-sm font-semibold text-slate-300">No customers registered</p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {complianceOnly
-                        ? 'Add clients from the Admin menu before managing their compliance documents here.'
-                        : "Click 'Add Customer' to create a new client account."}
+                        ? 'Create clients in Members & Access before managing their details and compliance documents here.'
+                        : "Click 'Add Client' to create a new client account."}
                     </p>
                   </div>
                 </td>
@@ -918,7 +956,7 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
                       <Download className="h-4 w-4 text-silver-300" />
                       Download
                     </button>
-                    {!complianceOnly && (
+                    {canEditClient && (
                       <button
                         type="button"
                         onClick={() => startEditProfile(profileCustomer)}
@@ -960,7 +998,7 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
 
       {/* Add Customer Modal */}
       <FormModal
-        isOpen={!complianceOnly && isModalOpen}
+        isOpen={canCreateClient && isModalOpen}
         onClose={() => setIsModalOpen(false)}
         size="wide"
         title="Add New Customer"
@@ -999,7 +1037,7 @@ export function CustomersPage({ complianceOnly = false }: { complianceOnly?: boo
 
       {/* Bulk Import Modal */}
       <FormModal
-        isOpen={!complianceOnly && isBulkOpen}
+        isOpen={canCreateClient && isBulkOpen}
         onClose={closeBulk}
         size="compact"
         title="Bulk Import Customers"

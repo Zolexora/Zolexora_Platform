@@ -1,10 +1,47 @@
 import { SESSION_EXPIRED_EVENT, SESSION_STORAGE_KEY } from '@zolexora/auth-client';
 import {
   BUSINESS_SESSION_EXPIRED_EVENT,
+  BUSINESS_SESSION_STORAGE_KEY,
   loadBusinessSession,
 } from '@zolexora/auth-client/business-session';
 
 const BOOTSTRAP_CACHE_KEY = 'zolexora_tms_bootstrap_cache';
+export const ACTIVE_ORG_STORAGE_KEY = 'zolexora_active_org_id';
+
+/** Removes legacy localStorage auth keys so sessions always stay scoped to the active browser tab. */
+export function purgeLegacyLocalSessions(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    window.localStorage.removeItem(BUSINESS_SESSION_STORAGE_KEY);
+    window.localStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
+export function getActiveOrgId(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.sessionStorage.getItem(ACTIVE_ORG_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setActiveOrgId(orgId: string | null): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
+    if (orgId) {
+      window.sessionStorage.setItem(ACTIVE_ORG_STORAGE_KEY, orgId);
+    } else {
+      window.sessionStorage.removeItem(ACTIVE_ORG_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage restrictions
+  }
+}
 
 /** The active bearer token for TMS API calls (business session preferred, personal Track 1 fallback). */
 export function getSessionToken(): string | null {
@@ -13,10 +50,11 @@ export function getSessionToken(): string | null {
   return getPersonalToken();
 }
 
-/** The Track 1 personal Zolexora account token saved by ZolexoraAuthProvider. */
+/** The Track 1 personal Zolexora account token saved by ZolexoraAuthProvider (tab-scoped). */
 export function getPersonalToken(): string | null {
+  if (typeof window === 'undefined') return null;
   try {
-    return JSON.parse(localStorage.getItem(SESSION_STORAGE_KEY) || 'null')?.token ?? null;
+    return JSON.parse(window.sessionStorage.getItem(SESSION_STORAGE_KEY) || 'null')?.token ?? null;
   } catch {
     return null;
   }

@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_user, get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import AuthenticatedUser, require_any_permission, require_permission
 from app.core.storage import upload_document_to_r2
 from app.modules.finance.expenses.schemas import ExpenseCreateRequest, ExpenseResponse
 from app.modules.finance.expenses.models import Expense, ExpenseCategory
@@ -16,7 +16,7 @@ router = APIRouter(prefix="/expenses", tags=["Expenses"])
 @router.post("/receipts/upload")
 async def upload_expense_receipt(
     file: UploadFile = File(...),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.expenses.create", "operations.duties.edit")),
 ):
     content = await file.read()
     url = await upload_document_to_r2(
@@ -31,8 +31,7 @@ async def upload_expense_receipt(
 async def create_expense(
     request: ExpenseCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.expenses.create", "operations.duties.edit")),
 ):
     try:
         category_enum = ExpenseCategory(request.category)
@@ -51,7 +50,7 @@ async def create_expense(
         expense_date=request.expense_date,
         attachment_url=request.attachment_url,
         notes=request.notes,
-        created_by_user_id=current_user.id
+        created_by_user_id=current_org_user.id
     )
     
     db.add(expense)
@@ -63,7 +62,7 @@ async def create_expense(
 @router.get("", response_model=List[ExpenseResponse])
 async def list_expenses(
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(require_permission("finance.expenses.view")),
 ):
     query = await db.execute(
         select(Expense)
@@ -76,7 +75,7 @@ async def list_expenses(
 async def get_expense(
     expense_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(require_permission("finance.expenses.view")),
 ):
     query = await db.execute(
         select(Expense)

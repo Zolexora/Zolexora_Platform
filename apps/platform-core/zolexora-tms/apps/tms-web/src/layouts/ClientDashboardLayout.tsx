@@ -19,27 +19,29 @@ const clientNavigation = [
   {
     section: 'Overview',
     items: [
-      { name: 'Dashboard', href: '/client/dashboard', icon: LayoutDashboard },
+      { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
     ],
   },
   {
     section: 'Transport',
     items: [
-      { name: 'Book Transport', href: '/client/bookings', icon: CalendarCheck },
-      { name: 'Trip Tracking', href: '/client/duties', icon: MapPin },
+      { name: 'Book Transport', href: '/client-bookings', icon: CalendarCheck },
+      { name: 'Trip Tracking', href: '/client-duties', icon: MapPin },
     ],
   },
   {
     section: 'Finance',
     items: [
-      { name: 'Invoices', href: '/client/invoices', icon: Receipt },
-      { name: 'Payments', href: '/client/payments', icon: CreditCard },
+      { name: 'Invoices', href: '/client-invoices', icon: Receipt },
+      { name: 'Payments', href: '/client-payments', icon: CreditCard },
     ],
   },
 ];
 
 export function ClientDashboardLayout() {
-  const { user, authMe, organisation, zolexoraOrgId, personalSignedIn, switchBusiness, signOut } = useAuth();
+  const auth = useAuth();
+  const { user, authMe, organisation, zolexoraOrgId, personalSignedIn, isCommander, switchBusiness, signOut } = auth;
+  const visibleAdminItems = CLIENT_ADMIN_MENU_ITEMS.filter((item) => !item.allow || item.allow(auth));
   const runtime = useApplicationRuntime();
   const navigate = useNavigate();
   const { collapsed, toggleCollapsed, collapse } = useSidebarCollapsed();
@@ -147,10 +149,11 @@ export function ClientDashboardLayout() {
               organisationName={organisation?.name || 'Client Workspace'}
               organisationType={organisation?.organisation_type || 'Client Organisation'}
               zolexoraOrgId={zolexoraOrgId}
-              roleLabel="Client"
+              roleLabel={isCommander ? 'Commander' : (authMe?.role_code || 'Client')}
+              isCommander={isCommander}
               personalSignedIn={personalSignedIn}
-              profileHref="/client/profile"
-              adminItems={CLIENT_ADMIN_MENU_ITEMS}
+              profileHref="/userprofile"
+              adminItems={visibleAdminItems}
               onSwitchBusiness={handleSwitchBusiness}
               onSignOut={handleSignOut}
               accent="cyan"

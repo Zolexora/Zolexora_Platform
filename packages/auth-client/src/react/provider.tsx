@@ -24,17 +24,29 @@ import type {
 } from "../types.js";
 import { ZolexoraAuthContext, type ZolexoraAuthContextValue } from "./context.js";
 
-function safeGetStorage(): Storage | null {
+export type AuthStorageMode = "local" | "session";
+
+function safeGetStorage(mode: AuthStorageMode = "local"): Storage | null {
   try {
-    if (typeof window !== "undefined" && window.localStorage) {
-      return window.localStorage;
+    if (typeof window !== "undefined") {
+      return mode === "session" ? window.sessionStorage ?? null : window.localStorage ?? null;
     }
   } catch {}
   return null;
 }
 
-function loadSession(): StoredSession | null {
-  const storage = safeGetStorage();
+function clearLegacyLocalSession(mode: AuthStorageMode): void {
+  if (mode !== "session") return;
+  try {
+    if (typeof window !== "undefined" && window.localStorage) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+function loadSession(mode: AuthStorageMode = "local"): StoredSession | null {
+  clearLegacyLocalSession(mode);
+  const storage = safeGetStorage(mode);
   if (!storage) return null;
   try {
     const raw = storage.getItem(SESSION_STORAGE_KEY);
@@ -45,8 +57,9 @@ function loadSession(): StoredSession | null {
   }
 }
 
-function saveSession(session: StoredSession | null): void {
-  const storage = safeGetStorage();
+function saveSession(session: StoredSession | null, mode: AuthStorageMode = "local"): void {
+  clearLegacyLocalSession(mode);
+  const storage = safeGetStorage(mode);
   if (!storage) return;
   try {
     if (session) {
@@ -74,11 +87,11 @@ function isTokenExpired(jwtToken: string): boolean {
   }
 }
 
-function loadValidStoredSession(): StoredSession | null {
-  const stored = loadSession();
+function loadValidStoredSession(mode: AuthStorageMode = "local"): StoredSession | null {
+  const stored = loadSession(mode);
   if (!stored || !stored.token) return null;
   if (isTokenExpired(stored.token)) {
-    saveSession(null);
+    saveSession(null, mode);
     return null;
   }
   return stored;
@@ -90,6 +103,8 @@ export interface ZolexoraAuthProviderProps {
   product?: string;
   /** Hydrate immediately from a non-expired stored session and revalidate in the background. */
   optimisticHydration?: boolean;
+  /** 'local' persists across restarts; 'session' survives hard refresh and clears when the tab closes. */
+  storageMode?: AuthStorageMode;
   initialSession?: {
     token?: string | null;
     user?: ZolexoraUser | null;
@@ -108,6 +123,7 @@ export function ZolexoraAuthProvider({
   authUrl,
   product = "zolexora-platform",
   optimisticHydration = false,
+  storageMode = "local",
   initialSession,
   firebaseAuth,
   onAuthStateChange,
@@ -115,7 +131,7 @@ export function ZolexoraAuthProvider({
   const baseUrl = useMemo(() => resolveAuthUrl(authUrl), [authUrl]);
 
   const [bootSession] = useState<StoredSession | null>(() =>
-    optimisticHydration && !initialSession?.user ? loadValidStoredSession() : null
+    optimisticHydration && !initialSession?.user ? loadValidStoredSession(storageMode) : null
   );
 
   const [user, setUser] = useState<ZolexoraUser | null>(
@@ -142,7 +158,7 @@ export function ZolexoraAuthProvider({
     const controller = new AbortController();
 
     async function hydrate() {
-      const stored = loadValidStoredSession();
+      const stored = loadValidStoredSession(storageMode);
       if (!stored) {
         if (isMounted) {
           if (bootSession) {
@@ -172,7 +188,7 @@ export function ZolexoraAuthProvider({
             onAuthStateChange?.(stored.user, stored.org);
           }
         } else if (res.status === 401) {
-          saveSession(null);
+          saveSession(null, storageMode);
           if (isMounted) {
             setUser(null);
             setOrg(null);
@@ -199,7 +215,7 @@ export function ZolexoraAuthProvider({
 
     // Cross-tab / session expired listener
     const handleExpired = () => {
-      saveSession(null);
+      saveSession(null, storageMode);
       if (isMounted) {
         setUser(null);
         setOrg(null);
@@ -229,7 +245,7 @@ export function ZolexoraAuthProvider({
       }
       if (unsubscribeFirebase) unsubscribeFirebase();
     };
-  }, [baseUrl, firebaseAuth, onAuthStateChange, bootSession]);
+  }, [baseUrl, firebaseAuth, onAuthStateChange, bootSession, storageMode]);
 
   // Track 1 Login
   /** Stores a Track 1 session returned by the auth service (password login or Firebase sign-in). */
@@ -246,11 +262,11 @@ export function ZolexoraAuthProvider({
       setOrg(null);
       setRole(resolvedRole);
       setToken(data.customToken);
-      saveSession({ token: data.customToken, user: newUser, org: null, role: resolvedRole, savedAt: Date.now() });
+      saveSession({ token: data.customToken, user: newUser, org: null, role: resolvedRole, savedAt: Date.now() }, storageMode);
       onAuthStateChange?.(newUser, null);
       return newUser;
     },
-    [onAuthStateChange]
+    [onAuthStateChange, storageMode]
   );
 
   const signIn = useCallback(
@@ -366,7 +382,7 @@ export function ZolexoraAuthProvider({
           org: newOrg,
           role: data.claims.role,
           savedAt: Date.now(),
-        });
+        }, storageMode);
 
         onAuthStateChange?.(newUser, newOrg);
         return { user: newUser, org: newOrg, customToken: data.customToken };
@@ -377,7 +393,7 @@ export function ZolexoraAuthProvider({
         setLoading(false);
       }
     },
-    [baseUrl, product, firebaseAuth, onAuthStateChange]
+    [baseUrl, product, firebaseAuth, onAuthStateChange, storageMode]
   );
 
   // Track 3 Platform Admin Login
@@ -430,7 +446,7 @@ export function ZolexoraAuthProvider({
           org: null,
           role: "superadmin",
           savedAt: Date.now(),
-        });
+        }, storageMode);
 
         onAuthStateChange?.(newAdmin, null);
         return { admin: data.admin, customToken: data.customToken };
@@ -441,7 +457,7 @@ export function ZolexoraAuthProvider({
         setLoading(false);
       }
     },
-    [baseUrl, firebaseAuth, onAuthStateChange]
+    [baseUrl, firebaseAuth, onAuthStateChange, storageMode]
   );
 
   // Immediate Sign Out with Backend Revocation
@@ -464,7 +480,7 @@ export function ZolexoraAuthProvider({
         await firebaseAuth.signOut().catch(() => {});
       }
     } finally {
-      saveSession(null);
+      saveSession(null, storageMode);
       setUser(null);
       setOrg(null);
       setRole(null);
@@ -476,7 +492,7 @@ export function ZolexoraAuthProvider({
       }
       onAuthStateChange?.(null, null);
     }
-  }, [baseUrl, user?.uid, token, firebaseAuth, onAuthStateChange]);
+  }, [baseUrl, user?.uid, token, firebaseAuth, onAuthStateChange, storageMode]);
 
   const getToken = useCallback(
     async (forceRefresh = false): Promise<string | null> => {

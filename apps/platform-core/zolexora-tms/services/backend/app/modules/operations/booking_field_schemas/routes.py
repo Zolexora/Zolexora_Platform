@@ -4,7 +4,11 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import CurrentUserContext, get_current_active_organisation
+from app.auth.dependencies import (
+    CurrentUserContext,
+    get_current_active_organisation,
+    require_any_permission,
+)
 from app.db.session import get_db
 from app.modules.operations.booking_field_schemas import master_sheet, service
 from app.modules.operations.booking_field_schemas.schemas import (
@@ -52,7 +56,7 @@ async def get_master_sheet(
 @router.put("/master-sheet", response_model=MasterSheetResponse)
 async def upsert_master_sheet(
     payload: MasterSheetUpsert,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("operations.services.edit", "org:profile:edit")),
     db: AsyncSession = Depends(get_db),
 ):
     return await master_sheet.upsert_master_sheet(db, ctx.organisation_id, payload)
@@ -71,7 +75,7 @@ async def list_booking_field_schemas(
 @router.put("", response_model=BookingFieldSchemaResponse)
 async def upsert_booking_field_schema(
     payload: BookingFieldSchemaUpsert,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("operations.services.edit", "org:profile:edit")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.upsert_schema(db, ctx.organisation_id, payload)
@@ -80,7 +84,7 @@ async def upsert_booking_field_schema(
 @router.delete("/{schema_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_booking_field_schema(
     schema_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("operations.services.edit", "org:profile:edit")),
     db: AsyncSession = Depends(get_db),
 ):
     await service.delete_schema(db, ctx.organisation_id, schema_id)

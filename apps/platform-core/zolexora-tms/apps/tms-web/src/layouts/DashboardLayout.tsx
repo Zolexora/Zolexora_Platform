@@ -25,6 +25,8 @@ import { resolveServiceConfig } from '../lib/serviceConfig';
 import { SidebarBrand, useAutoCollapseSidebar, useSidebarCollapsed } from '../components/SidebarBrand';
 import { TopRightProfileMenu, SP_ADMIN_MENU_ITEMS } from '../components/TopRightProfileMenu';
 import { useTheme } from '../hooks/useTheme';
+import type { AuthCheckContext } from '../components/PermissionRoute';
+import { canViewComplianceDashboard, hasAnyPermission } from '../lib/permissions';
 
 
 
@@ -33,6 +35,7 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   visible?: (cfg: ReturnType<typeof resolveServiceConfig>) => boolean;
+  allow?: (auth: AuthCheckContext) => boolean;
 }
 
 interface NavGroup {
@@ -50,54 +53,109 @@ const navigation: NavGroup[] = [
   {
     section: 'Operations',
     items: [
-      { name: 'Create Services', href: '/create-services', icon: Briefcase, visible: (c) => c.service_provider || c.client },
-      { name: 'Bookings', href: '/bookings', icon: CalendarCheck, visible: (c) => c.service_provider },
-      { name: 'Book Transport', href: '/client-bookings', icon: CalendarCheck, visible: (c) => c.client },
-      { name: 'Duties', href: '/duties', icon: ClipboardList, visible: (c) => c.service_provider },
-      { name: 'Dispatch Board', href: '/dispatch', icon: Radio, visible: (c) => c.service_provider },
-      { name: 'SLA & Safety Audit', href: '/reports/sla-safety', icon: Shield, visible: (c) => c.service_provider && c.passenger },
+      {
+        name: 'Create Services',
+        href: '/create-services',
+        icon: Briefcase,
+        visible: (c) => c.service_provider || c.client,
+        allow: (a) => hasAnyPermission(a, [['operations', 'services', 'view'], ['operations', 'services', 'create'], ['operations', 'bookings', 'view']]),
+      },
+      {
+        name: 'Bookings',
+        href: '/bookings',
+        icon: CalendarCheck,
+        visible: (c) => c.service_provider,
+        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]),
+      },
+      {
+        name: 'Book Transport',
+        href: '/client-bookings',
+        icon: CalendarCheck,
+        visible: (c) => c.client,
+        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]),
+      },
+      {
+        name: 'Duties',
+        href: '/duties',
+        icon: ClipboardList,
+        visible: (c) => c.service_provider,
+        allow: (a) => a.hasPermission('operations', 'duties', 'view'),
+      },
+      {
+        name: 'Dispatch Board',
+        href: '/dispatch',
+        icon: Radio,
+        visible: (c) => c.service_provider,
+        allow: (a) => a.hasPermission('operations', 'dispatch', 'view'),
+      },
+      {
+        name: 'SLA & Safety Audit',
+        href: '/reports/sla-safety',
+        icon: Shield,
+        visible: (c) => c.service_provider && c.passenger,
+        allow: (a) => hasAnyPermission(a, [['reports', 'operations', 'view'], ['operations', 'duties', 'view']]),
+      },
     ],
   },
   {
     section: 'GPS & Tracking',
     items: [
-      { name: 'Live Tracking', href: '/tracking/live', icon: Navigation, visible: (c) => c.service_provider },
-      { name: 'GPS Devices', href: '/tracking/devices', icon: LocateFixed, visible: (c) => c.service_provider },
-      { name: 'Trip Tracking', href: '/client-duties', icon: Navigation, visible: (c) => c.client },
+      {
+        name: 'Live Tracking',
+        href: '/tracking/live',
+        icon: Navigation,
+        visible: (c) => c.service_provider,
+        allow: (a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'duties', 'view']]),
+      },
+      {
+        name: 'GPS Devices',
+        href: '/tracking/devices',
+        icon: LocateFixed,
+        visible: (c) => c.service_provider,
+        allow: (a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'tracking', 'view'], ['fleet', 'vehicles', 'view']]),
+      },
+      {
+        name: 'Trip Tracking',
+        href: '/client-duties',
+        icon: Navigation,
+        visible: (c) => c.client,
+        allow: (a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'tracking', 'view'], ['operations', 'bookings', 'view']]),
+      },
     ],
   },
   {
-    section: 'Compliance & Fleet',
+    section: 'Compliance & Management',
     items: [
-      { name: 'Compliance & Rules', href: '/compliance', icon: Shield, visible: (c) => c.service_provider },
-      { name: 'Vehicle Compliance', href: '/compliance/vehicles', icon: Truck, visible: (c) => c.service_provider },
-      { name: 'Driver Compliance', href: '/compliance/drivers', icon: Users, visible: (c) => c.service_provider },
-      { name: 'Client Compliance', href: '/compliance/customers', icon: Building2, visible: (c) => c.service_provider },
-      { name: 'Vendor Compliance', href: '/compliance/vendors', icon: Building2, visible: (c) => c.service_provider },
+      { name: 'Compliance Dashboard', href: '/compliance', icon: Shield, visible: (c) => c.service_provider, allow: canViewComplianceDashboard },
+      { name: 'Vehicles Compliance', href: '/compliance/vehicles', icon: Truck, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['fleet', 'vehicles', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
+      { name: 'Drivers Compliance', href: '/compliance/drivers', icon: Users, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['fleet', 'drivers', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
+      { name: 'Clients Compliance', href: '/compliance/customers', icon: Building2, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['crm', 'clients', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
+      { name: 'Vendors Compliance', href: '/compliance/vendors', icon: Building2, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['crm', 'vendors', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
     ],
   },
   {
     section: 'Finance',
     items: [
-      { name: 'Rate Cards', href: '/rate-cards', icon: FileText, visible: (c) => c.service_provider },
-      { name: 'Billing', href: '/billing', icon: FileText, visible: (c) => c.service_provider },
-      { name: 'Invoices', href: '/invoices', icon: Receipt, visible: (c) => c.service_provider },
-      { name: 'Payments', href: '/payments', icon: CreditCard, visible: (c) => c.service_provider },
-      { name: 'Receivables', href: '/receivables', icon: CreditCard, visible: (c) => c.service_provider },
-      { name: 'Payables', href: '/payables', icon: Receipt, visible: (c) => c.service_provider },
-      { name: 'Vendor Settlements', href: '/vendor-settlements', icon: Receipt, visible: (c) => c.service_provider },
-      { name: 'Payment History', href: '/vendor-payments', icon: CreditCard, visible: (c) => c.service_provider },
-      { name: 'Expenses', href: '/expenses', icon: Receipt, visible: (c) => c.service_provider },
-      { name: 'Profit & Loss', href: '/reports/pnl', icon: FileText, visible: (c) => c.service_provider },
-      { name: 'Financial Periods', href: '/financial-periods', icon: FileText, visible: (c) => c.service_provider },
-      { name: 'Client Invoices', href: '/client-invoices', icon: Receipt, visible: (c) => c.client },
-      { name: 'Client Payments', href: '/client-payments', icon: CreditCard, visible: (c) => c.client },
+      { name: 'Rate Cards', href: '/rate-cards', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['finance', 'rate_cards', 'view'], ['finance', 'billing', 'view']]) },
+      { name: 'Billing', href: '/billing', icon: FileText, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
+      { name: 'Invoices', href: '/invoices', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
+      { name: 'Payments', href: '/payments', icon: CreditCard, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
+      { name: 'Receivables', href: '/receivables', icon: CreditCard, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
+      { name: 'Payables', href: '/payables', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'vendor_payments', 'view') },
+      { name: 'Vendor Settlements', href: '/vendor-settlements', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'vendor_payments', 'view') },
+      { name: 'Payment History', href: '/vendor-payments', icon: CreditCard, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'vendor_payments', 'view') },
+      { name: 'Expenses', href: '/expenses', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create'], ['finance', 'billing', 'view']]) },
+      { name: 'Profit & Loss', href: '/reports/pnl', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']]) },
+      { name: 'Financial Periods', href: '/financial-periods', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']]) },
+      { name: 'Client Invoices', href: '/client-invoices', icon: Receipt, visible: (c) => c.client, allow: (a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']]) },
+      { name: 'Client Payments', href: '/client-payments', icon: CreditCard, visible: (c) => c.client, allow: (a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']]) },
     ],
   },
 ];
 
 export function DashboardLayout() {
-  const { user, authMe, organisation, zolexoraOrgId, personalSignedIn, isCommander, switchBusiness, signOut } = useAuth();
+  const auth = useAuth();
+  const { user, authMe, organisation, zolexoraOrgId, personalSignedIn, isCommander, switchBusiness, signOut } = auth;
   const runtime = useApplicationRuntime();
   const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
   const navigate = useNavigate();
@@ -107,10 +165,12 @@ export function DashboardLayout() {
 
   const opsModule = runtime.modules['operations'];
   const financeModule = runtime.modules['finance'];
+  const visibleAdminItems = SP_ADMIN_MENU_ITEMS.filter((item) => !item.allow || item.allow(auth));
 
   const filteredNavigation = navigation.map(group => {
     const visibleItems = group.items.filter(item => {
       if (item.visible && !item.visible(serviceConfig)) return false;
+      if (item.allow && !item.allow(auth)) return false;
       if (group.section === 'Operations') {
         if (opsModule?.enabled === false) return false;
         const pageCode =
@@ -231,8 +291,8 @@ export function DashboardLayout() {
               roleLabel={authMe?.role_code || 'Member'}
               isCommander={isCommander}
               personalSignedIn={personalSignedIn}
-              profileHref="/profile"
-              adminItems={SP_ADMIN_MENU_ITEMS}
+              profileHref="/userprofile"
+              adminItems={visibleAdminItems}
               onSwitchBusiness={handleSwitchBusiness}
               onSignOut={handleSignOut}
               accent="navy"

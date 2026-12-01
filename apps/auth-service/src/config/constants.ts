@@ -26,7 +26,7 @@ export const CONSTANTS = {
   // Business sessions (ADR 0005 §6.6): short access token, rotating refresh token.
   BUSINESS: {
     ACCESS_TTL_SECONDS: 900,
-    REFRESH_TTL_SECONDS: 30 * 24 * 3600,
+    REFRESH_TTL_SECONDS: 24 * 3600,
     TICKET_TTL_SECONDS: 300, // business picker and MFA step
     INVITE_TTL_SECONDS: 7 * 24 * 3600,
   },

@@ -40,7 +40,15 @@ class AuthenticatedIdentity(BaseModel):
     is_business_session: bool = False
     is_platform_admin: bool = False
 
-_PERMISSION_ALIASES = {"users.manage": "identity.users.manage"}
+_PERMISSION_ALIASES = {
+    "users.manage": "identity.users.manage",
+    "compliance.view": "compliance.records.view",
+    "compliance.verify": "compliance.records.verify",
+    "compliance.override": "compliance.records.override",
+    "compliance.manage_rules": "compliance.records.manage_rules",
+    "operating_units.view": "crm.operating_units.view",
+    "operating_units.manage": "crm.operating_units.edit",
+}
 
 
 class AuthenticatedUser(AuthenticatedIdentity):
@@ -319,22 +327,70 @@ async def _resolve_member_permissions(
     return role_name, caps
 
 
+async def _resolve_and_enforce(
+    user: AuthenticatedUser,
+    db: AsyncSession,
+    *permissions: str,
+) -> AuthenticatedUser:
+    if not user.is_business_session and not user.is_commander and not user.permissions and user.member_id:
+        role_name, caps = await _resolve_member_permissions(db, user.organisation_id, user.member_id)
+        user.role_code = role_name
+        user.permissions = caps
+    if permissions and not any(user.has_permission(p) for p in permissions):
+        required_label = permissions[0] if len(permissions) == 1 else " or ".join(permissions)
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Insufficient permissions: '{required_label}' required",
+            headers={"X-Missing-Permission": permissions[0]},
+        )
+    return user
+
+
 def require_permission(permission: str) -> Callable:
     async def dependency(
         user: AuthenticatedUser = Depends(get_current_active_organisation),
         db: AsyncSession = Depends(get_db),
     ) -> AuthenticatedUser:
-        if not user.is_business_session and not user.is_commander and not user.permissions and user.member_id:
-            role_name, caps = await _resolve_member_permissions(db, user.organisation_id, user.member_id)
-            user.role_code = role_name
-            user.permissions = caps
-        if not user.has_permission(permission):
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Insufficient permissions: '{permission}' required",
-            )
-        return user
+        return await _resolve_and_enforce(user, db, permission)
     return dependency
+
+
+def require_any_permission(*permissions: str) -> Callable:
+    async def dependency(
+        user: AuthenticatedUser = Depends(get_current_active_organisation),
+        db: AsyncSession = Depends(get_db),
+    ) -> AuthenticatedUser:
+        return await _resolve_and_enforce(user, db, *permissions)
+    return dependency
+
+
+def require_org_permission(permission: str) -> Callable:
+    async def dependency(
+        user: AuthenticatedUser = Depends(get_current_active_organisation),
+        db: AsyncSession = Depends(get_db),
+    ) -> OrgContext:
+        await _resolve_and_enforce(user, db, permission)
+        return OrgContext(organisation_id=user.organisation_id, user_id=user.id, db=db)
+    return dependency
+
+
+def require_org_any_permission(*permissions: str) -> Callable:
+    async def dependency(
+        user: AuthenticatedUser = Depends(get_current_active_organisation),
+        db: AsyncSession = Depends(get_db),
+    ) -> OrgContext:
+        await _resolve_and_enforce(user, db, *permissions)
+        return OrgContext(organisation_id=user.organisation_id, user_id=user.id, db=db)
+    return dependency
+
+
+async def require_org_admin_or_commander(
+    user: AuthenticatedUser = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+) -> AuthenticatedUser:
+    """Restricts Org Profile / workspace configuration to Commander or org-edit/security admins (never default org:profile:view)."""
+    return await _resolve_and_enforce(user, db, "org:profile:edit", "org:security:manage")
+
 
 async def require_commander(user: AuthenticatedUser = Depends(get_current_active_organisation)) -> AuthenticatedUser:
     """Requires the user to be the Commander of the organisation (not a role check)."""

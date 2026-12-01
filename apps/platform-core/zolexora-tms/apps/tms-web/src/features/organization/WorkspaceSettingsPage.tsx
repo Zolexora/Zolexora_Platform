@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
 import {
   Building2,
   ShieldAlert,
@@ -13,6 +14,7 @@ import {
   Package,
   Sliders,
 } from 'lucide-react';
+import { canViewOperatingUnits } from '../../lib/permissions';
 import { toast } from 'sonner';
 import { listBusinesses } from '@zolexora/auth-client/business-session';
 import { useAuth } from '../auth/useAuth';
@@ -50,6 +52,7 @@ interface BookingAutomationSettings {
 
 export function WorkspaceSettingsPage() {
   const queryClient = useQueryClient();
+  const auth = useAuth();
   const {
     isCommander,
     organisation,
@@ -57,7 +60,7 @@ export function WorkspaceSettingsPage() {
     authMe,
     hasAuthPermission,
     signOut,
-  } = useAuth();
+  } = auth;
   const runtime = useApplicationRuntime();
   const currentServiceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
 
@@ -287,11 +290,22 @@ export function WorkspaceSettingsPage() {
 
   return (
     <div className="space-y-8 max-w-5xl">
-      <div>
-        <h1 className="text-2xl font-bold text-white">Organisation Profile & Security</h1>
-        <p className="text-sm text-slate-400">
-          Centralised business profile, service type features, PAN classification, MFA policy, and ownership.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold text-white">Organisation Profile &amp; Security</h1>
+          <p className="text-sm text-slate-400">
+            Centralised business profile, service type features, operating units, PAN classification, MFA policy, and ownership.
+          </p>
+        </div>
+        {canViewOperatingUnits(auth) && (
+          <Link
+            to="/orgprofile/operating-units"
+            className="inline-flex items-center gap-2 rounded-xl border border-cyan-700/40 bg-cyan-950/30 px-4 py-2 text-xs font-semibold text-cyan-300 hover:bg-cyan-900/40 transition"
+          >
+            <Building2 className="h-4 w-4" />
+            Manage Operating Units
+          </Link>
+        )}
       </div>
 
       {/* Service Type & Feature Configuration */}

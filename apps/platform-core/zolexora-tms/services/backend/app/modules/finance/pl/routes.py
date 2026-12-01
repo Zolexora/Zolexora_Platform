@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import AuthenticatedUser, require_any_permission
 from app.modules.finance.pl.schemas import PnLSummaryResponse
 
 from app.modules.finance.invoices.models import Invoice, InvoiceStatus
@@ -26,7 +26,7 @@ async def get_pnl_summary(
     start_date: Optional[datetime.date] = Query(None, description="Filter from this date"),
     end_date: Optional[datetime.date] = Query(None, description="Filter to this date"),
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.view", "finance.billing.view")),
 ):
     """
     Calculate high-level P&L metrics based on recognized financial documents.
@@ -116,8 +116,7 @@ class PeriodCreateSchema(BaseModel):
 async def create_financial_period(
     req: PeriodCreateSchema,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
-    current_user: AuthenticatedUser = Depends(get_current_active_organisation)
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.billing.generate", "reports.finance.export")),
 ):
     period = FinancialPeriod(
         organisation_id=current_org_user.organisation_id,
@@ -135,8 +134,7 @@ async def create_financial_period(
 async def close_financial_period(
     period_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
-    current_user: AuthenticatedUser = Depends(get_current_active_organisation)
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.billing.generate", "reports.finance.export")),
 ):
     from fastapi import HTTPException
     query = await db.execute(select(FinancialPeriod).where(FinancialPeriod.id == period_id, FinancialPeriod.organisation_id == current_org_user.organisation_id))
@@ -146,7 +144,7 @@ async def close_financial_period(
         
     period.status = PeriodStatus.CLOSED
     period.closed_at = datetime.datetime.now(datetime.timezone.utc)
-    period.closed_by_user_id = current_user.user_id
+    period.closed_by_user_id = current_org_user.user_id
     
     await db.commit()
     return {"message": "Period closed"}
@@ -154,7 +152,7 @@ async def close_financial_period(
 @router.get("/periods")
 async def list_financial_periods(
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation)
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.view", "finance.billing.view")),
 ):
     query = await db.execute(select(FinancialPeriod).where(FinancialPeriod.organisation_id == current_org_user.organisation_id).order_by(FinancialPeriod.start_date.desc()))
     return query.scalars().all()

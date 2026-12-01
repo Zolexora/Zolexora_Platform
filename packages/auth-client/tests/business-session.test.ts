@@ -2,10 +2,12 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   AuthServiceError,
   BUSINESS_SESSION_EXPIRED_EVENT,
+  BUSINESS_SESSION_STORAGE_KEY,
   employeeSignIn,
   getBusinessAccessToken,
   loadBusinessSession,
   openBusinessSession,
+  setBusinessSessionStorageMode,
   signOutBusiness,
 } from "../src/business-session/index.js";
 
@@ -105,5 +107,22 @@ describe("business-session", () => {
     await signOutBusiness(AUTH);
     expect(loadBusinessSession()).toBeNull();
     expect(fetchMock.mock.calls[0][0]).toBe("https://auth.test/api/v1/auth/session/logout");
+  });
+
+  it("supports tab-scoped sessionStorage mode and purges legacy localStorage", async () => {
+    localStorage.setItem(BUSINESS_SESSION_STORAGE_KEY, JSON.stringify({ stale: true }));
+    sessionStorage.clear();
+    setBusinessSessionStorageMode("session");
+    expect(localStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBeNull();
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(reply(sessionBody(9)));
+    const s = await openBusinessSession(AUTH, "p", { orgId: "ZX-ORG-1", product: "zolexora-tms" });
+    expect(sessionStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBe(JSON.stringify(s));
+    expect(localStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBeNull();
+    expect(loadBusinessSession()).toEqual(s);
+
+    await signOutBusiness(AUTH);
+    expect(sessionStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBeNull();
+    setBusinessSessionStorageMode("local");
   });
 });

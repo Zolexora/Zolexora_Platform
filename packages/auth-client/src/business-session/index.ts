@@ -77,9 +77,28 @@ async function call<T>(authUrl: string, path: string, init: { method?: string; t
   return data as T;
 }
 
+export type BusinessSessionStorageMode = "local" | "session";
+
+let sessionStorageMode: BusinessSessionStorageMode = "local";
+
+/** Selects whether business sessions persist across browser restarts ('local') or expire on tab close ('session'). */
+export function setBusinessSessionStorageMode(mode: BusinessSessionStorageMode): void {
+  sessionStorageMode = mode;
+  if (mode === "session" && typeof window !== "undefined") {
+    try {
+      window.localStorage.removeItem(BUSINESS_SESSION_STORAGE_KEY);
+    } catch {}
+  }
+}
+
+export function getBusinessSessionStorageMode(): BusinessSessionStorageMode {
+  return sessionStorageMode;
+}
+
 const storage = (): Storage | null => {
   try {
-    return typeof window !== "undefined" ? window.localStorage : null;
+    if (typeof window === "undefined") return null;
+    return sessionStorageMode === "session" ? window.sessionStorage : window.localStorage;
   } catch {
     return null;
   }
@@ -96,7 +115,14 @@ export function loadBusinessSession(): BusinessSession | null {
 function save(session: BusinessSession | null): BusinessSession | null {
   const s = storage();
   if (session) s?.setItem(BUSINESS_SESSION_STORAGE_KEY, JSON.stringify(session));
-  else s?.removeItem(BUSINESS_SESSION_STORAGE_KEY);
+  else {
+    s?.removeItem(BUSINESS_SESSION_STORAGE_KEY);
+    if (sessionStorageMode === "session" && typeof window !== "undefined") {
+      try {
+        window.localStorage.removeItem(BUSINESS_SESSION_STORAGE_KEY);
+      } catch {}
+    }
+  }
   return session;
 }
 

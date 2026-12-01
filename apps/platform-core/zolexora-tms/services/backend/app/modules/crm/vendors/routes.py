@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
+from app.auth.dependencies import (
+    get_current_active_organisation,
+    CurrentUserContext,
+    require_any_permission,
+)
 from app.db.session import get_db
 from app.modules.crm.vendors.models import Vendor, VendorStatus, VendorType
 from app.modules.crm.vendors.schemas import (
@@ -57,7 +61,7 @@ async def find_vendor_for_caller(
 async def create_vendor(
     req: VendorCreate,
     request: Request,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.create", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     auth_header = request.headers.get("authorization") or ""
@@ -74,7 +78,7 @@ async def create_vendor(
 @router.post("/bulk", response_model=VendorBulkCreateResponse, status_code=status.HTTP_201_CREATED)
 async def bulk_create_vendors(
     req: VendorBulkCreateRequest,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.create", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.bulk_create_vendors(
@@ -92,7 +96,7 @@ async def list_vendors(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.view", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_vendors(
@@ -123,7 +127,7 @@ async def get_my_vendor(
 @router.get("/{vendor_id}", response_model=VendorResponse)
 async def get_vendor(
     vendor_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.view", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.get_vendor(
@@ -137,7 +141,7 @@ async def get_vendor(
 async def update_vendor(
     vendor_id: uuid.UUID,
     req: VendorUpdate,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.update_vendor(
@@ -152,7 +156,7 @@ async def update_vendor(
 @router.delete("/{vendor_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_vendor(
     vendor_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.edit", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     await service.delete_vendor(

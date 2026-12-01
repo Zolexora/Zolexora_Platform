@@ -72,6 +72,23 @@ TMS_CAPABILITY_REGISTRY = AppDef(
                     actions=[
                         ActionDef(code="view", name="View Live Vehicle Tracking"),
                     ]
+                ),
+                PageDef(
+                    code="services",
+                    name="Services & Master Sheet",
+                    actions=[
+                        ActionDef(code="view", name="View Services"),
+                        ActionDef(code="create", name="Create Service"),
+                        ActionDef(code="edit", name="Edit Service"),
+                    ]
+                ),
+                PageDef(
+                    code="devices",
+                    name="GPS Devices",
+                    actions=[
+                        ActionDef(code="view", name="View GPS Devices"),
+                        ActionDef(code="manage", name="Manage GPS Devices"),
+                    ]
                 )
             ]
         ),
@@ -150,6 +167,40 @@ TMS_CAPABILITY_REGISTRY = AppDef(
                     actions=[
                         ActionDef(code="view", name="View Vendor Payments"),
                         ActionDef(code="process", name="Process Payment"),
+                    ]
+                ),
+                PageDef(
+                    code="rate_cards",
+                    name="Rate Cards",
+                    actions=[
+                        ActionDef(code="view", name="View Rate Cards"),
+                        ActionDef(code="create", name="Create Rate Card"),
+                        ActionDef(code="edit", name="Edit Rate Card"),
+                    ]
+                ),
+                PageDef(
+                    code="expenses",
+                    name="Expenses",
+                    actions=[
+                        ActionDef(code="view", name="View Expenses"),
+                        ActionDef(code="create", name="Create Expense"),
+                        ActionDef(code="approve", name="Approve Expense"),
+                    ]
+                )
+            ]
+        ),
+        ModuleDef(
+            code="compliance",
+            name="Compliance & Safety",
+            pages=[
+                PageDef(
+                    code="records",
+                    name="Compliance Records & Rules",
+                    actions=[
+                        ActionDef(code="view", name="View Compliance"),
+                        ActionDef(code="verify", name="Verify Compliance Records"),
+                        ActionDef(code="override", name="Override / Waive Compliance"),
+                        ActionDef(code="manage_rules", name="Manage Compliance Rules"),
                     ]
                 )
             ]

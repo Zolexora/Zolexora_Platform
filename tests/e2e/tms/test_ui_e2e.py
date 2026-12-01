@@ -261,29 +261,44 @@ class TestTmsLiveUiE2E(unittest.TestCase):
         if getattr(cls, "playwright_mgr", None):
             cls.playwright_mgr.stop()
 
-    def _create_authenticated_web_context(self, state: dict, errors: list[str]) -> BrowserContext:
+    def _create_authenticated_web_context(
+        self,
+        state: dict,
+        errors: list[str],
+        *,
+        is_commander: bool = True,
+        role_code: str = "OWNER",
+        permissions: list[str] | None = None,
+        workspace_type: str = "SERVICE_PROVIDER",
+        recorded_paths: list[str] | None = None,
+    ) -> BrowserContext:
         ctx = self.browser.new_context(viewport={"width": 1440, "height": 900})
 
+        eff_perms = permissions if permissions is not None else ["*"]
         bootstrap_payload = {
             "me": {
                 "user_id": USER_ID,
                 "organisation_id": ORG_ID,
                 "zolexora_org_id": "ZX-SP-001",
                 "email": "ops@zolexora.test",
-                "full_name": "Ops Commander",
+                "full_name": "Ops Commander" if is_commander else f"{role_code} User",
                 "zolexora_id": "USR-OPS-1",
-                "workspace_type": "SERVICE_PROVIDER",
-                "is_commander": True,
-                "role_code": "OWNER",
+                "workspace_type": workspace_type,
+                "is_commander": is_commander,
+                "role_code": role_code,
             },
             "organisation": {
                 "id": ORG_ID,
-                "name": "Apex Fleet Services",
+                "name": "Client Portal Corp" if workspace_type == "CLIENT" else "Apex Fleet Services",
                 "organisation_type": "Private Limited Company",
-                "workspace_type": "SERVICE_PROVIDER",
+                "workspace_type": workspace_type,
                 "zolexora_org_id": "ZX-SP-001",
             },
-            "effective_permissions": {"is_commander": True, "permissions": ["*"]},
+            "effective_permissions": {
+                "is_commander": is_commander,
+                "role_name": role_code,
+                "permissions": eff_perms,
+            },
             "runtime": {
                 "branding": {"application_name": "Zolexora TMS"},
                 "modules": {
@@ -291,17 +306,25 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                     "finance": {"enabled": True, "pages": {"billing": {"enabled": True}}},
                 },
                 "capabilities": {"passenger_transport": True, "cargo_transport": True},
+                "extensions": {
+                    "service_config": {
+                        "service_provider": workspace_type != "CLIENT",
+                        "cargo": workspace_type != "CLIENT",
+                        "passenger": workspace_type != "CLIENT",
+                        "client": workspace_type == "CLIENT",
+                    }
+                },
             },
         }
 
         personal_session = json.dumps({
             "token": FAKE_JWT,
             "user": {
-                "id": USER_ID,
+                "uid": USER_ID,
                 "email": "ops@zolexora.test",
-                "full_name": "Ops Commander",
+                "full_name": "Ops Commander" if is_commander else f"{role_code} User",
                 "zolexora_id": "USR-OPS-1",
-                "is_platform_admin": True,
+                "is_platform_admin": is_commander,
             },
         })
         business_session = json.dumps({
@@ -309,7 +332,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             "refresh_token": "refresh-test",
             "expires_at": int((time.time() + 3600) * 1000),
             "session_id": "sess-1",
-            "org": {"zolexora_org_id": "ZX-SP-001", "name": "Apex Fleet Services", "role": "OWNER"},
+            "org": {"zolexora_org_id": "ZX-SP-001", "name": bootstrap_payload["organisation"]["name"], "role": role_code},
         })
         bootstrap_cache = json.dumps({"token": FAKE_JWT, "orgId": ORG_ID, "data": bootstrap_payload})
 
@@ -320,9 +343,9 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                     TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
                 }};
                 if (window.location.origin.startsWith("http://localhost")) {{
-                    localStorage.setItem("zolexora_session", {json.dumps(personal_session)});
-                    localStorage.setItem("zolexora_business_session", {json.dumps(business_session)});
-                    localStorage.setItem("zolexora_active_org_id", {json.dumps(ORG_ID)});
+                    sessionStorage.setItem("zolexora_session", {json.dumps(personal_session)});
+                    sessionStorage.setItem("zolexora_business_session", {json.dumps(business_session)});
+                    sessionStorage.setItem("zolexora_active_org_id", {json.dumps(ORG_ID)});
                     sessionStorage.setItem("zolexora_tms_bootstrap_cache", {json.dumps(bootstrap_cache)});
                 }}
             }} catch (_err) {{}}
@@ -342,6 +365,32 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 return
 
             if "auth.zolexora.local" in url or "auth-service" in url:
+                if "/api/v1/me/profile" in url:
+                    route.fulfill(
+                        status=200,
+                        content_type="application/json",
+                        body=json.dumps({
+                            "success": True,
+                            "profile": {
+                                "zolexora_id": "USR-OPS-1",
+                                "email": "ops@zolexora.test",
+                                "phone_number": "+919999999999",
+                                "display_name": bootstrap_payload["me"]["full_name"],
+                                "avatar_url": None,
+                                "addresses": [],
+                                "email_verified_at": "2026-01-01T00:00:00Z",
+                                "phone_verified_at": None,
+                                "created_at": "2026-01-01T00:00:00Z",
+                            },
+                        }),
+                    )
+                    return
+                if "/api/v1/auth/sessions" in url:
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "sessions": []}))
+                    return
+                if "/api/v1/auth/mfa/status" in url:
+                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "enabled": False}))
+                    return
                 route.fulfill(
                     status=200,
                     content_type="application/json",
@@ -350,9 +399,9 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                         "user": {
                             "id": USER_ID,
                             "email": "ops@zolexora.test",
-                            "full_name": "Ops Commander",
+                            "full_name": bootstrap_payload["me"]["full_name"],
                             "zolexora_id": "USR-OPS-1",
-                            "is_platform_admin": True,
+                            "is_platform_admin": is_commander,
                         },
                     }),
                 )
@@ -363,6 +412,8 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 return
 
             path = url.split("/api/v1", 1)[1].split("?", 1)[0]
+            if recorded_paths is not None:
+                recorded_paths.append(path)
             body_data = {}
             if req.post_data:
                 try:
@@ -725,19 +776,20 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page_errors: list[str] = []
             page.on("pageerror", lambda exc: page_errors.append(str(exc)))
 
-            # 1. Compliance-only views hide Add / Bulk actions; full CRM page exposes FormModal
+            # 1. Compliance views hide Add / Bulk actions; Members & Access hosts Client/Driver/Vendor Onboarding
             for path, heading in [
-                ("/compliance/drivers", "Driver Compliance"),
-                ("/compliance/customers", "Client Compliance"),
-                ("/compliance/vendors", "Vendor Compliance"),
+                ("/compliance/drivers", "Driver Compliance & Management"),
+                ("/compliance/customers", "Client Compliance & Management"),
+                ("/compliance/vendors", "Vendor Compliance & Management"),
             ]:
                 page.goto(f"{WEB_URL}{path}", wait_until="domcontentloaded")
                 page.wait_for_selector(f"h1:has-text('{heading}')", timeout=20000)
                 self.assertEqual(page.locator("button:has-text('Bulk Import')").count(), 0)
 
-            page.goto(f"{WEB_URL}/settings/clients", wait_until="domcontentloaded")
-            page.wait_for_selector("h1:has-text('Customers & Clients')", timeout=20000)
+            page.goto(f"{WEB_URL}/settings/members?tab=clients", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Client Onboarding')", timeout=20000)
             self.assertGreater(page.locator("button:has-text('Bulk Import')").count(), 0)
+            self.assertGreater(page.locator("button:has-text('Add Client')").count(), 0)
 
             # 2. GPS & Tracking pages + FormModal dialogs
             page.goto(f"{WEB_URL}/tracking/live", wait_until="domcontentloaded")
@@ -785,6 +837,122 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             self.assertEqual(errors, [], f"Web errors: {errors}")
         finally:
             ctx.close()
+
+    def test_05_rbac_profiles_members_onboarding_and_session_lifecycle(self):
+        # A. Limited Dispatcher role (even with built-in org:profile:view) cannot see Org Profile,
+        # gets dynamic dashboard with zero unauthorized API fetches, stays signed in on reload, and
+        # clears session on closed/new browser tab.
+        state = _make_initial_state()
+        errors: list[str] = []
+        recorded_paths: list[str] = []
+        ctx = self._create_authenticated_web_context(
+            state,
+            errors,
+            is_commander=False,
+            role_code="Dispatcher",
+            permissions=[
+                "org:profile:view",
+                "operations.bookings.view",
+                "operations.dispatch.view",
+                "operations.duties.view",
+            ],
+            recorded_paths=recorded_paths,
+        )
+        try:
+            page: Page = ctx.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+            page.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
+            page.wait_for_selector("text=Dispatcher View", timeout=20000)
+            page.wait_for_selector("text=Live Duties & Dispatch Queue", timeout=15000)
+
+            for forbidden in ("/crm/clients", "/vendors", "/invoices", "/expenses", "/compliance/records"):
+                self.assertNotIn(forbidden, recorded_paths, f"Unexpected unauthorized fetch: {recorded_paths}")
+
+            # Org Profile hidden from top-right menu & blocked on /orgprofile; User Profile /userprofile accessible
+            page.locator("button[aria-haspopup='menu']").click()
+            page.wait_for_selector("text=My Account & 2FA", timeout=10000)
+            self.assertEqual(page.locator("button[role='menuitem']:has-text('Org Profile')").count(), 0)
+            self.assertEqual(page.locator("button[role='menuitem']:has-text('Members & Access')").count(), 0)
+            page.get_by_role("menuitem", name="My Account & 2FA").click()
+            page.wait_for_url("**/userprofile", timeout=10000)
+
+            page.goto(f"{WEB_URL}/orgprofile", wait_until="domcontentloaded")
+            page.wait_for_selector("text=Organisation Profile Restricted", timeout=15000)
+
+            # Hard reload keeps user signed in via sessionStorage; localStorage has zero auth keys
+            page.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
+            page.reload(wait_until="domcontentloaded")
+            page.wait_for_selector("text=Dispatcher View", timeout=15000)
+            storage_check = page.evaluate("""() => ({
+                localBiz: localStorage.getItem('zolexora_business_session'),
+                localPersonal: localStorage.getItem('zolexora_session'),
+                localOrg: localStorage.getItem('zolexora_active_org_id'),
+                sessionBiz: Boolean(sessionStorage.getItem('zolexora_business_session')),
+            })""")
+            self.assertIsNone(storage_check["localBiz"])
+            self.assertIsNone(storage_check["localPersonal"])
+            self.assertIsNone(storage_check["localOrg"])
+            self.assertTrue(storage_check["sessionBiz"])
+
+            self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
+            self.assertEqual(errors, [], f"Web errors: {errors}")
+        finally:
+            ctx.close()
+
+        # Simulate closing tab & opening fresh tab (no sessionStorage): user must sign in again
+        fresh_ctx = self.browser.new_context(viewport={"width": 1440, "height": 900})
+        try:
+            fresh_page = fresh_ctx.new_page()
+            fresh_page.route(
+                "**/env-config.js",
+                lambda r: r.fulfill(
+                    status=200,
+                    content_type="application/javascript",
+                    body='window.__ENV__ = { TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
+                ),
+            )
+            fresh_page.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
+            fresh_page.wait_for_url("**/authentication**", timeout=15000)
+        finally:
+            fresh_ctx.close()
+
+        # B. Client Workspace renders Special Client Dashboard with live stats (no static '—' placeholders)
+        client_state = _make_initial_state()
+        client_state["bookings"] = [
+            {
+                "id": BOOKING_ID,
+                "booking_number": "BK-CL-001",
+                "service_provider_id": ORG_ID,
+                "customer_id": CLIENT_ID,
+                "booking_type": "ETS",
+                "service_type": "CORPORATE_SHUTTLE",
+                "pickup_datetime": "2026-12-05T09:00:00Z",
+                "route_info": {"pickup_address": "HQ", "drop_address": "Airport"},
+                "status": "REQUESTED",
+                "source": "MANUAL",
+            }
+        ]
+        client_errors: list[str] = []
+        client_ctx = self._create_authenticated_web_context(
+            client_state,
+            client_errors,
+            is_commander=True,
+            role_code="CLIENT",
+            permissions=["operations.bookings.view", "operations.bookings.create", "operations.duties.view", "finance.billing.view"],
+            workspace_type="CLIENT",
+        )
+        try:
+            cpage = client_ctx.new_page()
+            cpage.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
+            cpage.wait_for_selector("text=Client Portal", timeout=20000)
+            cpage.wait_for_selector("text=Welcome, Client Portal Corp", timeout=15000)
+            cpage.wait_for_selector("text=BK-CL-001", timeout=15000)
+            self.assertEqual(cpage.locator("text=—").count(), 0)
+            self.assertEqual(client_errors, [], f"Client dashboard errors: {client_errors}")
+        finally:
+            client_ctx.close()
 
 
 if __name__ == "__main__":

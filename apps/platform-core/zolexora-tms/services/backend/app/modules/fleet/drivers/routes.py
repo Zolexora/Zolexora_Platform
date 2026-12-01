@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Upload
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
+from app.auth.dependencies import (
+    get_current_active_organisation,
+    CurrentUserContext,
+    require_any_permission,
+)
 from app.db.session import get_db
 from app.modules.fleet.drivers.models import Driver, DriverStatus, DriverType
 from app.modules.fleet.drivers.schemas import (
@@ -56,7 +60,7 @@ async def find_driver_for_caller(
 @router.post("", response_model=DriverResponse, status_code=status.HTTP_201_CREATED)
 async def create_driver(
     req: DriverCreate,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.create", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.create_driver(
@@ -70,7 +74,7 @@ async def create_driver(
 @router.post("/bulk", response_model=DriverBulkCreateResponse, status_code=status.HTTP_201_CREATED)
 async def bulk_create_drivers(
     req: DriverBulkCreateRequest,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.create", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.bulk_create_drivers(
@@ -88,7 +92,7 @@ async def list_drivers(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_drivers(
@@ -119,7 +123,7 @@ async def get_my_driver(
 @router.get("/{driver_id}", response_model=DriverResponse)
 async def get_driver(
     driver_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.get_driver(
@@ -133,7 +137,7 @@ async def get_driver(
 async def update_driver(
     driver_id: uuid.UUID,
     req: DriverUpdate,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.update_driver(
@@ -148,7 +152,7 @@ async def update_driver(
 @router.delete("/{driver_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_driver(
     driver_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     await service.delete_driver(
@@ -163,7 +167,7 @@ async def delete_driver(
 async def upload_avatar(
     driver_id: uuid.UUID,
     file: UploadFile = File(...),
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     content = await file.read()
@@ -181,7 +185,7 @@ async def upload_document(
     driver_id: uuid.UUID,
     doc_type: str = Form(..., description="e.g. license, aadhaar, police_verification"),
     file: UploadFile = File(...),
-    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
     content = await file.read()

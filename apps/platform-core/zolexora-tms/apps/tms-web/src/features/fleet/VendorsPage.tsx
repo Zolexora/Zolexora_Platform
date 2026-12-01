@@ -1,7 +1,10 @@
 import { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useAuth } from '../auth/useAuth';
+import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
@@ -357,7 +360,20 @@ function VendorFormFields({
   );
 }
 
-export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boolean } = {}) {
+export function VendorsPage({
+  complianceOnly = false,
+  onboardingOnly = false,
+}: { complianceOnly?: boolean; onboardingOnly?: boolean } = {}) {
+  const auth = useAuth();
+  const canCreateVendor =
+    !complianceOnly &&
+    hasAnyPermission(auth, [['crm', 'vendors', 'create'], ['identity', 'users', 'manage']]);
+  const canEditVendor = hasAnyPermission(auth, [
+    ['crm', 'vendors', 'edit'],
+    ['compliance', 'records', 'verify'],
+    ['identity', 'users', 'manage'],
+  ]);
+  const showOnboardingShortcut = complianceOnly && canManageMembers(auth);
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -549,14 +565,36 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold text-white">{complianceOnly ? 'Vendor Compliance' : 'Vendors & Partners'}</h1>
+          <h1 className="text-2xl font-bold text-white">
+            {onboardingOnly ? 'Vendor Onboarding' : complianceOnly ? 'Vendor Compliance & Management' : 'Vendors & Partners'}
+          </h1>
           <p className="text-sm text-slate-400">
-            {complianceOnly
-              ? 'Review and manage vendor compliance documents and verification status.'
-              : 'Market suppliers, agencies, and maintenance partners.'}
+            {onboardingOnly
+              ? 'Create new vendors/suppliers (single or bulk CSV) and invite them as Zolexora TMS users. Ongoing profile and compliance management happens in Compliance Dashboard.'
+              : complianceOnly
+                ? 'Manage vendor profiles, bank/KYC details, compliance documents, and verification status.'
+                : 'Market suppliers, agencies, and maintenance partners.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {showOnboardingShortcut && (
+            <Link
+              to="/settings/members?tab=vendors"
+              className="inline-flex items-center gap-2 rounded-xl border border-cyan-700/40 bg-cyan-950/30 px-4 py-2.5 text-sm font-semibold text-cyan-300 hover:bg-cyan-900/40 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Onboard in Members &amp; Access
+            </Link>
+          )}
+          {onboardingOnly && (
+            <Link
+              to="/compliance/vendors"
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              Manage in Compliance
+            </Link>
+          )}
           <button
             onClick={() =>
               vendors &&
@@ -575,7 +613,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
             <Download className="h-4 w-4" />
             Export All
           </button>
-          {!complianceOnly && (
+          {canCreateVendor && (
             <>
               <button
                 onClick={() => setIsBulkOpen(true)}
@@ -710,7 +748,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
                     <p className="text-sm font-semibold text-slate-300">No vendors registered</p>
                     <p className="text-xs text-slate-500 mt-0.5">
                       {complianceOnly
-                        ? 'Add vendors from the Admin menu before managing their compliance documents here.'
+                        ? 'Create vendors in Members & Access before managing their details and compliance documents here.'
                         : "Click 'Add Vendor' to onboard a new supplier."}
                     </p>
                   </div>
@@ -911,7 +949,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
                       <Download className="h-4 w-4 text-silver-300" />
                       Download
                     </button>
-                    {!complianceOnly && (
+                    {canEditVendor && (
                       <button
                         type="button"
                         onClick={() => startEditProfile(profileVendor)}
@@ -953,7 +991,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
 
       {/* Add Vendor Modal */}
       <FormModal
-        isOpen={!complianceOnly && isModalOpen}
+        isOpen={canCreateVendor && isModalOpen}
         onClose={() => setIsModalOpen(false)}
         size="compact"
         title="Add New Vendor"
@@ -984,7 +1022,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
 
       {/* Bulk Import Modal */}
       <FormModal
-        isOpen={!complianceOnly && isBulkOpen}
+        isOpen={canCreateVendor && isBulkOpen}
         onClose={closeBulk}
         size="compact"
         title={
