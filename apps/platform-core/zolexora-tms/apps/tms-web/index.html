@@ -8,8 +8,15 @@
     <meta name="theme-color" content="#0B1F3A" />
     <title>Zolexora TMS — Transport Management System</title>
     <script src="/env-config.js"></script>
+    <script>
+      try {
+        document.documentElement.dataset.theme = localStorage.getItem('tms-theme') === 'light' ? 'light' : 'dark';
+      } catch {
+        document.documentElement.dataset.theme = 'dark';
+      }
+    </script>
   </head>
-  <body class="min-h-screen bg-[#080C14] text-[#CBD5E1] antialiased">
+  <body class="min-h-screen antialiased">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

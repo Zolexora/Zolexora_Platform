@@ -12,12 +12,15 @@ import {
   Shield,
   ChevronRight,
   Briefcase,
+  Moon,
+  Sun,
 } from 'lucide-react';
 import { useAuth } from '../features/auth/useAuth';
 import { useApplicationRuntime } from '../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../lib/serviceConfig';
-import { SidebarBrand, useSidebarCollapsed } from '../components/SidebarBrand';
+import { SidebarBrand, useAutoCollapseSidebar, useSidebarCollapsed } from '../components/SidebarBrand';
 import { TopRightProfileMenu, SP_ADMIN_MENU_ITEMS } from '../components/TopRightProfileMenu';
+import { useTheme } from '../hooks/useTheme';
 
 
 
@@ -84,7 +87,9 @@ export function DashboardLayout() {
   const runtime = useApplicationRuntime();
   const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
   const navigate = useNavigate();
-  const { collapsed, toggleCollapsed } = useSidebarCollapsed();
+  const { collapsed, toggleCollapsed, collapse } = useSidebarCollapsed();
+  const sidebarRef = useAutoCollapseSidebar(collapsed, collapse);
+  const { theme, toggle: toggleTheme } = useTheme();
 
   const opsModule = runtime.modules['operations'];
   const financeModule = runtime.modules['finance'];
@@ -122,6 +127,7 @@ export function DashboardLayout() {
     <div className="flex min-h-screen bg-slate-950 text-slate-100 antialiased">
       {/* Sidebar */}
       <aside
+        ref={sidebarRef}
         className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-slate-800/80 bg-slate-900/90 backdrop-blur-xl transition-all duration-200 ${
           collapsed ? 'w-20' : 'w-64'
         }`}
@@ -188,6 +194,15 @@ export function DashboardLayout() {
           </div>
 
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-700 bg-slate-900/80 text-slate-300 transition hover:bg-slate-800 hover:text-white"
+            >
+              {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
             <div className="hidden md:flex items-center gap-2 rounded-full border border-silver-700/30 bg-silver-900/60 px-3 py-1 text-xs font-medium text-silver-300">
               <span className="h-2 w-2 rounded-full bg-silver-300 animate-pulse" />
               API Connected: Render

@@ -2,20 +2,28 @@ import { useEffect, useState } from 'react';
 
 export type ThemeMode = 'dark' | 'light';
 
-/** Persists Dark/Light mode on <html> (`data-theme="light"`) across public pages. */
+/** Persists the selected theme on <html> across every TMS Web surface. */
 export function useTheme() {
   const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('tms-theme');
-    return saved === 'light' || saved === 'lime' ? 'light' : 'dark';
+    try {
+      const saved = localStorage.getItem('tms-theme');
+      return saved === 'light' || saved === 'lime' ? 'light' : 'dark';
+    } catch {
+      return 'dark';
+    }
   });
 
   useEffect(() => {
-    if (theme === 'light') {
-      document.documentElement.setAttribute('data-theme', 'light');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
+    document.documentElement.setAttribute('data-theme', theme);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute(
+      'content',
+      theme === 'light' ? '#FFFFFF' : '#0B1F3A',
+    );
+    try {
+      localStorage.setItem('tms-theme', theme);
+    } catch {
+      // Keep the selected theme for this browser session when storage is unavailable.
     }
-    localStorage.setItem('tms-theme', theme);
   }, [theme]);
 
   const toggle = () => setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { LogOut, Menu, UserCircle2 } from 'lucide-react';
 
@@ -22,7 +22,25 @@ export function useSidebarCollapsed() {
     }
   }, [collapsed]);
 
-  return { collapsed, toggleCollapsed: () => setCollapsed((prev) => !prev) };
+  const toggleCollapsed = useCallback(() => setCollapsed((prev) => !prev), []);
+  const collapse = useCallback(() => setCollapsed(true), []);
+  return { collapsed, toggleCollapsed, collapse };
+}
+
+/** Collapse an open desktop side panel when the user works anywhere outside it. */
+export function useAutoCollapseSidebar(collapsed: boolean, onCollapse: () => void) {
+  const sidebarRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (collapsed) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (!sidebarRef.current?.contains(event.target as Node)) onCollapse();
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [collapsed, onCollapse]);
+
+  return sidebarRef;
 }
 
 interface SidebarBrandProps {

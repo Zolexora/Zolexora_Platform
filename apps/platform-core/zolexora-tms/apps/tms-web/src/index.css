@@ -93,7 +93,68 @@
   --accent-soft:    rgba(101, 163, 13, 0.09);
   --accent-border:  rgba(101, 163, 13, 0.28);
   --grid-line:      rgba(15, 23, 42, 0.04);
+
+  /* Private screens use the existing slate utilities for surfaces, borders and
+     hover states. Keep those utilities light without rewriting every page. */
+  --color-slate-50:  #FFFFFF;
+  --color-slate-100: #F8FAFC;
+  --color-slate-200: #F1F5F9;
+  --color-slate-300: #E2E8F0;
+  --color-slate-400: #CBD5E1;
+  --color-slate-500: #94A3B8;
+  --color-slate-600: #64748B;
+  --color-slate-700: #CBD5E1;
+  --color-slate-800: #E2E8F0;
+  --color-slate-900: #F8FAFC;
+  --color-slate-950: #FFFFFF;
+
+  --color-brand-black: #FFFFFF;
+  --color-brand-near: #F8FAFC;
+  --color-brand-charcoal: #E2E8F0;
 }
+
+/* Slate is used for both surfaces and text. The light surface mapping above
+   keeps panels readable; these rules retain dark, accessible text contrast. */
+[data-theme="light"] .text-slate-50,
+[data-theme="light"] .text-slate-100,
+[data-theme="light"] .text-slate-200 { color: #0F172A; }
+[data-theme="light"] .text-slate-300 { color: #1E293B; }
+[data-theme="light"] .text-slate-400 { color: #334155; }
+[data-theme="light"] .text-slate-500 { color: #475569; }
+[data-theme="light"] .text-slate-600 { color: #475569; }
+[data-theme="light"] .text-slate-700 { color: #334155; }
+[data-theme="light"] .text-slate-800 { color: #1E293B; }
+[data-theme="light"] .text-slate-900 { color: #0F172A; }
+[data-theme="light"] .text-brand-black,
+[data-theme="light"] .text-brand-near { color: #0F172A; }
+
+/* Headings that were white on dark cards remain visible on the light cards. */
+[data-theme="light"] .text-white,
+[data-theme="light"] .hover\:text-white:hover { color: #0F172A; }
+
+/* Preserve white text on intentionally saturated action controls. */
+[data-theme="light"] :is(
+  [class*="bg-navy-"],
+  [class*="bg-blue-"],
+  [class*="bg-cyan-"],
+  [class*="bg-indigo-"],
+  [class*="bg-emerald-"],
+  [class*="bg-green-"],
+  [class*="bg-red-"],
+  [class*="bg-rose-"],
+  [class*="bg-violet-"]
+).text-white,
+[data-theme="light"] :is(
+  [class*="bg-navy-"],
+  [class*="bg-blue-"],
+  [class*="bg-cyan-"],
+  [class*="bg-indigo-"],
+  [class*="bg-emerald-"],
+  [class*="bg-green-"],
+  [class*="bg-red-"],
+  [class*="bg-rose-"],
+  [class*="bg-violet-"]
+) .text-white { color: #FFFFFF; }
 
 body {
   margin: 0;
