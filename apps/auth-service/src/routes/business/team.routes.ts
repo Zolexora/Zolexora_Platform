@@ -582,7 +582,6 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     },
     orgRole: RoleRow | null,
   ) {
-    await d.team.ensureEmployeeProfileColumns();
     let row;
     try {
       row = (await tx.query<{ id: string; zolexora_id: string }>(
@@ -651,6 +650,7 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
       return reply.status(200).send({ success: true, zolexora_id: who.zolexora_id, org_id: org.zolexora_org_id });
     }
 
+    await d.team.ensureEmployeeProfileColumns();
     const orgRole = await d.team.getRole(org.id, i.org_role_id);
     const created = await d.repo.authDb.tx(async (tx) => {
       const r = await addEmployee(tx, org, { ...i, hash }, orgRole);
