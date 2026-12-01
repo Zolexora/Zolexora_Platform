@@ -1,7 +1,6 @@
 import { Redirect, Tabs } from 'expo-router';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { useAuth } from '../../src/context/AuthContext';
-import { PERSONA_META } from '../../src/lib/personas';
 import { theme } from '../../src/lib/theme';
 import { OfflineBanner } from '../../src/components/OfflineBanner';
 
@@ -17,7 +16,7 @@ function TabIcon({ focused, icon, label }: { focused: boolean; icon: string; lab
 }
 
 export default function TabsLayout() {
-  const { isAuthenticated, isLoading, activeMode } = useAuth();
+  const { isAuthenticated, isLoading } = useAuth();
   if (isLoading) {
     return (
       <View style={styles.loading}>
@@ -27,52 +26,39 @@ export default function TabsLayout() {
   }
   if (!isAuthenticated) return <Redirect href="/(auth)/login" />;
 
-  const meta = PERSONA_META[activeMode];
-
   return (
     <>
       <OfflineBanner />
       <Tabs
-      screenOptions={{
-        headerStyle: { backgroundColor: theme.colors.surface },
-        headerTintColor: theme.colors.textPrimary,
-        headerTitleStyle: { fontWeight: '700' },
-        tabBarStyle: styles.tabBar,
-        tabBarShowLabel: false,
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: meta.title,
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="⚡" label="Home" />,
+        screenOptions={{
+          headerStyle: { backgroundColor: theme.colors.surface },
+          headerTintColor: theme.colors.textPrimary,
+          headerTitleStyle: { fontWeight: '700' },
+          tabBarStyle: styles.tabBar,
+          tabBarShowLabel: false,
         }}
-      />
-      <Tabs.Screen
-        name="duties"
-        options={{
-          href: meta.showDutiesTab ? '/duties' : null,
-          title: activeMode === 'driver' || activeMode === 'driver_vendor' ? 'My Duties' : 'Duties',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="🚚" label="Duties" />,
-        }}
-      />
-      <Tabs.Screen
-        name="workspace"
-        options={{
-          href: meta.showWorkspaceTab ? '/workspace' : null,
-          title: meta.workspaceTabTitle,
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} icon={meta.workspaceTabIcon} label={meta.workspaceTabTitle} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Account',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="👤" label="Account" />,
-        }}
-      />
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: 'YatraaGo',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="🚖" label="Home" />,
+          }}
+        />
+        <Tabs.Screen
+          name="duties"
+          options={{
+            title: 'My Trips',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="🗺️" label="Trips" />,
+          }}
+        />
+        <Tabs.Screen
+          name="profile"
+          options={{
+            title: 'Account',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="👤" label="Account" />,
+          }}
+        />
       </Tabs>
     </>
   );
@@ -94,9 +80,9 @@ const styles = StyleSheet.create({
   tabItem: {
     alignItems: 'center',
     paddingTop: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     borderRadius: theme.radius.sm,
-    minWidth: 64,
+    minWidth: 72,
   },
   tabItemActive: {
     backgroundColor: theme.colors.primaryMuted,

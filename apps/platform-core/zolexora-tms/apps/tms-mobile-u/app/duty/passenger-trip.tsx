@@ -1,9 +1,8 @@
 /**
- * Passenger Trip Screen
+ * Passenger Trip Screen (YatraaGo)
  *
- * Shows live trip progress, boarding PIN, driver/vehicle details, and
- * a live-tracking link for the passenger. Accessible from the duty detail
- * screen for CLIENT persona or via deep link with share token.
+ * Shows live trip progress, boarding PIN, stops, captain/cab details,
+ * and live-tracking map link.
  */
 import React, { useCallback, useMemo } from 'react';
 import {
@@ -41,7 +40,7 @@ function PinBadge({ pin }: { pin: string }) {
     <View style={styles.pinContainer}>
       <Text style={styles.pinLabel}>Boarding PIN</Text>
       <Text style={styles.pinValue}>{pin}</Text>
-      <Text style={styles.pinHint}>Show this PIN to the driver</Text>
+      <Text style={styles.pinHint}>Share this PIN with your captain when boarding</Text>
     </View>
   );
 }
@@ -65,10 +64,7 @@ export default function PassengerTripScreen() {
     enabled: !!targetId,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
-      if (
-        status === DutyStatus.DUTY_COMPLETED ||
-        status === DutyStatus.CANCELLED
-      ) {
+      if (status === DutyStatus.DUTY_COMPLETED || status === DutyStatus.CANCELLED) {
         return false;
       }
       return 20_000;
@@ -83,6 +79,11 @@ export default function PassengerTripScreen() {
       (s) => String(s.stop_type).toUpperCase() === 'PICKUP',
     )?.boarding_pin ||
     null;
+
+  const sortedStops = useMemo(
+    () => [...(duty?.booking?.stops ?? [])].sort((a, b) => a.seq - b.seq),
+    [duty?.booking?.stops],
+  );
 
   const trackingUrl = useMemo(() => {
     if (!trip?.share_token) return null;
@@ -120,7 +121,6 @@ export default function PassengerTripScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
             <Text style={styles.backText}>‹ Back</Text>
@@ -129,21 +129,18 @@ export default function PassengerTripScreen() {
           <StatusBadge status={duty.status} />
         </View>
 
-        {/* Boarding PIN */}
         {boardingPin && (
           <Card>
             <PinBadge pin={boardingPin} />
           </Card>
         )}
 
-        {/* Current Status */}
         <Card>
           <Text style={styles.sectionTitle}>Live Status</Text>
           <Text style={styles.milestoneLabel}>{milestoneLabel}</Text>
           <MilestoneTracker currentStatus={duty.status} />
         </Card>
 
-        {/* Route */}
         <Card>
           <Text style={styles.sectionTitle}>Route</Text>
           <InfoRow label="From" value={duty.booking?.pickup_address} />
@@ -158,31 +155,52 @@ export default function PassengerTripScreen() {
           />
         </Card>
 
-        {/* Vehicle & Driver */}
+        {sortedStops.length > 0 && (
+          <Card>
+            <Text style={styles.sectionTitle}>Stops ({sortedStops.length})</Text>
+            {sortedStops.map((stop) => (
+              <View key={stop.seq} style={styles.stopItem}>
+                <View style={styles.stopTop}>
+                  <Text style={styles.stopBadge}>
+                    #{stop.seq} · {stop.stop_type}
+                  </Text>
+                  <StatusBadge status={stop.status} />
+                </View>
+                <Text style={styles.stopAddress}>{stop.address}</Text>
+                {(stop.contact_name || stop.boarding_pin) && (
+                  <Text style={styles.stopMeta}>
+                    {[stop.contact_name, stop.boarding_pin ? `PIN: ${stop.boarding_pin}` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </Text>
+                )}
+              </View>
+            ))}
+          </Card>
+        )}
+
         <Card>
           <Text style={styles.sectionTitle}>Your Cab</Text>
           <InfoRow label="Vehicle" value={duty.vehicle?.registration_number} />
           <InfoRow label="Type" value={duty.vehicle?.vehicle_type} />
-          <InfoRow label="Driver" value={duty.driver?.full_name} />
+          <InfoRow label="Captain" value={duty.driver?.full_name} />
           {duty.driver?.phone && (
             <TouchableOpacity style={styles.dialBtn} onPress={dialDriver}>
-              <Text style={styles.dialText}>📞 Call Driver — {duty.driver.phone}</Text>
+              <Text style={styles.dialText}>📞 Call Captain — {duty.driver.phone}</Text>
             </TouchableOpacity>
           )}
         </Card>
 
-        {/* Live Tracking */}
         {trackingUrl && (
           <Card>
             <Text style={styles.sectionTitle}>Live Tracking</Text>
             <Text style={styles.trackingHint}>
-              Tap below to open the live map and see your cab in real-time.
+              Tap below to open the live map and see your cab in real time.
             </Text>
             <Button title="🗺  Track Live on Map" onPress={openTracking} variant="primary" />
           </Card>
         )}
 
-        {/* Trip Summary (completed) */}
         {trip && duty.status === DutyStatus.DUTY_COMPLETED && (
           <Card>
             <Text style={styles.sectionTitle}>Trip Summary</Text>
@@ -241,18 +259,20 @@ const styles = StyleSheet.create({
   },
   infoLabel: { fontSize: 13, color: theme.colors.textSecondary, flex: 1 },
   infoValue: { fontSize: 13, fontWeight: '600', color: theme.colors.textPrimary, flex: 2, textAlign: 'right' },
-  pinContainer: {
-    alignItems: 'center',
-    paddingVertical: 12,
-  },
+  pinContainer: { alignItems: 'center', paddingVertical: 12 },
   pinLabel: { fontSize: 13, color: theme.colors.textSecondary, marginBottom: 4 },
-  pinValue: {
-    fontSize: 42,
-    fontWeight: '800',
-    letterSpacing: 8,
-    color: theme.colors.primary,
-  },
+  pinValue: { fontSize: 42, fontWeight: '800', letterSpacing: 8, color: theme.colors.primary },
   pinHint: { fontSize: 12, color: theme.colors.textSecondary, marginTop: 4 },
+  stopItem: {
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: theme.colors.border,
+    gap: 4,
+  },
+  stopTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  stopBadge: { fontSize: 12, fontWeight: '700', color: theme.colors.primaryLight },
+  stopAddress: { fontSize: 13, color: theme.colors.textPrimary },
+  stopMeta: { fontSize: 12, color: theme.colors.textMuted },
   dialBtn: {
     marginTop: 10,
     paddingVertical: 10,

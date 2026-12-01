@@ -13,63 +13,48 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
 import { dutiesService } from '../../src/services/dutiesService';
 import { apiClient } from '../../src/lib/api';
-import { PERSONA_META } from '../../src/lib/personas';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
+import { Button } from '../../src/components/Button';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { DutyStatus } from '../../src/types/tms';
 
-export default function DashboardScreen() {
+interface BookingSummary {
+  id: string;
+  booking_number: string;
+  status: string;
+  pickup_datetime?: string | null;
+  route_info?: {
+    pickup_address?: string;
+    drop_address?: string;
+  };
+}
+
+export default function PassengerHomeScreen() {
   const router = useRouter();
-  const {
-    user,
-    driver,
-    vendor,
-    me,
-    activeOrg,
-    activeMode,
-    availableModes,
-    setActiveMode,
-  } = useAuth();
-
-  const meta = PERSONA_META[activeMode];
-  const isDriverScoped = activeMode === 'driver';
-  const isVendorScoped = activeMode === 'vendor' || activeMode === 'driver_vendor';
-
-  const dutyParams =
-    isVendorScoped && vendor?.id
-      ? { vendor_id: vendor.id }
-      : isDriverScoped && driver?.id
-        ? { driver_id: driver.id }
-        : isVendorScoped && driver?.id
-          ? { driver_id: driver.id }
-          : undefined;
-
-  const canFetchDuties =
-    !!activeOrg?.organisation_id &&
-    (!isDriverScoped || !!driver?.id) &&
-    (!isVendorScoped || !!(vendor?.id || driver?.id));
+  const { me, activeOrg } = useAuth();
 
   const { data: duties = [], refetch, isLoading } = useQuery({
-    queryKey: ['duties', activeOrg?.organisation_id, activeMode, driver?.id, vendor?.id],
-    queryFn: () => dutiesService.getDuties(dutyParams),
-    enabled: canFetchDuties,
-    refetchInterval: 30_000,
+    queryKey: ['passenger-duties', activeOrg?.organisation_id],
+    queryFn: () => dutiesService.getDuties(),
+    enabled: !!activeOrg?.organisation_id,
+    refetchInterval: 20_000,
   });
 
-  const dispatchQuery = useQuery({
-    queryKey: ['dashboard-dispatch', activeOrg?.organisation_id],
-    queryFn: () => apiClient<{ total_active: number }>('/api/v1/dispatch/board'),
-    enabled: activeMode === 'supervisor' || activeMode === 'owner_ops',
+  const { data: bookings = [], refetch: refetchBookings } = useQuery({
+    queryKey: ['passenger-bookings', activeOrg?.organisation_id],
+    queryFn: () => apiClient<BookingSummary[]>('/api/v1/bookings?limit=5'),
+    enabled: !!activeOrg?.organisation_id,
   });
 
-  const activeDuty = duties.find(
+  const activeTrip = duties.find(
     (d) => d.status !== DutyStatus.DUTY_COMPLETED && d.status !== DutyStatus.CANCELLED,
   );
-  const pendingDuties = duties.filter(
-    (d) => d.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING || d.status === DutyStatus.UNASSIGNED,
-  );
   const completedCount = duties.filter((d) => d.status === DutyStatus.DUTY_COMPLETED).length;
+  const boardingPin =
+    activeTrip?.booking?.boarding_pin ||
+    activeTrip?.booking?.stops?.find((s) => String(s.stop_type).toUpperCase() === 'PICKUP')?.boarding_pin ||
+    null;
 
   const greeting = () => {
     const hour = new Date().getHours();
@@ -78,8 +63,7 @@ export default function DashboardScreen() {
     return 'Good evening';
   };
 
-  const displayName =
-    me?.full_name || driver?.name || vendor?.name || me?.email || 'Team Member';
+  const displayName = me?.full_name || me?.email || 'Rider';
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
@@ -88,158 +72,125 @@ export default function DashboardScreen() {
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl
-            refreshing={isLoading || dispatchQuery.isFetching}
+            refreshing={isLoading}
             onRefresh={() => {
               refetch();
-              if (dispatchQuery.isEnabled) dispatchQuery.refetch();
+              refetchBookings();
             }}
             tintColor={theme.colors.primaryLight}
           />
         }
       >
-        {/* Header */}
         <View style={styles.header}>
           <View style={styles.headerLeft}>
             <Text style={styles.greeting}>{greeting()},</Text>
-            <Text style={styles.driverName}>{displayName}</Text>
+            <Text style={styles.userName}>{displayName}</Text>
             {activeOrg && <Text style={styles.orgName}>{activeOrg.organisation_name}</Text>}
           </View>
-          <View style={[styles.rolePill, { backgroundColor: meta.badgeBg }]}>
-            <Text style={[styles.rolePillText, { color: meta.accentColor }]}>{meta.shortLabel}</Text>
+          <View style={styles.rolePill}>
+            <Text style={styles.rolePillText}>YatraaGo</Text>
           </View>
         </View>
 
-        {/* Multi-Role / Driver-cum-Vendor Interface Switcher */}
-        {availableModes.length > 1 && (
-          <View style={styles.modeSection}>
-            <Text style={styles.modeLabel}>Active Interface</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.modeRow}>
-              {availableModes.map((mode) => {
-                const selected = mode === activeMode;
-                const modeMeta = PERSONA_META[mode];
-                return (
-                  <TouchableOpacity
-                    key={mode}
-                    style={[styles.modeChip, selected && styles.modeChipActive]}
-                    onPress={() => setActiveMode(mode)}
-                  >
-                    <Text style={[styles.modeChipText, selected && styles.modeChipTextActive]}>
-                      {modeMeta.shortLabel}
-                    </Text>
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        )}
+        <Card style={styles.ctaCard} highlight>
+          <Text style={styles.ctaTitle}>Where are you heading?</Text>
+          <Text style={styles.ctaSub}>
+            Book a ride or corporate shuttle and track your cab live with a secure boarding PIN.
+          </Text>
+          <Button
+            title="🚖  Book a Ride"
+            variant="primary"
+            size="lg"
+            onPress={() => router.push('/booking/new')}
+          />
+        </Card>
 
-        {/* Vendor / Driver-Cum-Vendor Identity Card */}
-        {(activeMode === 'vendor' || activeMode === 'driver_vendor') && vendor && (
-          <Card style={styles.vendorCard}>
-            <Text style={styles.vendorTitle}>🏭  {vendor.name}</Text>
-            <Text style={styles.vendorSub}>
-              {vendor.vendor_type.replace(/_/g, ' ')}  ·  Status: {vendor.status}
-            </Text>
-          </Card>
-        )}
-
-        {/* Stats Row */}
         <View style={styles.statsRow}>
           <Card style={styles.statCard}>
-            <Text style={styles.statValue}>
-              {activeMode === 'supervisor' || activeMode === 'owner_ops'
-                ? dispatchQuery.data?.total_active ?? duties.length
-                : duties.length}
-            </Text>
-            <Text style={styles.statLabel}>
-              {activeMode === 'client' ? 'Active Trips' : isDriverScoped ? 'My Duties' : 'Total Duties'}
-            </Text>
+            <Text style={styles.statValue}>{activeTrip ? 1 : 0}</Text>
+            <Text style={styles.statLabel}>Active Ride</Text>
+          </Card>
+          <Card style={styles.statCard}>
+            <Text style={styles.statValue}>{bookings.length}</Text>
+            <Text style={styles.statLabel}>Requests</Text>
           </Card>
           <Card style={styles.statCard}>
             <Text style={styles.statValue}>{completedCount}</Text>
             <Text style={styles.statLabel}>Completed</Text>
           </Card>
-          <Card style={styles.statCard}>
-            <Text style={[styles.statValue, pendingDuties.length > 0 && styles.statValueAlert]}>
-              {pendingDuties.length}
-            </Text>
-            <Text style={styles.statLabel}>
-              {isDriverScoped ? 'Pending Accept' : 'Needs Action'}
-            </Text>
-          </Card>
         </View>
 
-        {/* Active Duty Card */}
-        {activeDuty && (
-          <TouchableOpacity onPress={() => router.push(`/duty/${activeDuty.id}`)}>
-            <Card style={styles.activeDutyCard} highlight>
-              <View style={styles.activeDutyHeader}>
-                <Text style={styles.activeDutyTitle}>🚚  Live Duty</Text>
-                <StatusBadge status={activeDuty.status} />
+        {activeTrip && (
+          <TouchableOpacity
+            onPress={() => router.push(`/duty/passenger-trip?id=${activeTrip.id}`)}
+            activeOpacity={0.85}
+          >
+            <Card style={styles.activeTripCard} highlight>
+              <View style={styles.activeTripHeader}>
+                <Text style={styles.activeTripTitle}>🚕  Live Trip</Text>
+                <StatusBadge status={activeTrip.status} />
               </View>
-              <Text style={styles.dutyNumber}>{activeDuty.duty_number}</Text>
-              {activeDuty.booking && (
+
+              {boardingPin && (
+                <View style={styles.pinBanner}>
+                  <Text style={styles.pinBannerLabel}>Boarding PIN</Text>
+                  <Text style={styles.pinBannerValue}>{boardingPin}</Text>
+                </View>
+              )}
+
+              <Text style={styles.tripNumber}>{activeTrip.duty_number}</Text>
+              {activeTrip.booking && (
                 <>
                   <View style={styles.addressRow}>
                     <Text style={styles.addressIcon}>📍</Text>
                     <Text style={styles.addressText} numberOfLines={1}>
-                      {activeDuty.booking.pickup_address}
+                      {activeTrip.booking.pickup_address}
                     </Text>
                   </View>
                   <View style={styles.addressArrow} />
                   <View style={styles.addressRow}>
                     <Text style={styles.addressIcon}>🏁</Text>
                     <Text style={styles.addressText} numberOfLines={1}>
-                      {activeDuty.booking.drop_address}
+                      {activeTrip.booking.drop_address}
                     </Text>
                   </View>
+                  {!!activeTrip.booking.stops?.length && (
+                    <Text style={styles.stopsCount}>
+                      {activeTrip.booking.stops.length} route stop{activeTrip.booking.stops.length === 1 ? '' : 's'}
+                    </Text>
+                  )}
                 </>
               )}
-              <Text style={styles.tapHint}>Tap to view & update →</Text>
+              <Text style={styles.tapHint}>Tap for live tracking, PIN & stops →</Text>
             </Card>
           </TouchableOpacity>
         )}
 
-        {/* Pending Alerts */}
-        {pendingDuties.length > 0 && (
-          <View>
-            <Text style={styles.sectionTitle}>⚠️  Attention Required</Text>
-            {pendingDuties.slice(0, 4).map((duty) => (
-              <TouchableOpacity key={duty.id} onPress={() => router.push(`/duty/${duty.id}`)}>
-                <Card style={styles.pendingCard}>
-                  <View style={styles.pendingRow}>
-                    <View style={styles.pendingInfo}>
-                      <Text style={styles.pendingDutyNumber}>{duty.duty_number}</Text>
-                      <Text style={styles.pendingRoute} numberOfLines={1}>
-                        {duty.booking
-                          ? `${duty.booking.pickup_address} → ${duty.booking.drop_address}`
-                          : duty.status.replace(/_/g, ' ')}
-                      </Text>
-                    </View>
-                    <Text style={styles.pendingArrow}>›</Text>
+        {bookings.length > 0 && (
+          <View style={{ marginBottom: theme.spacing.lg }}>
+            <Text style={styles.sectionTitle}>Recent Ride Requests</Text>
+            {bookings.slice(0, 4).map((b) => (
+              <Card key={b.id} style={styles.bookingCard}>
+                <View style={styles.bookingRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.bookingNum}>{b.booking_number}</Text>
+                    <Text style={styles.bookingRoute} numberOfLines={1}>
+                      {b.route_info?.pickup_address || 'Pickup'} → {b.route_info?.drop_address || 'Drop'}
+                    </Text>
                   </View>
-                </Card>
-              </TouchableOpacity>
+                  <StatusBadge status={b.status} />
+                </View>
+              </Card>
             ))}
           </View>
         )}
 
-        {/* Quick Actions */}
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsGrid}>
           {[
-            ...(meta.showDutiesTab ? [{ label: 'Duties', icon: '🚚', route: '/duties' }] : []),
-            ...(meta.showWorkspaceTab
-              ? [{ label: meta.workspaceTabTitle, icon: meta.workspaceTabIcon, route: '/workspace' }]
-              : []),
-            ...(activeMode === 'driver' || activeMode === 'driver_vendor'
-              ? [{ label: 'Log Expense', icon: '💸', route: '/expense/log' }]
-              : []),
-            ...(activeMode === 'client' || activeMode === 'owner_ops'
-              ? [{ label: 'New Booking', icon: '📦', route: '/booking/new' }]
-              : []),
-            { label: 'Account & Role', icon: '👤', route: '/profile' },
-            ...(driver ? [{ label: 'Driver License', icon: '🪪', route: '/profile' }] : []),
+            { label: 'Book a Ride', icon: '🚖', route: '/booking/new' },
+            { label: 'My Trips', icon: '🗺️', route: '/duties' },
+            { label: 'Account', icon: '👤', route: '/profile' },
           ].map((action) => (
             <TouchableOpacity
               key={action.label}
@@ -260,7 +211,6 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: theme.colors.background },
   scroll: { flex: 1 },
   content: { padding: theme.spacing.lg, paddingBottom: theme.spacing.xxxl },
-
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -270,64 +220,49 @@ const styles = StyleSheet.create({
   },
   headerLeft: { flex: 1 },
   greeting: { fontSize: 14, color: theme.colors.textSecondary },
-  driverName: { fontSize: 22, fontWeight: '800', color: theme.colors.textPrimary },
+  userName: { fontSize: 22, fontWeight: '800', color: theme.colors.textPrimary },
   orgName: { fontSize: 12, color: theme.colors.textMuted, marginTop: 2 },
   rolePill: {
     borderRadius: theme.radius.full,
     paddingHorizontal: theme.spacing.md,
     paddingVertical: theme.spacing.xs + 2,
+    backgroundColor: 'rgba(34, 211, 238, 0.14)',
   },
-  rolePillText: { fontSize: 11, fontWeight: '800', textTransform: 'uppercase' },
-
-  modeSection: { marginBottom: theme.spacing.lg },
-  modeLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: theme.colors.textMuted,
-    textTransform: 'uppercase',
-    marginBottom: theme.spacing.xs + 2,
-  },
-  modeRow: { gap: theme.spacing.sm },
-  modeChip: {
-    paddingHorizontal: theme.spacing.md,
-    paddingVertical: theme.spacing.xs + 2,
-    borderRadius: theme.radius.full,
-    borderWidth: 1,
-    borderColor: theme.colors.border,
-    backgroundColor: theme.colors.surface,
-  },
-  modeChipActive: {
-    borderColor: theme.colors.primary,
-    backgroundColor: theme.colors.primaryMuted,
-  },
-  modeChipText: { fontSize: 12, fontWeight: '600', color: theme.colors.textSecondary },
-  modeChipTextActive: { color: theme.colors.primaryLight },
-
-  vendorCard: { marginBottom: theme.spacing.lg, padding: theme.spacing.md },
-  vendorTitle: { fontSize: 15, fontWeight: '800', color: theme.colors.textPrimary },
-  vendorSub: { fontSize: 12, color: theme.colors.textSecondary, marginTop: 2 },
-
-  statsRow: { flexDirection: 'row', gap: theme.spacing.sm, marginBottom: theme.spacing.xl },
+  rolePillText: { fontSize: 11, fontWeight: '800', color: '#22D3EE', textTransform: 'uppercase' },
+  ctaCard: { marginBottom: theme.spacing.lg, padding: theme.spacing.lg },
+  ctaTitle: { fontSize: 18, fontWeight: '800', color: theme.colors.textPrimary, marginBottom: 4 },
+  ctaSub: { fontSize: 13, color: theme.colors.textSecondary, marginBottom: theme.spacing.md, lineHeight: 19 },
+  statsRow: { flexDirection: 'row', gap: theme.spacing.sm, marginBottom: theme.spacing.lg },
   statCard: { flex: 1, alignItems: 'center', padding: theme.spacing.md },
-  statValue: { fontSize: 26, fontWeight: '900', color: theme.colors.textPrimary },
-  statValueAlert: { color: theme.colors.warning },
+  statValue: { fontSize: 24, fontWeight: '900', color: theme.colors.textPrimary },
   statLabel: { fontSize: 11, color: theme.colors.textMuted, marginTop: 2, textAlign: 'center' },
-
-  activeDutyCard: { marginBottom: theme.spacing.xl, padding: theme.spacing.xl },
-  activeDutyHeader: {
+  activeTripCard: { marginBottom: theme.spacing.lg, padding: theme.spacing.lg },
+  activeTripHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: theme.spacing.sm,
   },
-  activeDutyTitle: { fontSize: 13, fontWeight: '700', color: theme.colors.primaryLight },
-  dutyNumber: { fontSize: 18, fontWeight: '800', color: theme.colors.textPrimary, marginBottom: theme.spacing.md },
+  activeTripTitle: { fontSize: 13, fontWeight: '700', color: theme.colors.primaryLight },
+  pinBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderRadius: theme.radius.sm,
+    backgroundColor: theme.colors.primaryMuted,
+    paddingHorizontal: theme.spacing.md,
+    paddingVertical: theme.spacing.sm,
+    marginBottom: theme.spacing.sm,
+  },
+  pinBannerLabel: { fontSize: 12, fontWeight: '700', color: theme.colors.textSecondary },
+  pinBannerValue: { fontSize: 20, fontWeight: '900', letterSpacing: 4, color: theme.colors.primaryLight },
+  tripNumber: { fontSize: 16, fontWeight: '800', color: theme.colors.textPrimary, marginBottom: theme.spacing.sm },
   addressRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8, marginBottom: 4 },
   addressIcon: { fontSize: 14, marginTop: 2 },
   addressText: { flex: 1, fontSize: 13, color: theme.colors.textSecondary },
   addressArrow: { height: 1, backgroundColor: theme.colors.border, marginVertical: 4, marginLeft: 22 },
+  stopsCount: { fontSize: 12, color: theme.colors.textMuted, marginTop: 6 },
   tapHint: { fontSize: 12, color: theme.colors.primaryLight, marginTop: theme.spacing.md, textAlign: 'right' },
-
   sectionTitle: {
     fontSize: 14,
     fontWeight: '700',
@@ -335,25 +270,21 @@ const styles = StyleSheet.create({
     marginBottom: theme.spacing.md,
     marginTop: theme.spacing.sm,
   },
-
-  pendingCard: { marginBottom: theme.spacing.sm, padding: theme.spacing.md, borderColor: theme.colors.warning },
-  pendingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  pendingInfo: { flex: 1 },
-  pendingDutyNumber: { fontSize: 14, fontWeight: '700', color: theme.colors.warning },
-  pendingRoute: { fontSize: 12, color: theme.colors.textSecondary, marginTop: 2 },
-  pendingArrow: { fontSize: 22, color: theme.colors.textMuted, marginLeft: 8 },
-
+  bookingCard: { marginBottom: theme.spacing.sm, padding: theme.spacing.md },
+  bookingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  bookingNum: { fontSize: 14, fontWeight: '700', color: theme.colors.textPrimary },
+  bookingRoute: { fontSize: 12, color: theme.colors.textSecondary, marginTop: 2 },
   actionsGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: theme.spacing.sm },
   actionCard: {
-    width: '47%',
+    width: '31%',
     backgroundColor: theme.colors.surface,
     borderRadius: theme.radius.lg,
     borderWidth: 1,
     borderColor: theme.colors.borderSubtle,
-    padding: theme.spacing.lg,
+    padding: theme.spacing.md,
     alignItems: 'center',
-    gap: theme.spacing.sm,
+    gap: theme.spacing.xs,
   },
-  actionIcon: { fontSize: 24 },
-  actionLabel: { fontSize: 13, fontWeight: '600', color: theme.colors.textPrimary, textAlign: 'center' },
+  actionIcon: { fontSize: 22 },
+  actionLabel: { fontSize: 12, fontWeight: '600', color: theme.colors.textPrimary, textAlign: 'center' },
 });

@@ -34,7 +34,7 @@ export default function LoginScreen() {
     error: sessionError,
   } = useAuth();
 
-  const [track, setTrack] = useState<AuthTrack>('track2');
+  const [track, setTrack] = useState<AuthTrack>('track1');
   const [step, setStep] = useState<LoginStep>('credentials');
 
   // Credentials
@@ -209,7 +209,7 @@ export default function LoginScreen() {
             resizeMode="contain"
           />
           <Text style={styles.appName}>YATRAAGO</Text>
-          <Text style={styles.appTagline}>Drivers · Vendors · Dispatch · Clients</Text>
+          <Text style={styles.appTagline}>Book Rides · Live Tracking · Boarding PIN</Text>
         </View>
 
         <Card style={styles.card}>
@@ -217,30 +217,30 @@ export default function LoginScreen() {
             <>
               <View style={styles.trackSwitch}>
                 <TouchableOpacity
-                  style={[styles.trackTab, track === 'track2' && styles.trackTabActive]}
-                  onPress={() => resetFlow('track2')}
-                >
-                  <Text style={[styles.trackTabText, track === 'track2' && styles.trackTabTextActive]}>
-                    Staff / Driver / Vendor
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
                   style={[styles.trackTab, track === 'track1' && styles.trackTabActive]}
                   onPress={() => resetFlow('track1')}
                 >
                   <Text style={[styles.trackTabText, track === 'track1' && styles.trackTabTextActive]}>
-                    Owner / Client
+                    Rider / User
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.trackTab, track === 'track2' && styles.trackTabActive]}
+                  onPress={() => resetFlow('track2')}
+                >
+                  <Text style={[styles.trackTabText, track === 'track2' && styles.trackTabTextActive]}>
+                    Corporate Employee
                   </Text>
                 </TouchableOpacity>
               </View>
 
               <Text style={styles.cardTitle}>
-                {track === 'track2' ? 'Organisation Sign In' : 'Zolexora Account Sign In'}
+                {track === 'track1' ? 'YatraaGo Rider Sign In' : 'Corporate Employee Sign In'}
               </Text>
               <Text style={styles.cardSubtitle}>
-                {track === 'track2'
-                  ? 'Drivers, vendors, supervisors, and staff credentials'
-                  : 'Business owners, operations heads, and client portals'}
+                {track === 'track1'
+                  ? 'Personal and corporate rider accounts'
+                  : 'Sign in with your corporate organisation credentials'}
               </Text>
 
               {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}

@@ -228,15 +228,10 @@ export default function DashboardScreen() {
         <Text style={styles.sectionTitle}>Quick Actions</Text>
         <View style={styles.actionsGrid}>
           {[
-            ...(meta.showDutiesTab ? [{ label: 'Duties', icon: '🚚', route: '/duties' }] : []),
-            ...(meta.showWorkspaceTab
-              ? [{ label: meta.workspaceTabTitle, icon: meta.workspaceTabIcon, route: '/workspace' }]
-              : []),
-            ...(activeMode === 'driver' || activeMode === 'driver_vendor'
-              ? [{ label: 'Log Expense', icon: '💸', route: '/expense/log' }]
-              : []),
-            ...(activeMode === 'client' || activeMode === 'owner_ops'
-              ? [{ label: 'New Booking', icon: '📦', route: '/booking/new' }]
+            { label: 'My Duties', icon: '🚚', route: '/duties' },
+            { label: 'Log Expense', icon: '💸', route: '/expense/log' },
+            ...(activeDuty?.vehicle_id
+              ? [{ label: 'Assigned Vehicle', icon: '🚛', route: `/vehicle/${activeDuty.vehicle_id}` }]
               : []),
             { label: 'Account & Role', icon: '👤', route: '/profile' },
             ...(driver ? [{ label: 'Driver License', icon: '🪪', route: '/profile' }] : []),

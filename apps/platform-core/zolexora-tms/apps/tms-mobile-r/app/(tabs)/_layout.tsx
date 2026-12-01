@@ -33,46 +33,35 @@ export default function TabsLayout() {
     <>
       <OfflineBanner />
       <Tabs
-      screenOptions={{
-        headerStyle: { backgroundColor: theme.colors.surface },
-        headerTintColor: theme.colors.textPrimary,
-        headerTitleStyle: { fontWeight: '700' },
-        tabBarStyle: styles.tabBar,
-        tabBarShowLabel: false,
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: meta.title,
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="⚡" label="Home" />,
+        screenOptions={{
+          headerStyle: { backgroundColor: theme.colors.surface },
+          headerTintColor: theme.colors.textPrimary,
+          headerTitleStyle: { fontWeight: '700' },
+          tabBarStyle: styles.tabBar,
+          tabBarShowLabel: false,
         }}
-      />
-      <Tabs.Screen
-        name="duties"
-        options={{
-          href: meta.showDutiesTab ? '/duties' : null,
-          title: activeMode === 'driver' || activeMode === 'driver_vendor' ? 'My Duties' : 'Duties',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="🚚" label="Duties" />,
-        }}
-      />
-      <Tabs.Screen
-        name="workspace"
-        options={{
-          href: meta.showWorkspaceTab ? '/workspace' : null,
-          title: meta.workspaceTabTitle,
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} icon={meta.workspaceTabIcon} label={meta.workspaceTabTitle} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Account',
-          tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="👤" label="Account" />,
-        }}
-      />
+      >
+        <Tabs.Screen
+          name="index"
+          options={{
+            title: meta.title,
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="⚡" label="Home" />,
+          }}
+        />
+        <Tabs.Screen
+          name="duties"
+          options={{
+            title: 'My Duties',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="🚚" label="Duties" />,
+          }}
+        />
+        <Tabs.Screen
+          name="profile"
+          options={{
+            title: 'Account',
+            tabBarIcon: ({ focused }) => <TabIcon focused={focused} icon="👤" label="Account" />,
+          }}
+        />
       </Tabs>
     </>
   );
@@ -94,9 +83,9 @@ const styles = StyleSheet.create({
   tabItem: {
     alignItems: 'center',
     paddingTop: 8,
-    paddingHorizontal: 10,
+    paddingHorizontal: 14,
     borderRadius: theme.radius.sm,
-    minWidth: 64,
+    minWidth: 72,
   },
   tabItemActive: {
     backgroundColor: theme.colors.primaryMuted,

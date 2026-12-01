@@ -25,13 +25,17 @@ interface ClientItem {
   phone?: string | null;
 }
 
-const BOOKING_TYPES = ['ETS', 'FIXED', 'SPOT', 'AIRPORT', 'RENTAL', 'CORPORATE'] as const;
-const SERVICE_TYPES = ['PASSENGER', 'CARGO'] as const;
+interface StopDraft {
+  stop_type: 'PICKUP' | 'DROP';
+  address: string;
+}
 
-export default function NewBookingScreen() {
+const BOOKING_TYPES = ['ETS', 'FIXED', 'SPOT', 'AIRPORT', 'RENTAL', 'CORPORATE'] as const;
+
+export default function NewPassengerBookingScreen() {
   const router = useRouter();
   const qc = useQueryClient();
-  const { activeOrg } = useAuth();
+  const { activeOrg, me } = useAuth();
 
   const { data: clients = [] } = useQuery({
     queryKey: ['mobile-clients', activeOrg?.organisation_id],
@@ -40,17 +44,15 @@ export default function NewBookingScreen() {
   });
 
   const [customerId, setCustomerId] = useState('');
-  const [bookingType, setBookingType] = useState<(typeof BOOKING_TYPES)[number]>('ETS');
-  const [serviceType, setServiceType] = useState<(typeof SERVICE_TYPES)[number]>('PASSENGER');
+  const [bookingType, setBookingType] = useState<(typeof BOOKING_TYPES)[number]>('SPOT');
   const [pickupAddress, setPickupAddress] = useState('');
   const [dropAddress, setDropAddress] = useState('');
+  const [stops, setStops] = useState<StopDraft[]>([]);
   const [pickupHoursAhead, setPickupHoursAhead] = useState<number>(2);
-  const [passengerName, setPassengerName] = useState('');
-  const [passengerPhone, setPassengerPhone] = useState('');
+  const [passengerName, setPassengerName] = useState(me?.full_name || '');
+  const [passengerPhone, setPassengerPhone] = useState(me?.phone_number || '');
   const [passengerCount, setPassengerCount] = useState('1');
   const [shiftLabel, setShiftLabel] = useState('');
-  const [material, setMaterial] = useState('');
-  const [weightKg, setWeightKg] = useState('');
   const [instructions, setInstructions] = useState('');
 
   useEffect(() => {
@@ -59,30 +61,59 @@ export default function NewBookingScreen() {
     }
   }, [clients, customerId]);
 
+  const addStop = () => {
+    setStops((prev) => [...prev, { stop_type: 'PICKUP', address: '' }]);
+  };
+
+  const updateStop = (index: number, patch: Partial<StopDraft>) => {
+    setStops((prev) => prev.map((s, i) => (i === index ? { ...s, ...patch } : s)));
+  };
+
+  const removeStop = (index: number) => {
+    setStops((prev) => prev.filter((_, i) => i !== index));
+  };
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const pickupDt = new Date(Date.now() + pickupHoursAhead * 3600 * 1000).toISOString();
+      const extraStops = stops
+        .filter((s) => s.address.trim().length > 0)
+        .map((s, idx) => ({
+          seq: idx + 2,
+          stop_type: s.stop_type,
+          address: s.address.trim(),
+          status: 'PENDING',
+        }));
+
+      const payloadStops = extraStops.length
+        ? [
+            { seq: 1, stop_type: 'PICKUP', address: pickupAddress.trim(), status: 'PENDING' },
+            ...extraStops,
+            {
+              seq: extraStops.length + 2,
+              stop_type: 'DROP',
+              address: dropAddress.trim(),
+              status: 'PENDING',
+            },
+          ]
+        : undefined;
+
       const created = await apiClient<{ id: string; booking_number: string }>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
           customer_id: customerId,
           booking_type: bookingType,
-          service_type: serviceType,
+          service_type: 'PASSENGER',
           pickup_datetime: pickupDt,
           route_info: {
             pickup_address: pickupAddress.trim(),
             drop_address: dropAddress.trim(),
-            ...(serviceType === 'PASSENGER'
-              ? {
-                  ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
-                  ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
-                  ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
-                }
-              : {
-                  ...(material.trim() ? { material: material.trim() } : {}),
-                  ...(weightKg ? { weight_kg: parseFloat(weightKg) } : {}),
-                }),
+            ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
+            ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
+            ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
+            ...(shiftLabel.trim() ? { shift_label: shiftLabel.trim() } : {}),
           },
+          ...(payloadStops ? { stops: payloadStops } : {}),
           operational_instructions: instructions.trim() || undefined,
           status: 'DRAFT',
           source: 'MOBILE',
@@ -92,11 +123,11 @@ export default function NewBookingScreen() {
       return created;
     },
     onSuccess: (created) => {
-      qc.invalidateQueries({ queryKey: ['mobile-booking-requests'] });
-      qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
+      qc.invalidateQueries({ queryKey: ['passenger-bookings'] });
+      qc.invalidateQueries({ queryKey: ['passenger-duties'] });
       Alert.alert(
-        'Trip Request Submitted',
-        `Booking request ${created.booking_number} has been sent to dispatch.`,
+        'Ride Request Submitted',
+        `Booking request ${created.booking_number} has been submitted.`,
         [{ text: 'Done', onPress: () => router.back() }],
       );
     },
@@ -107,7 +138,7 @@ export default function NewBookingScreen() {
 
   const handleSubmit = () => {
     if (!customerId) {
-      Alert.alert('Client Required', 'No client organisation found in this workspace.');
+      Alert.alert('Account Required', 'No rider/client account found in this workspace.');
       return;
     }
     if (pickupAddress.trim().length < 3 || dropAddress.trim().length < 3) {
@@ -121,12 +152,12 @@ export default function NewBookingScreen() {
     <SafeAreaView style={styles.safe} edges={['bottom']}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content}>
-          <Text style={styles.heading}>🚖 Request Cab / Trip</Text>
-          <Text style={styles.sub}>Book an ETS shuttle, fixed route cab, airport transfer, or corporate trip.</Text>
+          <Text style={styles.heading}>🚖 Book a Ride</Text>
+          <Text style={styles.sub}>Request a YatraaGo ride, airport transfer, or corporate shuttle.</Text>
 
           {clients.length > 1 && (
             <Card style={styles.section}>
-              <Text style={styles.sectionTitle}>Corporate Client / Account</Text>
+              <Text style={styles.sectionTitle}>Corporate / Account</Text>
               <View style={styles.chipWrap}>
                 {clients.slice(0, 12).map((c) => {
                   const selected = customerId === c.id;
@@ -145,7 +176,7 @@ export default function NewBookingScreen() {
           )}
 
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Trip Type & Service</Text>
+            <Text style={styles.sectionTitle}>Ride Type</Text>
             <View style={styles.chipRow}>
               {BOOKING_TYPES.map((b) => (
                 <TouchableOpacity
@@ -157,23 +188,10 @@ export default function NewBookingScreen() {
                 </TouchableOpacity>
               ))}
             </View>
-            <View style={[styles.chipRow, { marginTop: 10 }]}>
-              {SERVICE_TYPES.map((s) => (
-                <TouchableOpacity
-                  key={s}
-                  style={[styles.chip, serviceType === s && styles.chipActive]}
-                  onPress={() => setServiceType(s)}
-                >
-                  <Text style={[styles.chipText, serviceType === s && styles.chipTextActive]}>
-                    {s === 'PASSENGER' ? '🧑 People / Cab' : '📦 Cargo'}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
           </Card>
 
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Pickup & Drop Route</Text>
+            <Text style={styles.sectionTitle}>Pickup, Stops & Drop</Text>
             <Text style={styles.label}>Pickup Point</Text>
             <TextInput
               style={styles.input}
@@ -182,6 +200,40 @@ export default function NewBookingScreen() {
               value={pickupAddress}
               onChangeText={setPickupAddress}
             />
+
+            {stops.map((stop, index) => (
+              <View key={index} style={styles.stopBox}>
+                <View style={styles.stopHeader}>
+                  <Text style={styles.stopLabel}>Stop #{index + 1}</Text>
+                  <View style={styles.stopTypeRow}>
+                    {(['PICKUP', 'DROP'] as const).map((t) => (
+                      <TouchableOpacity
+                        key={t}
+                        style={[styles.miniChip, stop.stop_type === t && styles.chipActive]}
+                        onPress={() => updateStop(index, { stop_type: t })}
+                      >
+                        <Text style={[styles.miniChipText, stop.stop_type === t && styles.chipTextActive]}>{t}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <TouchableOpacity onPress={() => removeStop(index)}>
+                      <Text style={styles.removeText}>Remove</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Intermediate stop address"
+                  placeholderTextColor={theme.colors.textMuted}
+                  value={stop.address}
+                  onChangeText={(text) => updateStop(index, { address: text })}
+                />
+              </View>
+            ))}
+
+            <TouchableOpacity style={styles.addStopBtn} onPress={addStop}>
+              <Text style={styles.addStopText}>+ Add Intermediate Stop</Text>
+            </TouchableOpacity>
+
             <Text style={[styles.label, { marginTop: 12 }]}>Drop Point</Text>
             <TextInput
               style={styles.input}
@@ -190,7 +242,8 @@ export default function NewBookingScreen() {
               value={dropAddress}
               onChangeText={setDropAddress}
             />
-            <Text style={[styles.label, { marginTop: 12 }]}>Reporting Time</Text>
+
+            <Text style={[styles.label, { marginTop: 12 }]}>Pickup Time</Text>
             <View style={styles.chipRow}>
               {[
                 { label: 'In 2 hrs', hrs: 2 },
@@ -210,78 +263,55 @@ export default function NewBookingScreen() {
             </View>
           </Card>
 
-          {serviceType === 'PASSENGER' ? (
-            <Card style={styles.section}>
-              <Text style={styles.sectionTitle}>Passenger / Shift Roster</Text>
-              <Text style={styles.label}>Lead Passenger / Employee Name</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Ananya Verma"
-                placeholderTextColor={theme.colors.textMuted}
-                value={passengerName}
-                onChangeText={setPassengerName}
-              />
-              <Text style={[styles.label, { marginTop: 12 }]}>Passenger Contact Phone</Text>
-              <TextInput
-                style={styles.input}
-                keyboardType="phone-pad"
-                placeholder="e.g. +91 98XXXXXXXX"
-                placeholderTextColor={theme.colors.textMuted}
-                value={passengerPhone}
-                onChangeText={setPassengerPhone}
-              />
-              <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.label}>Passengers</Text>
-                  <TextInput
-                    style={styles.input}
-                    keyboardType="number-pad"
-                    placeholder="1"
-                    placeholderTextColor={theme.colors.textMuted}
-                    value={passengerCount}
-                    onChangeText={setPassengerCount}
-                  />
-                </View>
-                <View style={{ flex: 2 }}>
-                  <Text style={styles.label}>Shift / Flight No. (optional)</Text>
-                  <TextInput
-                    style={styles.input}
-                    placeholder="e.g. Night Shift 22:00 / AI-804"
-                    placeholderTextColor={theme.colors.textMuted}
-                    value={shiftLabel}
-                    onChangeText={setShiftLabel}
-                  />
-                </View>
+          <Card style={styles.section}>
+            <Text style={styles.sectionTitle}>Passenger Details</Text>
+            <Text style={styles.label}>Lead Passenger Name</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Ananya Verma"
+              placeholderTextColor={theme.colors.textMuted}
+              value={passengerName}
+              onChangeText={setPassengerName}
+            />
+            <Text style={[styles.label, { marginTop: 12 }]}>Contact Phone</Text>
+            <TextInput
+              style={styles.input}
+              keyboardType="phone-pad"
+              placeholder="e.g. +91 98XXXXXXXX"
+              placeholderTextColor={theme.colors.textMuted}
+              value={passengerPhone}
+              onChangeText={setPassengerPhone}
+            />
+            <View style={{ flexDirection: 'row', gap: 10, marginTop: 12 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Passengers</Text>
+                <TextInput
+                  style={styles.input}
+                  keyboardType="number-pad"
+                  placeholder="1"
+                  placeholderTextColor={theme.colors.textMuted}
+                  value={passengerCount}
+                  onChangeText={setPassengerCount}
+                />
               </View>
-            </Card>
-          ) : (
-            <Card style={styles.section}>
-              <Text style={styles.sectionTitle}>Cargo Details</Text>
-              <Text style={styles.label}>Material</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="e.g. Equipment / Documents"
-                placeholderTextColor={theme.colors.textMuted}
-                value={material}
-                onChangeText={setMaterial}
-              />
-              <Text style={[styles.label, { marginTop: 12 }]}>Weight (kg)</Text>
-              <TextInput
-                style={styles.input}
-                keyboardType="decimal-pad"
-                placeholder="e.g. 500"
-                placeholderTextColor={theme.colors.textMuted}
-                value={weightKg}
-                onChangeText={setWeightKg}
-              />
-            </Card>
-          )}
+              <View style={{ flex: 2 }}>
+                <Text style={styles.label}>Shift / Flight No. (optional)</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Night Shift 22:00 / AI-804"
+                  placeholderTextColor={theme.colors.textMuted}
+                  value={shiftLabel}
+                  onChangeText={setShiftLabel}
+                />
+              </View>
+            </View>
+          </Card>
 
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Trip Notes / Gate Instructions</Text>
+            <Text style={styles.sectionTitle}>Pickup Notes</Text>
             <TextInput
               style={[styles.input, { minHeight: 68, textAlignVertical: 'top' }]}
-              placeholder="Cab type preference, gate number, VIP escort notes..."
+              placeholder="Gate number, landmark, cab preference..."
               placeholderTextColor={theme.colors.textMuted}
               value={instructions}
               onChangeText={setInstructions}
@@ -290,7 +320,7 @@ export default function NewBookingScreen() {
           </Card>
 
           <Button
-            title="Submit Trip Request"
+            title="Request Ride"
             variant="primary"
             size="lg"
             onPress={handleSubmit}
@@ -340,4 +370,19 @@ const styles = StyleSheet.create({
   chipActive: { borderColor: theme.colors.primary, backgroundColor: theme.colors.primaryMuted },
   chipText: { fontSize: 12, fontWeight: '600', color: theme.colors.textSecondary },
   chipTextActive: { color: theme.colors.primaryLight },
+  stopBox: { marginTop: 12, gap: 6 },
+  stopHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  stopLabel: { fontSize: 12, fontWeight: '700', color: theme.colors.textSecondary },
+  stopTypeRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  miniChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: theme.radius.full,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+  },
+  miniChipText: { fontSize: 10, fontWeight: '700', color: theme.colors.textMuted },
+  removeText: { fontSize: 11, fontWeight: '600', color: theme.colors.danger, marginLeft: 4 },
+  addStopBtn: { marginTop: 10, alignSelf: 'flex-start' },
+  addStopText: { fontSize: 13, fontWeight: '700', color: theme.colors.primaryLight },
 });

@@ -971,31 +971,6 @@ export default function DutyDetailScreen() {
 
       {/* Action Footer */}
       <View style={styles.footer}>
-        {/* Supervisor / Ops Assignment & Dispatch Controls */}
-        {canDispatch &&
-          (duty.status === DutyStatus.UNASSIGNED ||
-            duty.status === DutyStatus.ASSIGNED ||
-            duty.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING ||
-            duty.status === DutyStatus.ACCEPTED) && (
-            <View style={[styles.footerRow, { marginBottom: canExecuteDriverActions ? 8 : 0 }]}>
-              <Button
-                title={duty.driver_id ? 'Reassign' : 'Assign Driver & Vehicle'}
-                variant="outline"
-                onPress={() => router.push(`/dispatch/assign/${id}`)}
-                style={styles.footerBtn}
-              />
-              {(duty.status === DutyStatus.ASSIGNED || duty.status === DutyStatus.ACCEPTED) && (
-                <Button
-                  title="🚀  Dispatch"
-                  variant="primary"
-                  onPress={() => dispatchMutation.mutate()}
-                  loading={dispatchMutation.isPending}
-                  style={styles.footerBtn}
-                />
-              )}
-            </View>
-          )}
-
         {/* Driver execution controls */}
         {canExecuteDriverActions && (
           <>

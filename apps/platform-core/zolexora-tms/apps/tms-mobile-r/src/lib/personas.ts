@@ -121,34 +121,8 @@ export function resolvePersonas(bootstrap: MobileBootstrapResponse | null): {
     return { primary: 'driver', available: ['driver'] };
   }
 
-  const { me, effective_permissions, driver, vendor } = bootstrap;
-  if (me.workspace_type === 'CLIENT') {
-    return { primary: 'client', available: ['client'] };
-  }
-
-  const perms = new Set(effective_permissions?.permissions ?? []);
-  const has = (...keys: string[]) => keys.some((k) => perms.has(k));
+  const { me, driver, vendor } = bootstrap;
   const role = (me.role_code || '').toLowerCase();
-
-  const isOpsOrOwner =
-    me.is_commander ||
-    role === 'owner' ||
-    role === 'operations_manager' ||
-    has('operations.bookings.create', 'tms:operations_bookings:create', 'org:team:manage', 'identity.users.manage');
-
-  const isSupervisor =
-    role === 'supervisor' ||
-    role === 'dispatcher' ||
-    has('operations.dispatch.assign', 'tms:operations_dispatch:assign', 'operations.dispatch.view', 'tms:operations_dispatch:view');
-
-  const isFleet =
-    role === 'fleet_manager' ||
-    has('fleet.vehicles.create', 'tms:fleet_vehicles:create', 'fleet.drivers.create', 'tms:fleet_drivers:create');
-
-  const isFinance =
-    role === 'finance_manager' ||
-    has('finance.billing.view', 'tms:finance_billing:view', 'finance.vendor_payments.view', 'tms:finance_vendor_payments:view');
-
   const hasDriver = !!driver || role === 'driver';
   const hasVendor = !!vendor || role === 'vendor';
   const isDriverVendor = (!!driver && !!vendor) || role === 'driver_vendor' || role === 'dco';
@@ -158,25 +132,10 @@ export function resolvePersonas(bootstrap: MobileBootstrapResponse | null): {
     if (!available.includes(m)) available.push(m);
   };
 
-  if (isOpsOrOwner) push('owner_ops');
-  if (isSupervisor) push('supervisor');
-  if (isFleet) push('fleet_manager');
-  if (isFinance) push('finance_manager');
   if (isDriverVendor) push('driver_vendor');
-  if (hasVendor) push('vendor');
   if (hasDriver) push('driver');
+  if (hasVendor) push('vendor');
+  if (available.length === 0) push('driver');
 
-  // If no explicit permissions/linked entity resolved (e.g. generic staff member), expose supervisor/driver fallback.
-  if (available.length === 0) {
-    push(me.is_creator ? 'owner_ops' : 'supervisor');
-  }
-
-  let primary = available[0];
-  if (!isOpsOrOwner && !isSupervisor && !isFleet && !isFinance) {
-    if (isDriverVendor) primary = 'driver_vendor';
-    else if (hasVendor) primary = 'vendor';
-    else if (hasDriver) primary = 'driver';
-  }
-
-  return { primary, available };
+  return { primary: available[0], available };
 }
