@@ -17,7 +17,9 @@ from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefi
 
 SERVICE_CONFIGURABLE_BOOKING_FIELDS = frozenset({
     "rate_card_version",
+    "pickup_datetime",
     "drop_datetime",
+    "route_info",
     "intermediate_stops",
     "vehicle_requirements",
     "driver_requirements",
@@ -25,6 +27,8 @@ SERVICE_CONFIGURABLE_BOOKING_FIELDS = frozenset({
     "eway_bill_number",
     "eway_bill_valid_until",
     "escort_required",
+    "escort_guard_name",
+    "boarding_pin",
 })
 
 
@@ -161,6 +165,43 @@ async def _ensure_client(ctx: OrgContext, client_id: Optional[uuid.UUID]) -> Non
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
 
 
+async def _resolve_service_custom_fields(
+    ctx: OrgContext,
+    fields: list[CustomFieldDefinition],
+) -> list[dict]:
+    """Validate that service custom columns come from Master Sheet and inherit Master Sheet metadata."""
+    if not fields:
+        return []
+    from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet_custom_columns
+
+    master_columns = await get_master_sheet_custom_columns(ctx.db, ctx.organisation_id)
+    missing = [f.key for f in fields if f.key not in master_columns]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Column(s) must be defined in Configure Master Sheet first: {', '.join(missing)}",
+        )
+    resolved: list[dict] = []
+    for f in fields:
+        master_def = master_columns[f.key]
+        requested_mode = f.field_mode or ("REQUIRED" if f.required else "OPTIONAL")
+        if master_def.field_mode == "CALCULATED" or requested_mode == "CALCULATED":
+            if master_def.type != "number":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Calculated column '{master_def.label}' must be numeric in Master Sheet.",
+                )
+            mode = "CALCULATED" if master_def.field_mode == "CALCULATED" else requested_mode
+        else:
+            mode = requested_mode
+        merged = master_def.model_copy(update={
+            "field_mode": mode,
+            "required": mode == "REQUIRED",
+        })
+        resolved.append(merged.model_dump(exclude={"locked"}))
+    return resolved
+
+
 @router.post("", response_model=ServiceCatalogResponse, status_code=status.HTTP_201_CREATED)
 async def create_service(
     req: ServiceCatalogCreate,
@@ -169,6 +210,7 @@ async def create_service(
     clean_name = req.name.strip()
     await _ensure_unique_name(ctx, clean_name)
     await _ensure_client(ctx, req.client_id)
+    custom_fields = await _resolve_service_custom_fields(ctx, req.custom_fields)
     # Service codes are system-owned stable identifiers derived at creation.
     code = _slug_code(clean_name)
     svc = OrganisationService(
@@ -179,7 +221,7 @@ async def create_service(
         service_category=req.service_category.upper(),
         description=req.description.strip() if req.description else None,
         standard_fields=_validate_standard_fields(req.standard_fields),
-        custom_fields=[field.model_dump(exclude={"locked"}) for field in req.custom_fields],
+        custom_fields=custom_fields,
         is_active=req.is_active,
     )
     ctx.db.add(svc)
@@ -225,7 +267,7 @@ async def update_service(
     if req.standard_fields is not None:
         svc.standard_fields = _validate_standard_fields(req.standard_fields)
     if req.custom_fields is not None:
-        svc.custom_fields = [field.model_dump(exclude={"locked"}) for field in req.custom_fields]
+        svc.custom_fields = await _resolve_service_custom_fields(ctx, req.custom_fields)
     if req.is_active is not None:
         svc.is_active = req.is_active
     try:

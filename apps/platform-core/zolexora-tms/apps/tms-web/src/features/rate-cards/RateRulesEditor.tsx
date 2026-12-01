@@ -42,6 +42,30 @@ export const makeDefaultRules = (): RateRuleDraft[] => [{
   _combinationLocked: false,
 }];
 
+export const asApiRules = (rules: RateRuleDraft[]) => rules.map(({
+  _conditionsValid: _ignored,
+  _combinationLocked: _combinationLocked,
+  ...rule
+}) => rule);
+
+export const outputFieldKeys = (rules: RateRuleDraft[]) => rules.flatMap((rule) => {
+  const value = rule.conditions.output_field_key;
+  return typeof value === 'string' && value ? [value] : [];
+});
+
+export function validateRateRules(rules: RateRuleDraft[], contextAction = 'saving'): string | null {
+  if (rules.some((rule) => rule._conditionsValid === false)) {
+    return 'Fix the invalid conditions JSON before saving.';
+  }
+  if (rules.some((rule) => rule._combinationLocked === false)) {
+    return `Save the rate-deciding booking-column combination for every rule before ${contextAction}.`;
+  }
+  if (rules.some((rule) => typeof rule.conditions.output_field_key !== 'string' || !rule.conditions.output_field_key)) {
+    return 'Choose the number column that should store the calculated amount for every rule.';
+  }
+  return null;
+}
+
 export function RateRulesEditor({
   title,
   rules,

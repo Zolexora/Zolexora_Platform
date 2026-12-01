@@ -66,7 +66,7 @@ def append_booking_audit(booking: Booking, event: str, user_id: Optional[uuid.UU
 
 def passenger_safety_defaults(
     service_type_value: str,
-    pickup_datetime: datetime.datetime,
+    pickup_datetime: Optional[datetime.datetime],
     existing_pin: Optional[str] = None,
     existing_escort: Optional[bool] = None,
 ) -> tuple[Optional[str], bool]:
@@ -76,9 +76,12 @@ def passenger_safety_defaults(
         pin = str(secrets.randbelow(9000) + 1000)
     escort = existing_escort
     if escort is None:
-        aware_dt = pickup_datetime if pickup_datetime.tzinfo else pickup_datetime.replace(tzinfo=datetime.timezone.utc)
-        local_dt = aware_dt.astimezone(IST)
-        escort = service_type_value == "PASSENGER" and (local_dt.hour >= 20 or local_dt.hour < 6)
+        if pickup_datetime is None:
+            escort = False
+        else:
+            aware_dt = pickup_datetime if pickup_datetime.tzinfo else pickup_datetime.replace(tzinfo=datetime.timezone.utc)
+            local_dt = aware_dt.astimezone(IST)
+            escort = service_type_value == "PASSENGER" and (local_dt.hour >= 20 or local_dt.hour < 6)
     return pin, escort
 
 
@@ -159,7 +162,9 @@ async def _auto_confirm_requested_bookings(ctx: OrgContext) -> bool:
 
 STANDARD_FIELD_LABELS = {
     "rate_card_version": "Rate-card version",
+    "pickup_datetime": "Pickup date & time",
     "drop_datetime": "Drop date & time",
+    "route_info": "Pickup & drop route",
     "intermediate_stops": "Intermediate stops",
     "vehicle_requirements": "Vehicle requirements",
     "driver_requirements": "Driver requirements",
@@ -167,6 +172,8 @@ STANDARD_FIELD_LABELS = {
     "eway_bill_number": "E-Way Bill Number",
     "eway_bill_valid_until": "E-Way Bill validity",
     "escort_required": "Escort requirement",
+    "escort_guard_name": "Escort guard name",
+    "boarding_pin": "Boarding PIN",
 }
 
 
@@ -180,18 +187,27 @@ def _has_booking_field_value(value: Any) -> bool:
     return True
 
 
+def _has_route_addresses(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    pickup = str(value.get("pickup_address") or "").strip()
+    drop = str(value.get("drop_address") or "").strip()
+    return len(pickup) >= 3 and len(drop) >= 3
+
+
 def validate_booking_standard_fields(resolved_schema: Any, values: dict[str, Any]) -> None:
     """Apply a service's built-in field rules to every booking entry path."""
     for field, rule in (resolved_schema.standard_fields or {}).items():
         if field not in values:
             continue
         value = values.get(field)
-        if rule == "HIDDEN" and _has_booking_field_value(value):
+        has_val = _has_route_addresses(value) if field == "route_info" else _has_booking_field_value(value)
+        if rule == "HIDDEN" and has_val:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"{STANDARD_FIELD_LABELS.get(field, field)} is not enabled for this service.",
             )
-        if rule == "REQUIRED" and not _has_booking_field_value(value):
+        if rule == "REQUIRED" and not has_val:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"{STANDARD_FIELD_LABELS.get(field, field)} is required for this service.",
@@ -232,7 +248,9 @@ async def create_booking(
     ri = _normalize_route_info(req.service_type.value, req.route_info)
     validate_booking_standard_fields(resolved_schema, {
         "rate_card_version": req.rate_card_version_id,
+        "pickup_datetime": req.pickup_datetime,
         "drop_datetime": req.drop_datetime,
+        "route_info": ri,
         "intermediate_stops": req.stops,
         "vehicle_requirements": req.vehicle_requirements,
         "driver_requirements": req.driver_requirements,
@@ -240,13 +258,23 @@ async def create_booking(
         "eway_bill_number": req.eway_bill_number,
         "eway_bill_valid_until": req.eway_bill_valid_until,
         "escort_required": req.escort_required,
+        "escort_guard_name": req.escort_guard_name,
+        "boarding_pin": req.boarding_pin,
     })
-    if ri.get("pickup_lat") is None or ri.get("pickup_lng") is None:
+    from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
+    await validate_master_db_column_rules(ctx.db, ctx.organisation_id, {
+        "operational_instructions": req.operational_instructions,
+        "eway_bill_number": req.eway_bill_number,
+        "escort_guard_name": req.escort_guard_name,
+        "boarding_pin": req.boarding_pin,
+        "source": req.source,
+    })
+    if str(ri.get("pickup_address") or "").strip() and (ri.get("pickup_lat") is None or ri.get("pickup_lng") is None):
         p_geo = await geocoding_service.geocode(str(ri.get("pickup_address") or ""))
         if p_geo:
             ri["pickup_lat"], ri["pickup_lng"] = p_geo.latitude, p_geo.longitude
 
-    if ri.get("drop_lat") is None or ri.get("drop_lng") is None:
+    if str(ri.get("drop_address") or "").strip() and (ri.get("drop_lat") is None or ri.get("drop_lng") is None):
         d_geo = await geocoding_service.geocode(str(ri.get("drop_address") or ""))
         if d_geo:
             ri["drop_lat"], ri["drop_lng"] = d_geo.latitude, d_geo.longitude

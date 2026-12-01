@@ -459,7 +459,7 @@ export interface BookingCreate {
   custom_fields?: Record<string, any>;
   booking_type?: BookingType;
   service_type?: BookingServiceType;
-  pickup_datetime: string;
+  pickup_datetime?: string;
   drop_datetime?: string;
   route_info: BookingRouteInfo;
   vehicle_requirements?: BookingVehicleRequirements & Record<string, any>;
@@ -469,6 +469,8 @@ export interface BookingCreate {
   eway_bill_number?: string;
   eway_bill_valid_until?: string;
   escort_required?: boolean;
+  escort_guard_name?: string;
+  boarding_pin?: string;
   status?: BookingOperationalStatus;
 }
 

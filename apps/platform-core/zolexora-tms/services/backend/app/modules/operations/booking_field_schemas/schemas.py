@@ -34,6 +34,7 @@ class CustomFieldDefinition(BaseModel):
     type: CustomFieldType = "text"
     required: bool = False
     field_mode: Optional[CustomFieldMode] = None
+    use_in_export: bool = True
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
     locked: bool = False
@@ -128,3 +129,37 @@ class ResolvedBookingFieldSchemaResponse(BaseModel):
     is_connected_client: bool = False
     standard_fields: Dict[str, StandardFieldRule] = Field(default_factory=dict)
     custom_fields: List[CustomFieldDefinition] = Field(default_factory=list)
+
+
+class MasterSheetColumnResponse(BaseModel):
+    key: str
+    label: str
+    db_type: str
+    field_type: CustomFieldType
+    source: Literal["DATABASE", "CUSTOM"]
+    use_in_export: bool = True
+    supports_allowed_rules: bool = False
+    allowed: List[str] = Field(default_factory=list)
+    not_allowed: List[str] = Field(default_factory=list)
+    field_mode: CustomFieldMode = "OPTIONAL"
+    service_configurable: bool = False
+    service_field_key: Optional[str] = None
+    system_managed: bool = False
+
+
+class MasterSheetDbColumnUpdate(BaseModel):
+    key: str = Field(..., min_length=1, max_length=64)
+    label: Optional[str] = Field(None, min_length=1, max_length=120)
+    use_in_export: bool = True
+    allowed: List[str] = Field(default_factory=list)
+    not_allowed: List[str] = Field(default_factory=list)
+
+
+class MasterSheetUpsert(BaseModel):
+    database_columns: List[MasterSheetDbColumnUpdate] = Field(default_factory=list)
+    custom_columns: List[CustomFieldDefinition] = Field(default_factory=list)
+
+
+class MasterSheetResponse(BaseModel):
+    table_name: str = "bookings"
+    columns: List[MasterSheetColumnResponse] = Field(default_factory=list)

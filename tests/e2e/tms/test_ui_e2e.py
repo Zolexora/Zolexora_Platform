@@ -1,0 +1,791 @@
+"""Live UI & API End-to-End Tests for Zolexora TMS (tms-web, tms-admin, FastAPI backend).
+
+Exercises the live running dev servers on:
+  - Backend API: http://127.0.0.1:4031
+  - tms-web:     http://localhost:3031
+  - tms-admin:   http://localhost:3032
+
+Covers:
+  - Master Sheet FormModal (wide) DB column introspection, DB-type locks, export toggles, & add column
+  - Service Builder selecting strictly from Master Sheet columns (no freeform field creation)
+  - Bookings FormModal hiding all default fields until service selection
+  - Vendorless Rate Card creation (vendor_schedules=[])
+  - Compliance-only views vs full Fleet/CRM modals
+  - GPS & Tracking pages (Live Tracking, Log GPS Ping FormModal, GPS Devices FormModal, Public /t/:token)
+  - Light theme toggle & RGB contrast verification
+  - tms-admin live shell & AdminLayout tabs
+"""
+
+import json
+import os
+from pathlib import Path
+import time
+import unittest
+import urllib.error
+import urllib.request
+
+from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
+
+BACKEND_URL = os.environ.get("TMS_E2E_BACKEND_URL", "http://127.0.0.1:4031")
+WEB_URL = os.environ.get("TMS_E2E_WEB_URL", "http://localhost:3031")
+ADMIN_URL = os.environ.get("TMS_E2E_ADMIN_URL", "http://localhost:3032")
+
+ORG_ID = "11111111-1111-4111-8111-111111111111"
+USER_ID = "22222222-2222-4222-8222-222222222222"
+CLIENT_ID = "33333333-3333-4333-8333-333333333333"
+DRIVER_ID = "44444444-4444-4444-8444-444444444444"
+VEHICLE_ID = "55555555-5555-4555-8555-555555555555"
+TRIP_ID = "66666666-6666-4666-8666-666666666666"
+DUTY_ID = "77777777-7777-4777-8777-777777777777"
+BOOKING_ID = "88888888-8888-4888-8888-888888888888"
+VENDOR_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+
+# Unexpired HS256 test JWT structure so client-side exp check treats session as valid.
+FAKE_JWT = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+    "eyJzdWIiOiIyMjIyMjIyMi0yMjIyLTQyMjItODIyMi0yMjIyMjIyMjIyMjIiLCJleHAiOjQxMDI0NDQ4MDB9."
+    "sig"
+)
+
+
+def _fetch_json(url: str) -> tuple[int, dict]:
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=15.0) as resp:
+            return resp.status, json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace")
+        try:
+            return exc.code, json.loads(body)
+        except Exception:
+            return exc.code, {"raw": body}
+
+
+def _make_initial_state() -> dict:
+    return {
+        "master_sheet": {
+            "table_name": "bookings",
+            "columns": [
+                {
+                    "key": "booking_number",
+                    "label": "Booking #",
+                    "db_type": "VARCHAR(64)",
+                    "field_type": "text",
+                    "source": "DATABASE",
+                    "use_in_export": True,
+                    "supports_allowed_rules": False,
+                    "allowed": [],
+                    "not_allowed": [],
+                    "field_mode": "OPTIONAL",
+                    "service_configurable": False,
+                    "service_field_key": None,
+                    "system_managed": True,
+                },
+                {
+                    "key": "pickup_datetime",
+                    "label": "Pickup Date & Time",
+                    "db_type": "TIMESTAMPTZ",
+                    "field_type": "date",
+                    "source": "DATABASE",
+                    "use_in_export": True,
+                    "supports_allowed_rules": False,
+                    "allowed": [],
+                    "not_allowed": [],
+                    "field_mode": "OPTIONAL",
+                    "service_configurable": True,
+                    "service_field_key": "pickup_datetime",
+                    "system_managed": False,
+                },
+                {
+                    "key": "route_info",
+                    "label": "Route & Passenger / Cargo",
+                    "db_type": "JSONB",
+                    "field_type": "text",
+                    "source": "DATABASE",
+                    "use_in_export": True,
+                    "supports_allowed_rules": False,
+                    "allowed": [],
+                    "not_allowed": [],
+                    "field_mode": "OPTIONAL",
+                    "service_configurable": True,
+                    "service_field_key": "route_info",
+                    "system_managed": False,
+                },
+                {
+                    "key": "operational_instructions",
+                    "label": "Operational Instructions",
+                    "db_type": "TEXT",
+                    "field_type": "text",
+                    "source": "DATABASE",
+                    "use_in_export": True,
+                    "supports_allowed_rules": True,
+                    "allowed": [],
+                    "not_allowed": [],
+                    "field_mode": "OPTIONAL",
+                    "service_configurable": True,
+                    "service_field_key": "operational_instructions",
+                    "system_managed": False,
+                },
+                {
+                    "key": "escort_required",
+                    "label": "Escort Required",
+                    "db_type": "BOOLEAN",
+                    "field_type": "boolean",
+                    "source": "DATABASE",
+                    "use_in_export": True,
+                    "supports_allowed_rules": False,
+                    "allowed": [],
+                    "not_allowed": [],
+                    "field_mode": "OPTIONAL",
+                    "service_configurable": True,
+                    "service_field_key": "escort_required",
+                    "system_managed": False,
+                },
+            ],
+        },
+        "services": [],
+        "rate_cards": [],
+        "bookings": [],
+        "clients": [
+            {
+                "id": CLIENT_ID,
+                "organisation_id": ORG_ID,
+                "client_code": "INFY01",
+                "name": "Infosys BPM",
+                "status": "ACTIVE",
+                "created_at": "2026-12-01T00:00:00Z",
+            }
+        ],
+        "vendors": [
+            {
+                "id": VENDOR_ID,
+                "organisation_id": ORG_ID,
+                "name": "Alpha Fleet Vendors",
+                "status": "ACTIVE",
+                "created_at": "2026-12-01T00:00:00Z",
+            }
+        ],
+        "drivers": [
+            {
+                "id": DRIVER_ID,
+                "organisation_id": ORG_ID,
+                "full_name": "Ramesh Kumar",
+                "phone": "+919876543210",
+                "license_number": "KA0120200012345",
+                "license_expiry": "2028-12-31",
+                "status": "ACTIVE",
+                "created_at": "2026-12-01T00:00:00Z",
+            }
+        ],
+        "vehicles": [
+            {
+                "id": VEHICLE_ID,
+                "organisation_id": ORG_ID,
+                "registration_number": "KA-01-AB-1234",
+                "vehicle_type": "SEDAN",
+                "seating_capacity": 4,
+                "status": "ACTIVE",
+                "gps_device_id": "GPS-KA-01",
+                "fastag_id": "FTAG-991",
+                "created_at": "2026-12-01T00:00:00Z",
+            }
+        ],
+        "duties": [
+            {
+                "id": DUTY_ID,
+                "duty_number": "DT-2026-000001",
+                "organisation_id": ORG_ID,
+                "booking_id": BOOKING_ID,
+                "driver_id": DRIVER_ID,
+                "vehicle_id": VEHICLE_ID,
+                "status": "IN_TRANSIT",
+                "scheduled_start_time": "2026-12-01T09:00:00Z",
+                "scheduled_end_time": "2026-12-01T12:00:00Z",
+                "booking": {
+                    "id": BOOKING_ID,
+                    "booking_number": "BK-2026-000001",
+                    "customer_id": CLIENT_ID,
+                    "customer_name": "Infosys BPM",
+                    "booking_type": "ETS",
+                    "service_type": "PASSENGER",
+                    "route_info": {"pickup_address": "Electronic City", "drop_address": "Manyata Tech Park"},
+                },
+                "driver": {"id": DRIVER_ID, "full_name": "Ramesh Kumar", "phone": "+919876543210"},
+                "vehicle": {"id": VEHICLE_ID, "registration_number": "KA-01-AB-1234", "vehicle_type": "SEDAN", "gps_device_id": "GPS-KA-01"},
+                "trip": {"id": TRIP_ID, "status": "IN_TRANSIT"},
+                "created_at": "2026-12-01T08:00:00Z",
+                "updated_at": "2026-12-01T09:05:00Z",
+            }
+        ],
+        "trips": [
+            {
+                "id": TRIP_ID,
+                "duty_id": DUTY_ID,
+                "vehicle_id": VEHICLE_ID,
+                "driver_id": DRIVER_ID,
+                "status": "IN_TRANSIT",
+                "start_timestamp": "2026-12-01T09:00:00Z",
+                "last_lat": 12.9716,
+                "last_lng": 77.5946,
+                "last_ping_at": "2026-12-01T09:05:00Z",
+                "share_token": "demo-token",
+            }
+        ],
+        "trip_events": [
+            {
+                "id": "99999999-9999-4999-8999-999999999999",
+                "trip_id": TRIP_ID,
+                "event_type": "GPS_PING",
+                "lat": 12.9716,
+                "lng": 77.5946,
+                "notes": "Departed Electronic City",
+                "created_at": "2026-12-01T09:05:00Z",
+            }
+        ],
+    }
+
+
+class TestTmsLiveUiE2E(unittest.TestCase):
+    browser: Browser
+    playwright_mgr = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.playwright_mgr = sync_playwright().start()
+        cls.browser = cls.playwright_mgr.chromium.launch(headless=True)
+
+    @classmethod
+    def tearDownClass(cls):
+        if getattr(cls, "browser", None):
+            cls.browser.close()
+        if getattr(cls, "playwright_mgr", None):
+            cls.playwright_mgr.stop()
+
+    def _create_authenticated_web_context(self, state: dict, errors: list[str]) -> BrowserContext:
+        ctx = self.browser.new_context(viewport={"width": 1440, "height": 900})
+
+        bootstrap_payload = {
+            "me": {
+                "user_id": USER_ID,
+                "organisation_id": ORG_ID,
+                "zolexora_org_id": "ZX-SP-001",
+                "email": "ops@zolexora.test",
+                "full_name": "Ops Commander",
+                "zolexora_id": "USR-OPS-1",
+                "workspace_type": "SERVICE_PROVIDER",
+                "is_commander": True,
+                "role_code": "OWNER",
+            },
+            "organisation": {
+                "id": ORG_ID,
+                "name": "Apex Fleet Services",
+                "organisation_type": "Private Limited Company",
+                "workspace_type": "SERVICE_PROVIDER",
+                "zolexora_org_id": "ZX-SP-001",
+            },
+            "effective_permissions": {"is_commander": True, "permissions": ["*"]},
+            "runtime": {
+                "branding": {"application_name": "Zolexora TMS"},
+                "modules": {
+                    "operations": {"enabled": True, "pages": {"bookings": {"enabled": True}, "duties": {"enabled": True}, "dispatch": {"enabled": True}}},
+                    "finance": {"enabled": True, "pages": {"billing": {"enabled": True}}},
+                },
+                "capabilities": {"passenger_transport": True, "cargo_transport": True},
+            },
+        }
+
+        personal_session = json.dumps({
+            "token": FAKE_JWT,
+            "user": {
+                "id": USER_ID,
+                "email": "ops@zolexora.test",
+                "full_name": "Ops Commander",
+                "zolexora_id": "USR-OPS-1",
+                "is_platform_admin": True,
+            },
+        })
+        business_session = json.dumps({
+            "access_token": FAKE_JWT,
+            "refresh_token": "refresh-test",
+            "expires_at": int((time.time() + 3600) * 1000),
+            "session_id": "sess-1",
+            "org": {"zolexora_org_id": "ZX-SP-001", "name": "Apex Fleet Services", "role": "OWNER"},
+        })
+        bootstrap_cache = json.dumps({"token": FAKE_JWT, "orgId": ORG_ID, "data": bootstrap_payload})
+
+        ctx.add_init_script(f"""
+            try {{
+                window.__ENV__ = {{
+                    TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local",
+                    TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+                }};
+                if (window.location.origin.startsWith("http://localhost")) {{
+                    localStorage.setItem("zolexora_session", {json.dumps(personal_session)});
+                    localStorage.setItem("zolexora_business_session", {json.dumps(business_session)});
+                    localStorage.setItem("zolexora_active_org_id", {json.dumps(ORG_ID)});
+                    sessionStorage.setItem("zolexora_tms_bootstrap_cache", {json.dumps(bootstrap_cache)});
+                }}
+            }} catch (_err) {{}}
+        """)
+
+        def handle_route(route: Route):
+            req = route.request
+            url = req.url
+            method = req.method.upper()
+
+            if url.endswith("/env-config.js"):
+                route.fulfill(
+                    status=200,
+                    content_type="application/javascript",
+                    body='window.__ENV__ = { TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
+                )
+                return
+
+            if "auth.zolexora.local" in url or "auth-service" in url:
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "valid": True,
+                        "user": {
+                            "id": USER_ID,
+                            "email": "ops@zolexora.test",
+                            "full_name": "Ops Commander",
+                            "zolexora_id": "USR-OPS-1",
+                            "is_platform_admin": True,
+                        },
+                    }),
+                )
+                return
+
+            if "/api/v1/" not in url:
+                route.continue_()
+                return
+
+            path = url.split("/api/v1", 1)[1].split("?", 1)[0]
+            body_data = {}
+            if req.post_data:
+                try:
+                    body_data = json.loads(req.post_data)
+                except Exception:
+                    body_data = {}
+
+            def ok(payload, status_code=200):
+                route.fulfill(status=status_code, content_type="application/json", body=json.dumps(payload))
+
+            if path == "/auth/bootstrap":
+                return ok(bootstrap_payload)
+            if path == "/application/runtime":
+                return ok(bootstrap_payload["runtime"])
+            if path == "/booking-field-schemas/master-sheet":
+                if method == "PUT":
+                    db_map = {item["key"]: item for item in body_data.get("database_columns", [])}
+                    updated_cols = []
+                    for col in state["master_sheet"]["columns"]:
+                        if col["source"] == "DATABASE" and col["key"] in db_map:
+                            upd = db_map[col["key"]]
+                            col = {
+                                **col,
+                                "label": upd.get("label") or col["label"],
+                                "use_in_export": bool(upd.get("use_in_export", True)),
+                                "allowed": upd.get("allowed", []),
+                                "not_allowed": upd.get("not_allowed", []),
+                            }
+                        if col["source"] == "DATABASE":
+                            updated_cols.append(col)
+                    for custom in body_data.get("custom_columns", []):
+                        updated_cols.append({
+                            "key": custom["key"],
+                            "label": custom["label"],
+                            "db_type": f"CUSTOM ({custom['type'].upper()})",
+                            "field_type": custom["type"],
+                            "source": "CUSTOM",
+                            "use_in_export": bool(custom.get("use_in_export", True)),
+                            "supports_allowed_rules": custom["type"] != "boolean" and custom.get("field_mode") != "CALCULATED",
+                            "allowed": custom.get("allowed", []),
+                            "not_allowed": custom.get("not_allowed", []),
+                            "field_mode": custom.get("field_mode") or "OPTIONAL",
+                            "service_configurable": True,
+                            "service_field_key": custom["key"],
+                            "system_managed": False,
+                        })
+                    state["master_sheet"]["columns"] = updated_cols
+                return ok(state["master_sheet"])
+            if path == "/booking-field-schemas/resolve":
+                qs = url.split("?", 1)[1] if "?" in url else ""
+                svc = state["services"][-1] if state["services"] else None
+                for item in state["services"]:
+                    if item["id"] in qs:
+                        svc = item
+                return ok({
+                    "schema_name": svc["code"] if svc else None,
+                    "client_schema_name": None,
+                    "sp_schema_name": None,
+                    "is_connected_client": False,
+                    "standard_fields": svc["standard_fields"] if svc else {},
+                    "custom_fields": svc["custom_fields"] if svc else [],
+                })
+            if path == "/services":
+                if method == "POST":
+                    svc = {
+                        "id": f"svc-{len(state['services']) + 1}",
+                        "organisation_id": ORG_ID,
+                        "client_id": body_data.get("client_id"),
+                        "name": body_data["name"],
+                        "code": body_data["name"].upper().replace(" ", "_"),
+                        "service_category": body_data.get("service_category", "PASSENGER"),
+                        "description": body_data.get("description"),
+                        "standard_fields": body_data.get("standard_fields", {}),
+                        "custom_fields": body_data.get("custom_fields", []),
+                        "is_active": True,
+                    }
+                    state["services"].append(svc)
+                    return ok(svc, 201)
+                return ok(state["services"])
+            if path == "/rate-cards":
+                if method == "POST":
+                    state["last_rate_card_payload"] = body_data
+                    card = {
+                        "id": f"rc-{len(state['rate_cards']) + 1}",
+                        "name": body_data["name"],
+                        "customer_id": body_data["customer_id"],
+                        "customer_name": "Infosys BPM",
+                        "service_id": body_data["service_id"],
+                        "service_name": state["services"][0]["name"] if state["services"] else "ETS Shuttle",
+                        "currency": body_data.get("currency", "INR"),
+                        "service_type": state["services"][0]["code"] if state["services"] else "ETS",
+                        "is_active": True,
+                        "customer_rules": body_data["initial_version"].get("customer_rules", []),
+                        "vendor_schedules": body_data["initial_version"].get("vendor_schedules", []),
+                        "rules": body_data["initial_version"].get("customer_rules", []),
+                    }
+                    state["rate_cards"].append(card)
+                    return ok(card, 201)
+                return ok(state["rate_cards"])
+            if path.startswith("/rate-cards/") and path.endswith("/vendor-schedules") and method == "POST":
+                rc_id = path.split("/")[2]
+                state["last_vendor_rate_card_request"] = {"rate_card_id": rc_id, "body": body_data}
+                vendor_name = next((v["name"] for v in state["vendors"] if v["id"] == body_data["vendor_id"]), "Vendor")
+                for card in state["rate_cards"]:
+                    if card["id"] == rc_id:
+                        card["vendor_schedules"].append({
+                            "vendor_id": body_data["vendor_id"],
+                            "vendor_name": vendor_name,
+                            "rules": body_data["rules"],
+                        })
+                        return ok(card, 201)
+                return ok({"detail": "Rate card not found"}, 404)
+            if path == "/bookings":
+                if method == "POST":
+                    booking = {
+                        "id": f"bk-{len(state['bookings']) + 1}",
+                        "booking_number": f"BK-2026-00010{len(state['bookings']) + 1}",
+                        "service_provider_id": ORG_ID,
+                        "customer_id": body_data["customer_id"],
+                        "booking_type": body_data["booking_type"],
+                        "service_type": body_data["service_type"],
+                        "pickup_datetime": body_data.get("pickup_datetime"),
+                        "route_info": body_data.get("route_info", {}),
+                        "custom_fields": body_data.get("custom_fields", {}),
+                        "status": body_data.get("status", "DRAFT"),
+                        "source": "MANUAL",
+                        "stops": [],
+                        "escort_required": False,
+                    }
+                    state["bookings"].append(booking)
+                    return ok(booking, 201)
+                return ok(state["bookings"])
+            if path == "/crm/clients":
+                return ok(state["clients"])
+            if path == "/vendors":
+                return ok(state["vendors"])
+            if path == "/drivers":
+                return ok(state["drivers"])
+            if path == "/vehicles":
+                return ok(state["vehicles"])
+            if path.startswith("/vehicles/") and method == "PATCH":
+                vid = path.split("/")[-1]
+                for v in state["vehicles"]:
+                    if v["id"] == vid:
+                        v.update({k: val for k, val in body_data.items()})
+                        return ok(v)
+                return ok(state["vehicles"][0])
+            if path == "/duties":
+                return ok(state["duties"])
+            if path == "/trips":
+                return ok(state["trips"])
+            if path == f"/trips/{TRIP_ID}/events":
+                if method == "POST":
+                    evt = {
+                        "id": f"evt-{len(state['trip_events']) + 1}",
+                        "trip_id": TRIP_ID,
+                        **body_data,
+                        "created_at": "2026-12-01T09:10:00Z",
+                    }
+                    state["trip_events"].append(evt)
+                    if body_data.get("lat") is not None:
+                        state["trips"][0]["last_lat"] = body_data["lat"]
+                        state["trips"][0]["last_lng"] = body_data["lng"]
+                    return ok(evt, 201)
+                return ok(state["trip_events"])
+            if path == "/dispatch/board":
+                return ok({"organisation_id": ORG_ID, "total_active": 1, "lanes": {"IN_TRANSIT": state["duties"]}})
+            if path == "/tracking/public/demo-token":
+                return ok({
+                    "trip_number": "TR-2026-000001",
+                    "status": "IN_TRANSIT",
+                    "booking_type": "ETS",
+                    "driver_name": "Ramesh Kumar",
+                    "vehicle_registration": "KA-01-AB-1234",
+                    "latest_latitude": state["trips"][0]["last_lat"],
+                    "latest_longitude": state["trips"][0]["last_lng"],
+                    "latest_location_at": "2026-12-01T09:10:00Z",
+                    "pickup_address": "Electronic City",
+                    "drop_address": "Manyata Tech Park",
+                    "stops": [],
+                    "expires_at": "2026-12-02T00:00:00Z",
+                })
+            if method == "GET":
+                return ok([])
+            return ok({})
+
+        ctx.route("**/*", handle_route)
+        ctx.on("weberror", lambda err: errors.append(f"weberror: {err.error}"))
+        return ctx
+
+    def test_01_live_backend_health_and_new_routes(self):
+        status_code, body = _fetch_json(f"{BACKEND_URL}/health")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(body.get("status"), "ok")
+
+        status_openapi, openapi = _fetch_json(f"{BACKEND_URL}/openapi.json")
+        self.assertEqual(status_openapi, 200)
+        paths = openapi.get("paths", {})
+        for expected in [
+            "/api/v1/booking-field-schemas/master-sheet",
+            "/api/v1/services",
+            "/api/v1/rate-cards",
+            "/api/v1/rate-cards/{rate_card_id}/vendor-schedules",
+            "/api/v1/bookings",
+            "/api/v1/trips/{trip_id}/events",
+            "/api/v1/trips/{trip_id}/share-link",
+        ]:
+            self.assertIn(expected, paths, f"Missing live OpenAPI route: {expected}")
+
+        # Unauthenticated calls fail closed
+        for protected in ["/api/v1/booking-field-schemas/master-sheet", "/api/v1/rate-cards", "/api/v1/bookings"]:
+            code, _ = _fetch_json(f"{BACKEND_URL}{protected}")
+            self.assertIn(code, (401, 403), f"Expected auth failure for {protected}, got {code}")
+
+    def test_02_public_landing_and_admin_portal_live(self):
+        page_errors: list[str] = []
+        ctx = self.browser.new_context(viewport={"width": 1280, "height": 800})
+        try:
+            page = ctx.new_page()
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+            page.route("**/env-config.js", lambda r: r.fulfill(
+                status=200,
+                content_type="application/javascript",
+                body='window.__ENV__ = { TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
+            ))
+
+            page.goto(f"{WEB_URL}/", wait_until="domcontentloaded")
+            page.wait_for_selector("h1", timeout=10000)
+            self.assertGreater(len(page.locator("h1").inner_text().strip()), 5)
+
+            page.goto(f"{WEB_URL}/our-services", wait_until="domcontentloaded")
+            page.wait_for_selector("h1", timeout=10000)
+
+            page.goto(f"{ADMIN_URL}/", wait_until="domcontentloaded")
+            page.wait_for_selector("text=Zolexora", timeout=10000)
+            self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
+        finally:
+            ctx.close()
+
+    def test_03_master_sheet_service_builder_booking_no_defaults_and_vendorless_rate_card(self):
+        state = _make_initial_state()
+        errors: list[str] = []
+        ctx = self._create_authenticated_web_context(state, errors)
+        try:
+            page: Page = ctx.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+            # 1. Configure Master Sheet from Services page
+            page.goto(f"{WEB_URL}/create-services", wait_until="domcontentloaded")
+            page.get_by_role("button", name="Configure Master Sheet").first.click()
+            page.wait_for_selector("text=Configure Master Sheet (bookings table)", timeout=10000)
+
+            # DB column types & DB-type allowed-rule locks are enforced visibly
+            self.assertGreater(page.locator("text=TIMESTAMPTZ").count(), 0)
+            self.assertGreater(page.locator("text=Locked by DB type (TIMESTAMPTZ)").count(), 0)
+
+            # Add Cost Center + Client Sell Amount + Vendor Cost Amount columns exclusively inside Master Sheet
+            page.get_by_role("button", name="+ Cost Center").click()
+            page.get_by_role("button", name="+ Client Sell Amount").click()
+            page.get_by_role("button", name="+ Vendor Cost Amount").click()
+            page.get_by_role("button", name="Save Master Sheet").click()
+            page.wait_for_selector("text=Configure Master Sheet (bookings table)", state="detached", timeout=10000)
+
+            custom_keys = [c["key"] for c in state["master_sheet"]["columns"] if c["source"] == "CUSTOM"]
+            self.assertIn("cost_center", custom_keys)
+            self.assertIn("client_sell_amount", custom_keys)
+            self.assertIn("vendor_cost_amount", custom_keys)
+
+            # 2. Service Builder selects strictly from Master Sheet (no "+ Add Field" button)
+            page.get_by_role("button", name="Add Service").click()
+            page.wait_for_selector("text=Booking Columns (from Master Sheet)", timeout=10000)
+            self.assertEqual(page.get_by_role("button", name="Add Field").count(), 0)
+
+            page.fill('input[placeholder*="Airport Transfer"]', "Corporate Shuttle")
+            page.locator("select").first.select_option(CLIENT_ID)
+
+            # Enable Pickup Date & Time and Route & Passenger/Cargo as REQUIRED on this service
+            pickup_row = page.locator("tr", has_text="Pickup Date & Time")
+            pickup_row.locator("select").last.select_option("REQUIRED")
+            route_row = page.locator("tr", has_text="Route & Passenger / Cargo")
+            route_row.locator("select").last.select_option("REQUIRED")
+
+            # Include Cost Center, Client Sell Amount, and Vendor Cost Amount from Master Sheet extra columns
+            page.locator("tr", has_text="Cost Center").locator('input[type="checkbox"]').check()
+            page.locator("tr", has_text="Client Sell Amount").locator('input[type="checkbox"]').check()
+            page.locator("tr", has_text="Vendor Cost Amount").locator('input[type="checkbox"]').check()
+
+            page.locator('button[type="submit"]:has-text("Add Service")').click()
+            page.wait_for_selector("text=Corporate Shuttle", timeout=10000)
+
+            # 3. Bookings FormModal hides ALL default fields until Service is selected
+            page.goto(f"{WEB_URL}/bookings", wait_until="domcontentloaded")
+            page.get_by_role("button", name="New Booking Request").click()
+            page.wait_for_selector("text=Select a Customer / Client and Service above", timeout=15000)
+
+            self.assertEqual(page.locator("text=Passenger Details").count(), 0)
+            self.assertEqual(page.locator("text=Pickup Date & Time").count(), 0)
+            self.assertEqual(page.locator("text=Escort Guard Required").count(), 0)
+
+            # Select Client and Service -> only configured Master Sheet columns render
+            form_selects = page.locator("form select")
+            form_selects.nth(0).select_option(CLIENT_ID)
+            form_selects.nth(1).select_option("CORPORATE_SHUTTLE")
+
+            page.wait_for_selector("text=Passenger Details", timeout=10000)
+            self.assertGreater(page.locator("text=Pickup Date & Time").count(), 0)
+            self.assertGreater(page.locator("text=Cost Center").count(), 0)
+            self.assertEqual(page.locator("text=Escort Guard Required").count(), 0)
+
+            page.fill('input[placeholder="Pickup address"]', "Electronic City Phase 1")
+            page.fill('input[placeholder="Drop / destination"]', "Whitefield Campus")
+            page.locator('input[type="datetime-local"]').first.fill("2026-12-05T09:00")
+            page.locator('button[type="submit"]:has-text("Create Booking")').click()
+            page.wait_for_selector("text=BK-2026-000101", timeout=10000)
+
+            # 4. Separate Client Rate Card & Vendor Rate Card creation linked with the same Rate Card ID
+            page.goto(f"{WEB_URL}/rate-cards", wait_until="domcontentloaded")
+            page.get_by_role("button", name="Create Client Rate Card", exact=True).click()
+            page.wait_for_selector("h3:has-text('Create client rate card')", timeout=15000)
+            self.assertEqual(page.locator("text=Vendor cost schedules").count(), 0)
+            page.fill('input[placeholder*="North region"]', "Client Only Shuttle Card")
+            page.locator("form select").nth(0).select_option(CLIENT_ID)
+            page.locator("form select").nth(1).select_option("svc-1")
+            page.locator("select", has=page.locator('option[value="client_sell_amount"]')).first.select_option("client_sell_amount")
+            page.locator('input[type="number"]').first.fill("1500")
+            page.get_by_role("button", name="Save combination").click()
+            page.locator('button[type="submit"]:has-text("Create client rate card")').click()
+            page.wait_for_selector("text=Client Only Shuttle Card", timeout=15000)
+            page.wait_for_selector("text=Rate Card ID: rc-1", timeout=15000)
+            self.assertEqual(state["last_rate_card_payload"]["initial_version"]["vendor_schedules"], [])
+
+            # Now create the Vendor Rate Card separately, linked to the same Rate Card ID (rc-1)
+            page.get_by_role("button", name="Create Vendor Rate Card", exact=True).click()
+            page.wait_for_selector("h3:has-text('Create vendor rate card')", timeout=15000)
+            page.locator("form select").nth(0).select_option("rc-1")
+            page.wait_for_selector("text=Linked Rate Card ID: rc-1", timeout=15000)
+            page.locator("form select").nth(1).select_option(VENDOR_ID)
+            page.locator("select", has=page.locator('option[value="vendor_cost_amount"]')).first.select_option("vendor_cost_amount")
+            page.locator('input[type="number"]').first.fill("1100")
+            page.get_by_role("button", name="Save combination").click()
+            page.locator('button[type="submit"]:has-text("Create vendor rate card")').click()
+            page.wait_for_selector("text=Alpha Fleet Vendors", timeout=15000)
+            self.assertEqual(state["last_vendor_rate_card_request"]["rate_card_id"], "rc-1")
+            self.assertEqual(state["rate_cards"][0]["id"], "rc-1")
+            self.assertEqual(len(state["rate_cards"][0]["vendor_schedules"]), 1)
+            self.assertEqual(state["rate_cards"][0]["vendor_schedules"][0]["vendor_id"], VENDOR_ID)
+
+            self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
+            self.assertEqual(errors, [], f"Web errors: {errors}")
+        finally:
+            ctx.close()
+
+    def test_04_compliance_views_gps_tracking_and_light_theme_contrast(self):
+        state = _make_initial_state()
+        errors: list[str] = []
+        ctx = self._create_authenticated_web_context(state, errors)
+        try:
+            page: Page = ctx.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+            # 1. Compliance-only views hide Add / Bulk actions; full CRM page exposes FormModal
+            for path, heading in [
+                ("/compliance/drivers", "Driver Compliance"),
+                ("/compliance/customers", "Client Compliance"),
+                ("/compliance/vendors", "Vendor Compliance"),
+            ]:
+                page.goto(f"{WEB_URL}{path}", wait_until="domcontentloaded")
+                page.wait_for_selector(f"h1:has-text('{heading}')", timeout=20000)
+                self.assertEqual(page.locator("button:has-text('Bulk Import')").count(), 0)
+
+            page.goto(f"{WEB_URL}/settings/clients", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Customers & Clients')", timeout=20000)
+            self.assertGreater(page.locator("button:has-text('Bulk Import')").count(), 0)
+
+            # 2. GPS & Tracking pages + FormModal dialogs
+            page.goto(f"{WEB_URL}/tracking/live", wait_until="domcontentloaded")
+            page.wait_for_selector("text=KA-01-AB-1234", timeout=20000)
+            page.get_by_role("button", name="Log GPS Ping").click()
+            page.wait_for_selector("text=Log GPS / Milestone Ping", timeout=15000)
+            page.get_by_role("button", name="Cancel").click()
+
+            page.goto(f"{WEB_URL}/tracking/devices", wait_until="domcontentloaded")
+            page.wait_for_selector("text=GPS-KA-01", timeout=20000)
+
+            page.goto(f"{WEB_URL}/duties", wait_until="domcontentloaded")
+            page.wait_for_selector("button:has-text('Configure Master Sheet')", timeout=20000)
+
+            page.goto(f"{WEB_URL}/t/demo-token", wait_until="domcontentloaded")
+            page.wait_for_selector("text=TR-2026-000001", timeout=20000)
+
+            # 3. Light theme contrast check on authenticated workspace + FormModal
+            page.goto(f"{WEB_URL}/bookings", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Bookings')", timeout=20000)
+            page.get_by_role("button", name="Switch to light mode").click()
+            theme_attr = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+            self.assertEqual(theme_attr, "light")
+
+            page.get_by_role("button", name="New Booking Request").click()
+            page.wait_for_selector("h3:has-text('Create Booking')", timeout=15000)
+
+            contrast_ok = page.evaluate("""() => {
+                const h1 = document.querySelector('h1');
+                const h3 = document.querySelector('h3');
+                const body = document.body;
+                const h1Style = getComputedStyle(h1);
+                const h3Style = getComputedStyle(h3);
+                const bodyStyle = getComputedStyle(body);
+                return {
+                    h1Color: h1Style.color,
+                    h3Color: h3Style.color,
+                    bodyBg: bodyStyle.backgroundColor,
+                    distinct: h1Style.color !== bodyStyle.backgroundColor && h3Style.color !== 'rgb(255, 255, 255)'
+                };
+            }""")
+            self.assertTrue(contrast_ok["distinct"], f"Light theme text contrast failure: {contrast_ok}")
+
+            self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
+            self.assertEqual(errors, [], f"Web errors: {errors}")
+        finally:
+            ctx.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

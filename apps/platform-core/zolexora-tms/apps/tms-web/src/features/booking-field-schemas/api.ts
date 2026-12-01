@@ -12,9 +12,44 @@ export interface CustomFieldDefinition {
   type: CustomFieldType;
   required: boolean;
   field_mode?: CustomFieldMode;
+  use_in_export?: boolean;
   allowed: string[];
   not_allowed: string[];
   locked?: boolean;
+}
+
+export interface MasterSheetColumn {
+  key: string;
+  label: string;
+  db_type: string;
+  field_type: CustomFieldType;
+  source: 'DATABASE' | 'CUSTOM';
+  use_in_export: boolean;
+  supports_allowed_rules: boolean;
+  allowed: string[];
+  not_allowed: string[];
+  field_mode: CustomFieldMode;
+  service_configurable: boolean;
+  service_field_key?: string | null;
+  system_managed: boolean;
+}
+
+export interface MasterSheetResponse {
+  table_name: string;
+  columns: MasterSheetColumn[];
+}
+
+export interface MasterSheetDbColumnUpdate {
+  key: string;
+  label?: string;
+  use_in_export: boolean;
+  allowed: string[];
+  not_allowed: string[];
+}
+
+export interface MasterSheetUpsert {
+  database_columns: MasterSheetDbColumnUpdate[];
+  custom_columns: Omit<CustomFieldDefinition, 'locked'>[];
 }
 
 export interface BookingFieldSchema {
@@ -67,7 +102,9 @@ export const PRESET_DEFAULTS: Record<PresetType, Record<string, StandardFieldRul
 
 export const STANDARD_FIELD_LABELS: Record<string, string> = {
   rate_card_version: 'Rate-card version',
+  pickup_datetime: 'Pickup date & time',
   drop_datetime: 'Drop date & time',
+  route_info: 'Route & Passenger / Cargo',
   intermediate_stops: 'Intermediate stops',
   vehicle_requirements: 'Vehicle requirements',
   driver_requirements: 'Driver requirements',
@@ -75,11 +112,15 @@ export const STANDARD_FIELD_LABELS: Record<string, string> = {
   eway_bill_number: 'E-Way Bill Number',
   eway_bill_valid_until: 'E-Way Bill validity',
   escort_required: 'Escort requirement',
+  escort_guard_name: 'Escort guard name',
+  boarding_pin: 'Boarding PIN',
 };
 
 export const SERVICE_BOOKING_FIELD_KEYS = [
-  'rate_card_version',
+  'pickup_datetime',
   'drop_datetime',
+  'route_info',
+  'rate_card_version',
   'intermediate_stops',
   'vehicle_requirements',
   'driver_requirements',
@@ -87,12 +128,14 @@ export const SERVICE_BOOKING_FIELD_KEYS = [
   'eway_bill_number',
   'eway_bill_valid_until',
   'escort_required',
+  'escort_guard_name',
+  'boarding_pin',
 ] as const;
 
 export const SERVICE_BOOKING_FIELD_GROUPS = [
   {
-    label: 'Commercial & Schedule',
-    fields: ['rate_card_version', 'drop_datetime'],
+    label: 'Schedule & Route',
+    fields: ['pickup_datetime', 'drop_datetime', 'route_info', 'rate_card_version'],
   },
   {
     label: 'Operations',
@@ -100,13 +143,15 @@ export const SERVICE_BOOKING_FIELD_GROUPS = [
   },
   {
     label: 'Compliance & Safety',
-    fields: ['eway_bill_number', 'eway_bill_valid_until', 'escort_required'],
+    fields: ['eway_bill_number', 'eway_bill_valid_until', 'escort_required', 'escort_guard_name', 'boarding_pin'],
   },
 ] as const;
 
 export const STANDARD_FIELD_DESCRIPTIONS: Record<string, string> = {
   rate_card_version: 'Select a proposed card version during booking.',
+  pickup_datetime: 'Scheduled pickup date and time.',
   drop_datetime: 'Planned completion time for the journey.',
+  route_info: 'Pickup/drop addresses and passenger or cargo items.',
   intermediate_stops: 'Extra pickup and drop waypoints.',
   vehicle_requirements: 'Vehicle type, capacity, body, and AC needs.',
   driver_requirements: 'Licence, language, uniform, and badge needs.',
@@ -114,6 +159,8 @@ export const STANDARD_FIELD_DESCRIPTIONS: Record<string, string> = {
   eway_bill_number: 'GST e-Way Bill reference for cargo bookings.',
   eway_bill_valid_until: 'Expiry timestamp for the e-Way Bill.',
   escort_required: 'Passenger escort requirement.',
+  escort_guard_name: 'Assigned security escort guard name.',
+  boarding_pin: 'Passenger OTP/PIN verified at pickup.',
 };
 
 export function parseCommaValues(raw: string): string[] {
@@ -215,4 +262,15 @@ export async function resolveBookingFieldSchema(
   if (serviceId) params.set('service_id', serviceId);
   const q = params.size ? `?${params.toString()}` : '';
   return apiClient<ResolvedBookingFieldSchema>(`/api/v1/booking-field-schemas/resolve${q}`);
+}
+
+export async function getMasterSheet(): Promise<MasterSheetResponse> {
+  return apiClient<MasterSheetResponse>('/api/v1/booking-field-schemas/master-sheet');
+}
+
+export async function upsertMasterSheet(payload: MasterSheetUpsert): Promise<MasterSheetResponse> {
+  return apiClient<MasterSheetResponse>('/api/v1/booking-field-schemas/master-sheet', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
 }

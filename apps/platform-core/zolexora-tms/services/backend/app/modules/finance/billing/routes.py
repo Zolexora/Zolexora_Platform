@@ -5,7 +5,7 @@ import json
 import uuid
 from decimal import Decimal
 from typing import Any, List, Literal, Optional
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -399,27 +399,36 @@ class VersionIn(BaseModel):
 
 
 class RateCardCreate(BaseModel):
-    name: str = Field(..., min_length=1, max_length=160)
-    # Compatibility field for clients still posting the retired side-specific form.
+    name: Optional[str] = Field(None, min_length=1, max_length=160)
     side: Optional[Literal["CUSTOMER", "VENDOR"]] = None
-    service_id: uuid.UUID
+    rate_card_id: Optional[uuid.UUID] = None
+    vendor_id: Optional[uuid.UUID] = None
+    service_id: Optional[uuid.UUID] = None
     customer_id: Optional[uuid.UUID] = None
     currency: str = Field("INR", min_length=3, max_length=3, pattern="^[A-Z]{3}$")
     active: bool = True
     initial_version: VersionIn = Field(default_factory=VersionIn)
 
 
+class VendorRateCardCreate(BaseModel):
+    vendor_id: uuid.UUID
+    rules: List[RuleIn] = Field(min_length=1)
+    effective_from: Optional[datetime.datetime] = None
+
+
 def _validate_paired_rate_card_payload(payload: RateCardCreate) -> list[RuleIn]:
     if payload.side == "VENDOR":
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Create one paired rate card with customer and vendor schedules",
-        )
+        if not payload.rate_card_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Select an existing client rate card (rate_card_id) to link this vendor rate card.",
+            )
+        return []
     customer_rules = payload.initial_version.customer_rules or payload.initial_version.rules
-    if not payload.customer_id or not customer_rules or not payload.initial_version.vendor_schedules:
+    if not payload.name or not payload.service_id or not payload.customer_id or not customer_rules:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="A paired rate card needs a client, customer rules, and at least one vendor schedule",
+            detail="A rate card needs a name, client, service, and at least one customer sell rule",
         )
     vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
     if len(vendor_ids) != len(set(vendor_ids)):
@@ -430,8 +439,149 @@ def _validate_paired_rate_card_payload(payload: RateCardCreate) -> list[RuleIn]:
     return customer_rules
 
 
+async def _attach_vendor_schedules_to_rate_card(
+    ctx: OrgContext,
+    card: RateCard,
+    vendor_schedules: list[VendorScheduleIn],
+    *,
+    effective_from: Optional[datetime.datetime] = None,
+) -> dict:
+    if not vendor_schedules:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="At least one vendor schedule is required")
+    if card.customer_id is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The linked rate card requires a client")
+    customer_name = (await ctx.db.execute(
+        select(Client.name).where(Client.id == card.customer_id, Client.organisation_id == ctx.organisation_id)
+    )).scalar()
+
+    vendor_ids = [schedule.vendor_id for schedule in vendor_schedules]
+    if len(vendor_ids) != len(set(vendor_ids)):
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A vendor can have only one schedule per rate card version")
+    valid_vendor_rows = await ctx.db.execute(
+        select(Vendor.id).where(Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids))
+    )
+    if set(valid_vendor_rows.scalars().all()) != set(vendor_ids):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found in organisation")
+
+    versions = await _versions(ctx, card.id)
+    if not versions:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Rate card has no versions")
+    current = versions[0]
+    existing_rules = await _rules(ctx, current.id)
+    existing_customer_rules = [r for r in existing_rules if r.side == "CUSTOMER"]
+    existing_by_vendor: dict[uuid.UUID, list[RateCardRule]] = {}
+    for rule in existing_rules:
+        if rule.side == "VENDOR" and rule.vendor_id:
+            existing_by_vendor.setdefault(rule.vendor_id, []).append(rule)
+
+    duplicate_vendors = set(vendor_ids) & set(existing_by_vendor)
+    if duplicate_vendors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="This vendor already has a cost schedule on this rate card. Edit the rate card to update it.",
+        )
+
+    new_vendor_rules = [rule for schedule in vendor_schedules for rule in schedule.rules]
+    await _validate_custom_field_conditions(
+        ctx,
+        customer_id=card.customer_id,
+        service_code=card.booking_type,
+        rules=new_vendor_rules,
+    )
+    _validate_unique_rule_combinations([
+        ("Vendor cost rate", schedule.rules) for schedule in vendor_schedules
+    ])
+    _validate_output_field_schedule_ownership([
+        ("client sell schedule", existing_customer_rules),
+        *((f"vendor cost schedule {vid}", vrules) for vid, vrules in existing_by_vendor.items()),
+        *((f"vendor cost schedule {schedule.vendor_id}", schedule.rules) for schedule in vendor_schedules),
+    ])
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    next_effective_from = effective_from or max(now, current.effective_from + datetime.timedelta(milliseconds=1))
+    if next_effective_from.tzinfo is None:
+        next_effective_from = next_effective_from.replace(tzinfo=datetime.timezone.utc)
+    if current.effective_from >= next_effective_from:
+        raise HTTPException(status_code=422, detail="A new rate card version must start after the current version")
+
+    new_version = RateCardVersion(
+        rate_card_id=card.id,
+        version_number=current.version_number + 1,
+        is_immutable=True,
+        effective_from=next_effective_from,
+    )
+    current.effective_to = new_version.effective_from
+    ctx.db.add(new_version)
+    await ctx.db.flush()
+
+    for rule in existing_rules:
+        data = {f: getattr(rule, f) for f in RULE_FIELDS}
+        data.update(side=rule.side, vendor_id=rule.vendor_id)
+        ctx.db.add(RateCardRule(rate_card_version_id=new_version.id, **data))
+    for schedule in vendor_schedules:
+        for i, rule in enumerate(schedule.rules):
+            ctx.db.add(RateCardRule(
+                rate_card_version_id=new_version.id,
+                side="VENDOR",
+                vendor_id=schedule.vendor_id,
+                **{**rule.model_dump(), "sequence": rule.sequence or i},
+            ))
+
+    record_audit(
+        ctx.db,
+        ctx.organisation_id,
+        ctx.user_id,
+        "VENDOR_RATE_CARD_CREATED",
+        "rate_card",
+        card.id,
+        {
+            "version_number": new_version.version_number,
+            "vendor_ids": [str(vid) for vid in vendor_ids],
+        },
+    )
+    await ctx.db.commit()
+    return await _card_response(ctx, card, customer_name)
+
+
+@router.post("/rate-cards/{rate_card_id}/vendor-schedules", status_code=status.HTTP_201_CREATED)
+async def create_vendor_rate_card(
+    rate_card_id: uuid.UUID,
+    payload: VendorRateCardCreate,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    card = (await ctx.db.execute(
+        select(RateCard).where(RateCard.id == rate_card_id, RateCard.organisation_id == ctx.organisation_id)
+    )).scalars().first()
+    if not card:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card not found")
+    return await _attach_vendor_schedules_to_rate_card(
+        ctx,
+        card,
+        [VendorScheduleIn(vendor_id=payload.vendor_id, rules=payload.rules)],
+        effective_from=payload.effective_from,
+    )
+
+
 @router.post("/rate-cards", status_code=status.HTTP_201_CREATED)
 async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(get_org_context)):
+    if payload.side == "VENDOR":
+        _validate_paired_rate_card_payload(payload)
+        card = (await ctx.db.execute(
+            select(RateCard).where(RateCard.id == payload.rate_card_id, RateCard.organisation_id == ctx.organisation_id)
+        )).scalars().first()
+        if not card:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card not found")
+        schedules = list(payload.initial_version.vendor_schedules)
+        if not schedules and payload.vendor_id:
+            vendor_rules = payload.initial_version.rules or payload.initial_version.customer_rules
+            if vendor_rules:
+                schedules = [VendorScheduleIn(vendor_id=payload.vendor_id, rules=vendor_rules)]
+        return await _attach_vendor_schedules_to_rate_card(
+            ctx,
+            card,
+            schedules,
+            effective_from=payload.initial_version.effective_from,
+        )
     customer_rules = _validate_paired_rate_card_payload(payload)
     customer_name = None
     if payload.customer_id:
@@ -512,11 +662,12 @@ _CSV_REQUIRED_COLUMNS = {"rate_card_name", "client_id", "service_id", "calculate
 
 @router.post("/rate-cards/import-csv", status_code=status.HTTP_201_CREATED)
 async def import_rate_card_csv(
-    client_file: UploadFile = File(...),
-    vendor_file: UploadFile = File(...),
+    client_file: Optional[UploadFile] = File(None),
+    vendor_file: Optional[UploadFile] = File(None),
+    rate_card_id: Optional[uuid.UUID] = Form(None),
     ctx: OrgContext = Depends(get_org_context),
 ):
-    """Combine separately uploaded client and vendor CSV files into one paired rate card."""
+    """Import a client CSV (new rate card) or a vendor CSV linked to an existing rate_card_id."""
     async def read_rows(source: UploadFile, side: str) -> list[dict[str, str]]:
         if not source.filename or not source.filename.lower().endswith(".csv"):
             raise HTTPException(status_code=422, detail=f"Upload a {side.lower()} .csv file")
@@ -543,11 +694,28 @@ async def import_rate_card_csv(
             row["side"] = side
         return parsed
 
-    client_rows = await read_rows(client_file, "CUSTOMER")
-    vendor_rows = await read_rows(vendor_file, "VENDOR")
+    if rate_card_id is not None:
+        if client_file is not None:
+            raise HTTPException(status_code=422, detail="Upload only the vendor CSV when linking to an existing rate card")
+        if vendor_file is None:
+            raise HTTPException(status_code=422, detail="Upload a vendor .csv file to link to the selected rate card")
+        linked_card = (await ctx.db.execute(
+            select(RateCard).where(RateCard.id == rate_card_id, RateCard.organisation_id == ctx.organisation_id)
+        )).scalars().first()
+        if not linked_card:
+            raise HTTPException(status_code=404, detail="Linked rate card not found")
+        client_rows = []
+        vendor_rows = await read_rows(vendor_file, "VENDOR")
+    else:
+        if client_file is None:
+            raise HTTPException(status_code=422, detail="Upload a client .csv file (or choose an existing rate card for a vendor CSV)")
+        linked_card = None
+        client_rows = await read_rows(client_file, "CUSTOMER")
+        vendor_rows = await read_rows(vendor_file, "VENDOR") if vendor_file is not None else []
+
     rows = [*client_rows, *vendor_rows]
     if len(rows) > 500:
-        raise HTTPException(status_code=422, detail="The two CSV files support up to 500 rule rows in total")
+        raise HTTPException(status_code=422, detail="The CSV files support up to 500 rule rows in total")
     metadata = {key: {row.get(key, "") for row in rows} for key in ("rate_card_name", "client_id", "service_id", "currency")}
     for key in ("rate_card_name", "client_id", "service_id"):
         if len(metadata[key]) != 1 or not next(iter(metadata[key]), ""):
@@ -568,6 +736,12 @@ async def import_rate_card_csv(
     )).scalars().first()
     if service is None:
         raise HTTPException(status_code=422, detail="service_id does not identify an active service in this organisation")
+    if linked_card is not None:
+        if linked_card.customer_id != customer_id or linked_card.booking_type != service.code:
+            raise HTTPException(
+                status_code=422,
+                detail="Vendor CSV client_id and service_id must match the linked rate card",
+            )
     pricing_schema = await resolve_effective_schema(
         ctx.db,
         ctx.organisation_id,
@@ -577,6 +751,8 @@ async def import_rate_card_csv(
     pricing_fields = {field.key.lower(): field.key for field in pricing_schema.custom_fields}
     accepted_columns = _CSV_REQUIRED_COLUMNS | {"currency", "vendor_name"} | set(pricing_fields)
     for side, source_rows in (("Customer", client_rows), ("Vendor", vendor_rows)):
+        if not source_rows:
+            continue
         unknown_columns = set(source_rows[0]) - accepted_columns - {"side"}
         if unknown_columns:
             raise HTTPException(
@@ -636,8 +812,14 @@ async def import_rate_card_csv(
                 raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor '{vendor_name}' is {detail}")
             vendor_id = vendor_matches[0]
             vendor_rules.setdefault(vendor_id, []).append(rule)
-    if not customer_rules or not vendor_rules:
-        raise HTTPException(status_code=422, detail="CSV needs customer rules and at least one vendor schedule")
+
+    if linked_card is not None:
+        schedules = [VendorScheduleIn(vendor_id=vid, rules=vrules) for vid, vrules in vendor_rules.items()]
+        rate_card = await _attach_vendor_schedules_to_rate_card(ctx, linked_card, schedules)
+        return {"rate_card": rate_card, "rule_count": len(rows), "vendor_schedule_count": len(vendor_rules)}
+
+    if not customer_rules:
+        raise HTTPException(status_code=422, detail="CSV needs at least one customer sell rule")
     try:
         payload = RateCardCreate(
             name=next(iter(metadata["rate_card_name"])),
@@ -685,11 +867,12 @@ async def update_rate_card_rules(
     current = versions[0]
     rules = await _rules(ctx, current.id)
     if payload.customer_rules is not None or payload.vendor_schedules is not None:
-        if payload.customer_rules is None or payload.vendor_schedules is None:
-            raise HTTPException(status_code=422, detail="Both customer_rules and vendor_schedules are required")
-        if not payload.customer_rules or not payload.vendor_schedules:
-            raise HTTPException(status_code=422, detail="A paired rate card version needs both customer and vendor schedules")
-        vendor_ids = [schedule.vendor_id for schedule in payload.vendor_schedules]
+        if payload.customer_rules is None:
+            raise HTTPException(status_code=422, detail="customer_rules is required")
+        vendor_schedules = payload.vendor_schedules or []
+        if not payload.customer_rules:
+            raise HTTPException(status_code=422, detail="At least one customer sell rule is required")
+        vendor_ids = [schedule.vendor_id for schedule in vendor_schedules]
         if len(vendor_ids) != len(set(vendor_ids)):
             raise HTTPException(status_code=422, detail="A vendor can have only one schedule per rate card version")
         if vendor_ids:
@@ -704,15 +887,15 @@ async def update_rate_card_rules(
             ctx,
             customer_id=card.customer_id,
             service_code=card.booking_type,
-            rules=[*payload.customer_rules, *(rule for schedule in payload.vendor_schedules for rule in schedule.rules)],
+            rules=[*payload.customer_rules, *(rule for schedule in vendor_schedules for rule in schedule.rules)],
         )
         _validate_unique_rule_combinations([
             ("Client sell rate", payload.customer_rules),
-            *(("Vendor cost rate", schedule.rules) for schedule in payload.vendor_schedules),
+            *(("Vendor cost rate", schedule.rules) for schedule in vendor_schedules),
         ])
         _validate_output_field_schedule_ownership([
             ("client sell schedule", payload.customer_rules),
-            *((f"vendor cost schedule {schedule.vendor_id}", schedule.rules) for schedule in payload.vendor_schedules),
+            *((f"vendor cost schedule {schedule.vendor_id}", schedule.rules) for schedule in vendor_schedules),
         ])
         effective_from = payload.effective_from or datetime.datetime.now(datetime.timezone.utc)
         if effective_from.tzinfo is None:
@@ -728,7 +911,7 @@ async def update_rate_card_rules(
         await ctx.db.flush()
         for side, vendor_id, side_rules in [
             ("CUSTOMER", None, payload.customer_rules),
-            *(("VENDOR", schedule.vendor_id, schedule.rules) for schedule in payload.vendor_schedules),
+            *(("VENDOR", schedule.vendor_id, schedule.rules) for schedule in vendor_schedules),
         ]:
             for i, rule in enumerate(side_rules):
                 ctx.db.add(RateCardRule(
@@ -740,7 +923,7 @@ async def update_rate_card_rules(
             "customer_rule_count": len(payload.customer_rules),
             "vendor_schedules": {
                 str(schedule.vendor_id): len(schedule.rules)
-                for schedule in payload.vendor_schedules
+                for schedule in vendor_schedules
             },
         }
     else:

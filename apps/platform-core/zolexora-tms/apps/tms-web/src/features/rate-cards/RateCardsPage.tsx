@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FileText, Plus, Search, ShieldCheck, Edit2, Upload } from 'lucide-react';
+import { FileText, Link2, Plus, Search, ShieldCheck, Edit2, Upload } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { RateCardForm } from './RateCardForm';
+import { VendorRateCardForm } from './VendorRateCardForm';
 import { EditRatesModal } from './EditRatesModal';
 import { RateCardCsvImport } from './RateCardCsvImport';
 import type { RateRuleDraft } from './RateRulesEditor';
@@ -30,7 +31,8 @@ interface RateCardRow {
 
 export function RateCardsPage() {
   const [searchTerm, setSearchTerm] = useState('');
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [isClientFormOpen, setIsClientFormOpen] = useState(false);
+  const [vendorModalRateCardId, setVendorModalRateCardId] = useState<string | null>(null);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [editingCard, setEditingCard] = useState<RateCardRow | null>(null);
 
@@ -40,22 +42,23 @@ export function RateCardsPage() {
   });
 
   const filteredCards = rateCards.filter((card) =>
-    [card.name, card.customer_name, ...card.vendor_schedules.map((schedule) => schedule.vendor_name)]
+    [card.id, card.name, card.customer_name, ...card.vendor_schedules.map((schedule) => schedule.vendor_name)]
       .some((value) => value?.toLowerCase().includes(searchTerm.toLowerCase())),
   );
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white">Rate Cards</h1>
           <p className="text-sm text-slate-400">
-            Manage client charges and multiple vendor costs under one versioned rate card.
+            Create client rate cards and vendor rate cards separately, linked together under the same Rate Card ID.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button onClick={() => setIsImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"><Upload className="h-4 w-4" /> Import CSV</button>
-          <button onClick={() => setIsFormOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"><Plus className="h-4 w-4" /> Create Rate Card</button>
+          <button onClick={() => setIsClientFormOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"><Plus className="h-4 w-4" /> Create Client Rate Card</button>
+          <button onClick={() => setVendorModalRateCardId('')} disabled={!rateCards.length} title={!rateCards.length ? 'Create a client rate card first' : undefined} className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 transition"><Link2 className="h-4 w-4" /> Create Vendor Rate Card</button>
         </div>
       </div>
 
@@ -64,7 +67,7 @@ export function RateCardsPage() {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
           <input
             type="text"
-            placeholder="Search by card, client, or vendor..."
+            placeholder="Search by Rate Card ID, name, client, or vendor..."
             value={searchTerm}
             onChange={(event) => setSearchTerm(event.target.value)}
             className="w-full rounded-xl border border-slate-800 bg-slate-950 py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500"
@@ -81,7 +84,7 @@ export function RateCardsPage() {
           <div className="mb-4 rounded-2xl bg-navy-800/40 p-4 text-silver-400"><FileText className="h-8 w-8" /></div>
           <h3 className="text-base font-semibold text-white">No rate cards found</h3>
           <p className="mt-1 max-w-sm text-sm text-slate-400">
-            Create one card with a client price schedule and one or more vendor cost schedules.
+            Create a client rate card first, then create vendor rate cards linked to its Rate Card ID.
           </p>
         </div>
       ) : (
@@ -100,25 +103,34 @@ export function RateCardsPage() {
                     </span>
                   )}
                 </div>
+                <div className="mt-2 rounded-lg border border-slate-800 bg-slate-950/60 px-2.5 py-1.5 text-[11px] text-slate-400">
+                  Rate Card ID: <code className="font-mono text-cyan-300">{card.id}</code>
+                </div>
                 <div className="mt-4 space-y-2 border-t border-slate-800/80 pt-4 text-sm">
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-500">Client sell schedule</span>
+                    <span className="text-slate-500">Client rate card</span>
                     <span className="truncate text-right font-medium text-slate-300" title={card.customer_name || undefined}>
-                      {card.customer_name || 'Default client pricing'}
+                      {card.customer_name || 'Default client pricing'} ({card.customer_rules.length} rule{card.customer_rules.length === 1 ? '' : 's'})
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-3">
-                    <span className="text-slate-500">Vendor cost schedules</span>
+                    <span className="text-slate-500">Linked vendor rate cards</span>
                     <span className="font-medium text-slate-300">{card.vendor_schedules.length}</span>
                   </div>
                   <p className="text-xs text-slate-500">
-                    {card.vendor_schedules.map((schedule) => schedule.vendor_name || 'Vendor').join(', ') || 'No vendor schedules'}
+                    {card.vendor_schedules.map((schedule) => schedule.vendor_name || 'Vendor').join(', ') || 'No vendor rate cards linked yet'}
                   </p>
                 </div>
               </div>
-              <div className="mt-4 flex justify-end border-t border-slate-800/80 pt-4">
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-800/80 pt-4">
+                <button
+                  onClick={() => setVendorModalRateCardId(card.id)}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
+                >
+                  <Link2 className="h-3.5 w-3.5" /> Link vendor rate card
+                </button>
                 <button onClick={() => setEditingCard(card)} className="inline-flex items-center gap-1 text-xs font-medium text-silver-400 hover:text-silver-300">
-                  <Edit2 className="h-3.5 w-3.5" /> Edit paired rates
+                  <Edit2 className="h-3.5 w-3.5" /> Edit rates
                 </button>
               </div>
             </div>
@@ -126,7 +138,13 @@ export function RateCardsPage() {
         </div>
       )}
 
-      {isFormOpen && <RateCardForm onClose={() => setIsFormOpen(false)} />}
+      {isClientFormOpen && <RateCardForm onClose={() => setIsClientFormOpen(false)} />}
+      {vendorModalRateCardId !== null && (
+        <VendorRateCardForm
+          initialRateCardId={vendorModalRateCardId}
+          onClose={() => setVendorModalRateCardId(null)}
+        />
+      )}
       {isImportOpen && <RateCardCsvImport onClose={() => setIsImportOpen(false)} />}
       {editingCard && <EditRatesModal card={editingCard} onClose={() => setEditingCard(null)} />}
     </div>

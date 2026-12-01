@@ -6,10 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import CurrentUserContext, get_current_active_organisation
 from app.db.session import get_db
-from app.modules.operations.booking_field_schemas import service
+from app.modules.operations.booking_field_schemas import master_sheet, service
 from app.modules.operations.booking_field_schemas.schemas import (
     BookingFieldSchemaResponse,
     BookingFieldSchemaUpsert,
+    MasterSheetResponse,
+    MasterSheetUpsert,
     ResolvedBookingFieldSchemaResponse,
     SchemaScope,
 )
@@ -39,13 +41,31 @@ async def resolve_effective_schema(
     )
 
 
+@router.get("/master-sheet", response_model=MasterSheetResponse)
+async def get_master_sheet(
+    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    return await master_sheet.get_master_sheet(db, ctx.organisation_id)
+
+
+@router.put("/master-sheet", response_model=MasterSheetResponse)
+async def upsert_master_sheet(
+    payload: MasterSheetUpsert,
+    ctx: CurrentUserContext = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    return await master_sheet.upsert_master_sheet(db, ctx.organisation_id, payload)
+
+
 @router.get("", response_model=List[BookingFieldSchemaResponse])
 async def list_booking_field_schemas(
     scope: Optional[SchemaScope] = Query(None),
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.list_schemas(db, ctx.organisation_id, scope=scope)
+    rows = await service.list_schemas(db, ctx.organisation_id, scope=scope)
+    return [row for row in rows if getattr(row, "schema_name", None) != master_sheet.MASTER_SHEET_SCHEMA_NAME]
 
 
 @router.put("", response_model=BookingFieldSchemaResponse)

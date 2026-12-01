@@ -14,6 +14,7 @@ from app.modules.finance.billing.models import RateCardRule
 from app.modules.finance.billing.routes import (
     RateCardCreate,
     RuleIn,
+    VendorRateCardCreate,
     _validate_output_field_schedule_ownership,
     _validate_paired_rate_card_payload,
 )
@@ -77,13 +78,63 @@ def test_client_and_vendor_calculated_fields_remain_separate():
     assert result["vendors"][0]["cost"]["calculated_fields"] == {"vendor_cost_amount": Decimal("750.00")}
 
 
-def test_paired_rate_card_api_rejects_an_unpaired_payload_before_database_access():
-    with pytest.raises(HTTPException, match="customer rules, and at least one vendor schedule"):
+def test_rate_card_api_rejects_missing_customer_rules_before_database_access():
+    with pytest.raises(HTTPException, match="at least one customer sell rule"):
         _validate_paired_rate_card_payload(RateCardCreate(
             name="Incomplete rate card",
             service_id=uuid.uuid4(),
             customer_id=uuid.uuid4(),
         ))
+
+
+def test_rate_card_allows_client_rules_without_vendor_schedules():
+    customer_rules = _validate_paired_rate_card_payload(RateCardCreate(
+        name="Client only rate card",
+        service_id=uuid.uuid4(),
+        customer_id=uuid.uuid4(),
+        initial_version={"customer_rules": [_rule("client_sell_amount")], "vendor_schedules": []},
+    ))
+    assert len(customer_rules) == 1
+
+    rule = RateCardRule(
+        id=uuid.uuid4(),
+        rate_card_version_id=uuid.uuid4(),
+        side="CUSTOMER",
+        vendor_id=None,
+        rule_type=RateRuleType.FIXED_TRIP,
+        name="client_sell_amount",
+        base_amount=Decimal("1000"),
+        quantity_included=Decimal("0"),
+        rate_per_unit=Decimal("0"),
+        is_percentage=False,
+        percentage_value=Decimal("0"),
+        sequence=10,
+        application_mode="STACK",
+        conditions={"output_field_key": "client_sell_amount"},
+    )
+    result = FinancialEngine.evaluate_pair(SimpleNamespace(rules=[rule]), {})
+    assert result["customer"]["calculated_fields"] == {"client_sell_amount": Decimal("1000.00")}
+    assert result["vendors"] == []
+
+
+def test_vendor_rate_card_requires_linked_rate_card_id():
+    with pytest.raises(HTTPException, match="rate_card_id"):
+        _validate_paired_rate_card_payload(RateCardCreate(
+            side="VENDOR",
+            vendor_id=uuid.uuid4(),
+        ))
+
+    linked_id = uuid.uuid4()
+    assert _validate_paired_rate_card_payload(RateCardCreate(
+        side="VENDOR",
+        rate_card_id=linked_id,
+    )) == []
+
+    vendor_payload = VendorRateCardCreate(
+        vendor_id=uuid.uuid4(),
+        rules=[_rule("vendor_cost_amount")],
+    )
+    assert len(vendor_payload.rules) == 1
 
 
 @pytest.mark.asyncio

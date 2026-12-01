@@ -3,7 +3,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Plus } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import { makeDefaultRules, RateRulesEditor, type RateRuleDraft } from './RateRulesEditor';
+import {
+  asApiRules,
+  makeDefaultRules,
+  outputFieldKeys,
+  RateRulesEditor,
+  validateRateRules,
+  type RateRuleDraft,
+} from './RateRulesEditor';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 
 interface VendorSchedule {
@@ -21,17 +28,6 @@ interface RateCard {
   vendor_schedules?: VendorSchedule[];
 }
 interface Vendor { id: string; name: string }
-
-const asApiRules = (rules: RateRuleDraft[]) => rules.map(({
-  _conditionsValid: _ignored,
-  _combinationLocked: _combinationLocked,
-  ...rule
-}) => rule);
-
-const outputFieldKeys = (rules: RateRuleDraft[]) => rules.flatMap((rule) => {
-  const value = rule.conditions.output_field_key;
-  return typeof value === 'string' && value ? [value] : [];
-});
 
 export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -82,19 +78,11 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
   const save = () => {
     setError('');
     if (!effectiveFrom) return setError('Choose when this rate version becomes effective.');
-    if (!vendorSchedules.length) return setError('Add at least one vendor-specific cost schedule.');
-    if ([...customerRules, ...vendorSchedules.flatMap((schedule) => schedule.rules)]
-      .some((rule) => rule._conditionsValid === false)) {
-      return setError('Fix the invalid conditions JSON before saving.');
-    }
-    if ([...customerRules, ...vendorSchedules.flatMap((schedule) => schedule.rules)]
-      .some((rule) => rule._combinationLocked === false)) {
-      return setError('Save the rate-deciding booking-column combination for every new or edited rule before creating this version.');
-    }
-    if ([...customerRules, ...vendorSchedules.flatMap((schedule) => schedule.rules)]
-      .some((rule) => typeof rule.conditions.output_field_key !== 'string' || !rule.conditions.output_field_key)) {
-      return setError('Choose the number column that should store the calculated amount for every rule.');
-    }
+    const rulesError = validateRateRules(
+      [...customerRules, ...vendorSchedules.flatMap((schedule) => schedule.rules)],
+      'creating this version',
+    );
+    if (rulesError) return setError(rulesError);
     updateMutation.mutate();
   };
 
@@ -102,14 +90,14 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
     <FormModal
       onClose={onClose}
       size="wide"
-      title="Edit paired rates"
+      title="Edit rate card"
       subtitle={`${card.name} · saving creates a new immutable version`}
       error={error}
       bodyClassName="space-y-5"
       footer={
         <>
           <button type="button" onClick={onClose} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
-          <button type="button" onClick={save} disabled={updateMutation.isPending || !vendors.length} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-6 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50 transition">
+          <button type="button" onClick={save} disabled={updateMutation.isPending} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-6 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50 transition">
             <CheckCircle2 className="h-4 w-4" /> {updateMutation.isPending ? 'Saving…' : 'Save new version'}
           </button>
         </>

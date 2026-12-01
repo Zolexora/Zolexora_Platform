@@ -651,7 +651,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
                   </td>
                   <td className="px-5 py-4">
                     <span className="rounded-md bg-navy-800/40 px-2 py-0.5 text-xs font-medium text-silver-300 border border-navy-600/20">
-                      {v.vendor_type.replace(/_/g, ' ')}
+                      {(v.vendor_type || 'VENDOR').replace(/_/g, ' ')}
                     </span>
                   </td>
                   <td className="px-5 py-4 text-xs">
@@ -746,7 +746,7 @@ export function VendorsPage({ complianceOnly = false }: { complianceOnly?: boole
                     </span>
                   )}
                   <span className="rounded bg-navy-800/40 px-2 py-0.5 font-medium text-silver-300 border border-navy-600/20">
-                    {profileVendor.vendor_type.replace(/_/g, ' ')}
+                    {(profileVendor.vendor_type || 'VENDOR').replace(/_/g, ' ')}
                   </span>
                 </div>
               </div>

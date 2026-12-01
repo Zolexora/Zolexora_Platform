@@ -20,7 +20,9 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { MasterSheetModal } from '../../components/MasterSheetModal';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
+import { getMasterSheet, type MasterSheetColumn } from '../booking-field-schemas/api';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
 import { useAuth } from '../auth/useAuth';
@@ -34,26 +36,46 @@ import type {
 
 // ── CSV Export ───────────────────────────────────────────────────────────────
 
-const EXPORT_HEADERS = [
-  'Duty #', 'Booking #', 'Client', 'Status',
-  'Driver', 'Driver Phone', 'Vehicle',
-  'Supervisor', 'Supervisor Phone',
-  'Scheduled Start', 'Scheduled End', 'Notes',
-];
-
 function escapeCsvField(val: string | number | undefined): string {
   const s = val !== undefined && val !== null ? String(val) : '';
   if (s.includes(',') || s.includes('"') || s.includes('\n')) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
-function downloadDutiesCSV(rows: Duty[], filename = 'duties_export.csv') {
-  const lines = [EXPORT_HEADERS.join(',')];
+function formatMasterBookingValue(d: Duty, col: MasterSheetColumn): string {
+  const b = (d.booking ?? {}) as unknown as Record<string, unknown>;
+  if (col.source === 'CUSTOM') {
+    const custom = (b.custom_fields as Record<string, unknown> | undefined) ?? {};
+    const val = custom[col.key];
+    return val !== undefined && val !== null ? String(val) : '';
+  }
+  if (col.key === 'customer_id') return String(b.customer_name || b.customer_id || '');
+  if (col.key === 'booking_number') return String(b.booking_number || d.booking_id || '');
+  if (col.key === 'route_info') {
+    const ri = (b.route_info as Record<string, unknown> | undefined) ?? {};
+    const pickup = String(ri.pickup_address || '');
+    const drop = String(ri.drop_address || '');
+    return pickup || drop ? `${pickup} -> ${drop}` : '';
+  }
+  const raw = b[col.key];
+  if (raw === undefined || raw === null) return '';
+  if (typeof raw === 'object') return JSON.stringify(raw);
+  return String(raw);
+}
+
+function downloadDutiesCSV(rows: Duty[], masterColumns: MasterSheetColumn[] = [], filename = 'duties_export.csv') {
+  const exportMasterCols = masterColumns.filter((c) => c.use_in_export);
+  const bookingHeaders = exportMasterCols.length > 0
+    ? exportMasterCols.map((c) => c.label)
+    : ['Booking #', 'Client'];
+  const dutyHeaders = [
+    'Duty #', 'Duty Status', 'Driver', 'Driver Phone', 'Vehicle',
+    'Supervisor', 'Supervisor Phone', 'Scheduled Start', 'Scheduled End', 'Notes',
+  ];
+  const lines = [[...dutyHeaders, ...bookingHeaders].map(escapeCsvField).join(',')];
   for (const d of rows) {
-    lines.push([
+    const dutyVals = [
       d.duty_number,
-      d.booking?.booking_number || d.booking_id,
-      d.booking?.customer_name || '',
       d.status,
       d.driver?.full_name || '',
       d.driver?.phone || '',
@@ -63,7 +85,11 @@ function downloadDutiesCSV(rows: Duty[], filename = 'duties_export.csv') {
       new Date(d.scheduled_start_time).toLocaleString('en-IN'),
       new Date(d.scheduled_end_time).toLocaleString('en-IN'),
       d.notes || '',
-    ].map(escapeCsvField).join(','));
+    ];
+    const bookingVals = exportMasterCols.length > 0
+      ? exportMasterCols.map((col) => formatMasterBookingValue(d, col))
+      : [d.booking?.booking_number || d.booking_id, d.booking?.customer_name || ''];
+    lines.push([...dutyVals, ...bookingVals].map(escapeCsvField).join(','));
   }
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
   const a = document.createElement('a');
@@ -130,6 +156,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const [selectedDuty, setSelectedDuty] = useState<Duty | null>(null);
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
+  const [isMasterSheetOpen, setIsMasterSheetOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -165,6 +192,12 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     queryKey: ['central-members', zolexoraOrgId],
     queryFn: () => listCentralMembers(zolexoraOrgId!),
     enabled: !!zolexoraOrgId,
+  });
+
+  const { data: masterSheet } = useQuery({
+    queryKey: ['master-sheet'],
+    queryFn: getMasterSheet,
+    enabled: !clientPortal,
   });
 
   const activeMembers = members.filter((m) => m.status === 'active');
@@ -308,6 +341,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           {!clientPortal && (
             <button
               type="button"
+              onClick={() => setIsMasterSheetOpen(true)}
               className="inline-flex items-center gap-2 rounded-xl border border-navy-600/40 bg-navy-600/10 px-4 py-2.5 text-sm font-semibold text-silver-300 transition hover:bg-navy-600/20"
             >
               <ClipboardList className="h-4 w-4" />
@@ -317,7 +351,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           <button
             onClick={() => {
               if (!duties || duties.length === 0) return;
-              downloadDutiesCSV(filteredDuties || duties);
+              downloadDutiesCSV(filteredDuties || duties, masterSheet?.columns ?? []);
             }}
             disabled={!duties || duties.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:cursor-not-allowed disabled:opacity-40"
@@ -538,7 +572,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               )}
               <button
                 type="button"
-                onClick={() => downloadDutiesCSV([viewDuty], `duty_${viewDuty.duty_number}.csv`)}
+                onClick={() => downloadDutiesCSV([viewDuty], masterSheet?.columns ?? [], `duty_${viewDuty.duty_number}.csv`)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -811,6 +845,11 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               </div>
         </FormModal>
       )}
+
+      <MasterSheetModal
+        isOpen={isMasterSheetOpen}
+        onClose={() => setIsMasterSheetOpen(false)}
+      />
     </div>
   );
 }

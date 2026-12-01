@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Briefcase,
+  ClipboardList,
   Plus,
   Pencil,
   Trash2,
@@ -13,9 +14,13 @@ import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
-import { BookingFieldSchemaEditor } from '../../components/BookingFieldSchemaEditor';
 import { FormModal } from '../../components/FormModal';
-import { SERVICE_BOOKING_FIELD_KEYS, SERVICE_BOOKING_FIELD_GROUPS, type CustomFieldDefinition } from '../booking-field-schemas/api';
+import { MasterSheetModal } from '../../components/MasterSheetModal';
+import {
+  getMasterSheet,
+  type CustomFieldDefinition,
+  type StandardFieldRule,
+} from '../booking-field-schemas/api';
 import type {
   BookingServiceType,
   OrganisationService,
@@ -31,6 +36,7 @@ export function OurServicesPage() {
   const defaultCat: BookingServiceType = serviceConfig.passenger ? 'PASSENGER' : 'CARGO';
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isMasterSheetOpen, setIsMasterSheetOpen] = useState(false);
   const [editing, setEditing] = useState<OrganisationService | null>(null);
   const [formError, setFormError] = useState('');
   const [form, setForm] = useState<OrganisationServiceCreate>({
@@ -51,7 +57,16 @@ export function OurServicesPage() {
     queryKey: ['service-clients'],
     queryFn: () => apiClient<{ id: string; name: string }[]>('/api/v1/crm/clients'),
   });
+  const { data: masterSheet } = useQuery({
+    queryKey: ['master-sheet'],
+    queryFn: getMasterSheet,
+  });
   const clientNames = new Map(clients.map((client) => [client.id, client.name]));
+
+  const masterDbServiceCols = (masterSheet?.columns ?? []).filter(
+    (col) => col.source === 'DATABASE' && col.service_configurable && col.service_field_key
+  );
+  const masterCustomCols = (masterSheet?.columns ?? []).filter((col) => col.source === 'CUSTOM');
 
   const visibleServices = services.filter((s) => {
     if (serviceConfig.service_provider) {
@@ -100,7 +115,18 @@ export function OurServicesPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ name: '', service_category: defaultCat, description: '', client_id: '', standard_fields: {}, custom_fields: [], is_active: true });
+    const hiddenDefaults = Object.fromEntries(
+      masterDbServiceCols.map((col) => [col.service_field_key as string, 'HIDDEN' as StandardFieldRule])
+    );
+    setForm({
+      name: '',
+      service_category: defaultCat,
+      description: '',
+      client_id: '',
+      standard_fields: hiddenDefaults,
+      custom_fields: [],
+      is_active: true,
+    });
     setFormError('');
     setIsModalOpen(true);
   };
@@ -168,16 +194,26 @@ export function OurServicesPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Create Services</h1>
           <p className="text-sm text-slate-400">
-            Define your own transport service types. Active services appear in the Booking Type dropdown.
+            Select which Master Sheet columns each service needs for its bookings.
           </p>
         </div>
-        <button
-          onClick={openCreate}
-          className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition self-start"
-        >
-          <Plus className="h-4 w-4" />
-          Add Service
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => setIsMasterSheetOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-navy-600/40 bg-navy-600/10 px-4 py-2.5 text-sm font-semibold text-silver-300 transition hover:bg-navy-600/20"
+          >
+            <ClipboardList className="h-4 w-4" />
+            Configure Master Sheet
+          </button>
+          <button
+            onClick={openCreate}
+            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"
+          >
+            <Plus className="h-4 w-4" />
+            Add Service
+          </button>
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
@@ -356,25 +392,181 @@ export function OurServicesPage() {
           </div>
         </div>
 
-        <BookingFieldSchemaEditor
-          fieldsOnly
-          title="Service Booking Form Builder"
-          subtitle="Build the booking form for this service: choose which existing sections are required, optional, or hidden, then add service-specific fields."
-          standardFieldKeys={SERVICE_BOOKING_FIELD_KEYS}
-          standardFieldGroups={SERVICE_BOOKING_FIELD_GROUPS}
-          value={{
-            schema_name: 'service_columns',
-            preset_type: 'CUSTOM',
-            standard_fields: form.standard_fields || {},
-            custom_fields: (form.custom_fields || []) as CustomFieldDefinition[],
-          }}
-          onChange={(next) => setForm({
-            ...form,
-            standard_fields: next.standard_fields,
-            custom_fields: next.custom_fields,
-          })}
-        />
+        {/* Select booking columns exclusively from Master Sheet */}
+        <div className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-white">Booking Columns (from Master Sheet)</h3>
+              <p className="text-xs text-slate-400">
+                Choose which Master Sheet columns are Hidden, Optional, or Required for this service’s bookings. Column definitions can only be changed in Master Sheet.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsMasterSheetOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+            >
+              <ClipboardList className="h-3.5 w-3.5" /> Configure Master Sheet
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/70">
+            <table className="w-full text-left text-xs text-slate-300">
+              <thead className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase tracking-wider text-slate-400">
+                <tr>
+                  <th className="px-3 py-2">Column Header</th>
+                  <th className="px-3 py-2">Key</th>
+                  <th className="px-3 py-2">DB Type</th>
+                  <th className="px-3 py-2">Export</th>
+                  <th className="px-3 py-2">Master Rules</th>
+                  <th className="px-3 py-2 text-right">Booking Requirement</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/60">
+                {masterDbServiceCols.map((col) => {
+                  const fieldKey = col.service_field_key as string;
+                  const rule = (form.standard_fields || {})[fieldKey] ?? 'HIDDEN';
+                  return (
+                    <tr key={col.key} className="hover:bg-slate-900/40">
+                      <td className="px-3 py-2 font-medium text-white">{col.label}</td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-cyan-300">{col.key}</td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-400">{col.db_type}</td>
+                      <td className="px-3 py-2">
+                        <span className={col.use_in_export ? 'text-emerald-300 font-semibold' : 'text-slate-500'}>
+                          {col.use_in_export ? 'Yes' : 'No'}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-[11px] text-slate-400">
+                        {col.allowed.length > 0 && <span className="text-emerald-300 mr-2">Allowed: {col.allowed.join(', ')}</span>}
+                        {col.not_allowed.length > 0 && <span className="text-rose-300">Blocked: {col.not_allowed.join(', ')}</span>}
+                        {col.allowed.length === 0 && col.not_allowed.length === 0 && '—'}
+                      </td>
+                      <td className="px-3 py-2 text-right">
+                        <select
+                          value={rule}
+                          onChange={(e) =>
+                            setForm({
+                              ...form,
+                              standard_fields: {
+                                ...(form.standard_fields || {}),
+                                [fieldKey]: e.target.value as StandardFieldRule,
+                              },
+                            })
+                          }
+                          className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
+                        >
+                          <option value="HIDDEN">Hidden</option>
+                          <option value="OPTIONAL">Optional</option>
+                          <option value="REQUIRED">Required</option>
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="space-y-2 border-t border-slate-800 pt-3">
+            <h4 className="text-xs font-semibold text-slate-300">Additional Master Sheet Columns</h4>
+            {masterCustomCols.length === 0 ? (
+              <p className="text-xs text-slate-500">
+                No additional Master Sheet columns defined yet. Use &ldquo;Configure Master Sheet&rdquo; above to add custom booking or calculated columns.
+              </p>
+            ) : (
+              <div className="overflow-x-auto rounded-lg border border-slate-800 bg-slate-950/70">
+                <table className="w-full text-left text-xs text-slate-300">
+                  <thead className="border-b border-slate-800 bg-slate-900 text-[11px] uppercase tracking-wider text-slate-400">
+                    <tr>
+                      <th className="px-3 py-2">Select</th>
+                      <th className="px-3 py-2">Column Header</th>
+                      <th className="px-3 py-2">Key</th>
+                      <th className="px-3 py-2">Type</th>
+                      <th className="px-3 py-2">Export</th>
+                      <th className="px-3 py-2 text-right">Booking Mode</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/60">
+                    {masterCustomCols.map((col) => {
+                      const existing = ((form.custom_fields || []) as CustomFieldDefinition[]).find((f) => f.key === col.key);
+                      const selected = Boolean(existing);
+                      const isCalc = col.field_mode === 'CALCULATED';
+                      const currentMode = existing?.field_mode ?? (existing?.required ? 'REQUIRED' : col.field_mode);
+                      return (
+                        <tr key={col.key} className="hover:bg-slate-900/40">
+                          <td className="px-3 py-2">
+                            <input
+                              type="checkbox"
+                              checked={selected}
+                              onChange={(e) => {
+                                const current = (form.custom_fields || []) as CustomFieldDefinition[];
+                                if (e.target.checked) {
+                                  const nextDef: CustomFieldDefinition = {
+                                    key: col.key,
+                                    label: col.label,
+                                    type: col.field_type,
+                                    required: col.field_mode === 'REQUIRED',
+                                    field_mode: col.field_mode,
+                                    use_in_export: col.use_in_export,
+                                    allowed: col.allowed,
+                                    not_allowed: col.not_allowed,
+                                  };
+                                  setForm({ ...form, custom_fields: [...current, nextDef] });
+                                } else {
+                                  setForm({ ...form, custom_fields: current.filter((f) => f.key !== col.key) });
+                                }
+                              }}
+                              className="rounded border-slate-700"
+                            />
+                          </td>
+                          <td className="px-3 py-2 font-medium text-white">{col.label}</td>
+                          <td className="px-3 py-2 font-mono text-[11px] text-cyan-300">{col.key}</td>
+                          <td className="px-3 py-2 uppercase text-[11px] text-slate-400">{col.field_type}</td>
+                          <td className="px-3 py-2">
+                            <span className={col.use_in_export ? 'text-emerald-300 font-semibold' : 'text-slate-500'}>
+                              {col.use_in_export ? 'Yes' : 'No'}
+                            </span>
+                          </td>
+                          <td className="px-3 py-2 text-right">
+                            {!selected ? (
+                              <span className="text-slate-500">Not included</span>
+                            ) : isCalc ? (
+                              <span className="rounded bg-indigo-500/15 px-2 py-0.5 text-[11px] text-indigo-300">Calculated (Rate Card)</span>
+                            ) : (
+                              <select
+                                value={currentMode === 'REQUIRED' ? 'REQUIRED' : 'OPTIONAL'}
+                                onChange={(e) => {
+                                  const mode = e.target.value as 'REQUIRED' | 'OPTIONAL';
+                                  const current = (form.custom_fields || []) as CustomFieldDefinition[];
+                                  setForm({
+                                    ...form,
+                                    custom_fields: current.map((f) =>
+                                      f.key === col.key ? { ...f, field_mode: mode, required: mode === 'REQUIRED' } : f
+                                    ),
+                                  });
+                                }}
+                                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
+                              >
+                                <option value="OPTIONAL">Optional</option>
+                                <option value="REQUIRED">Required</option>
+                              </select>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
       </FormModal>
+
+      <MasterSheetModal
+        isOpen={isMasterSheetOpen}
+        onClose={() => setIsMasterSheetOpen(false)}
+      />
     </div>
   );
 }

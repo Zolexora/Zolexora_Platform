@@ -37,7 +37,7 @@ class BookingBase(BaseModel):
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
     service_type: BookingServiceType = Field(default=BookingServiceType.PASSENGER)
-    pickup_datetime: datetime.datetime
+    pickup_datetime: Optional[datetime.datetime] = None
     drop_datetime: Optional[datetime.datetime] = None
     # route_info holds pickup/drop addresses + coords + passenger list or cargo items
     route_info: Dict[str, Any] = Field(default_factory=dict)
@@ -57,20 +57,14 @@ class BookingBase(BaseModel):
         ri = dict(self.route_info or {})
         passengers = ri.get("passengers")
         first_passenger = passengers[0] if isinstance(passengers, list) and passengers and isinstance(passengers[0], dict) else {}
-        # Passenger bookings may now carry an individual route for every rider.
-        # The first passenger's route remains the operational booking route.
-        if not ri.get("pickup_address"):
+        if not ri.get("pickup_address") and first_passenger.get("pickup_address"):
             ri["pickup_address"] = first_passenger.get("pickup_address")
-        if not ri.get("drop_address"):
+        if not ri.get("drop_address") and first_passenger.get("drop_address"):
             ri["drop_address"] = first_passenger.get("drop_address")
-        pickup = str(ri.get("pickup_address") or "").strip()
-        drop = str(ri.get("drop_address") or "").strip()
-        if len(pickup) < 3:
-            raise ValueError("route_info.pickup_address must be at least 3 characters")
-        if len(drop) < 3:
-            raise ValueError("route_info.drop_address must be at least 3 characters")
-        ri["pickup_address"] = pickup
-        ri["drop_address"] = drop
+        if ri.get("pickup_address") is not None:
+            ri["pickup_address"] = str(ri["pickup_address"]).strip()
+        if ri.get("drop_address") is not None:
+            ri["drop_address"] = str(ri["drop_address"]).strip()
         self.route_info = ri
         return self
 
