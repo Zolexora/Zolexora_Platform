@@ -23,7 +23,8 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
   const [vendorId, setVendorId] = useState('');
   const [templateColumnKeys, setTemplateColumnKeys] = useState<string[]>([]);
   const [templateColumnValues, setTemplateColumnValues] = useState<Record<string, string>>({});
-  const [templateOutputFieldKey, setTemplateOutputFieldKey] = useState('');
+  const [clientOutputFieldKey, setClientOutputFieldKey] = useState('');
+  const [vendorOutputFieldKey, setVendorOutputFieldKey] = useState('');
   const [error, setError] = useState('');
 
   const { data: clients = [] } = useQuery({
@@ -65,8 +66,12 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
   const selectedPricingFields = bookingFields.filter((field) => templateColumnKeys.includes(field.key));
   const outputFields = pricingFields.filter((field) => field.field_mode === 'CALCULATED' && field.type === 'number');
   const downloadTemplates = () => {
-    if (!clientId || !serviceId || !vendorId || !templateOutputFieldKey) {
-      setError('Select a client, service, vendor, and calculated-value column before downloading the templates.');
+    if (!clientId || !serviceId || !vendorId || !clientOutputFieldKey || !vendorOutputFieldKey) {
+      setError('Select a client, service, vendor, and separate calculated-value columns before downloading the templates.');
+      return;
+    }
+    if (clientOutputFieldKey === vendorOutputFieldKey) {
+      setError('Client sell and vendor cost schedules must use different calculated-value columns.');
       return;
     }
     const pricingHeaders = selectedPricingFields.map((field) => field.key);
@@ -75,10 +80,10 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
     const vendorHeaders = [...BASE_CSV_HEADERS, 'vendor_name', ...pricingHeaders];
     const files = [
       { name: 'rate_card_client_rates.csv', rows: [
-        ['Example paired rate card', clientId, serviceId, 'INR', templateOutputFieldKey, '1200', ...pricingExampleValues],
+        ['Example paired rate card', clientId, serviceId, 'INR', clientOutputFieldKey, '1200', ...pricingExampleValues],
       ] },
       { name: 'rate_card_vendor_rates.csv', rows: [
-        ['Example paired rate card', clientId, serviceId, 'INR', templateOutputFieldKey, '900', selectedVendor?.name || '', ...pricingExampleValues],
+        ['Example paired rate card', clientId, serviceId, 'INR', vendorOutputFieldKey, '900', selectedVendor?.name || '', ...pricingExampleValues],
       ] },
     ];
     for (const file of files) {
@@ -107,12 +112,12 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
           {error && <div className="rounded-lg border border-rose-500/20 bg-rose-500/10 p-3 text-sm text-rose-300">{error}</div>}
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="text-xs text-slate-400">Client
-              <select value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setTemplateColumnValues({}); setTemplateOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+              <select value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setTemplateColumnValues({}); setClientOutputFieldKey(''); setVendorOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
                 <option value="">Select client</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
               </select>
             </label>
             <label className="text-xs text-slate-400">Service
-              <select value={serviceId} disabled={!clientId} onChange={(event) => { setServiceId(event.target.value); setTemplateColumnKeys([]); setTemplateColumnValues({}); setTemplateOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
+              <select value={serviceId} disabled={!clientId} onChange={(event) => { setServiceId(event.target.value); setTemplateColumnKeys([]); setTemplateColumnValues({}); setClientOutputFieldKey(''); setVendorOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
                 <option value="">Select service</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
               </select>
             </label>
@@ -125,15 +130,26 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
           {vendorsError && <p className="text-xs text-rose-300">{vendorsError.message}</p>}
           {serviceId && (
             <div className="rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3 text-xs text-slate-300">
-              <label className="block max-w-sm text-slate-200">Store calculated amount in
-                <select value={templateOutputFieldKey} onChange={(event) => {
-                  setTemplateOutputFieldKey(event.target.value);
-                  setTemplateColumnKeys((current) => current.filter((key) => key !== event.target.value));
-                }} className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
-                  <option value="">{outputFields.length ? 'Select a number column' : 'No number columns available'}</option>
-                  {outputFields.map((field) => <option key={field.key} value={field.key}>{field.label} ({field.key})</option>)}
-                </select>
-              </label>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block text-slate-200">Client sell amount column
+                  <select value={clientOutputFieldKey} onChange={(event) => {
+                    setClientOutputFieldKey(event.target.value);
+                    setTemplateColumnKeys((current) => current.filter((key) => key !== event.target.value));
+                  }} className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
+                    <option value="">{outputFields.length ? 'Select a number column' : 'No number columns available'}</option>
+                    {outputFields.map((field) => <option key={field.key} value={field.key}>{field.label} ({field.key})</option>)}
+                  </select>
+                </label>
+                <label className="block text-slate-200">Vendor cost amount column
+                  <select value={vendorOutputFieldKey} onChange={(event) => {
+                    setVendorOutputFieldKey(event.target.value);
+                    setTemplateColumnKeys((current) => current.filter((key) => key !== event.target.value));
+                  }} className="mt-1 block w-full rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white">
+                    <option value="">{outputFields.length ? 'Select a different number column' : 'No number columns available'}</option>
+                    {outputFields.filter((field) => field.key !== clientOutputFieldKey).map((field) => <option key={field.key} value={field.key}>{field.label} ({field.key})</option>)}
+                  </select>
+                </label>
+              </div>
               <p className="font-medium text-cyan-200">Choose rate-deciding booking columns and their template values</p>
               {pricingFields.length ? (
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -143,7 +159,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
                         <input
                           type="checkbox"
                           checked={templateColumnKeys.includes(field.key)}
-                          disabled={field.key === templateOutputFieldKey}
+                          disabled={field.key === clientOutputFieldKey || field.key === vendorOutputFieldKey}
                           onChange={(event) => setTemplateColumnKeys((current) => event.target.checked
                             ? [...current, field.key]
                             : current.filter((key) => key !== field.key))}

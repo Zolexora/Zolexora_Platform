@@ -22,6 +22,7 @@ from app.modules.identity.organisations.schemas import (
     MemberResponse,
     OnboardingRequest,
     OnboardingResponse,
+    BookingAutomationSettings,
     OrganisationResponse,
     CommanderTransferRequest,
     ZolexoraOrgLinkRequest,
@@ -35,6 +36,35 @@ from app.modules.identity.organisations.service import (
 )
 
 router = APIRouter(prefix="/api/v1", tags=["Organisations & Onboarding"])
+
+
+@router.get("/organisations/booking-settings", response_model=BookingAutomationSettings)
+async def get_booking_automation_settings(
+    user: AuthenticatedUser = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    organisation = (await db.execute(
+        select(Organisation).where(Organisation.id == user.organisation_id)
+    )).scalar_one()
+    return BookingAutomationSettings(
+        auto_confirm_requested_bookings=organisation.auto_confirm_requested_bookings,
+    )
+
+
+@router.put("/organisations/booking-settings", response_model=BookingAutomationSettings)
+async def update_booking_automation_settings(
+    payload: BookingAutomationSettings,
+    user: AuthenticatedUser = Depends(require_commander),
+    db: AsyncSession = Depends(get_db),
+):
+    organisation = (await db.execute(
+        select(Organisation).where(Organisation.id == user.organisation_id)
+    )).scalar_one()
+    organisation.auto_confirm_requested_bookings = payload.auto_confirm_requested_bookings
+    await db.commit()
+    return BookingAutomationSettings(
+        auto_confirm_requested_bookings=organisation.auto_confirm_requested_bookings,
+    )
 
 
 @router.post("/onboarding", response_model=OnboardingResponse, status_code=status.HTTP_201_CREATED)

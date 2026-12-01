@@ -23,8 +23,8 @@ from app.modules.operations.bookings.service import (
     ensure_customer,
     make_audit_entry,
     next_booking_number,
-    resolve_rate_card_version_id,
 )
+from app.modules.finance.billing.selection import select_rate_card_version
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.duties.schemas import DutyStatus
 
@@ -50,7 +50,6 @@ class ShiftRosterCreate(BaseModel):
     default_vehicle_id: Optional[uuid.UUID] = None
     stops: List[BookingStop] = Field(default_factory=list)
     escort_required: Optional[bool] = None
-    rate_card_version_id: Optional[uuid.UUID] = None
 
 
 class ShiftRosterUpdate(BaseModel):
@@ -151,6 +150,26 @@ def _is_night_shift(shift_time: str) -> bool:
         return False
 
 
+async def _select_confirmed_rate_card_version(
+    ctx: OrgContext,
+    customer_id: uuid.UUID,
+    booking_type: str,
+) -> uuid.UUID:
+    selected = await select_rate_card_version(
+        ctx.db,
+        organisation_id=ctx.organisation_id,
+        customer_id=customer_id,
+        service_code=booking_type,
+        effective_at=datetime.datetime.now(datetime.timezone.utc),
+    )
+    if not selected:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No active paired rate card is available for this client and service.",
+        )
+    return selected[1].id
+
+
 def _to_response(b: Booking) -> ShiftRosterResponse:
     ri = b.route_info if isinstance(b.route_info, dict) else {}
     return ShiftRosterResponse(
@@ -211,16 +230,12 @@ async def create_roster(
     if dup:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Route code already exists")
 
-    rate_card_ver_id = await resolve_rate_card_version_id(
-        ctx.db, ctx.organisation_id, req.customer_id, req.rate_card_version_id
-    )
     escort = req.escort_required if req.escort_required is not None else _is_night_shift(req.shift_time)
     roster = Booking(
         id=uuid.uuid4(),
         booking_number=f"TPL-{code}"[:64],
         service_provider_id=ctx.organisation_id,
         customer_id=req.customer_id,
-        rate_card_version_id=rate_card_ver_id,
         booking_type=req.booking_type.strip().upper(),
         service_type=BookingServiceType.PASSENGER,
         pickup_datetime=None,
@@ -367,8 +382,8 @@ async def generate_duties_from_roster(
         pickup_stops_count = sum(1 for st in daily_stops if str(st.get("stop_type", "PICKUP")).upper() == "PICKUP")
         pax_count = pickup_stops_count or len(daily_stops) or 1
 
-        rate_card_ver_id = await resolve_rate_card_version_id(
-            ctx.db, ctx.organisation_id, roster.customer_id, roster.rate_card_version_id
+        rate_card_ver_id = await _select_confirmed_rate_card_version(
+            ctx, roster.customer_id, str(roster.booking_type or "ETS")
         )
         booking_num = await next_booking_number(ctx.db, ctx.organisation_id)
         booking = Booking(
@@ -440,8 +455,6 @@ async def import_rosters_csv(
 ):
     """Import or update roster templates (bookings.is_template=True) + ordered employee stops from CSV grouped by route_code."""
     await ensure_customer(ctx, req.customer_id)
-    rate_card_ver_id = await resolve_rate_card_version_id(ctx.db, ctx.organisation_id, req.customer_id)
-
     reader = csv.DictReader(io.StringIO(req.csv_text.strip()))
     if not reader.fieldnames:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty or invalid CSV header")
@@ -535,7 +548,6 @@ async def import_rosters_csv(
                 roster_ids.append(existing.id)
                 continue
             existing.customer_id = req.customer_id
-            existing.rate_card_version_id = rate_card_ver_id
             existing.route_name = route_name
             existing.booking_type = b_type
             existing.shift_label = shift_label
@@ -554,7 +566,6 @@ async def import_rosters_csv(
                 booking_number=f"TPL-{route_code}"[:64],
                 service_provider_id=ctx.organisation_id,
                 customer_id=req.customer_id,
-                rate_card_version_id=rate_card_ver_id,
                 booking_type=b_type,
                 service_type=BookingServiceType.PASSENGER,
                 pickup_datetime=None,

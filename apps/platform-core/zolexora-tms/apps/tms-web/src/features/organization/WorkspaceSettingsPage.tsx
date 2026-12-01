@@ -44,6 +44,10 @@ import {
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
 
+interface BookingAutomationSettings {
+  auto_confirm_requested_bookings: boolean;
+}
+
 export function WorkspaceSettingsPage() {
   const queryClient = useQueryClient();
   const {
@@ -89,6 +93,23 @@ export function WorkspaceSettingsPage() {
   const canManageSecurity = isCommander || hasAuthPermission('org:security:manage');
   const canTransfer = isCommander || hasAuthPermission('org:ownership:transfer');
   const canClose = isCommander || hasAuthPermission('org:business:close');
+
+  const { data: bookingAutomation } = useQuery({
+    queryKey: ['booking-automation-settings'],
+    queryFn: () => apiClient<BookingAutomationSettings>('/api/v1/organisations/booking-settings'),
+  });
+  const bookingAutomationMutation = useMutation({
+    mutationFn: (autoConfirm: boolean) =>
+      apiClient<BookingAutomationSettings>('/api/v1/organisations/booking-settings', {
+        method: 'PUT',
+        body: JSON.stringify({ auto_confirm_requested_bookings: autoConfirm }),
+      }),
+    onSuccess: (next) => {
+      queryClient.setQueryData(['booking-automation-settings'], next);
+      toast.success(next.auto_confirm_requested_bookings ? 'Requested bookings will now auto-confirm.' : 'Requested bookings now require manual confirmation.');
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
 
   const { data: centralData, isLoading: centralLoading } = useQuery({
     queryKey: ['central-org', zolexoraOrgId],
@@ -427,6 +448,38 @@ export function WorkspaceSettingsPage() {
             </div>
           </div>
         </div>
+      </div>
+
+      <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6">
+        <div className="flex items-start justify-between gap-6">
+          <div>
+            <h2 className="text-lg font-semibold text-white">Booking Approval</h2>
+            <p className="mt-1 max-w-2xl text-xs text-slate-400">
+              Automatically confirm client-submitted booking requests. A request is confirmed only when an active paired rate card for its client and service can be locked.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={bookingAutomation?.auto_confirm_requested_bookings ?? false}
+            disabled={!isCommander || bookingAutomationMutation.isPending || !bookingAutomation}
+            onClick={() => bookingAutomationMutation.mutate(!bookingAutomation?.auto_confirm_requested_bookings)}
+            className={`relative inline-flex h-7 w-12 shrink-0 items-center rounded-full transition disabled:cursor-not-allowed disabled:opacity-50 ${
+              bookingAutomation?.auto_confirm_requested_bookings ? 'bg-cyan-600' : 'bg-slate-700'
+            }`}
+          >
+            <span className={`inline-block h-5 w-5 rounded-full bg-white transition ${
+              bookingAutomation?.auto_confirm_requested_bookings ? 'translate-x-6' : 'translate-x-1'
+            }`} />
+          </button>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">
+          {!isCommander
+            ? 'Only the workspace Commander can change this setting.'
+            : bookingAutomation?.auto_confirm_requested_bookings
+              ? 'Enabled — valid client requests are confirmed immediately.'
+              : 'Disabled — client requests remain REQUESTED until a provider confirms them.'}
+        </p>
       </div>
 
       {/* Legacy Workspace Link Banner */}

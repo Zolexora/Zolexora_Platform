@@ -15,6 +15,7 @@ from app.modules.crm.clients.models import Client
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.bookings.models import Booking
+from app.modules.operations.bookings.enums import BookingStatus
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.trips.models import Trip, TripEvent
 from app.modules.operations.duties.schemas import (
@@ -98,7 +99,20 @@ async def _push_to_driver(ctx: OrgContext, duty: Duty, event: str) -> None:
 
 
 async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
-    await _ensure_in_org(ctx, Booking, req.booking_id, "Booking")
+    booking = (await ctx.db.execute(
+        select(Booking).where(
+            Booking.id == req.booking_id,
+            Booking.service_provider_id == ctx.organisation_id,
+            Booking.is_template.is_(False),
+        )
+    )).scalars().first()
+    if not booking:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    if booking.status != BookingStatus.CONFIRMED or booking.rate_card_version_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Confirm the booking and lock its rate card before creating a duty.",
+        )
     if req.driver_id:
         await _ensure_in_org(ctx, Driver, req.driver_id, "Driver")
     if req.vehicle_id:

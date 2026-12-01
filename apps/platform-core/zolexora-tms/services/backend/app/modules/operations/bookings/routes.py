@@ -95,6 +95,15 @@ async def confirm_booking(
     return await service.confirm_booking(ctx, booking_id)
 
 
+@router.post("/{booking_id}/amend", response_model=BookingResponse, status_code=status.HTTP_201_CREATED)
+async def create_booking_amendment(
+    booking_id: uuid.UUID,
+    req: BookingCreate,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.create_amendment(ctx, booking_id, req)
+
+
 @router.post("/{booking_id}/cancel", response_model=BookingResponse)
 async def cancel_booking(
     booking_id: uuid.UUID,

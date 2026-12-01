@@ -45,7 +45,7 @@ class Booking(Base):
     booking_number: Mapped[str] = mapped_column(String(64), nullable=False)
     service_provider_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     customer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    rate_card_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    rate_card_version_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     booking_type: Mapped[str] = mapped_column(String(64), nullable=False)
     service_type: Mapped[BookingServiceType] = mapped_column(
         Enum(BookingServiceType, name='booking_service_type', create_type=False, values_callable=lambda e: [m.value for m in e]),
@@ -59,7 +59,7 @@ class Booking(Base):
     driver_requirements: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)
     status: Mapped[BookingStatus] = mapped_column(
         Enum(BookingStatus, name='booking_operational_status', create_type=False, values_callable=lambda e: [m.value for m in e]),
-        default=BookingStatus.CONFIRMED,
+        default=BookingStatus.DRAFT,
         nullable=False,
     )
     source: Mapped[str] = mapped_column(String(64), default='MANUAL', nullable=False)

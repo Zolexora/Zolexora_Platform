@@ -421,7 +421,7 @@ export interface Booking {
   booking_number: string;
   service_provider_id: string;
   customer_id: string;
-  rate_card_version_id: string;
+  rate_card_version_id?: string | null;
   schema_name?: string;
   custom_fields?: Record<string, any>;
   booking_type: BookingType;

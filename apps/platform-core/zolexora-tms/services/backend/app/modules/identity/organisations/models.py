@@ -1,6 +1,6 @@
 import enum
 import uuid
-from sqlalchemy import CheckConstraint, Enum, String, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Enum, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin
@@ -76,6 +76,9 @@ class Organisation(Base, TimestampMixin):
     )
     # The Zolexora auth service organisation (org handle, e.g. org@zolexora.com) whose employees use this workspace
     zolexora_org_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    auto_confirm_requested_bookings: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
 
     __table_args__ = (
         CheckConstraint("length(trim(name)) between 2 and 160", name="org_name_len_check"),

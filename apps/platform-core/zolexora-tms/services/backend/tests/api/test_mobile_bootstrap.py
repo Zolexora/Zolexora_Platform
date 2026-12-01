@@ -177,7 +177,18 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert svc_res.status_code == 201, svc_res.text
         rc_res = await client.post(
             "/api/v1/rate-cards",
-            json={"name": "Mobile Test RC", "customer_id": customer_id, "service_id": svc_res.json()["id"]},
+            json={
+                "name": "Mobile Test RC",
+                "customer_id": customer_id,
+                "service_id": svc_res.json()["id"],
+                "initial_version": {
+                    "customer_rules": [{"rule_type": "FIXED_TRIP", "name": "Client rate", "base_amount": 1000}],
+                    "vendor_schedules": [{
+                        "vendor_id": combo_vendor_id,
+                        "rules": [{"rule_type": "FIXED_TRIP", "name": "Vendor cost", "base_amount": 800}],
+                    }],
+                },
+            },
             headers=owner_headers,
         )
         assert rc_res.status_code in (200, 201), rc_res.text
@@ -200,6 +211,9 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         )
         assert booking_res.status_code == 201
         booking_id = booking_res.json()["id"]
+
+        confirm_res = await client.post(f"/api/v1/bookings/{booking_id}/confirm", headers=owner_headers)
+        assert confirm_res.status_code == 200, confirm_res.text
 
         duty_res = await client.post(
             "/api/v1/duties",

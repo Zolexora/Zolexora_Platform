@@ -27,6 +27,11 @@ const asApiRules = (rules: RateRuleDraft[]) => rules.map(({
   ...rule
 }) => rule);
 
+const outputFieldKeys = (rules: RateRuleDraft[]) => rules.flatMap((rule) => {
+  const value = rule.conditions.output_field_key;
+  return typeof value === 'string' && value ? [value] : [];
+});
+
 export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [customerRules, setCustomerRules] = useState(card.customer_rules ?? card.rules ?? []);
@@ -65,6 +70,7 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
   });
 
   const availableVendors = vendors.filter((vendor) => !vendorSchedules.some((schedule) => schedule.vendor_id === vendor.id));
+  const clientReservedOutputFields = vendorSchedules.flatMap((schedule) => outputFieldKeys(schedule.rules));
   const addVendor = () => {
     const vendor = vendors.find((item) => item.id === selectedVendorId);
     if (!vendor || vendorSchedules.some((schedule) => schedule.vendor_id === vendor.id)) return;
@@ -107,7 +113,7 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
           <label className="block max-w-xs text-sm text-slate-400">New version effective from
             <input required type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
-          <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} />
+          <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} unavailableOutputFieldKeys={clientReservedOutputFields} />
           <section className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
             <div>
               <h3 className="font-semibold text-white">Vendor cost schedules</h3>
@@ -131,6 +137,12 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
                   rules={schedule.rules}
                   onChange={(rules) => setVendorSchedules((current) => current.map((item) => item.vendor_id === schedule.vendor_id ? { ...item, rules } : item))}
                   pricingFields={pricingSchema?.custom_fields ?? []}
+                  unavailableOutputFieldKeys={[
+                    ...outputFieldKeys(customerRules),
+                    ...vendorSchedules
+                      .filter((other) => other.vendor_id !== schedule.vendor_id)
+                      .flatMap((other) => outputFieldKeys(other.rules)),
+                  ]}
                 />
               </div>
             ))}

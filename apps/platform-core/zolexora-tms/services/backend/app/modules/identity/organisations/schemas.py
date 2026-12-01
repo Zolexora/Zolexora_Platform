@@ -23,10 +23,15 @@ class OrganisationResponse(OrganisationBase):
     id: uuid.UUID
     status: OrganisationStatus
     zolexora_org_id: Optional[str] = None
+    auto_confirm_requested_bookings: bool = False
     created_at: datetime
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class BookingAutomationSettings(BaseModel):
+    auto_confirm_requested_bookings: bool = False
 
 
 class OnboardingRequest(OrganisationBase):

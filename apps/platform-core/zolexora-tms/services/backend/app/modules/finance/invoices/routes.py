@@ -138,7 +138,7 @@ async def auto_generate_trip_invoice(
             .where(
                 RateCardVersion.id == booking.rate_card_version_id,
                 RateCard.organisation_id == org_id,
-                (RateCard.customer_id == booking.customer_id) | (RateCard.customer_id.is_(None)),
+                RateCard.customer_id == booking.customer_id,
             )
         )
         pinned_pair = pinned.first()

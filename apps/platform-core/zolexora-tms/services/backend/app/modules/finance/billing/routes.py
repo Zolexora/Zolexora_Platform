@@ -69,7 +69,7 @@ async def _validate_custom_field_conditions(
         if output_field_key:
             if output_field_key not in fields:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Calculated amount column '{output_field_key}' is not available for this service",
                 )
             if fields[output_field_key].field_mode != "CALCULATED" or fields[output_field_key].type != "number":
@@ -123,6 +123,33 @@ def _validate_unique_rule_combinations(groups: list[tuple[str, list["RuleIn"]]])
                     ),
                 )
             seen[key] = index
+
+
+def _validate_output_field_schedule_ownership(groups: list[tuple[str, list["RuleIn"]]]) -> None:
+    """Keep calculated booking fields owned by one financial schedule.
+
+    Rules in the same schedule may contribute to one calculated total. Reusing
+    that field in the client schedule and a vendor schedule (or two vendor
+    schedules) would make the later calculation overwrite the former value on
+    the booking.
+    """
+    owners: dict[str, str] = {}
+    for schedule_name, rules in groups:
+        for rule in rules:
+            conditions = rule.conditions if isinstance(rule.conditions, dict) else {}
+            field_key = conditions.get("output_field_key")
+            if not isinstance(field_key, str) or not field_key:
+                continue
+            owner = owners.get(field_key)
+            if owner and owner != schedule_name:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        f"Calculated amount column '{field_key}' is already used by {owner}. "
+                        "Use a separate calculated field for each client or vendor schedule."
+                    ),
+                )
+            owners[field_key] = schedule_name
 
 
 async def _card_response(ctx: OrgContext, card: RateCard, customer_name: Optional[str]) -> dict:
@@ -382,10 +409,30 @@ class RateCardCreate(BaseModel):
     initial_version: VersionIn = Field(default_factory=VersionIn)
 
 
+def _validate_paired_rate_card_payload(payload: RateCardCreate) -> list[RuleIn]:
+    if payload.side == "VENDOR":
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Create one paired rate card with customer and vendor schedules",
+        )
+    customer_rules = payload.initial_version.customer_rules or payload.initial_version.rules
+    if not payload.customer_id or not customer_rules or not payload.initial_version.vendor_schedules:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A paired rate card needs a client, customer rules, and at least one vendor schedule",
+        )
+    vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
+    if len(vendor_ids) != len(set(vendor_ids)):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A vendor can have only one schedule per rate card version",
+        )
+    return customer_rules
+
+
 @router.post("/rate-cards", status_code=status.HTTP_201_CREATED)
 async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(get_org_context)):
-    if payload.side == "VENDOR":
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Create one paired rate card with customer and vendor schedules")
+    customer_rules = _validate_paired_rate_card_payload(payload)
     customer_name = None
     if payload.customer_id:
         res = await ctx.db.execute(
@@ -407,16 +454,7 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(ge
     if service is None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select an active service for this client")
 
-    customer_rules = payload.initial_version.customer_rules or payload.initial_version.rules
-    if payload.initial_version.customer_rules or payload.initial_version.vendor_schedules:
-        if not customer_rules or not payload.initial_version.vendor_schedules or not payload.customer_id:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail="A paired rate card needs a client, customer rules, and at least one vendor schedule",
-            )
     vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
-    if len(vendor_ids) != len(set(vendor_ids)):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A vendor can have only one schedule per rate card version")
     if vendor_ids:
         valid_vendor_rows = await ctx.db.execute(
             select(Vendor.id).where(Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids))
@@ -434,6 +472,10 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(ge
     _validate_unique_rule_combinations([
         ("Client sell rate", customer_rules),
         *(("Vendor cost rate", schedule.rules) for schedule in payload.initial_version.vendor_schedules),
+    ])
+    _validate_output_field_schedule_ownership([
+        ("client sell schedule", customer_rules),
+        *((f"vendor cost schedule {schedule.vendor_id}", schedule.rules) for schedule in payload.initial_version.vendor_schedules),
     ])
 
     card = RateCard(
@@ -667,6 +709,10 @@ async def update_rate_card_rules(
         _validate_unique_rule_combinations([
             ("Client sell rate", payload.customer_rules),
             *(("Vendor cost rate", schedule.rules) for schedule in payload.vendor_schedules),
+        ])
+        _validate_output_field_schedule_ownership([
+            ("client sell schedule", payload.customer_rules),
+            *((f"vendor cost schedule {schedule.vendor_id}", schedule.rules) for schedule in payload.vendor_schedules),
         ])
         effective_from = payload.effective_from or datetime.datetime.now(datetime.timezone.utc)
         if effective_from.tzinfo is None:

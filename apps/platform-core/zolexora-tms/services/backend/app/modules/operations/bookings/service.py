@@ -14,12 +14,13 @@ from app.core.audit import record_audit
 from app.core.geocoding import geocoding_service
 from app.core.websocket import ws_manager
 from app.modules.crm.clients.models import Client
-from app.modules.finance.billing.models import RateCard, RateCardVersion
+from app.modules.identity.organisations.models import Organisation
 from app.modules.operations.booking_field_schemas.service import (
     resolve_effective_schema,
     validate_booking_custom_fields,
 )
 from app.modules.operations.bookings.models import Booking, BookingSequence
+from app.modules.operations.duties.models import Duty
 from app.modules.operations.bookings.schemas import (
     BookingBulkCreateResponse,
     BookingBulkItemError,
@@ -121,48 +122,6 @@ async def ensure_customer(ctx: OrgContext, customer_id: uuid.UUID) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found in organisation")
 
 
-async def resolve_rate_card_version_id(
-    db: AsyncSession,
-    service_provider_id: uuid.UUID,
-    customer_id: uuid.UUID,
-    requested_id: Optional[uuid.UUID] = None,
-) -> uuid.UUID:
-    if requested_id is not None:
-        ver = (
-            await db.execute(
-                select(RateCardVersion.id)
-                .join(RateCard, RateCardVersion.rate_card_id == RateCard.id)
-                .where(
-                    RateCardVersion.id == requested_id,
-                    RateCard.organisation_id == service_provider_id,
-                )
-            )
-        ).scalar()
-        if not ver:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card version not found")
-        return ver
-
-    ver = (
-        await db.execute(
-            select(RateCardVersion.id)
-            .join(RateCard, RateCardVersion.rate_card_id == RateCard.id)
-            .where(
-                RateCard.organisation_id == service_provider_id,
-                RateCard.customer_id == customer_id,
-                RateCard.is_active.is_(True),
-            )
-            .order_by(RateCardVersion.version_number.desc())
-            .limit(1)
-        )
-    ).scalar()
-    if not ver:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="No active rate card version found for this client. Create/activate a rate card first.",
-        )
-    return ver
-
-
 async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     res = await ctx.db.execute(
         select(Booking).where(
@@ -177,21 +136,31 @@ async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     return booking
 
 
-async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse:
+async def _auto_confirm_requested_bookings(ctx: OrgContext) -> bool:
+    return bool((
+        await ctx.db.execute(
+            select(Organisation.auto_confirm_requested_bookings).where(Organisation.id == ctx.organisation_id)
+        )
+    ).scalar_one())
+
+
+async def create_booking(
+    ctx: OrgContext,
+    req: BookingCreate,
+    *,
+    parent_booking_id: uuid.UUID | None = None,
+    audit_event: str = "CREATED",
+) -> BookingResponse:
     await ensure_customer(ctx, req.customer_id)
-    selected_rate = await select_rate_card_version(
-        ctx.db,
-        organisation_id=ctx.organisation_id,
-        customer_id=req.customer_id,
-        service_code=req.booking_type,
-        effective_at=req.pickup_datetime,
-        requested_version_id=req.rate_card_version_id,
-    )
-    if selected_rate:
-        rate_card_version_id = selected_rate[1].id
-    else:
-        rate_card_version_id = await resolve_rate_card_version_id(
-            ctx.db, ctx.organisation_id, req.customer_id, req.rate_card_version_id
+    if req.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="New bookings must start as DRAFT or REQUESTED. Confirm the booking to lock its rate card.",
+        )
+    if req.rate_card_version_id is not None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="A rate card is selected only when the booking is confirmed.",
         )
     resolved_schema = await resolve_effective_schema(
         ctx.db, ctx.organisation_id, customer_id=req.customer_id, service_code=req.booking_type
@@ -227,15 +196,24 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
         **data,
         booking_number=booking_number,
         service_provider_id=ctx.organisation_id,
-        rate_card_version_id=rate_card_version_id,
         status=req.status,
-        audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
+        parent_booking_id=parent_booking_id,
+        audit_timestamps=[make_audit_entry(audit_event, ctx.user_id)],
     )
     ctx.db.add(booking)
     await ctx.db.flush()
+    if booking.status == BookingStatus.REQUESTED and await _auto_confirm_requested_bookings(ctx):
+        await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
     record_audit(
-        ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", booking.id,
-        {"booking_number": booking.booking_number, "customer_id": str(req.customer_id)},
+        ctx.db, ctx.organisation_id, ctx.user_id,
+        "BOOKING_AMENDMENT_CREATED" if parent_booking_id else "BOOKING_CREATED",
+        "booking", booking.id,
+        {
+            "booking_number": booking.booking_number,
+            "customer_id": str(req.customer_id),
+            "status": booking.status.value,
+            **({"parent_booking_id": str(parent_booking_id)} if parent_booking_id else {}),
+        },
     )
     await ctx.db.commit()
 
@@ -247,9 +225,62 @@ async def create_booking(ctx: OrgContext, req: BookingCreate) -> BookingResponse
     return BookingResponse.model_validate(booking)
 
 
+async def create_amendment(ctx: OrgContext, booking_id: uuid.UUID, req: BookingCreate) -> BookingResponse:
+    """Create a fresh draft revision without altering the confirmed original."""
+    original = await _get(ctx, booking_id)
+    if original.status != BookingStatus.CONFIRMED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Only a confirmed booking can be amended.",
+        )
+    has_duty = (await ctx.db.execute(
+        select(Duty.id).where(Duty.booking_id == original.id).limit(1)
+    )).scalar_one_or_none()
+    if has_duty:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A booking with a duty cannot be amended. Cancel and replan the duty, or use a finance adjustment after dispatch.",
+        )
+    existing_amendment = (await ctx.db.execute(
+        select(Booking.id).where(
+            Booking.parent_booking_id == original.id,
+            Booking.service_provider_id == ctx.organisation_id,
+            Booking.source == "AMENDMENT",
+            Booking.status != BookingStatus.CANCELLED,
+        ).limit(1)
+    )).scalar_one_or_none()
+    if existing_amendment:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This booking already has an active amendment.",
+        )
+
+    amendment = req.model_copy(update={
+        "status": BookingStatus.DRAFT,
+        "rate_card_version_id": None,
+        "source": "AMENDMENT",
+    })
+    return await create_booking(
+        ctx,
+        amendment,
+        parent_booking_id=original.id,
+        audit_event="AMENDMENT_CREATED",
+    )
+
+
 async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpdate) -> BookingResponse:
     booking = await _get(ctx, booking_id)
     data = req.model_dump(exclude_unset=True)
+    if "status" in data:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Use the booking submit, confirm, or cancel action to change status.",
+        )
+    if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED) and set(data) - {"escort_guard_name"}:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Confirmed booking pricing inputs are locked. Create an amendment instead of editing this booking.",
+        )
     if "route_info" in data and data["route_info"] is not None:
         data["route_info"] = _normalize_route_info(booking.service_type.value, data["route_info"])
     for k, v in data.items():
@@ -295,7 +326,6 @@ async def bulk_create_bookings(
     created_bookings: list[Booking] = []
     errors: list[BookingBulkItemError] = []
     schema_cache: dict[uuid.UUID, Any] = {}
-    rate_card_cache: dict[uuid.UUID, uuid.UUID] = {}
 
     for idx, raw in enumerate(items, start=1):
         cleaned = {
@@ -310,15 +340,6 @@ async def bulk_create_bookings(
         if not resolved_cid:
             errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client Code not found in organisation"))
             continue
-
-        if resolved_cid not in rate_card_cache:
-            try:
-                rate_card_cache[resolved_cid] = await resolve_rate_card_version_id(
-                    ctx.db, ctx.organisation_id, resolved_cid
-                )
-            except HTTPException as exc:
-                errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
-                continue
 
         try:
             pickup_dt = _parse_bulk_datetime(cleaned.get("pickup_datetime", ""))
@@ -387,7 +408,6 @@ async def bulk_create_bookings(
 
         payload = {
             "customer_id": resolved_cid,
-            "rate_card_version_id": rate_card_cache[resolved_cid],
             "schema_name": cleaned.get("schema_name") or resolved_schema.schema_name,
             "custom_fields": validated_custom,
             "booking_type": str(cleaned.get("booking_type") or "ETS").upper(),
@@ -398,6 +418,7 @@ async def bulk_create_bookings(
             "operational_instructions": cleaned.get("operational_instructions"),
             "eway_bill_number": cleaned.get("eway_bill_number"),
             "source": "BULK_CSV",
+            "status": BookingStatus.DRAFT,
         }
         try:
             req = BookingCreate.model_validate(payload)
@@ -421,8 +442,7 @@ async def bulk_create_bookings(
             **data,
             booking_number=booking_number,
             service_provider_id=ctx.organisation_id,
-            rate_card_version_id=rate_card_cache[resolved_cid],
-            status=BookingStatus.CONFIRMED,
+            status=BookingStatus.DRAFT,
             audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
         )
         ctx.db.add(booking)
@@ -482,10 +502,16 @@ async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingRespo
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT bookings can be submitted")
     booking.status = BookingStatus.REQUESTED
     append_booking_audit(booking, "SUBMITTED", ctx.user_id)
+    if await _auto_confirm_requested_bookings(ctx):
+        await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
     record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_SUBMITTED", "booking", booking.id,
-                 {"booking_number": booking.booking_number})
+                 {"booking_number": booking.booking_number, "status": booking.status.value})
     await ctx.db.commit()
-    await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.submitted", {"booking_id": str(booking.id)})
+    await ws_manager.broadcast_to_org(
+        ctx.organisation_id,
+        "booking.confirmed" if booking.status == BookingStatus.CONFIRMED else "booking.submitted",
+        {"booking_id": str(booking.id)},
+    )
     return BookingResponse.model_validate(booking)
 
 
@@ -493,13 +519,74 @@ async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResp
     booking = await _get(ctx, booking_id)
     if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot confirm booking from this status")
-    booking.status = BookingStatus.CONFIRMED
-    append_booking_audit(booking, "CONFIRMED", ctx.user_id)
-    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CONFIRMED", "booking", booking.id,
-                 {"booking_number": booking.booking_number})
+    await _confirm_booking(ctx, booking)
     await ctx.db.commit()
     await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.confirmed", {"booking_id": str(booking.id)})
     return BookingResponse.model_validate(booking)
+
+
+async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "CONFIRMED") -> None:
+    """Select and permanently pin the only usable paired rate-card version."""
+    selected_rate = await select_rate_card_version(
+        ctx.db,
+        organisation_id=ctx.organisation_id,
+        customer_id=booking.customer_id,
+        service_code=booking.booking_type,
+        effective_at=datetime.datetime.now(datetime.timezone.utc),
+    )
+    if not selected_rate:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="No active paired rate card is available for this client and service. Create or activate one before confirming.",
+        )
+    booking.rate_card_version_id = selected_rate[1].id
+    booking.status = BookingStatus.CONFIRMED
+    append_booking_audit(booking, event, ctx.user_id)
+
+    if booking.source == "AMENDMENT" and booking.parent_booking_id:
+        original = (await ctx.db.execute(
+            select(Booking).where(
+                Booking.id == booking.parent_booking_id,
+                Booking.service_provider_id == ctx.organisation_id,
+            )
+        )).scalars().first()
+        if not original or original.status != BookingStatus.CONFIRMED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The original booking is no longer available to supersede.",
+            )
+        has_duty = (await ctx.db.execute(
+            select(Duty.id).where(Duty.booking_id == original.id).limit(1)
+        )).scalar_one_or_none()
+        if has_duty:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="The original booking now has a duty and cannot be superseded. Use a finance adjustment after dispatch.",
+            )
+        original.status = BookingStatus.CANCELLED
+        append_booking_audit(original, "SUPERSEDED_BY_AMENDMENT", ctx.user_id)
+        record_audit(
+            ctx.db,
+            ctx.organisation_id,
+            ctx.user_id,
+            "BOOKING_SUPERSEDED_BY_AMENDMENT",
+            "booking",
+            original.id,
+            {"booking_number": original.booking_number, "amendment_booking_id": str(booking.id)},
+        )
+    record_audit(
+        ctx.db,
+        ctx.organisation_id,
+        ctx.user_id,
+        f"BOOKING_{event}",
+        "booking",
+        booking.id,
+        {
+            "booking_number": booking.booking_number,
+            "rate_card_version_id": str(booking.rate_card_version_id),
+            "confirmed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        },
+    )
 
 
 async def cancel_booking(ctx: OrgContext, booking_id: uuid.UUID, reason: Optional[str]) -> BookingResponse:

@@ -45,6 +45,14 @@ async def test_gap_features_end_to_end():
         assert c_res.status_code == 201, c_res.text
         client_id = c_res.json()["id"]
 
+        vendor_res = await client.post(
+            "/api/v1/vendors",
+            json={"name": "Gap Features Vendor", "phone": "+919800009999"},
+            headers=headers,
+        )
+        assert vendor_res.status_code == 201, vendor_res.text
+        vendor_id = vendor_res.json()["id"]
+
         d_res = await client.post(
             "/api/v1/drivers",
             json={
@@ -76,7 +84,18 @@ async def test_gap_features_end_to_end():
 
         rc_res = await client.post(
             "/api/v1/rate-cards",
-            json={"name": "Gap Rate Card", "customer_id": client_id, "service_id": service_id},
+            json={
+                "name": "Gap Rate Card",
+                "customer_id": client_id,
+                "service_id": service_id,
+                "initial_version": {
+                    "customer_rules": [{"rule_type": "FIXED_TRIP", "name": "Client rate", "base_amount": 1000}],
+                    "vendor_schedules": [{
+                        "vendor_id": vendor_id,
+                        "rules": [{"rule_type": "FIXED_TRIP", "name": "Vendor cost", "base_amount": 800}],
+                    }],
+                },
+            },
             headers=headers,
         )
         assert rc_res.status_code in (200, 201), rc_res.text
@@ -112,6 +131,9 @@ async def test_gap_features_end_to_end():
         )
         assert b_res.status_code == 201, b_res.text
         booking_id = b_res.json()["id"]
+
+        confirm = await client.post(f"/api/v1/bookings/{booking_id}/confirm", headers=headers)
+        assert confirm.status_code == 200, confirm.text
 
         # Reject invalid e-Way Bill format
         bad_ewb = await client.post(
@@ -250,6 +272,9 @@ async def test_gap_features_end_to_end():
         )
         assert night_booking.status_code == 201, night_booking.text
         nb_id = night_booking.json()["id"]
+
+        night_confirm = await client.post(f"/api/v1/bookings/{nb_id}/confirm", headers=headers)
+        assert night_confirm.status_code == 200, night_confirm.text
 
         nd_res = await client.post(
             "/api/v1/duties",

@@ -2,10 +2,10 @@ import datetime
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.finance.billing.models import RateCard, RateCardVersion
+from app.modules.finance.billing.models import RateCard, RateCardRule, RateCardVersion
 
 
 async def select_rate_card_version(
@@ -25,18 +25,32 @@ async def select_rate_card_version(
         .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
         .where(
             RateCard.organisation_id == organisation_id,
-            (RateCard.customer_id == customer_id) | (RateCard.customer_id.is_(None)),
+            # Confirmation must pin a card negotiated for this exact client.
+            # A universal/default card is not a financially safe fallback.
+            RateCard.customer_id == customer_id,
             RateCard.booking_type == service_code,
             RateCard.is_active.is_(True),
             RateCardVersion.effective_from <= effective_at,
             (RateCardVersion.effective_to.is_(None)) | (RateCardVersion.effective_to > effective_at),
+            exists(
+                select(RateCardRule.id).where(
+                    RateCardRule.rate_card_version_id == RateCardVersion.id,
+                    RateCardRule.side == "CUSTOMER",
+                )
+            ),
+            exists(
+                select(RateCardRule.id).where(
+                    RateCardRule.rate_card_version_id == RateCardVersion.id,
+                    RateCardRule.side == "VENDOR",
+                    RateCardRule.vendor_id.is_not(None),
+                )
+            ),
         )
     )
     if requested_version_id:
         query = query.where(RateCardVersion.id == requested_version_id)
     else:
         query = query.order_by(
-            RateCard.customer_id.is_(None),
             RateCardVersion.effective_from.desc(),
             RateCardVersion.version_number.desc(),
         ).limit(1)

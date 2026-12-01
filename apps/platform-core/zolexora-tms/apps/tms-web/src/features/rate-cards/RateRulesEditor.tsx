@@ -47,11 +47,13 @@ export function RateRulesEditor({
   rules,
   onChange,
   pricingFields = [],
+  unavailableOutputFieldKeys = [],
 }: {
   title: string;
   rules: RateRuleDraft[];
   onChange: (rules: RateRuleDraft[]) => void;
   pricingFields?: PricingField[];
+  unavailableOutputFieldKeys?: string[];
 }) {
   const [combinationError, setCombinationError] = useState('');
 
@@ -204,7 +206,9 @@ export function RateRulesEditor({
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white disabled:opacity-50"
               >
                 <option value="">{outputFields.length ? 'Select a number column' : 'No number columns available'}</option>
-                {outputFields.map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}
+                {outputFields
+                  .filter((field) => !unavailableOutputFieldKeys.includes(field.key) || field.key === outputFieldKey(rule))
+                  .map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}
               </select>
             </label>
             <button type="button" disabled={rules.length === 1} onClick={() => onChange(rules.filter((_, ruleIndex) => ruleIndex !== index))} aria-label="Remove rate rule" className="rounded-lg p-2 text-slate-500 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-30">

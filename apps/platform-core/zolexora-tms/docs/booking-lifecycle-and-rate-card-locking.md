@@ -71,6 +71,24 @@ rate-card version using:
 - the booking service / booking type; and
 - the confirmation timestamp.
 
+## Amendments to confirmed bookings
+
+A confirmed booking is financially locked and cannot have its pricing inputs
+edited in place. Before any duty exists, an operations user can create an
+amendment from that booking instead.
+
+1. The system creates a separate `DRAFT` booking with source `AMENDMENT` and a
+   link to the original booking.
+2. The original booking remains unchanged while the amendment is edited.
+3. Confirming the amendment resolves and locks a new exact rate-card version
+   at that confirmation time, then cancels the original booking as superseded.
+4. Operations creates a new duty from the confirmed amendment.
+
+An amendment is rejected if the original booking already has a duty. Once
+dispatch work has begun, changing commercial or operational facts requires the
+separate cancellation/replanning or finance-adjustment workflow; it must not
+rewrite a booked trip's audit or financial history.
+
 The selected card version must be active and effective at the confirmation
 time. It must match the same client and service; it must never be substituted
 with a card for another service, another client, an expired version, or a

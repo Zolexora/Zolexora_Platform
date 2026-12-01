@@ -16,6 +16,11 @@ const asApiRules = (rules: RateRuleDraft[]) => rules.map(({
   ...rule
 }) => rule);
 
+const outputFieldKeys = (rules: RateRuleDraft[]) => rules.flatMap((rule) => {
+  const value = rule.conditions.output_field_key;
+  return typeof value === 'string' && value ? [value] : [];
+});
+
 export function RateCardForm({ onClose }: { onClose: () => void }) {
   const createMutation = useCreateRateCard();
   const [formError, setFormError] = useState('');
@@ -104,6 +109,7 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
 
   const scheduledVendorIds = new Set(vendorSchedules.map((schedule) => schedule.vendor_id));
   const availableVendors = vendors.filter((vendor) => !scheduledVendorIds.has(vendor.id));
+  const clientReservedOutputFields = vendorSchedules.flatMap((schedule) => outputFieldKeys(schedule.rules));
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm">
@@ -140,7 +146,7 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
             </label>
           </div>
 
-          <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} />
+          <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} unavailableOutputFieldKeys={clientReservedOutputFields} />
 
           <section className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/40 p-4">
             <div>
@@ -162,7 +168,18 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
                     <span className="font-medium text-slate-200">{vendor?.name || 'Vendor'}</span>
                     <button type="button" onClick={() => setVendorSchedules((current) => current.filter((item) => item.vendor_id !== schedule.vendor_id))} className="text-xs text-rose-300 hover:text-rose-200">Remove vendor</button>
                   </div>
-                  <RateRulesEditor title={`${vendor?.name || 'Vendor'} cost rates`} rules={schedule.rules} onChange={(rules) => updateVendorRules(schedule.vendor_id, rules)} pricingFields={pricingSchema?.custom_fields ?? []} />
+                  <RateRulesEditor
+                    title={`${vendor?.name || 'Vendor'} cost rates`}
+                    rules={schedule.rules}
+                    onChange={(rules) => updateVendorRules(schedule.vendor_id, rules)}
+                    pricingFields={pricingSchema?.custom_fields ?? []}
+                    unavailableOutputFieldKeys={[
+                      ...outputFieldKeys(customerRules),
+                      ...vendorSchedules
+                        .filter((other) => other.vendor_id !== schedule.vendor_id)
+                        .flatMap((other) => outputFieldKeys(other.rules)),
+                    ]}
+                  />
                 </div>
               );
             })}

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -51,20 +51,6 @@ import type {
   OrganisationService,
   Vehicle,
 } from '../../types';
-
-interface RateCardOption {
-  id: string;
-  name: string;
-  customer_id: string;
-  service_type: string;
-  is_active: boolean;
-  versions: Array<{
-    id: string;
-    version_number: number;
-    effective_from: string;
-    effective_to?: string | null;
-  }>;
-}
 
 // ── Bulk CSV Helpers ─────────────────────────────────────────────────────────
 
@@ -317,10 +303,12 @@ function sourceBadgeClass(source: string): string {
 
 // ── Empty booking form ───────────────────────────────────────────────────────
 
-function createEmptyRequest(defaultServiceType: BookingServiceType = 'PASSENGER'): BookingCreate {
+function createEmptyRequest(
+  defaultServiceType: BookingServiceType = 'PASSENGER',
+  initialStatus: 'DRAFT' | 'REQUESTED' = 'DRAFT',
+): BookingCreate {
   return {
     customer_id: '',
-    rate_card_version_id: '',
     booking_type: '',
     service_type: defaultServiceType,
     pickup_datetime: new Date(Date.now() + 3600000).toISOString().slice(0, 16),
@@ -350,7 +338,7 @@ function createEmptyRequest(defaultServiceType: BookingServiceType = 'PASSENGER'
     eway_bill_valid_until: '',
     escort_required: undefined,
     operational_instructions: '',
-    status: 'CONFIRMED',
+    status: initialStatus,
   };
 }
 
@@ -369,7 +357,7 @@ const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function BookingsPage() {
+export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRAFT' | 'REQUESTED' }) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const { authMe } = useAuth();
@@ -400,6 +388,7 @@ export function BookingsPage() {
   const [isDutyModalOpen, setIsDutyModalOpen] = useState(false);
   const [creationAction, setCreationAction] = useState<BookingCreationAction | null>(null);
   const [dutyBooking, setDutyBooking] = useState<Booking | null>(null);
+  const [amendingBooking, setAmendingBooking] = useState<Booking | null>(null);
   const [formError, setFormError] = useState('');
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
 
@@ -410,7 +399,7 @@ export function BookingsPage() {
   const [bulkResult, setBulkResult] = useState<BookingBulkCreateResponse | null>(null);
 
   // Booking form state
-  const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType));
+  const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType, initialStatus));
   const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
   const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', notes: '' });
 
@@ -418,12 +407,6 @@ export function BookingsPage() {
   const { data: customers } = useQuery({
     queryKey: ['customers'],
     queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
-  });
-
-  const { data: rateCards = [] } = useQuery({
-    queryKey: ['rate-cards'],
-    queryFn: () => apiClient<RateCardOption[]>('/api/v1/rate-cards'),
-    enabled: isRequestModalOpen,
   });
 
   const { data: rosterDrivers = [] } = useQuery({
@@ -459,36 +442,6 @@ export function BookingsPage() {
 
   const bookingRequests = bookings?.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED');
   const isRequestsLoading = isBookingsLoading;
-
-  // R1: Available rate card versions for selected customer (+ booking_type match first)
-  const customerRateCards = rateCards.filter(
-    (rc) => rc.is_active && rc.customer_id === requestForm.customer_id
-  );
-  const matchingRateCards = requestForm.booking_type
-    ? customerRateCards.filter((rc) => rc.service_type === requestForm.booking_type)
-    : customerRateCards;
-  const effectiveRateCards = matchingRateCards.length > 0 ? matchingRateCards : customerRateCards;
-  const rateCardVersionOptions = effectiveRateCards.flatMap((rc) =>
-    (rc.versions || []).map((v) => ({
-      versionId: v.id,
-      label: `${rc.name} (${rc.service_type}) · v${v.version_number} · from ${new Date(v.effective_from).toLocaleDateString('en-IN')}`,
-    }))
-  );
-
-  // Auto-select latest rate card version when customer or service changes
-  useEffect(() => {
-    if (!isRequestModalOpen || !requestForm.customer_id) return;
-    if (rateCardVersionOptions.length === 0) {
-      if (requestForm.rate_card_version_id) {
-        setRequestForm((prev) => ({ ...prev, rate_card_version_id: '' }));
-      }
-      return;
-    }
-    const currentValid = rateCardVersionOptions.some((o) => o.versionId === requestForm.rate_card_version_id);
-    if (!currentValid) {
-      setRequestForm((prev) => ({ ...prev, rate_card_version_id: rateCardVersionOptions[0].versionId }));
-    }
-  }, [isRequestModalOpen, requestForm.customer_id, requestForm.booking_type, rateCards]);
 
   // Map customer_id → name for display
   const customerMap: Record<string, string> = {};
@@ -587,35 +540,35 @@ export function BookingsPage() {
         });
       }
 
-      return apiClient<Booking>('/api/v1/bookings', {
+      const bookingPayload = {
+        customer_id: data.customer_id,
+        booking_type: data.booking_type,
+        service_type: data.service_type,
+        route_info: cleanRouteInfo,
+        vehicle_requirements: cleanVehicleReq,
+        driver_requirements: cleanDriverReq,
+        stops: cleanStops,
+        pickup_datetime: new Date(data.pickup_datetime).toISOString(),
+        drop_datetime: data.drop_datetime ? new Date(data.drop_datetime).toISOString() : undefined,
+        operational_instructions: data.operational_instructions?.trim() || undefined,
+        ...(data.service_type === 'CARGO' && data.eway_bill_number?.trim()
+          ? {
+              eway_bill_number: data.eway_bill_number.trim(),
+              eway_bill_valid_until: data.eway_bill_valid_until
+                ? new Date(data.eway_bill_valid_until).toISOString()
+                : undefined,
+            }
+          : {}),
+        ...(data.service_type === 'PASSENGER' && data.escort_required !== undefined
+          ? { escort_required: data.escort_required }
+          : {}),
+        schema_name: resolvedRequestSchema?.schema_name ?? undefined,
+        custom_fields: requestCustomValues,
+        status: amendingBooking ? 'DRAFT' : (data.status ?? initialStatus),
+      };
+      return apiClient<Booking>(amendingBooking ? `/api/v1/bookings/${amendingBooking.id}/amend` : '/api/v1/bookings', {
         method: 'POST',
-        body: JSON.stringify({
-          customer_id: data.customer_id,
-          rate_card_version_id: data.rate_card_version_id || undefined,
-          booking_type: data.booking_type,
-          service_type: data.service_type,
-          route_info: cleanRouteInfo,
-          vehicle_requirements: cleanVehicleReq,
-          driver_requirements: cleanDriverReq,
-          stops: cleanStops,
-          pickup_datetime: new Date(data.pickup_datetime).toISOString(),
-          drop_datetime: data.drop_datetime ? new Date(data.drop_datetime).toISOString() : undefined,
-          operational_instructions: data.operational_instructions?.trim() || undefined,
-          ...(data.service_type === 'CARGO' && data.eway_bill_number?.trim()
-            ? {
-                eway_bill_number: data.eway_bill_number.trim(),
-                eway_bill_valid_until: data.eway_bill_valid_until
-                  ? new Date(data.eway_bill_valid_until).toISOString()
-                  : undefined,
-              }
-            : {}),
-          ...(data.service_type === 'PASSENGER' && data.escort_required !== undefined
-            ? { escort_required: data.escort_required }
-            : {}),
-          schema_name: resolvedRequestSchema?.schema_name ?? undefined,
-          custom_fields: requestCustomValues,
-          status: data.status ?? 'CONFIRMED',
-        }),
+        body: JSON.stringify(bookingPayload),
       });
     },
     onSuccess: () => {
@@ -624,9 +577,11 @@ export function BookingsPage() {
         queryClient.invalidateQueries({ queryKey: ['rosters'] });
         toast.success('Recurring shift roster created');
       }
+      if (amendingBooking) toast.success('Amendment draft created. Confirm it to lock its new rate card.');
       setIsRequestModalOpen(false);
       setIsRecurringRoster(false);
-      setRequestForm(createEmptyRequest(defaultServiceType));
+      setAmendingBooking(null);
+      setRequestForm(createEmptyRequest(defaultServiceType, initialStatus));
       setRequestCustomValues({});
       setFormError('');
     },
@@ -737,11 +692,12 @@ export function BookingsPage() {
 
   const openServiceProviderRequest = () => {
     setFormError('');
-    setRequestForm(createEmptyRequest(defaultServiceType));
+    setRequestForm(createEmptyRequest(defaultServiceType, initialStatus));
     setRequestCustomValues({});
     setShowRequirements(false);
     setShowStops(false);
     setIsRecurringRoster(false);
+    setAmendingBooking(null);
     setRosterFields({
       route_code: '',
       route_name: '',
@@ -786,6 +742,34 @@ export function BookingsPage() {
     setDutyForm({ scheduled_start_time: start, scheduled_end_time: end, notes: '' });
     setFormError('');
     setIsDutyModalOpen(true);
+  };
+
+  const openAmendment = (booking: Booking) => {
+    setFormError('');
+    setIsRecurringRoster(false);
+    setAmendingBooking(booking);
+    setRequestForm({
+      ...createEmptyRequest(booking.service_type, 'DRAFT'),
+      customer_id: booking.customer_id,
+      booking_type: booking.booking_type as BookingType,
+      service_type: booking.service_type,
+      pickup_datetime: new Date(booking.pickup_datetime).toISOString().slice(0, 16),
+      drop_datetime: booking.drop_datetime ? new Date(booking.drop_datetime).toISOString().slice(0, 16) : '',
+      route_info: { ...booking.route_info },
+      vehicle_requirements: { ...booking.vehicle_requirements },
+      driver_requirements: { ...booking.driver_requirements },
+      stops: booking.stops ?? [],
+      eway_bill_number: booking.eway_bill_number ?? '',
+      eway_bill_valid_until: booking.eway_bill_valid_until ? new Date(booking.eway_bill_valid_until).toISOString().slice(0, 16) : '',
+      escort_required: booking.escort_required,
+      operational_instructions: booking.operational_instructions ?? '',
+      status: 'DRAFT',
+    });
+    setRequestCustomValues(booking.custom_fields ?? {});
+    setShowRequirements(false);
+    setShowStops(Boolean(booking.stops?.length));
+    setSelectedBooking(null);
+    setIsRequestModalOpen(true);
   };
 
   const openProfile = (b: Booking) => {
@@ -1083,6 +1067,16 @@ export function BookingsPage() {
                             <Eye className="h-3.5 w-3.5 text-silver-300" />
                             View
                           </button>
+                          {booking.status === 'CONFIRMED' && (
+                            <button
+                              onClick={() => openAmendment(booking)}
+                              className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition"
+                              title="Create an amendment before a duty is created"
+                            >
+                              <FileCheck className="h-3.5 w-3.5" />
+                              Amend
+                            </button>
+                          )}
                           {booking.status === 'CONFIRMED' && (
                             <button
                               onClick={() => openDutyModal(booking)}
@@ -1539,6 +1533,13 @@ export function BookingsPage() {
                   {selectedBooking.status === 'CONFIRMED' && (
                     <>
                       <button
+                        onClick={() => openAmendment(selectedBooking)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
+                      >
+                        <FileCheck className="h-4 w-4" />
+                        Amend
+                      </button>
+                      <button
                         onClick={() => { setCancelConfirm(selectedBooking); setSelectedBooking(null); }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-400 hover:bg-rose-500/20 transition"
                       >
@@ -1682,8 +1683,12 @@ export function BookingsPage() {
           <div className="flex max-h-full w-full max-w-none flex-col rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-4 mb-4">
               <div>
-                <h3 className="text-lg font-bold text-white">Create Booking</h3>
-                <p className="text-xs text-slate-400">Select client, service, rate card, and journey details.</p>
+                <h3 className="text-lg font-bold text-white">{amendingBooking ? 'Create Booking Amendment' : 'Create Booking'}</h3>
+                <p className="text-xs text-slate-400">
+                  {amendingBooking
+                    ? `Edit the new revision of ${amendingBooking.booking_number}. The original remains unchanged until this draft is confirmed.`
+                    : 'Select client, service, and journey details.'}
+                </p>
               </div>
               <button
                 onClick={() => setIsRequestModalOpen(false)}
@@ -1725,7 +1730,7 @@ export function BookingsPage() {
                     required
                     value={requestForm.customer_id}
                     onChange={(e) => {
-                      setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '', rate_card_version_id: '' });
+                      setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '' });
                       setRequestCustomValues({});
                     }}
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -1783,32 +1788,11 @@ export function BookingsPage() {
                   </select>
                 </div>
 
-                {/* R1: Rate Card Selection */}
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate Card &amp; Version *</label>
-                  <select
-                    required={rateCardVersionOptions.length > 0}
-                    value={requestForm.rate_card_version_id ?? ''}
-                    onChange={(e) => setRequestForm({ ...requestForm, rate_card_version_id: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  >
-                    {rateCardVersionOptions.length === 0 ? (
-                      <option value="">
-                        {requestForm.customer_id ? 'No active rate card found' : 'Select client first...'}
-                      </option>
-                    ) : (
-                      rateCardVersionOptions.map((o) => (
-                        <option key={o.versionId} value={o.versionId}>
-                          {o.label}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                  {requestForm.customer_id && rateCardVersionOptions.length === 0 && (
-                    <p className="mt-1 text-[11px] text-amber-400">
-                      Create &amp; activate a Rate Card for this client first.
-                    </p>
-                  )}
+                  <p className="text-xs font-medium text-slate-400">Pricing</p>
+                  <p className="mt-1 rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-slate-400">
+                    A paired rate-card version will be selected and locked when this booking is confirmed.
+                  </p>
                 </div>
               </div>
 
@@ -2478,7 +2462,7 @@ export function BookingsPage() {
                   disabled={createRequestMutation.isPending}
                   className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
                 >
-                  {createRequestMutation.isPending ? 'Creating...' : isRecurringRoster ? 'Create Recurring Roster' : 'Create Booking'}
+                  {createRequestMutation.isPending ? 'Creating...' : isRecurringRoster ? 'Create Recurring Roster' : amendingBooking ? 'Create Amendment Draft' : 'Create Booking'}
                 </button>
               </div>
             </form>

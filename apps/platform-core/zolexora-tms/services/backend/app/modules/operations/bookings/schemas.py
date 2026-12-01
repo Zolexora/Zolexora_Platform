@@ -68,7 +68,7 @@ class BookingBase(BaseModel):
 
 
 class BookingCreate(BookingBase):
-    status: BookingStatus = Field(default=BookingStatus.CONFIRMED)
+    status: BookingStatus = Field(default=BookingStatus.DRAFT)
 
 
 class BookingUpdate(BaseModel):
@@ -93,7 +93,7 @@ class BookingResponse(BaseModel):
     booking_number: str
     service_provider_id: uuid.UUID
     customer_id: uuid.UUID
-    rate_card_version_id: uuid.UUID
+    rate_card_version_id: Optional[uuid.UUID] = None
     schema_name: Optional[str] = None
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str
