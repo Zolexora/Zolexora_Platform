@@ -1,0 +1,3 @@
+# Downloaded third-party public artifacts are a local research cache, not TMS source.
+public-artifacts/*
+!public-artifacts/.gitignore

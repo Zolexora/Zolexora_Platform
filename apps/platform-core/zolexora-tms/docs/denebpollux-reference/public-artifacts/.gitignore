@@ -1,0 +1,3 @@
+# Keep this directory local. Its contents are downloaded from the reference app.
+*
+!.gitignore
