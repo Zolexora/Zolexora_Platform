@@ -747,21 +747,12 @@ def _validate_eway_bill_format(eway_bill_number: str) -> str:
     return cleaned
 
 
-async def _notify_eway_bill_alert(ctx: OrgContext, booking: Booking, hours_left: float) -> None:
-    payload = {
-        "booking_id": str(booking.id),
-        "booking_number": booking.booking_number,
-        "eway_bill_number": booking.eway_bill_number,
-        "hours_left": round(hours_left, 1),
-        "expired": hours_left <= 0,
-    }
-    await ws_manager.broadcast_to_org(ctx.organisation_id, "eway_bill.expiring", payload)
-    try:
-        from app.core.push import send_eway_bill_alert_push
-        from app.modules.core.devices.models import DeviceToken
-        from app.modules.identity.organisations.membership_models import MemberStatus, OrganisationMember
+async def _org_device_tokens(ctx: OrgContext) -> list[str]:
+    from app.modules.core.devices.models import DeviceToken
+    from app.modules.identity.organisations.membership_models import MemberStatus, OrganisationMember
 
-        tokens = (
+    return list(
+        (
             await ctx.db.execute(
                 select(DeviceToken.token)
                 .join(OrganisationMember, OrganisationMember.user_id == DeviceToken.user_id)
@@ -772,7 +763,28 @@ async def _notify_eway_bill_alert(ctx: OrgContext, booking: Booking, hours_left:
                 .distinct()
             )
         ).scalars().all()
-        for tok in tokens:
+    )
+
+
+async def _notify_eway_bill_alert(
+    ctx: OrgContext,
+    booking: Booking,
+    hours_left: float,
+    tokens: Optional[list[str]] = None,
+) -> None:
+    payload = {
+        "booking_id": str(booking.id),
+        "booking_number": booking.booking_number,
+        "eway_bill_number": booking.eway_bill_number,
+        "hours_left": round(hours_left, 1),
+        "expired": hours_left <= 0,
+    }
+    await ws_manager.broadcast_to_org(ctx.organisation_id, "eway_bill.expiring", payload)
+    try:
+        from app.core.push import send_eway_bill_alert_push
+
+        push_tokens = tokens if tokens is not None else await _org_device_tokens(ctx)
+        for tok in push_tokens:
             await send_eway_bill_alert_push(
                 token=tok,
                 booking_number=booking.booking_number,
@@ -823,6 +835,7 @@ async def check_expiring_eway_bills(ctx: OrgContext, warn_hours: int = 24) -> di
         Booking.status.notin_([BookingStatus.COMPLETED, BookingStatus.CANCELLED]),
     )
     rows = (await ctx.db.execute(stmt)).scalars().all()
+    tokens = await _org_device_tokens(ctx) if rows else []
     expiring_soon = 0
     expired = 0
     alerts: list[dict] = []
@@ -843,7 +856,7 @@ async def check_expiring_eway_bills(ctx: OrgContext, warn_hours: int = 24) -> di
             "eway_bill_number": b.eway_bill_number,
             "hours_left": round(hours_left, 1),
         })
-        await _notify_eway_bill_alert(ctx, b, hours_left)
+        await _notify_eway_bill_alert(ctx, b, hours_left, tokens=tokens)
 
     return {
         "checked_count": len(rows),

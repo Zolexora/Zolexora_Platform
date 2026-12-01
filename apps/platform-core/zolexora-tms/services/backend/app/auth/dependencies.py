@@ -1,5 +1,6 @@
 from collections import OrderedDict
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Set
 import uuid
@@ -156,6 +157,36 @@ _MEMBER_COLUMNS = (
 )
 
 
+_AUTH_CACHE_TTL = 60.0
+_AUTH_CACHE_MAX = 5_000
+_MEMBERSHIP_CACHE: OrderedDict[tuple[Any, ...], tuple[float, Dict[str, Any]]] = OrderedDict()
+_PERM_CACHE: OrderedDict[tuple[uuid.UUID, uuid.UUID], tuple[float, tuple[Optional[str], set[str]]]] = OrderedDict()
+
+
+def invalidate_auth_caches(*, org_id: Optional[uuid.UUID] = None, user_id: Optional[uuid.UUID] = None) -> None:
+    """Clear in-process membership/permission TTL caches after role or member changes."""
+    if org_id is None and user_id is None:
+        _MEMBERSHIP_CACHE.clear()
+        _PERM_CACHE.clear()
+        return
+    for k in list(_MEMBERSHIP_CACHE.keys()):
+        if (user_id is not None and k[0] == user_id) or (
+            org_id is not None and (_MEMBERSHIP_CACHE[k][1].get("organisation_id") == org_id or k[2] == org_id)
+        ):
+            _MEMBERSHIP_CACHE.pop(k, None)
+    for pk in list(_PERM_CACHE.keys()):
+        if org_id is not None and pk[0] == org_id:
+            _PERM_CACHE.pop(pk, None)
+
+
+def _lru_set(cache: OrderedDict, key: Any, val: Any, now: float) -> None:
+    while cache and next(iter(cache.values()))[0] <= now:
+        cache.popitem(last=False)
+    while len(cache) >= _AUTH_CACHE_MAX:
+        cache.popitem(last=False)
+    cache[key] = (now + _AUTH_CACHE_TTL, val)
+
+
 async def resolve_membership(
     db: AsyncSession, identity: AuthenticatedIdentity, requested_org_id: Optional[uuid.UUID]
 ) -> Optional[Dict[str, Any]]:
@@ -166,6 +197,17 @@ async def resolve_membership(
     TMS membership is created on first login. X-Organization-Id is ignored for them.
     Public users pick among their memberships with X-Organization-Id (default: oldest).
     """
+    use_cache = settings.ENVIRONMENT != "test"
+    cache_key = (identity.id, identity.zolexora_org_id, requested_org_id)
+    now = time.monotonic()
+    if use_cache:
+        hit = _MEMBERSHIP_CACHE.get(cache_key)
+        if hit:
+            if hit[0] > now:
+                _MEMBERSHIP_CACHE.move_to_end(cache_key)
+                return dict(hit[1])
+            _MEMBERSHIP_CACHE.pop(cache_key, None)
+
     async with rls_bypass(db):
         if identity.zolexora_org_id:
             row = (await db.execute(
@@ -178,7 +220,10 @@ async def resolve_membership(
                 {"u": identity.id, "z": identity.zolexora_org_id},
             )).mappings().first()
             if row:
-                return dict(row)
+                res_dict = dict(row)
+                if use_cache:
+                    _lru_set(_MEMBERSHIP_CACHE, cache_key, res_dict, now)
+                return res_dict
             # First employee login: auto-provision membership once when the org is linked.
             org = (await db.execute(
                 text("SELECT id FROM public.organisations WHERE zolexora_org_id = :z AND status = 'ACTIVE'"),
@@ -216,7 +261,12 @@ async def resolve_membership(
                 {"u": identity.id},
             )
         row = (await db.execute(text(query), params)).mappings().first()
-    return dict(row) if row else None
+    if not row:
+        return None
+    res_dict = dict(row)
+    if use_cache:
+        _lru_set(_MEMBERSHIP_CACHE, cache_key, res_dict, now)
+    return res_dict
 
 
 def requested_org(request: Request) -> Optional[uuid.UUID]:
@@ -235,7 +285,8 @@ async def get_current_active_organisation(
     db: AsyncSession = Depends(get_db),
 ) -> AuthenticatedUser:
     """Validates organisation membership and sets the RLS tenant for this transaction."""
-    await ensure_profile(identity)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        await ensure_profile(identity)
     row = await resolve_membership(db, identity, requested_org(request))
     if not row:
         if identity.zolexora_org_id:
@@ -287,6 +338,18 @@ async def _resolve_member_permissions(
     db: AsyncSession, org_id: uuid.UUID, member_id: uuid.UUID
 ) -> tuple[Optional[str], set[str]]:
     """Loads active role permissions + user overrides for a non-commander member."""
+    use_cache = settings.ENVIRONMENT != "test"
+    cache_key = (org_id, member_id)
+    now = time.monotonic()
+    if use_cache:
+        hit = _PERM_CACHE.get(cache_key)
+        if hit:
+            if hit[0] > now:
+                _PERM_CACHE.move_to_end(cache_key)
+                role_cached, caps_cached = hit[1]
+                return role_cached, set(caps_cached)
+            _PERM_CACHE.pop(cache_key, None)
+
     from app.modules.identity.roles.models import (
         OrganisationRoleVersion,
         OverrideType,
@@ -324,6 +387,8 @@ async def _resolve_member_permissions(
         elif ov.override_type == OverrideType.RESTRICT:
             caps.discard(cap)
 
+    if use_cache:
+        _lru_set(_PERM_CACHE, cache_key, (role_name, set(caps)), now)
     return role_name, caps
 
 

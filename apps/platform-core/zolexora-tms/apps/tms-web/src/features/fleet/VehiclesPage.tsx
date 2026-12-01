@@ -2,6 +2,7 @@ import { useState, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Truck, Plus, Search, AlertCircle, X, Navigation, ShieldCheck, Upload, Download, CheckCircle2, Building2, Pencil, Eye } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
@@ -189,6 +190,7 @@ const EMPTY_FORM: VehicleCreate = {
 export function VehiclesPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [downloadTarget, setDownloadTarget] = useState<DownloadTarget | null>(null);
@@ -245,6 +247,7 @@ export function VehiclesPage() {
   const { data: vendors = [] } = useQuery({
     queryKey: ['vendors', 'dropdown'],
     queryFn: () => apiClient<Vendor[]>('/api/v1/vendors?limit=200'),
+    enabled: isModalOpen || isBulkOpen || isEditingVehicle,
   });
 
   const vendorByCode = useMemo(() => {
@@ -261,9 +264,9 @@ export function VehiclesPage() {
   );
 
   const { data: vehicles, isLoading } = useQuery({
-    queryKey: ['vehicles', search],
+    queryKey: ['vehicles', debouncedSearch],
     queryFn: () => {
-      const q = search ? `?search=${encodeURIComponent(search)}` : '';
+      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
       return apiClient<Vehicle[]>(`/api/v1/vehicles${q}`);
     },
   });

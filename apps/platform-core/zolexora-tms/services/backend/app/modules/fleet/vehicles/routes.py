@@ -30,7 +30,6 @@ router = APIRouter(prefix="/api/v1/vehicles", tags=["Vehicles"])
 async def bulk_create_vehicles_route(
     req: VehicleBulkCreateRequest,
     ctx: CurrentUserContext = Depends(require_permission("fleet.vehicles.create")),
-    tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.bulk_create_vehicles(
@@ -38,7 +37,6 @@ async def bulk_create_vehicles_route(
         actor_id=ctx.user_id,
         items=req.vehicles,
         db=db,
-        tenant_ctx=tenant_ctx,
     )
 
 
@@ -46,7 +44,6 @@ async def bulk_create_vehicles_route(
 async def create_vehicle(
     req: VehicleCreate,
     ctx: CurrentUserContext = Depends(require_permission("fleet.vehicles.create")),
-    tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.create_vehicle(
@@ -54,7 +51,6 @@ async def create_vehicle(
         actor_id=ctx.user_id,
         req=req,
         db=db,
-        tenant_ctx=tenant_ctx,
     )
 
 
@@ -67,13 +63,11 @@ async def list_vehicles(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "compliance.view")),
-    tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_vehicles(
         org_id=ctx.organisation_id,
         db=db,
-        tenant_ctx=tenant_ctx,
         status_filter=status,
         vehicle_type=vehicle_type,
         ownership_type=ownership_type,
@@ -87,14 +81,12 @@ async def list_vehicles(
 async def get_vehicle(
     vehicle_id: uuid.UUID,
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "compliance.view")),
-    tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.get_vehicle(
         org_id=ctx.organisation_id,
         vehicle_id=vehicle_id,
         db=db,
-        tenant_ctx=tenant_ctx,
     )
 
 
@@ -103,7 +95,6 @@ async def update_vehicle(
     vehicle_id: uuid.UUID,
     req: VehicleUpdate,
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.edit", "compliance.verify")),
-    tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.update_vehicle(
@@ -112,7 +103,6 @@ async def update_vehicle(
         actor_id=ctx.user_id,
         req=req,
         db=db,
-        tenant_ctx=tenant_ctx,
     )
 
 
@@ -120,7 +110,6 @@ async def update_vehicle(
 async def delete_vehicle(
     vehicle_id: uuid.UUID,
     ctx: CurrentUserContext = Depends(require_permission("fleet.vehicles.edit")),
-    tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
     await service.delete_vehicle(
@@ -128,7 +117,6 @@ async def delete_vehicle(
         vehicle_id=vehicle_id,
         actor_id=ctx.user_id,
         db=db,
-        tenant_ctx=tenant_ctx,
     )
 
 

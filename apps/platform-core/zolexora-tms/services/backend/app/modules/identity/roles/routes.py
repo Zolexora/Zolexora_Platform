@@ -10,6 +10,7 @@ from app.auth.dependencies import (
     AuthenticatedUser,
     get_current_user,
     get_current_active_organisation,
+    invalidate_auth_caches,
     require_permission,
 )
 from app.db.session import get_db
@@ -141,7 +142,9 @@ async def update_organisation_role(
     user: AuthenticatedUser = Depends(require_permission("users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await update_role(role_id, user.organisation_id, user.id, req, db)
+    res = await update_role(role_id, user.organisation_id, user.id, req, db)
+    invalidate_auth_caches(org_id=user.organisation_id)
+    return res
 
 
 @router.post("/organisations/roles/{role_id}/archive", status_code=status.HTTP_200_OK)
@@ -151,6 +154,7 @@ async def archive_organisation_role(
     db: AsyncSession = Depends(get_db),
 ):
     await archive_role(role_id, user.organisation_id, user.id, db)
+    invalidate_auth_caches(org_id=user.organisation_id)
     return {"message": "Role archived successfully."}
 
 
@@ -174,6 +178,7 @@ async def assign_member_role(
     db: AsyncSession = Depends(get_db),
 ):
     result = await assign_role_to_member(user.organisation_id, member_id, user.id, req, db)
+    invalidate_auth_caches(org_id=user.organisation_id)
     if result is None:
         return {"message": "Role unassigned successfully."}
     return {"message": "Role assigned successfully.", "assignment_id": str(result.id)}
@@ -191,6 +196,7 @@ async def add_member_override(
     db: AsyncSession = Depends(get_db),
 ):
     override = await add_permission_override(user.organisation_id, member_id, user.id, req, db)
+    invalidate_auth_caches(org_id=user.organisation_id)
     return OverrideResponse(
         id=override.id,
         member_id=override.member_id,
@@ -209,6 +215,7 @@ async def remove_member_override(
     db: AsyncSession = Depends(get_db),
 ):
     await remove_permission_override(override_id, user.organisation_id, user.id, db)
+    invalidate_auth_caches(org_id=user.organisation_id)
 
 
 # ---------------------------------------------------------------------------

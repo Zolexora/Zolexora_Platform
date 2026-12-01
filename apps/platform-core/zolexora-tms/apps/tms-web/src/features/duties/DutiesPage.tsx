@@ -175,29 +175,31 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=200'),
   });
 
-  // Fetch Drivers
+  // Fetch Drivers only when assigning or viewing details
   const { data: drivers } = useQuery({
     queryKey: ['drivers'],
     queryFn: () => apiClient<Driver[]>('/api/v1/drivers'),
+    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
   });
 
-  // Fetch Vehicles
+  // Fetch Vehicles only when assigning or viewing details
   const { data: vehicles } = useQuery({
     queryKey: ['vehicles'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
+    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
   });
 
-  // Fetch Organisation Members (for Supervisor selection)
+  // Fetch Organisation Members only when supervisor assignment dialog is open
   const { data: members = [] } = useQuery({
     queryKey: ['central-members', zolexoraOrgId],
     queryFn: () => listCentralMembers(zolexoraOrgId!),
-    enabled: !!zolexoraOrgId,
+    enabled: !clientPortal && isAssignModalOpen && !!zolexoraOrgId,
   });
 
   const { data: masterSheet } = useQuery({
     queryKey: ['master-sheet'],
     queryFn: getMasterSheet,
-    enabled: !clientPortal,
+    enabled: !clientPortal && isMasterSheetOpen,
   });
 
   const activeMembers = members.filter((m) => m.status === 'active');

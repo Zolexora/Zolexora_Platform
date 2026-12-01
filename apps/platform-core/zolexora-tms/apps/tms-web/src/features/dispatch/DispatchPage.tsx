@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   RefreshCw,
@@ -164,11 +164,13 @@ export function DispatchPage() {
     notes: '',
   });
 
+  const [wsPollInterval, setWsPollInterval] = useState<number | false>(15000);
+
   // Query dispatch board items (backend returns `{ organisation_id, total_active, lanes }`)
   const { data: boardData, refetch, isFetching } = useQuery({
     queryKey: ['dispatch-board'],
     queryFn: () => apiClient<DispatchBoardResponse | DispatchBoardItem[]>('/api/v1/dispatch/board'),
-    refetchInterval: 15000, // Background fallback polling
+    refetchInterval: wsPollInterval, // Disabled when WebSocket is connected
   });
 
   // Query current trips to find trip for complete modal
@@ -201,6 +203,10 @@ export function DispatchPage() {
       }
     },
   });
+
+  useEffect(() => {
+    setWsPollInterval(wsConnected ? false : 15000);
+  }, [wsConnected]);
 
   // Milestone Mutations
   const arrivePickupMutation = useMutation({

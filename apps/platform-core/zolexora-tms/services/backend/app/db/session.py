@@ -13,8 +13,9 @@ if "localhost" not in settings.DATABASE_URL and "127.0.0.1" not in settings.DATA
 engine = create_async_engine(
     settings.ASYNC_DATABASE_URL,
     echo=settings.DEBUG,
-    pool_pre_ping=True,
-    pool_size=10,
+    pool_pre_ping=False,
+    pool_recycle=120,
+    pool_size=15,
     max_overflow=20,
     connect_args=connect_args,
 )
@@ -41,9 +42,11 @@ def _apply_tenant_context(session, transaction, connection):
 
 
 async def set_tenant_context(db: AsyncSession, org_id) -> None:
-    """Pin the session to one tenant for RLS: applied now and on every later transaction."""
-    db.info["organisation_id"] = str(org_id)
-    await db.execute(text("SELECT set_config('app.current_organisation_id', :org_id, true)"), {"org_id": str(org_id)})
+    """Pin the session to one tenant for RLS: applied once at transaction begin (or immediately if in txn)."""
+    org_str = str(org_id)
+    db.info["organisation_id"] = org_str
+    if db.in_transaction():
+        await db.execute(text("SELECT set_config('app.current_organisation_id', :org_id, true)"), {"org_id": org_str})
 
 
 @asynccontextmanager

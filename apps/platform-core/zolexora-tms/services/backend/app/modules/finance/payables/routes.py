@@ -81,6 +81,8 @@ async def create_payable(
 
 @router.get("", response_model=List[PayableResponse])
 async def list_payables(
+    skip: int = 0,
+    limit: int = 100,
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
 ):
@@ -89,6 +91,8 @@ async def list_payables(
         .options(selectinload(Payable.lines))
         .where(Payable.organisation_id == current_org_user.organisation_id)
         .order_by(Payable.created_at.desc())
+        .offset(max(skip, 0))
+        .limit(min(max(limit, 1), 500))
     )
     return query.scalars().all()
 

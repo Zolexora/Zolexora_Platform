@@ -6,12 +6,16 @@ from typing import Any, Dict, List, Optional
 from app.auth.catalog import expand_auth_permissions
 from app.auth.dependencies import (
     AuthenticatedIdentity,
+    AuthenticatedUser,
     ensure_profile,
+    get_current_active_organisation,
     get_current_identity,
     requested_org,
     resolve_membership,
 )
 from app.db.session import get_db, rls_bypass, set_tenant_context
+from sqlalchemy import select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.core.customization.schemas import RuntimeConfiguration
 from app.modules.core.customization.service import ApplicationRuntimeService
 from app.modules.crm.vendors.routes import find_vendor_for_caller
@@ -23,7 +27,6 @@ from app.modules.identity.organisations.membership_models import OrganisationMem
 from app.modules.identity.organisations.schemas import OrganisationResponse
 from app.modules.identity.roles.schemas import EffectivePermissionsResponse
 from app.modules.identity.roles.service import _build_structured, resolve_effective_permissions
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
@@ -265,3 +268,88 @@ async def get_my_organisations(
             is_commander=member.is_commander,
         ) for org, member in rows
     ]
+
+
+@router.get("/dashboard-summary")
+async def get_dashboard_summary(
+    user: AuthenticatedUser = Depends(get_current_active_organisation),
+    db: AsyncSession = Depends(get_db),
+):
+    """Single-query KPI summary + recent operational items for the TMS Dashboard."""
+    org_id = user.organisation_id
+    row = (
+        await db.execute(
+            text("""
+                SELECT
+                  jsonb_build_object(
+                    'vehicles_total', (SELECT COUNT(*) FROM public.vehicles WHERE organisation_id = :org),
+                    'available_vehicles', (SELECT COUNT(*) FROM public.vehicles WHERE organisation_id = :org AND status = 'AVAILABLE'),
+                    'drivers_total', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org),
+                    'available_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'AVAILABLE'),
+                    'on_duty_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'ON_DUTY'),
+                    'customers_total', (SELECT COUNT(*) FROM public.clients WHERE organisation_id = :org),
+                    'vendors_total', (SELECT COUNT(*) FROM public.vendors WHERE organisation_id = :org),
+                    'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false),
+                    'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
+                    'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status = 'CONFIRMED'),
+                    'duties_total', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org),
+                    'active_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
+                    'unassigned_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
+                    'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
+                    'completed_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
+                    'compliance_attention', (SELECT COUNT(*) FROM public.compliance_records WHERE organisation_id = :org AND status IN ('EXPIRED', 'EXPIRING_SOON', 'MISSING', 'VERIFICATION_REQUIRED', 'REJECTED')),
+                    'invoices_total', (SELECT COUNT(*) FROM public.invoices WHERE organisation_id = :org),
+                    'outstanding_amount', (SELECT COALESCE(SUM(amount_due), 0)::float8 FROM public.invoices WHERE organisation_id = :org AND status IN ('FINALIZED', 'PARTIALLY_PAID')),
+                    'total_expenses', (SELECT COALESCE(SUM(amount), 0)::float8 FROM public.expenses WHERE organisation_id = :org)
+                  ) AS counts,
+                  COALESCE(
+                    (SELECT jsonb_agg(sub) FROM (
+                      SELECT d.id::text AS id, d.duty_number, d.status::text AS status, d.scheduled_start_time,
+                             jsonb_build_object(
+                               'customer_name', c.name,
+                               'pickup_address', COALESCE(b.route_info->>'pickup_address', '—'),
+                               'drop_address', COALESCE(b.route_info->>'drop_address', '—')
+                             ) AS booking,
+                             CASE WHEN dr.full_name IS NOT NULL THEN jsonb_build_object('full_name', dr.full_name) ELSE NULL END AS driver,
+                             CASE WHEN v.registration_number IS NOT NULL THEN jsonb_build_object('registration_number', v.registration_number) ELSE NULL END AS vehicle
+                      FROM public.duties d
+                      LEFT JOIN public.bookings b ON b.id = d.booking_id
+                      LEFT JOIN public.clients c ON c.id = b.customer_id
+                      LEFT JOIN public.drivers dr ON dr.id = d.driver_id
+                      LEFT JOIN public.vehicles v ON v.id = d.vehicle_id
+                      WHERE d.organisation_id = :org
+                        AND d.status NOT IN ('DUTY_COMPLETED', 'CANCELLED')
+                      ORDER BY d.scheduled_start_time DESC
+                      LIMIT 6
+                    ) sub),
+                    '[]'::jsonb
+                  ) AS recent_active_duties,
+                  COALESCE(
+                    (SELECT jsonb_agg(sub) FROM (
+                      SELECT b.id::text AS id, b.booking_number, b.booking_type,
+                             b.service_type::text AS service_type,
+                             b.status::text AS status,
+                             c.name AS customer_name,
+                             jsonb_build_object(
+                               'pickup_address', COALESCE(b.route_info->>'pickup_address', '—'),
+                               'drop_address', COALESCE(b.route_info->>'drop_address', '—')
+                             ) AS route_info
+                      FROM public.bookings b
+                      LEFT JOIN public.clients c ON c.id = b.customer_id
+                      WHERE b.service_provider_id = :org AND b.is_template = false
+                        AND b.status IN ('DRAFT', 'REQUESTED')
+                      ORDER BY b.booking_number DESC
+                      LIMIT 5
+                    ) sub),
+                    '[]'::jsonb
+                  ) AS recent_pending_requests
+            """),
+            {"org": org_id},
+        )
+    ).mappings().one()
+
+    return {
+        "counts": row["counts"],
+        "recent_active_duties": row["recent_active_duties"],
+        "recent_pending_requests": row["recent_pending_requests"],
+    }

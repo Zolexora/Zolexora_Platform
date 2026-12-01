@@ -91,6 +91,8 @@ async def list_records(
     entity_type: Optional[ComplianceEntityType] = None,
     entity_id: Optional[uuid.UUID] = None,
     status: Optional[ComplianceStatus] = None,
+    skip: int = 0,
+    limit: int = 200,
     current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
@@ -102,7 +104,7 @@ async def list_records(
     if status:
         stmt = stmt.where(ComplianceRecord.status == status)
         
-    res = await db.execute(stmt)
+    res = await db.execute(stmt.offset(max(skip, 0)).limit(min(max(limit, 1), 500)))
     return res.scalars().all()
 
 async def _upsert_record(req: ComplianceRecordCreate, org_id: uuid.UUID, db: AsyncSession) -> ComplianceRecord:

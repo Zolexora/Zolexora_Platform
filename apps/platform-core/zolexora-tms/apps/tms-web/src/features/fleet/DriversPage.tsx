@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemError } from '../../types';
@@ -333,6 +334,7 @@ export function DriversPage({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileDriver, setProfileDriver] = useState<Driver | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
@@ -354,9 +356,9 @@ export function DriversPage({
   const [formData, setFormData] = useState<DriverCreate>(EMPTY_DRIVER_FORM);
 
   const { data: drivers, isLoading } = useQuery({
-    queryKey: ['drivers', search],
+    queryKey: ['drivers', debouncedSearch],
     queryFn: () => {
-      const q = search ? `?search=${encodeURIComponent(search)}` : '';
+      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
       return apiClient<Driver[]>(`/api/v1/drivers${q}`);
     },
   });

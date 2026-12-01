@@ -60,24 +60,35 @@ export function getPersonalToken(): string | null {
   }
 }
 
-export function loadBootstrapCache<T>(token: string | null, orgId: string | null): T | undefined {
+export interface BootstrapCacheEntry<T> {
+  token?: string;
+  orgId?: string | null;
+  data: T;
+  savedAt?: number;
+}
+
+export function loadBootstrapCacheEntry<T>(token: string | null, orgId: string | null): BootstrapCacheEntry<T> | undefined {
   if (!token || typeof window === 'undefined') return undefined;
   try {
     const raw = sessionStorage.getItem(BOOTSTRAP_CACHE_KEY);
     if (!raw) return undefined;
-    const parsed = JSON.parse(raw) as { token?: string; orgId?: string | null; data?: T };
-    if (parsed.token !== token) return undefined;
+    const parsed = JSON.parse(raw) as BootstrapCacheEntry<T>;
+    if (parsed.token !== token || !parsed.data) return undefined;
     if (orgId && parsed.orgId && parsed.orgId !== orgId) return undefined;
-    return parsed.data;
+    return parsed;
   } catch {
     return undefined;
   }
 }
 
+export function loadBootstrapCache<T>(token: string | null, orgId: string | null): T | undefined {
+  return loadBootstrapCacheEntry<T>(token, orgId)?.data;
+}
+
 export function saveBootstrapCache(token: string | null, orgId: string | null, data: unknown): void {
   if (!token || typeof window === 'undefined') return;
   try {
-    sessionStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({ token, orgId, data }));
+    sessionStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({ token, orgId, data, savedAt: Date.now() }));
   } catch {
     // Ignore storage quota / private mode errors
   }

@@ -135,19 +135,22 @@ async def public_tracking(
     evt_res = await db.execute(evt_stmt)
     latest_evt = evt_res.scalars().first()
 
-    # Pull address, vehicle, and sanitized driver first name
+    # Pull Duty, Booking, Vehicle, and Driver in one joined query
     from app.modules.operations.duties.models import Duty
     from app.modules.operations.bookings.models import Booking
     from app.modules.fleet.vehicles.models import Vehicle
     from app.modules.fleet.drivers.models import Driver
 
-    duty = (await db.execute(select(Duty).where(Duty.id == trip.duty_id))).scalars().first()
-    booking: Optional[Booking] = None
-    if duty and duty.booking_id:
-        booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
-
-    vehicle = (await db.execute(select(Vehicle).where(Vehicle.id == trip.vehicle_id))).scalars().first()
-    driver = (await db.execute(select(Driver).where(Driver.id == trip.driver_id))).scalars().first()
+    row = (
+        await db.execute(
+            select(Duty, Booking, Vehicle, Driver)
+            .outerjoin(Booking, Booking.id == Duty.booking_id)
+            .outerjoin(Vehicle, Vehicle.id == trip.vehicle_id)
+            .outerjoin(Driver, Driver.id == trip.driver_id)
+            .where(Duty.id == trip.duty_id)
+        )
+    ).first()
+    duty, booking, vehicle, driver = row if row else (None, None, None, None)
 
     raw_stops = booking.stops if (booking and isinstance(booking.stops, list)) else []
     sanitized_stops = [

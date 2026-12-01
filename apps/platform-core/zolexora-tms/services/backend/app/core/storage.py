@@ -53,7 +53,8 @@ async def upload_image_to_cloudinary(
         raise StorageError("Cloudinary is not configured")
     pid = public_id or f"img_{uuid.uuid4().hex}"
     try:
-        res = cloudinary.uploader.upload(
+        res = await asyncio.to_thread(
+            cloudinary.uploader.upload,
             file_bytes,
             folder=folder,
             public_id=pid,

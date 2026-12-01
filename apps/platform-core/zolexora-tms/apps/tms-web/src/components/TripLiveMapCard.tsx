@@ -8,7 +8,7 @@ interface TripLiveMapCardProps {
   tripId: string;
   tripNumber?: string;
   compact?: boolean;
-  refetchIntervalMs?: number;
+  refetchIntervalMs?: number | false;
 }
 
 /**
@@ -24,7 +24,7 @@ export function TripLiveMapCard({
     queryKey: ['trip-events', tripId],
     queryFn: () => apiClient<TripEvent[]>(`/api/v1/trips/${tripId}/events?limit=100`),
     enabled: Boolean(tripId),
-    refetchInterval: refetchIntervalMs,
+    refetchInterval: refetchIntervalMs && refetchIntervalMs > 0 ? refetchIntervalMs : false,
   });
 
   const latestCoordsEvent = useMemo(

@@ -71,16 +71,18 @@ export function LiveTrackingPage() {
   const [pingNotes, setPingNotes] = useState('');
   const [pingError, setPingError] = useState('');
 
+  const [wsPollInterval, setWsPollInterval] = useState<number | false>(15_000);
+
   const { data: boardData, refetch: refetchBoard, isFetching: boardFetching } = useQuery({
     queryKey: ['dispatch-board'],
     queryFn: () => apiClient<DispatchBoardResponse>('/api/v1/dispatch/board'),
-    refetchInterval: 15_000,
+    refetchInterval: wsPollInterval,
   });
 
   const { data: trips = [], refetch: refetchTrips, isFetching: tripsFetching } = useQuery({
     queryKey: ['trips', 'tracking'],
     queryFn: () => apiClient<Trip[]>('/api/v1/trips?limit=100'),
-    refetchInterval: 15_000,
+    refetchInterval: wsPollInterval,
   });
 
   const { data: vehicles = [] } = useQuery({
@@ -160,6 +162,10 @@ export function LiveTrackingPage() {
   const { wsConnected } = useOpsWebSocket({
     invalidateKeys: [['dispatch-board'], ['trips'], ['trip-events']],
   });
+
+  useEffect(() => {
+    setWsPollInterval(wsConnected ? false : 15_000);
+  }, [wsConnected]);
 
   const pingMutation = useMutation({
     mutationFn: () => {
@@ -462,7 +468,11 @@ export function LiveTrackingPage() {
               </div>
 
               <div className="p-5">
-                <TripLiveMapCard tripId={selected.trip.id} tripNumber={selected.trip.trip_number} />
+                <TripLiveMapCard
+                  tripId={selected.trip.id}
+                  tripNumber={selected.trip.trip_number}
+                  refetchIntervalMs={wsConnected ? false : 10_000}
+                />
               </div>
             </div>
           )}

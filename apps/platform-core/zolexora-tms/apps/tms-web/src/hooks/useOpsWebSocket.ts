@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { apiClient, getApiBaseUrl } from '../lib/api';
+import { useAuth } from '../features/auth/useAuth';
+import { getApiBaseUrl } from '../lib/api';
 import { getSessionToken } from '../lib/session';
 
 export interface OpsWebSocketMessage {
@@ -25,6 +26,8 @@ export function useOpsWebSocket({
   enabled = true,
 }: UseOpsWebSocketOptions = {}) {
   const queryClient = useQueryClient();
+  const { authMe } = useAuth();
+  const orgId = authMe?.organisation_id;
   const [wsConnected, setWsConnected] = useState(false);
   const onEventRef = useRef(onEvent);
   const keysRef = useRef(invalidateKeys);
@@ -33,23 +36,20 @@ export function useOpsWebSocket({
   keysRef.current = invalidateKeys;
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !orgId) return;
 
     let ws: WebSocket | null = null;
     let reconnectTimeout: ReturnType<typeof setTimeout> | undefined;
     let disposed = false;
 
-    const connectWebSocket = async () => {
+    const connectWebSocket = () => {
       try {
-        const authMe = await apiClient<{ organisation_id: string }>('/api/v1/auth/me');
-        if (!authMe.organisation_id || disposed) return;
-
         const token = getSessionToken();
         if (!token || disposed) return;
 
         const base = new URL(getApiBaseUrl() || window.location.origin, window.location.origin);
         base.protocol = base.protocol === 'https:' ? 'wss:' : 'ws:';
-        ws = new WebSocket(`${base.origin}/ws/ops/${authMe.organisation_id}`);
+        ws = new WebSocket(`${base.origin}/ws/ops/${orgId}`);
 
         ws.onopen = () => {
           ws?.send(JSON.stringify({ type: 'auth', token }));
@@ -94,7 +94,7 @@ export function useOpsWebSocket({
       if (reconnectTimeout) clearTimeout(reconnectTimeout);
       ws?.close();
     };
-  }, [enabled, queryClient]);
+  }, [enabled, orgId, queryClient]);
 
   return { wsConnected };
 }

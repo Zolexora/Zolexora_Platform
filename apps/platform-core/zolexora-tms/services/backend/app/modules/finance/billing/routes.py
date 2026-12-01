@@ -152,56 +152,90 @@ def _validate_output_field_schedule_ownership(groups: list[tuple[str, list["Rule
             owners[field_key] = schedule_name
 
 
-async def _card_response(ctx: OrgContext, card: RateCard, customer_name: Optional[str]) -> dict:
-    service = (await ctx.db.execute(
+async def _cards_response(ctx: OrgContext, card_rows: list[tuple[RateCard, Optional[str]]]) -> list[dict]:
+    if not card_rows:
+        return []
+    booking_types = {card.booking_type for card, _ in card_rows}
+    card_ids = [card.id for card, _ in card_rows]
+
+    svc_rows = (await ctx.db.execute(
         select(OrganisationService).where(
             OrganisationService.organisation_id == ctx.organisation_id,
-            OrganisationService.code == card.booking_type,
+            OrganisationService.code.in_(booking_types),
         )
-    )).scalars().first()
-    versions = []
-    all_rules: list[RateCardRule] = []
-    for v in await _versions(ctx, card.id):
-        rules = await _rules(ctx, v.id)
-        all_rules.extend(rules)
-        customer_rules = [_rule_dict(r) for r in rules if r.side == "CUSTOMER"]
-        by_vendor: dict[uuid.UUID, list[dict]] = {}
-        for rule in rules:
-            if rule.side == "VENDOR" and rule.vendor_id:
-                by_vendor.setdefault(rule.vendor_id, []).append(_rule_dict(rule))
-        versions.append({
-            "id": v.id, "version_number": v.version_number, "effective_from": v.effective_from,
-            "effective_to": v.effective_to, "is_immutable": v.is_immutable,
-            "rules": customer_rules,
-            "customer_rules": customer_rules,
-            "vendor_schedules": [
-                {"vendor_id": vendor_id, "vendor_name": None, "rules": vendor_rules}
-                for vendor_id, vendor_rules in by_vendor.items()
-            ],
-        })
-    vendor_ids = {r.vendor_id for r in all_rules if r.vendor_id}
+    )).scalars().all()
+    service_by_code = {s.code: s for s in svc_rows}
+
+    ver_rows = (await ctx.db.execute(
+        select(RateCardVersion)
+        .where(RateCardVersion.rate_card_id.in_(card_ids))
+        .order_by(RateCardVersion.version_number.desc())
+    )).scalars().all()
+    versions_by_card: dict[uuid.UUID, list[RateCardVersion]] = {}
+    for v in ver_rows:
+        versions_by_card.setdefault(v.rate_card_id, []).append(v)
+
+    version_ids = [v.id for v in ver_rows]
+    rules_by_version: dict[uuid.UUID, list[RateCardRule]] = {}
+    vendor_ids: set[uuid.UUID] = set()
+    if version_ids:
+        rule_rows = (await ctx.db.execute(
+            select(RateCardRule)
+            .where(RateCardRule.rate_card_version_id.in_(version_ids))
+            .order_by(RateCardRule.sequence)
+        )).scalars().all()
+        for r in rule_rows:
+            rules_by_version.setdefault(r.rate_card_version_id, []).append(r)
+            if r.vendor_id:
+                vendor_ids.add(r.vendor_id)
+
     vendor_names: dict[uuid.UUID, str] = {}
     if vendor_ids:
-        vendor_rows = await ctx.db.execute(
+        v_rows = await ctx.db.execute(
             select(Vendor.id, Vendor.name).where(
-                Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids)
+                Vendor.organisation_id == ctx.organisation_id,
+                Vendor.id.in_(vendor_ids),
             )
         )
-        vendor_names = {vendor_id: name for vendor_id, name in vendor_rows.all()}
-        for version in versions:
-            for schedule in version["vendor_schedules"]:
-                schedule["vendor_name"] = vendor_names.get(schedule["vendor_id"])
-    current = versions[0] if versions else {"customer_rules": [], "vendor_schedules": [], "rules": []}
-    return {
-        "id": card.id, "name": card.name, "customer_id": card.customer_id,
-        "customer_name": customer_name, "currency": card.currency,
-        "service_id": service.id if service else None,
-        "service_name": service.name if service else card.booking_type,
-        "service_type": card.booking_type, "is_active": card.is_active,
-        "rules": current["customer_rules"], "customer_rules": current["customer_rules"],
-        "vendor_schedules": current["vendor_schedules"],
-        "created_at": card.created_at, "versions": versions,
-    }
+        vendor_names = {vid: name for vid, name in v_rows.all()}
+
+    out: list[dict] = []
+    for card, customer_name in card_rows:
+        service = service_by_code.get(card.booking_type)
+        versions = []
+        for v in versions_by_card.get(card.id, ()):
+            rules = rules_by_version.get(v.id, ())
+            customer_rules = [_rule_dict(r) for r in rules if r.side == "CUSTOMER"]
+            by_vendor: dict[uuid.UUID, list[dict]] = {}
+            for rule in rules:
+                if rule.side == "VENDOR" and rule.vendor_id:
+                    by_vendor.setdefault(rule.vendor_id, []).append(_rule_dict(rule))
+            versions.append({
+                "id": v.id, "version_number": v.version_number, "effective_from": v.effective_from,
+                "effective_to": v.effective_to, "is_immutable": v.is_immutable,
+                "rules": customer_rules,
+                "customer_rules": customer_rules,
+                "vendor_schedules": [
+                    {"vendor_id": vid, "vendor_name": vendor_names.get(vid), "rules": vrules}
+                    for vid, vrules in by_vendor.items()
+                ],
+            })
+        current = versions[0] if versions else {"customer_rules": [], "vendor_schedules": [], "rules": []}
+        out.append({
+            "id": card.id, "name": card.name, "customer_id": card.customer_id,
+            "customer_name": customer_name, "currency": card.currency,
+            "service_id": service.id if service else None,
+            "service_name": service.name if service else card.booking_type,
+            "service_type": card.booking_type, "is_active": card.is_active,
+            "rules": current["customer_rules"], "customer_rules": current["customer_rules"],
+            "vendor_schedules": current["vendor_schedules"],
+            "created_at": card.created_at, "versions": versions,
+        })
+    return out
+
+
+async def _card_response(ctx: OrgContext, card: RateCard, customer_name: Optional[str]) -> dict:
+    return (await _cards_response(ctx, [(card, customer_name)]))[0]
 
 
 @router.get("/rate-cards")
@@ -212,7 +246,7 @@ async def list_rate_cards(ctx: OrgContext = Depends(require_org_any_permission("
         .where(RateCard.organisation_id == ctx.organisation_id)
         .order_by(RateCard.created_at.desc())
     )
-    return [await _card_response(ctx, card, customer_name) for card, customer_name in res.all()]
+    return await _cards_response(ctx, res.all())
 
 
 class RateQuoteRequest(BaseModel):

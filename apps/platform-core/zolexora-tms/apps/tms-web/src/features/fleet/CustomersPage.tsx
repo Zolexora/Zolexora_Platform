@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulkItemError } from '../../types';
@@ -354,6 +355,7 @@ export function CustomersPage({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileCustomer, setProfileCustomer] = useState<Customer | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
@@ -375,9 +377,9 @@ export function CustomersPage({
   const [formData, setFormData] = useState<CustomerCreate>(EMPTY_CUSTOMER_FORM);
 
   const { data: customers, isLoading } = useQuery({
-    queryKey: ['customers', search],
+    queryKey: ['customers', debouncedSearch],
     queryFn: () => {
-      const q = search ? `?search=${encodeURIComponent(search)}` : '';
+      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
       return apiClient<Customer[]>(`/api/v1/crm/clients${q}`);
     },
   });

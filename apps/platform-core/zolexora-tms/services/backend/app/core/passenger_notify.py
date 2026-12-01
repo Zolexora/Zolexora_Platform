@@ -15,7 +15,7 @@ from typing import Any, Dict, List, Optional
 from urllib.parse import quote
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -82,11 +82,15 @@ async def _resolve_passenger_push_tokens(
     }
     if not target_digits:
         return {}
+    last10 = {d[-10:] for d in target_digits}
     try:
         rows = (
             await db.execute(
-                select(Profile.phone, DeviceToken.token).join(
-                    DeviceToken, DeviceToken.user_id == Profile.id
+                select(Profile.phone, DeviceToken.token)
+                .join(DeviceToken, DeviceToken.user_id == Profile.id)
+                .where(
+                    Profile.phone.is_not(None),
+                    func.right(func.regexp_replace(Profile.phone, r"\D", "", "g"), 10).in_(last10),
                 )
             )
         ).all()
@@ -121,24 +125,23 @@ async def _dispatch_external(
 
     if settings.RESEND_API_KEY:
         from_addr = settings.RESEND_FROM_EMAIL or os.getenv("RESEND_FROM_EMAIL") or "Zolexora TMS <onboarding@resend.dev>"
-        for r in recipients:
-            email = r.get("email")
-            if not email:
-                continue
-            try:
-                async with httpx.AsyncClient(timeout=8) as client:
-                    await client.post(
-                        "https://api.resend.com/emails",
-                        headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
-                        json={
-                            "from": from_addr,
-                            "to": [email],
-                            "subject": f"Cab Update {duty_number} — Boarding PIN {r.get('boarding_pin') or ''}".strip(),
-                            "text": r["message"],
-                        },
-                    )
-            except Exception as exc:
-                logger.warning("Resend passenger email error: %s", exc)
+        email_recipients = [r for r in recipients if r.get("email")]
+        if email_recipients:
+            async with httpx.AsyncClient(timeout=8) as client:
+                for r in email_recipients:
+                    try:
+                        await client.post(
+                            "https://api.resend.com/emails",
+                            headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
+                            json={
+                                "from": from_addr,
+                                "to": [r["email"]],
+                                "subject": f"Cab Update {duty_number} — Boarding PIN {r.get('boarding_pin') or ''}".strip(),
+                                "text": r["message"],
+                            },
+                        )
+                    except Exception as exc:
+                        logger.warning("Resend passenger email error: %s", exc)
 
     # Expo push notifications to passengers whose registered Profile phone matches
     if push_tokens_by_digits:

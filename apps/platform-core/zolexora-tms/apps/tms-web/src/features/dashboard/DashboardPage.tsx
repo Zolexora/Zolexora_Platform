@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Truck,
@@ -22,40 +23,61 @@ import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
-import { ClientDashboardPage } from '../client-dashboard/ClientDashboardPage';
 import {
   canManageMembers,
   canViewComplianceDashboard,
   canViewOrgProfile,
   hasAnyPermission,
 } from '../../lib/permissions';
-import type {
-  Booking,
-  Customer,
-  Driver,
-  Duty,
-  DutyLifecycleStatus,
-  Vehicle,
-  Vendor,
-} from '../../types';
+import type { DutyLifecycleStatus } from '../../types';
 
-interface ComplianceSummaryRecord {
+const ClientDashboardPage = lazy(() =>
+  import('../client-dashboard/ClientDashboardPage').then((m) => ({ default: m.ClientDashboardPage })),
+);
+
+interface DashboardSummaryDuty {
   id: string;
-  entity_type: string;
+  duty_number: string;
+  status: DutyLifecycleStatus;
+  scheduled_start_time: string | null;
+  booking?: { customer_name?: string | null; pickup_address?: string; drop_address?: string };
+  driver?: { full_name?: string } | null;
+  vehicle?: { registration_number?: string } | null;
+}
+
+interface DashboardSummaryBooking {
+  id: string;
+  booking_number: string;
+  booking_type: string;
+  service_type?: string | null;
+  customer_name?: string | null;
   status: string;
 }
 
-interface DashboardInvoice {
-  id: string;
-  invoice_number?: string | null;
-  status: string;
-  amount_due?: number | string;
-  grand_total?: number | string;
-}
-
-interface DashboardExpense {
-  id: string;
-  amount: number | string;
+interface DashboardSummaryResponse {
+  counts: {
+    vehicles_total: number;
+    available_vehicles: number;
+    drivers_total: number;
+    available_drivers: number;
+    on_duty_drivers: number;
+    customers_total: number;
+    vendors_total: number;
+    bookings_total: number;
+    pending_bookings: number;
+    confirmed_bookings: number;
+    duties_total: number;
+    active_duties: number;
+    unassigned_duties: number;
+    live_on_road_duties: number;
+    completed_duties: number;
+    compliance_attention: number;
+    invoices_total: number;
+    outstanding_amount: number;
+    total_expenses: number;
+  };
+  recent_active_duties: DashboardSummaryDuty[];
+  recent_pending_requests: DashboardSummaryBooking[];
 }
 
 function dutyStatusClass(status: DutyLifecycleStatus): string {
@@ -94,11 +116,7 @@ export function DashboardPage() {
     organisation?.workspace_type === 'CLIENT' ||
     (authMe?.role_code || '').trim().toLowerCase() === 'client';
 
-  if (isClientExperience) {
-    return <ClientDashboardPage />;
-  }
-
-  // Permission flags (only fetch widgets the caller actually has rights to inspect)
+  // Permission flags (only render widgets the caller actually has rights to inspect)
   const canBookings = hasAnyPermission(auth, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]);
   const canCreateBooking = hasAnyPermission(auth, [['operations', 'bookings', 'create']]);
   const canDuties = hasAnyPermission(auth, [['operations', 'duties', 'view'], ['operations', 'dispatch', 'view']]);
@@ -112,84 +130,47 @@ export function DashboardPage() {
   const canExpenses = hasAnyPermission(auth, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create']]);
   const canOnboard = canManageMembers(auth);
   const canOrgProfile = canViewOrgProfile(auth);
-
-  const { data: duties = [], isLoading: dutiesLoading } = useQuery({
-    queryKey: ['dashboard-duties'],
-    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=200'),
-    enabled: canDuties,
-  });
-
-  const { data: bookings = [] } = useQuery({
-    queryKey: ['dashboard-bookings'],
-    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=200'),
-    enabled: canBookings,
-  });
-
-  const { data: vehicles = [] } = useQuery({
-    queryKey: ['dashboard-vehicles'],
-    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
-    enabled: canVehicles,
-  });
-
-  const { data: drivers = [] } = useQuery({
-    queryKey: ['dashboard-drivers'],
-    queryFn: () => apiClient<Driver[]>('/api/v1/drivers'),
-    enabled: canDrivers,
-  });
-
-  const { data: customers = [] } = useQuery({
-    queryKey: ['dashboard-customers'],
-    queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
-    enabled: canClients,
-  });
-
-  const { data: vendors = [] } = useQuery({
-    queryKey: ['dashboard-vendors'],
-    queryFn: () => apiClient<Vendor[]>('/api/v1/vendors'),
-    enabled: canVendors,
-  });
-
-  const { data: complianceRecords = [] } = useQuery({
-    queryKey: ['dashboard-compliance'],
-    queryFn: () => apiClient<ComplianceSummaryRecord[]>('/api/v1/compliance/records'),
-    enabled: canCompliance,
-  });
-
-  const { data: invoices = [] } = useQuery({
-    queryKey: ['dashboard-invoices'],
-    queryFn: () => apiClient<DashboardInvoice[]>('/api/v1/invoices'),
-    enabled: canBilling,
-  });
-
-  const { data: expenses = [] } = useQuery({
-    queryKey: ['dashboard-expenses'],
-    queryFn: () => apiClient<DashboardExpense[]>('/api/v1/expenses'),
-    enabled: canExpenses,
-  });
-
-  const activeDuties = duties.filter((d) => d.status !== 'DUTY_COMPLETED' && d.status !== 'CANCELLED');
-  const unassignedDuties = activeDuties.filter((d) => d.status === 'UNASSIGNED');
-  const liveOnRoadDuties = duties.filter((d) => ['ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP'].includes(d.status));
-  const completedDutiesCount = duties.filter((d) => d.status === 'DUTY_COMPLETED').length;
-
-  const availableVehicles = vehicles.filter((v) => v.status === 'AVAILABLE').length;
-  const availableDrivers = drivers.filter((d) => d.status === 'AVAILABLE').length;
-  const onDutyDrivers = drivers.filter((d) => d.status === 'ON_DUTY').length;
-
-  const pendingRequests = bookings.filter((r) => r.status === 'DRAFT' || r.status === 'REQUESTED');
-  const confirmedBookings = bookings.filter((b) => b.status === 'CONFIRMED').length;
-
-  const complianceAttention = complianceRecords.filter((r) =>
-    ['EXPIRED', 'EXPIRING_SOON', 'MISSING', 'VERIFICATION_REQUIRED', 'REJECTED'].includes(r.status),
-  );
-  const outstandingAmount = invoices
-    .filter((i) => ['FINALIZED', 'PARTIALLY_PAID'].includes(i.status))
-    .reduce((sum, i) => sum + Number(i.amount_due ?? i.grand_total ?? 0), 0);
-  const totalExpenses = expenses.reduce((sum, e) => sum + Number(e.amount ?? 0), 0);
-
-  const recentActiveDuties = activeDuties.slice(0, 6);
   const hasAnyWidget =
     canDuties || canBookings || canVehicles || canDrivers || canClients || canVendors || canCompliance || canBilling || canExpenses;
+
+  const { data: summary, isLoading: summaryLoading } = useQuery({
+    queryKey: ['dashboard-summary', organisation?.id],
+    queryFn: () => apiClient<DashboardSummaryResponse>('/api/v1/auth/dashboard-summary'),
+    enabled: !isClientExperience && hasAnyWidget && !!organisation?.id,
+  });
+
+  if (isClientExperience) {
+    return (
+      <Suspense fallback={<div className="p-8 text-sm text-slate-400">Loading client portal...</div>}>
+        <ClientDashboardPage />
+      </Suspense>
+    );
+  }
+
+  const c = summary?.counts;
+  const activeDutiesCount = c?.active_duties ?? 0;
+  const unassignedDutiesCount = c?.unassigned_duties ?? 0;
+  const liveOnRoadDutiesCount = c?.live_on_road_duties ?? 0;
+  const completedDutiesCount = c?.completed_duties ?? 0;
+
+  const vehiclesTotal = c?.vehicles_total ?? 0;
+  const availableVehicles = c?.available_vehicles ?? 0;
+  const driversTotal = c?.drivers_total ?? 0;
+  const availableDrivers = c?.available_drivers ?? 0;
+  const onDutyDrivers = c?.on_duty_drivers ?? 0;
+  const customersTotal = c?.customers_total ?? 0;
+  const vendorsTotal = c?.vendors_total ?? 0;
+
+  const bookingsTotal = c?.bookings_total ?? 0;
+  const pendingBookingsCount = c?.pending_bookings ?? 0;
+  const confirmedBookings = c?.confirmed_bookings ?? 0;
+  const complianceAttentionCount = c?.compliance_attention ?? 0;
+  const outstandingAmount = c?.outstanding_amount ?? 0;
+  const invoicesTotal = c?.invoices_total ?? 0;
+  const totalExpenses = c?.total_expenses ?? 0;
+
+  const recentActiveDuties = summary?.recent_active_duties ?? [];
+  const pendingRequests = summary?.recent_pending_requests ?? [];
 
   const roleBadgeLabel = isCommander
     ? 'Commander Clearance'
@@ -210,22 +191,22 @@ export function DashboardPage() {
               <span className="rounded-full bg-silver-900/40 px-3 py-1 text-xs font-semibold text-silver-300 border border-silver-700/30">
                 {roleBadgeLabel}
               </span>
-              {canDuties && unassignedDuties.length > 0 && (
+              {canDuties && unassignedDutiesCount > 0 && (
                 <Link
                   to="/duties"
                   className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition"
                 >
                   <Clock className="h-3 w-3" />
-                  {unassignedDuties.length} {unassignedDuties.length === 1 ? 'duty needs' : 'duties need'} crew
+                  {unassignedDutiesCount} {unassignedDutiesCount === 1 ? 'duty needs' : 'duties need'} crew
                 </Link>
               )}
-              {canCompliance && complianceAttention.length > 0 && (
+              {canCompliance && complianceAttentionCount > 0 && (
                 <Link
                   to="/compliance"
                   className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 transition"
                 >
                   <ShieldAlert className="h-3 w-3" />
-                  {complianceAttention.length} compliance alerts
+                  {complianceAttentionCount} compliance alerts
                 </Link>
               )}
             </div>
@@ -297,10 +278,10 @@ export function DashboardPage() {
                 <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-silver-400 transition" />
               </div>
               <div className="mt-4">
-                <p className="text-2xl font-bold text-white">{dutiesLoading ? '…' : activeDuties.length}</p>
+                <p className="text-2xl font-bold text-white">{summaryLoading ? '…' : activeDutiesCount}</p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Active Duties</p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  {unassignedDuties.length} unassigned · {liveOnRoadDuties.length} on road
+                  {unassignedDutiesCount} unassigned · {liveOnRoadDutiesCount} on road
                 </p>
               </div>
             </Link>
@@ -313,10 +294,10 @@ export function DashboardPage() {
                 <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-amber-400 transition" />
               </div>
               <div className="mt-4">
-                <p className="text-2xl font-bold text-white">{bookings.length}</p>
+                <p className="text-2xl font-bold text-white">{bookingsTotal}</p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Bookings Pipeline</p>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  {pendingRequests.length} awaiting confirmation · {confirmedBookings} confirmed
+                  {pendingBookingsCount} awaiting confirmation · {confirmedBookings} confirmed
                 </p>
               </div>
             </Link>
@@ -329,9 +310,9 @@ export function DashboardPage() {
                 <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-cyan-400 transition" />
               </div>
               <div className="mt-4">
-                <p className="text-2xl font-bold text-white">{availableVehicles} / {vehicles.length}</p>
+                <p className="text-2xl font-bold text-white">{availableVehicles} / {vehiclesTotal}</p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Vehicles Available</p>
-                <p className="text-[11px] text-slate-500 mt-1">{vehicles.length - availableVehicles} deployed or maintenance</p>
+                <p className="text-[11px] text-slate-500 mt-1">{vehiclesTotal - availableVehicles} deployed or maintenance</p>
               </div>
             </Link>
           )}
@@ -343,7 +324,7 @@ export function DashboardPage() {
                 <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-emerald-400 transition" />
               </div>
               <div className="mt-4">
-                <p className="text-2xl font-bold text-white">{availableDrivers} / {drivers.length}</p>
+                <p className="text-2xl font-bold text-white">{availableDrivers} / {driversTotal}</p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Drivers Available</p>
                 <p className="text-[11px] text-slate-500 mt-1">{onDutyDrivers} currently on duty</p>
               </div>
@@ -357,9 +338,9 @@ export function DashboardPage() {
                 <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-rose-400 transition" />
               </div>
               <div className="mt-4">
-                <p className="text-2xl font-bold text-white">{complianceAttention.length}</p>
+                <p className="text-2xl font-bold text-white">{complianceAttentionCount}</p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Compliance Attention</p>
-                <p className="text-[11px] text-slate-500 mt-1">{complianceRecords.length} total tracked records</p>
+                <p className="text-[11px] text-slate-500 mt-1">Tracked alerts across entities</p>
               </div>
             </Link>
           )}
@@ -375,7 +356,7 @@ export function DashboardPage() {
                   ₹{Math.round(outstandingAmount).toLocaleString('en-IN')}
                 </p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Receivables Due</p>
-                <p className="text-[11px] text-slate-500 mt-1">{invoices.length} invoices recorded</p>
+                <p className="text-[11px] text-slate-500 mt-1">{invoicesTotal} invoices recorded</p>
               </div>
             </Link>
           )}
@@ -391,7 +372,7 @@ export function DashboardPage() {
                   ₹{Math.round(totalExpenses).toLocaleString('en-IN')}
                 </p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">Tracked Expenses</p>
-                <p className="text-[11px] text-slate-500 mt-1">{expenses.length} entries submitted</p>
+                <p className="text-[11px] text-slate-500 mt-1">Total approved &amp; logged</p>
               </div>
             </Link>
           )}
@@ -408,10 +389,10 @@ export function DashboardPage() {
               <div className="mt-4">
                 <p className="text-2xl font-bold text-white">
                   {canClients && canVendors
-                    ? `${customers.length} / ${vendors.length}`
+                    ? `${customersTotal} / ${vendorsTotal}`
                     : canClients
-                      ? customers.length
-                      : vendors.length}
+                      ? customersTotal
+                      : vendorsTotal}
                 </p>
                 <p className="text-xs font-medium text-slate-400 mt-0.5">
                   {canClients && canVendors ? 'Clients / Vendors' : canClients ? 'Active Clients' : 'Active Vendors'}
@@ -469,7 +450,8 @@ export function DashboardPage() {
                           </span>
                         </div>
                         <p className="text-xs text-slate-400 truncate">
-                          {duty.booking?.customer_name || 'Direct Booking'} · Pickup {new Date(duty.scheduled_start_time).toLocaleString()}
+                          {duty.booking?.customer_name || 'Direct Booking'}
+                          {duty.scheduled_start_time ? ` · Pickup ${new Date(duty.scheduled_start_time).toLocaleString()}` : ''}
                         </p>
                       </div>
                       <div className="flex items-center gap-4 shrink-0 text-xs">
@@ -515,7 +497,7 @@ export function DashboardPage() {
                         </span>
                       </div>
                       <p className="text-xs text-slate-400 truncate">
-                        {customers.find((c) => c.id === req.customer_id)?.name || req.service_type} · {req.booking_type}
+                        {req.customer_name || req.service_type || 'Request'} · {req.booking_type}
                       </p>
                     </div>
                   ))}

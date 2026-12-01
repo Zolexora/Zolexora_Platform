@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemError } from '../../types';
@@ -378,6 +379,7 @@ export function VendorsPage({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileVendor, setProfileVendor] = useState<Vendor | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
@@ -399,9 +401,9 @@ export function VendorsPage({
   const [formData, setFormData] = useState<VendorCreate>(EMPTY_VENDOR_FORM);
 
   const { data: vendors, isLoading } = useQuery({
-    queryKey: ['vendors', search],
+    queryKey: ['vendors', debouncedSearch],
     queryFn: () => {
-      const q = search ? `?search=${encodeURIComponent(search)}` : '';
+      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
       return apiClient<Vendor[]>(`/api/v1/vendors${q}`);
     },
   });

@@ -61,6 +61,8 @@ async def create_expense(
 
 @router.get("", response_model=List[ExpenseResponse])
 async def list_expenses(
+    skip: int = 0,
+    limit: int = 100,
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(require_permission("finance.expenses.view")),
 ):
@@ -68,6 +70,8 @@ async def list_expenses(
         select(Expense)
         .where(Expense.organisation_id == current_org_user.organisation_id)
         .order_by(Expense.expense_date.desc())
+        .offset(max(skip, 0))
+        .limit(min(max(limit, 1), 500))
     )
     return query.scalars().all()
 

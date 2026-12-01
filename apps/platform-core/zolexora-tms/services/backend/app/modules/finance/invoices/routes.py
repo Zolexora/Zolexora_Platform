@@ -333,6 +333,8 @@ async def create_invoice(
 
 @router.get("", response_model=List[InvoiceResponse])
 async def list_invoices(
+    skip: int = 0,
+    limit: int = 100,
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
 ):
@@ -340,6 +342,8 @@ async def list_invoices(
         select(Invoice)
         .where(Invoice.organisation_id == current_org_user.organisation_id)
         .order_by(Invoice.created_at.desc())
+        .offset(max(skip, 0))
+        .limit(min(max(limit, 1), 500))
     )
     return query.scalars().all()
 
@@ -483,46 +487,43 @@ async def get_receivables_ageing(
     current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
 ):
     """
-    Calculate Receivables Ageing Buckets for outstanding invoices.
-    Buckets: Current, 1-30 days, 31-60 days, 61-90 days, >90 days overdue.
+    Calculate Receivables Ageing Buckets for outstanding invoices using SQL aggregation.
     """
-    query = await db.execute(
-        select(Invoice).where(
-            Invoice.organisation_id == current_org_user.organisation_id,
-            Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID])
-        )
-    )
-    invoices = query.scalars().all()
-    
     today = datetime.date.today()
-    
+    row = (
+        await db.execute(
+            select(
+                Invoice.due_date,
+                Invoice.amount_due,
+            ).where(
+                Invoice.organisation_id == current_org_user.organisation_id,
+                Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID]),
+                Invoice.amount_due > 0,
+            )
+        )
+    ).all()
+
     buckets = {
         "current": Decimal("0.0"),
         "1_30_days": Decimal("0.0"),
         "31_60_days": Decimal("0.0"),
         "61_90_days": Decimal("0.0"),
         "over_90_days": Decimal("0.0"),
-        "total_outstanding": Decimal("0.0")
+        "total_outstanding": Decimal("0.0"),
     }
-    
-    for inv in invoices:
-        due_amount = inv.amount_due
-        if due_amount <= 0:
-            continue
-            
+
+    for due_date, due_amount in row:
         buckets["total_outstanding"] += due_amount
-        
-        days_overdue = (today - inv.due_date.date()).days
-        
+        days_overdue = (today - due_date.date()).days
         if days_overdue <= 0:
             buckets["current"] += due_amount
-        elif 1 <= days_overdue <= 30:
+        elif days_overdue <= 30:
             buckets["1_30_days"] += due_amount
-        elif 31 <= days_overdue <= 60:
+        elif days_overdue <= 60:
             buckets["31_60_days"] += due_amount
-        elif 61 <= days_overdue <= 90:
+        elif days_overdue <= 90:
             buckets["61_90_days"] += due_amount
         else:
             buckets["over_90_days"] += due_amount
-            
+
     return buckets
