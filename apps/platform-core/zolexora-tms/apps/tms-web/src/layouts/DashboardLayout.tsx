@@ -277,10 +277,6 @@ export function DashboardLayout() {
             >
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
-            <div className="hidden md:flex items-center gap-2 rounded-full border border-silver-700/30 bg-silver-900/60 px-3 py-1 text-xs font-medium text-silver-300">
-              <span className="h-2 w-2 rounded-full bg-silver-300 animate-pulse" />
-              API Connected: Render
-            </div>
 
             <TopRightProfileMenu
               displayName={authMe?.full_name || user?.email || 'Authenticated User'}

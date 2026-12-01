@@ -37,6 +37,7 @@ export interface TokenPayload {
   sid?: string; // session id; refresh-token family
   mfa?: boolean; // the session was opened with an MFA code
   iat: number;
+  iat_ms?: number;
   exp: number;
 }
 
@@ -79,9 +80,10 @@ export class TokenService {
   /** ES256 business-session token. */
   public signEs256(payload: Record<string, any>, expiresInSeconds: number): string {
     if (!this.signingKey) throw new Error("ES256 signing key is not configured");
-    const now = Math.floor(Date.now() / 1000);
+    const nowMs = Date.now();
+    const now = Math.floor(nowMs / 1000);
     const head = Buffer.from(JSON.stringify({ alg: "ES256", typ: "JWT", kid: this.kid })).toString("base64url");
-    const body = Buffer.from(JSON.stringify({ ...payload, jti: randomUUID(), iat: now, exp: now + expiresInSeconds })).toString("base64url");
+    const body = Buffer.from(JSON.stringify({ ...payload, jti: randomUUID(), iat: now, iat_ms: nowMs, exp: now + expiresInSeconds })).toString("base64url");
     const sig = sign("sha256", Buffer.from(`${head}.${body}`), { key: this.signingKey, dsaEncoding: "ieee-p1363" });
     return `${head}.${body}.${sig.toString("base64url")}`;
   }
@@ -91,9 +93,12 @@ export class TokenService {
   }
 
   public signJwt(payload: Record<string, any>, expiresInSeconds = this.ttlSeconds): string {
-    const now = Math.floor(Date.now() / 1000);
+    const nowMs = Date.now();
+    const now = Math.floor(nowMs / 1000);
+    const iat = payload.iat ?? now;
+    const iat_ms = payload.iat_ms ?? (payload.iat !== undefined ? payload.iat * 1000 : nowMs);
     const body = Buffer.from(
-      JSON.stringify({ ...payload, jti: randomUUID(), iat: payload.iat ?? now, exp: payload.exp ?? now + expiresInSeconds }),
+      JSON.stringify({ ...payload, jti: randomUUID(), iat, iat_ms, exp: payload.exp ?? now + expiresInSeconds }),
     ).toString("base64url");
     const data = `${HEADER}.${body}`;
     return `${data}.${this.sign(data).toString("base64url")}`;
@@ -145,15 +150,15 @@ export class TokenService {
     return { valid: true, payload };
   }
 
-  public mintUserCustomToken(uid: string, zolexoraId: string, email: string): string {
-    return this.signJwt({ uid, zolexora_id: zolexoraId, email, type: "user" });
+  public mintUserCustomToken(uid: string, zolexoraId: string, email: string, opts?: { iatMs?: number }): string {
+    return this.signJwt({ uid, zolexora_id: zolexoraId, email, type: "user", ...(opts?.iatMs !== undefined ? { iat_ms: opts.iatMs } : {}) });
   }
 
   public mintEmployeeCustomToken(uid: string, claims: CustomTokenClaims, email: string): string {
     return this.signJwt({ uid, email, ...claims, type: "employee" });
   }
 
-  public mintAdminCustomToken(adminId: string, claims: CustomTokenClaims, email: string): string {
-    return this.signJwt({ uid: adminId, email, ...claims, type: "platform_admin" });
+  public mintAdminCustomToken(adminId: string, claims: CustomTokenClaims, email: string, opts?: { iatMs?: number }): string {
+    return this.signJwt({ uid: adminId, email, ...claims, type: "platform_admin", ...(opts?.iatMs !== undefined ? { iat_ms: opts.iatMs } : {}) });
   }
 }

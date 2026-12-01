@@ -15,7 +15,7 @@ from jose import jwt
 
 from app.core.config import settings
 
-CACHE_TTL_SECONDS = 60
+CACHE_TTL_SECONDS = 5
 _CACHE_MAX = 10_000
 _cache: OrderedDict[str, tuple[float, Dict[str, Any]]] = OrderedDict()
 _client: Optional[httpx.AsyncClient] = None

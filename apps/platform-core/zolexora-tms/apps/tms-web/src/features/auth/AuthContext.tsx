@@ -24,7 +24,7 @@ import type { AuthBootstrapResponse } from '../../types';
 
 const BUSINESS_SESSION_CHANGED_EVENT = 'zolexora:tms-business-session-changed';
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
-const PERMISSION_REVALIDATE_MIN_AGE_MS = 60 * 1000;
+const PERMISSION_REVALIDATE_MIN_AGE_MS = 5 * 1000;
 
 function notifyBusinessSessionChanged() {
   if (typeof window !== 'undefined') {
@@ -42,13 +42,20 @@ function useAuthState() {
   } = useZolexoraAuth();
 
   const [businessSession, setBusinessSession] = useState<BusinessSession | null>(() => loadBusinessSession());
+  const expiryToastAtRef = useRef(0);
 
   useEffect(() => {
     purgeLegacyLocalSessions();
     const sync = () => setBusinessSession(loadBusinessSession());
     const onExpired = () => {
       clearBootstrapCache();
+      setActiveOrgId(null);
       setBusinessSession(null);
+      const now = Date.now();
+      if (now - expiryToastAtRef.current > 5000) {
+        expiryToastAtRef.current = now;
+        toast.info('Session ended: signed in elsewhere or expired.');
+      }
     };
     window.addEventListener(BUSINESS_SESSION_CHANGED_EVENT, sync);
     window.addEventListener(BUSINESS_SESSION_EXPIRED_EVENT, onExpired);
@@ -147,16 +154,21 @@ function useAuthState() {
     queryClient.clear();
   }, [signOutPersonal, queryClient]);
 
-  // Single focus listener revalidates permissions at most once per minute
+  // Revalidate active session on focus / tab return so superseded logins log out cleanly
   useEffect(() => {
     if (!hasBusinessSession) return;
-    const onFocus = () => {
+    const revalidate = () => {
+      if (document.hidden) return;
       if (Date.now() - (bootstrapUpdatedAt || 0) >= PERMISSION_REVALIDATE_MIN_AGE_MS) {
         void queryClient.invalidateQueries({ queryKey: ['auth-bootstrap'] });
       }
     };
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
+    window.addEventListener('focus', revalidate);
+    document.addEventListener('visibilitychange', revalidate);
+    return () => {
+      window.removeEventListener('focus', revalidate);
+      document.removeEventListener('visibilitychange', revalidate);
+    };
   }, [hasBusinessSession, bootstrapUpdatedAt, queryClient]);
 
   // Single idle auto-logout timer

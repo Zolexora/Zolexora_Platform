@@ -147,13 +147,13 @@ export function UserProfilePage() {
       </div>
 
       {/* Centralised Account Profile */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-6">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/40 p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3.5">
             {avatarUrl ? (
-              <img src={avatarUrl} alt="Avatar" className="h-12 w-12 rounded-xl object-cover border border-slate-700" />
+              <img src={avatarUrl} alt="Avatar" className="h-14 w-14 rounded-full object-cover border border-slate-700 ring-2 ring-cyan-500/30" />
             ) : (
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-slate-800 text-cyan-400 font-bold">
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-slate-800 text-cyan-400 font-bold ring-2 ring-cyan-500/30">
                 {(displayName || authMe?.full_name || user?.email || 'ZX').slice(0, 2).toUpperCase()}
               </div>
             )}
@@ -306,7 +306,7 @@ export function UserProfilePage() {
                 <button
                   type="submit"
                   disabled={saveProfileMutation.isPending}
-                  className="rounded-lg bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                  className="rounded-full bg-cyan-600 px-5 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
                 >
                   {saveProfileMutation.isPending ? 'Saving…' : 'Save Central Profile'}
                 </button>
@@ -321,7 +321,7 @@ export function UserProfilePage() {
       </div>
 
       {/* Two-Factor Authentication (TOTP MFA) */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
         <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
           <KeyRound className="h-5 w-5 text-cyan-400" />
           <h2 className="text-lg font-semibold text-white">Authenticator App (2FA / MFA)</h2>
@@ -400,7 +400,7 @@ export function UserProfilePage() {
       </div>
 
       {/* Active Business Sessions */}
-      <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
+      <div className="rounded-3xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">
             <Laptop className="h-5 w-5 text-cyan-400" />
@@ -464,7 +464,7 @@ export function UserProfilePage() {
 
       {/* Login History */}
       {loginHistory.length > 0 && (
-        <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
+        <div className="rounded-3xl border border-slate-800 bg-slate-900/40 p-6 space-y-4">
           <div className="flex items-center gap-2 border-b border-slate-800 pb-3">
             <History className="h-5 w-5 text-slate-400" />
             <h2 className="text-lg font-semibold text-white">Recent Login Activity</h2>

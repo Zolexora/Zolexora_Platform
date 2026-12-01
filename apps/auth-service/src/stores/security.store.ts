@@ -91,13 +91,15 @@ export class SecurityStore {
     )).rowCount;
   }
 
-  /** All sessions of the people/employees behind these members (a person's sessions across businesses). */
-  async revokeSessionsForUser(o: MfaOwner, reason: string): Promise<number> {
+  /** All sessions of the people/employees behind these members, optionally keeping one active session. */
+  async revokeSessionsForUser(o: MfaOwner, reason: string, keepId?: string): Promise<number> {
     const [col, id] = owner(o);
     return (await this.db.query(
       `UPDATE zolexora_sessions s SET revoked_at = now(), revoked_reason = $2
-       FROM zolexora_org_members m WHERE m.id = s.member_id AND m.${col} = $1 AND s.revoked_at IS NULL`,
-      [id, reason],
+       FROM zolexora_org_members m
+       WHERE m.id = s.member_id AND m.${col} = $1 AND s.revoked_at IS NULL
+         AND ($3::uuid IS NULL OR s.id <> $3)`,
+      [id, reason, keepId ?? null],
     )).rowCount;
   }
 

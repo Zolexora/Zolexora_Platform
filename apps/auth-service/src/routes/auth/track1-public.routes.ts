@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest } from "fastify";
 import { generateZolexoraHandle, verifyPassword } from "@zolexora/utils";
 import { GlobalUserRecord, IAuthRepository } from "../../repositories/types.js";
+import { SecurityStore } from "../../stores/security.store.js";
 import { TurnstileService } from "../../services/turnstile.service.js";
 import { RateLimitService } from "../../services/rate-limit.service.js";
 import { TokenService } from "../../services/token.service.js";
@@ -43,6 +44,7 @@ export async function track1PublicRoutes(
   app: FastifyInstance,
   opts: {
     repo: IAuthRepository;
+    security?: SecurityStore;
     turnstile: TurnstileService;
     rateLimiter: RateLimitService;
     tokenService: TokenService;
@@ -87,16 +89,23 @@ export async function track1PublicRoutes(
 
   const optionalTicket = (token: unknown) => (token === undefined || token === null || token === "" ? null : tickets.read(token));
 
-  const session = (req: FastifyRequest, user: GlobalUserRecord, product?: string) => {
+  const session = async (req: FastifyRequest, user: GlobalUserRecord, product?: string) => {
     if (user.status !== "active") {
       throw new AppError({ statusCode: 403, code: "AUTH_ACCOUNT_DISABLED", message: "Account is not active." });
     }
     const targetProduct = (req.headers["x-target-product"] as string) || product || "clarityfi";
     const isConsumer = (CONSTANTS.PRODUCTS.CONSUMER as readonly string[]).includes(targetProduct);
+    // Single active session: logging in somewhere else ends all older business & personal sessions.
+    if (opts.security) {
+      await opts.security.revokeSessionsForUser({ user_id: user.id, employee_id: null }, "superseded_by_new_login");
+    }
+    const revoked = await repo.revokeToken(user.id, "user_all_tokens", "Superseded by new login", user.id);
     return {
       success: true,
       next: "done" as const,
-      customToken: opts.tokenService.mintUserCustomToken(user.id, user.zolexora_id, user.email),
+      customToken: opts.tokenService.mintUserCustomToken(user.id, user.zolexora_id, user.email, {
+        iatMs: Math.ceil(revoked.revoked_at) + 1,
+      }),
       user: {
         uid: user.id,
         zolexora_id: user.zolexora_id,
@@ -158,7 +167,7 @@ export async function track1PublicRoutes(
       const user = (await repo.getGlobalUserByFirebaseUid(identity.uid)) ?? (await repo.getGlobalUserByEmail(identity.email));
       if (user) {
         if (!user.firebase_uid) await repo.linkFirebaseUid(user.id, identity.uid);
-        return session(req, user, req.body?.product);
+        return await session(req, user, req.body?.product);
       }
       return { ...(await step({ started_with: "google", email: identity.email, firebase_uid: identity.uid })), suggested_name: identity.name ?? null };
     },
@@ -257,7 +266,7 @@ export async function track1PublicRoutes(
         password_hash: passwordHash,
       });
       if (!user) throw conflict("AUTH_USER_EXISTS", "An account with this email or phone already exists. Sign in instead.");
-      return reply.status(201).send(session(req, user, req.body?.product));
+      return reply.status(201).send(await session(req, user, req.body?.product));
     },
   );
 
@@ -285,7 +294,7 @@ export async function track1PublicRoutes(
         throw invalidCredentials();
       }
       keys.forEach((k) => rateLimiter.recordSuccess(k));
-      return session(req, user, body.product);
+      return await session(req, user, body.product);
     },
   );
 

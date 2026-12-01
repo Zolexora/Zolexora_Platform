@@ -66,7 +66,7 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
   }
 
   if (response.status === 401) {
-    expireSession(isBusiness ? 'business' : 'all');
+    expireSession('all');
   }
 
   if (!response.ok) {

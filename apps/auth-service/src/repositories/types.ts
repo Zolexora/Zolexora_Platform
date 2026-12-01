@@ -126,8 +126,9 @@ export interface IAuthRepository {
     revocationType: RevocationType,
     reason: string,
     actorId: string,
+    opts?: { minTimestampMs?: number },
   ): Promise<{ target_id: string; revoked_at: number }>;
-  isTokenRevoked(uid: string, jti: string, issuedAtSeconds: number): Promise<boolean>;
+  isTokenRevoked(uid: string, jti: string, issuedAtSeconds: number, issuedAtMs?: number, tokenType?: string): Promise<boolean>;
   isSessionActive(sessionId: string): Promise<boolean>;
 
   // KYC Storage

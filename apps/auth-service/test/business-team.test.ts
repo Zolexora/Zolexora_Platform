@@ -151,14 +151,37 @@ describe("Businesses, team and business sessions", () => {
       expect(bad.json().code).toBe("AUTH_UNKNOWN_PRODUCT");
     });
 
-    it("lists devices and signs out others", async () => {
+    it("enforces a single active session across logins (Track 1, Track 2, Track 3)", async () => {
       await addPerson(repo, SEED.ids.defaultOrg, PEOPLE.manager, "member");
       const a = (await inject("POST", "/api/v1/auth/org-session", userAuth(PEOPLE.manager), { org_id: ORG })).json();
       const b = (await inject("POST", "/api/v1/auth/org-session", userAuth(PEOPLE.manager), { org_id: ORG })).json();
-      expect((await inject("GET", "/api/v1/auth/sessions", bearer(a.access_token))).json().sessions).toHaveLength(2);
-      expect((await inject("POST", "/api/v1/auth/sessions/revoke-others", bearer(a.access_token))).json().revoked).toBe(1);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(a.access_token))).statusCode).toBe(401);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(b.access_token))).statusCode).toBe(200);
+      expect((await inject("GET", "/api/v1/auth/sessions", bearer(b.access_token))).json().sessions).toHaveLength(1);
+      expect((await inject("POST", "/api/v1/auth/sessions/revoke-others", bearer(b.access_token))).json().revoked).toBe(0);
+
+      // Track 1 password login revokes older personal tokens AND older business sessions immediately
+      const p1 = (await inject("POST", "/api/v1/auth/public/login", {}, { email: "logistics.manager@globalfreight.com", password: TEST_PASSWORDS.standard, turnstile_token: TURNSTILE.VALID_TOKEN })).json();
       expect((await inject("GET", "/api/v1/auth/me", bearer(b.access_token))).statusCode).toBe(401);
-      expect((await inject("GET", "/api/v1/auth/me", bearer(a.access_token))).statusCode).toBe(200);
+      const p1Biz = (await inject("POST", "/api/v1/auth/org-session", bearer(p1.customToken), { org_id: ORG })).json();
+      expect((await inject("GET", "/api/v1/auth/me", bearer(p1Biz.access_token))).statusCode).toBe(200);
+
+      const p2 = (await inject("POST", "/api/v1/auth/public/login", {}, { email: "logistics.manager@globalfreight.com", password: TEST_PASSWORDS.standard, turnstile_token: TURNSTILE.VALID_TOKEN })).json();
+      expect((await inject("GET", "/api/v1/auth/me", bearer(p1.customToken))).statusCode).toBe(401);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(p1Biz.access_token))).statusCode).toBe(401);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(p2.customToken))).statusCode).toBe(200);
+
+      // Track 2 employee login revokes older employee session immediately
+      const emp1 = (await inject("POST", "/api/v1/auth/employee/login", {}, { user_id_or_email: SEED.dispatcherZxId, password: TEST_PASSWORDS.standard, turnstile_token: TURNSTILE.VALID_TOKEN })).json();
+      const emp2 = (await inject("POST", "/api/v1/auth/employee/login", {}, { user_id_or_email: SEED.dispatcherZxId, password: TEST_PASSWORDS.standard, turnstile_token: TURNSTILE.VALID_TOKEN })).json();
+      expect((await inject("GET", "/api/v1/auth/me", bearer(emp1.access_token))).statusCode).toBe(401);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(emp2.access_token))).statusCode).toBe(200);
+
+      // Track 3 platform admin login revokes older admin token immediately
+      const adm1 = (await inject("POST", "/api/v1/auth/admin/login", {}, { email: "superadmin@zolexora.com", password: TEST_PASSWORDS.admin, turnstile_token: TURNSTILE.VALID_TOKEN })).json();
+      const adm2 = (await inject("POST", "/api/v1/auth/admin/login", {}, { email: "superadmin@zolexora.com", password: TEST_PASSWORDS.admin, turnstile_token: TURNSTILE.VALID_TOKEN })).json();
+      expect((await inject("GET", "/api/v1/auth/me", bearer(adm1.customToken))).statusCode).toBe(401);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(adm2.customToken))).statusCode).toBe(200);
     });
   });
 
@@ -259,15 +282,16 @@ describe("Businesses, team and business sessions", () => {
       expect(inTms.claims.permissions).toEqual(["org:profile:view", "tms:trips:create", "tms:trips:view"]);
       const inMarket = (await inject("POST", "/api/v1/auth/org-session", userAuth(PEOPLE.manager), { org_id: ORG, product: "marketplace" })).json();
       expect(inMarket.claims.permissions).toEqual(["org:profile:view"]);
+      const tmsActive = (await inject("POST", "/api/v1/auth/org-session", userAuth(PEOPLE.manager), { org_id: ORG, product: "tms" })).json();
 
       // Removing "create" waits for a platform admin; until then it still works.
       const removal = await register([TRIPS[1]]);
       expect(removal.statusCode).toBe(202);
-      expect((await inject("GET", "/api/v1/auth/me", bearer(inTms.access_token))).json().permissions).toContain("tms:trips:create");
+      expect((await inject("GET", "/api/v1/auth/me", bearer(tmsActive.access_token))).json().permissions).toContain("tms:trips:create");
       const pending = (await inject("GET", "/api/v1/admin/catalog/versions?status=pending_approval", adminAuth())).json().versions;
       expect(pending).toHaveLength(1);
       expect((await inject("POST", `/api/v1/admin/catalog/versions/${pending[0].id}/approve`, adminAuth())).statusCode).toBe(200);
-      expect((await inject("GET", "/api/v1/auth/me", bearer(inTms.access_token))).json().permissions).not.toContain("tms:trips:create");
+      expect((await inject("GET", "/api/v1/auth/me", bearer(tmsActive.access_token))).json().permissions).not.toContain("tms:trips:create");
 
       // Roll back to version 1 brings it back.
       const v1 = (await inject("GET", "/api/v1/admin/catalog/versions?product=tms", adminAuth())).json().versions.find((v: any) => v.version === 1);
@@ -368,6 +392,30 @@ describe("Businesses, team and business sessions", () => {
         { org_id: ORG, password: NEW_PASSWORD, email: `${role}2@globalfreight.com`, role });
       expect((await byManager("admin")).statusCode).toBe(403);
       expect((await byManager("member")).statusCode).toBe(201);
+
+      // Partner / operational role (Driver) allows legal_name, alt_phone, webmail email, and initial overrides
+      const driverRole = (await inject("POST", `/api/v1/organizations/${ORG}/roles`, adminAuth(), { scope: "org", name: "Driver", permissions: ["org:profile:view"] })).json().role;
+      const partnerRes = await create({
+        legal_name: "Rajesh Logistics",
+        email: "rajesh.driver@gmail.com",
+        phone_number: "+919876500111",
+        alt_phone: "+919876500222",
+        org_role_id: driverRole.id,
+        overrides: [{ permission: "org:team:view", effect: "grant" }],
+      });
+      expect(partnerRes.statusCode).toBe(201);
+      expect(partnerRes.json().employee.legal_name).toBe("Rajesh Logistics");
+      expect(partnerRes.json().employee.alt_phone).toBe("+919876500222");
+
+      const members = (await inject("GET", `/api/v1/organizations/${ORG}/members`, adminAuth())).json().members;
+      const createdDriver = members.find((m: any) => m.id === partnerRes.json().member_id);
+      expect(createdDriver.legal_name).toBe("Rajesh Logistics");
+      expect(createdDriver.alt_phone).toBe("+919876500222");
+      expect(createdDriver.overrides).toEqual([{ permission_key: "org:team:view", effect: "grant" }]);
+
+      const driverLogin = await employeeLogin({ user_id_or_email: partnerRes.json().employee.zolexora_id, password: NEW_PASSWORD });
+      expect(driverLogin.statusCode).toBe(200);
+      expect(driverLogin.json().claims.permissions).toContain("org:team:view");
     });
 
     it("an owner invite goes to a Zolexora account: by email, accepted after sign-in or sign-up", async () => {

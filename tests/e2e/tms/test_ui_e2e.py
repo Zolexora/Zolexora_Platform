@@ -820,7 +820,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page_errors: list[str] = []
             page.on("pageerror", lambda exc: page_errors.append(str(exc)))
 
-            # 1. Compliance views hide Add / Bulk actions; Members & Access hosts Client/Driver/Vendor Onboarding
+            # 1. Compliance views hide Add / Bulk actions; /settings/members hosts unified Member & Login creation
             for path, heading in [
                 ("/compliance/drivers", "Driver Compliance & Management"),
                 ("/compliance/customers", "Client Compliance & Management"),
@@ -831,9 +831,8 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 self.assertEqual(page.locator("button:has-text('Bulk Import')").count(), 0)
 
             page.goto(f"{WEB_URL}/settings/members?tab=clients", wait_until="domcontentloaded")
-            page.wait_for_selector("h1:has-text('Client Onboarding')", timeout=20000)
-            self.assertGreater(page.locator("button:has-text('Bulk Import')").count(), 0)
-            self.assertGreater(page.locator("button:has-text('Add Client')").count(), 0)
+            page.wait_for_selector("h2:has-text('Members & Logins')", timeout=20000)
+            self.assertGreater(page.locator("button:has-text('Create Member & Login')").count(), 0)
 
             # 2. GPS & Tracking pages + FormModal dialogs
             page.goto(f"{WEB_URL}/tracking/live", wait_until="domcontentloaded")
@@ -914,12 +913,12 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             for forbidden in ("/crm/clients", "/vendors", "/invoices", "/expenses", "/compliance/records"):
                 self.assertNotIn(forbidden, recorded_paths, f"Unexpected unauthorized fetch: {recorded_paths}")
 
-            # Org Profile hidden from top-right menu & blocked on /orgprofile; User Profile /userprofile accessible
+            # Org Profile hidden from top-right menu & blocked on /orgprofile; User Profile /userprofile accessible via Edit Profile
             page.locator("button[aria-haspopup='menu']").click()
-            page.wait_for_selector("text=My Account & 2FA", timeout=10000)
+            page.wait_for_selector("text=Edit Profile", timeout=10000)
             self.assertEqual(page.locator("button[role='menuitem']:has-text('Org Profile')").count(), 0)
             self.assertEqual(page.locator("button[role='menuitem']:has-text('Members & Access')").count(), 0)
-            page.get_by_role("menuitem", name="My Account & 2FA").click()
+            page.get_by_role("menuitem", name="Edit Profile").click()
             page.wait_for_url("**/userprofile", timeout=10000)
 
             page.goto(f"{WEB_URL}/orgprofile", wait_until="domcontentloaded")
@@ -1011,11 +1010,15 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.get_by_role("button", name="Cancel").click()
 
             page.goto(f"{WEB_URL}/settings/members", wait_until="domcontentloaded")
-            page.wait_for_selector("h2:has-text('Members & Onboarding Hub')", timeout=15000)
-            page.get_by_role("button", name="Drivers", exact=True).click()
-            page.wait_for_selector("h1:has-text('Driver Onboarding')", timeout=15000)
-            page.get_by_role("button", name="Vendors", exact=True).click()
-            page.wait_for_selector("h1:has-text('Vendor Onboarding')", timeout=15000)
+            page.wait_for_selector("h2:has-text('Members & Logins')", timeout=15000)
+            self.assertEqual(page.get_by_role("button", name="Drivers", exact=True).count(), 0)
+            self.assertEqual(page.get_by_role("button", name="Vendors", exact=True).count(), 0)
+            self.assertEqual(page.get_by_role("button", name="Clients", exact=True).count(), 0)
+            page.get_by_role("button", name="Create Member & Login").click()
+            page.wait_for_selector("text=Legal Name *", timeout=15000)
+            page.wait_for_selector("text=Alt Phone (optional)", timeout=15000)
+            page.wait_for_selector("text=Customize Permissions (Assign or Remove)", timeout=15000)
+            page.get_by_role("button", name="Cancel").click()
 
             page.goto(f"{WEB_URL}/compliance", wait_until="domcontentloaded")
             page.wait_for_selector("h2:has-text('Compliance & Party Management')", timeout=15000)

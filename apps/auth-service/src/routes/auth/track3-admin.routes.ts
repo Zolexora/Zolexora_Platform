@@ -47,6 +47,7 @@ export async function track3AdminRoutes(
         throw new AppError({ statusCode: 403, code: "AUTH_ADMIN_ACCESS_DENIED", message: "Admin account suspended" });
       }
       keys.forEach((k) => opts.rateLimiter.recordSuccess(k));
+      const revoked = await opts.repo.revokeToken(admin.id, "user_all_tokens", "Superseded by new login", admin.id);
 
       const claims = {
         zolexora_id: admin.zolexora_id,
@@ -56,7 +57,9 @@ export async function track3AdminRoutes(
       };
       return reply.status(200).send({
         success: true,
-        customToken: opts.tokenService.mintAdminCustomToken(admin.id, claims, admin.email),
+        customToken: opts.tokenService.mintAdminCustomToken(admin.id, claims, admin.email, {
+          iatMs: Math.ceil(revoked.revoked_at) + 1,
+        }),
         admin: { id: admin.id, email: admin.email, ...claims },
       });
     },

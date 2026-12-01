@@ -1,0 +1,97 @@
+import {
+  createCentralRole,
+  type CentralCatalog,
+  type CentralRole,
+} from '../../lib/authServiceApi';
+
+export const LEGACY_HIDDEN_ORG_ROLE_KEYS = new Set(['admin', 'manager', 'member']);
+
+export function isLegacyHiddenRole(role: Pick<CentralRole, 'built_in' | 'key'>): boolean {
+  return !!role.built_in && LEGACY_HIDDEN_ORG_ROLE_KEYS.has(role.key.toLowerCase());
+}
+
+export const DEFAULT_OPERATIONAL_ROLES: Array<{
+  key: string;
+  name: string;
+  preferredPermissions: string[];
+}> = [
+  {
+    key: 'client',
+    name: 'Client',
+    preferredPermissions: [
+      'tms:operations_bookings:view',
+      'tms:operations_bookings:create',
+      'tms:operations_duties:view',
+      'tms:operations_tracking:view',
+      'tms:finance_billing:view',
+      'common:billing:view',
+    ],
+  },
+  {
+    key: 'driver',
+    name: 'Driver',
+    preferredPermissions: [
+      'tms:operations_duties:view',
+      'tms:operations_tracking:view',
+      'tms:operations_tracking:create',
+      'tms:fleet_vehicles:view',
+    ],
+  },
+  {
+    key: 'vendor',
+    name: 'Vendor',
+    preferredPermissions: [
+      'tms:fleet_drivers:view',
+      'tms:fleet_vehicles:view',
+      'tms:operations_duties:view',
+      'tms:finance_vendor_payments:view',
+    ],
+  },
+];
+
+const ensureInFlight = new Map<string, Promise<boolean>>();
+
+/** Ensures Client, Driver, and Vendor TMS roles exist once per org when catalog & permissions are ready. */
+export async function ensureOperationalRoles(
+  orgId: string,
+  roles: CentralRole[],
+  catalog: CentralCatalog | undefined,
+  canManageRoles: boolean,
+): Promise<boolean> {
+  if (!orgId || !canManageRoles || !catalog) return false;
+  const activeCatalogKeys = new Set<string>([
+    ...(catalog.common || []).map((p) => p.key),
+    ...(catalog.products || [])
+      .filter((p) => p.product === 'tms' && p.status === 'active')
+      .map((p) => p.key),
+  ]);
+  const existingKeys = new Set(roles.map((r) => r.key.toLowerCase()));
+  const existingNames = new Set(roles.map((r) => r.name.trim().toLowerCase()));
+  const missing = DEFAULT_OPERATIONAL_ROLES.filter(
+    (def) => !existingKeys.has(def.key) && !existingNames.has(def.name.toLowerCase()),
+  );
+  if (missing.length === 0) return false;
+
+  const inflightKey = `${orgId}:${missing.map((m) => m.key).join(',')}`;
+  const current = ensureInFlight.get(inflightKey);
+  if (current) return current;
+
+  const task = (async () => {
+    let createdAny = false;
+    for (const def of missing) {
+      const perms = def.preferredPermissions.filter((k) => activeCatalogKeys.has(k));
+      try {
+        await createCentralRole(orgId, { scope: 'tms', name: def.name, permissions: perms });
+        createdAny = true;
+      } catch {
+        // Ignore race/conflict or missing permission cleanly
+      }
+    }
+    return createdAny;
+  })().finally(() => {
+    ensureInFlight.delete(inflightKey);
+  });
+
+  ensureInFlight.set(inflightKey, task);
+  return task;
+}

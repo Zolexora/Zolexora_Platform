@@ -40,6 +40,8 @@ export interface MemberListItem extends MemberRow {
   zolexora_id: string;
   email: string | null;
   phone_number: string | null;
+  alt_phone: string | null;
+  legal_name: string | null;
   display_name: string | null;
   roles: { scope: string; role_id: string; key: string; name: string; built_in: boolean }[];
   overrides: { permission_key: string; effect: "grant" | "block" }[];
@@ -78,8 +80,23 @@ export type OrgPatch = Partial<Pick<OrgRow, (typeof ORG_EDITABLE)[number] | "off
 const JSON_COLS = new Set(["address", "activity_others", "official_activities"]);
 const json = (v: unknown) => (v === null || v === undefined ? null : JSON.stringify(v));
 
+const ensureColCache = new WeakMap<Db, Promise<void>>();
+
 export class TeamStore {
   constructor(private readonly db: Db) {}
+
+  /** Adds legal_name & alt_phone columns idempotently on first use against live DBs. */
+  async ensureEmployeeProfileColumns(): Promise<void> {
+    let p = ensureColCache.get(this.db);
+    if (!p) {
+      p = this.db
+        .query("ALTER TABLE public.zolexora_organization_memberships ADD COLUMN IF NOT EXISTS legal_name TEXT, ADD COLUMN IF NOT EXISTS alt_phone TEXT")
+        .then(() => undefined)
+        .catch(() => undefined);
+      ensureColCache.set(this.db, p);
+    }
+    await p;
+  }
 
   /** The same store bound to an open transaction. */
   with(tx: Db): TeamStore {
@@ -252,10 +269,14 @@ export class TeamStore {
 
   /** Who a member is: the person's or the employee's id, email and phone. */
   async getMemberIdentity(memberId: string) {
-    return (await this.db.query<MemberRow & { zolexora_id: string; email: string | null; phone_number: string | null; display_name: string | null }>(
+    await this.ensureEmployeeProfileColumns();
+    return (await this.db.query<
+      MemberRow & { zolexora_id: string; email: string | null; phone_number: string | null; alt_phone: string | null; legal_name: string | null; display_name: string | null }
+    >(
       `SELECT m.id, m.organization_id, m.user_id, m.employee_id, m.status,
               COALESCE(u.zolexora_id, e.zolexora_id) AS zolexora_id, COALESCE(u.email, e.email) AS email,
-              COALESCE(u.phone_number, e.phone_number) AS phone_number, u.display_name
+              COALESCE(u.phone_number, e.phone_number) AS phone_number,
+              e.alt_phone, e.legal_name, COALESCE(u.display_name, e.legal_name) AS display_name
        FROM zolexora_org_members m
        LEFT JOIN zolexora_auth_users u ON u.id = m.user_id
        LEFT JOIN zolexora_organization_memberships e ON e.id = m.employee_id
@@ -265,11 +286,13 @@ export class TeamStore {
   }
 
   async listMembers(orgId: string): Promise<MemberListItem[]> {
+    await this.ensureEmployeeProfileColumns();
     return (await this.db.query<MemberListItem>(
       `SELECT m.id, m.organization_id, m.user_id, m.employee_id, m.status,
               CASE WHEN m.user_id IS NULL THEN 'employee' ELSE 'person' END AS kind,
               COALESCE(u.zolexora_id, e.zolexora_id) AS zolexora_id, COALESCE(u.email, e.email) AS email,
-              COALESCE(u.phone_number, e.phone_number) AS phone_number, u.display_name,
+              COALESCE(u.phone_number, e.phone_number) AS phone_number,
+              e.alt_phone, e.legal_name, COALESCE(u.display_name, e.legal_name) AS display_name,
               COALESCE((SELECT json_agg(json_build_object('scope', mr.scope, 'role_id', r.id, 'key', r.key, 'name', r.name, 'built_in', r.built_in))
                         FROM zolexora_member_roles mr JOIN zolexora_roles r ON r.id = mr.role_id WHERE mr.member_id = m.id), '[]'::json) AS roles,
               COALESCE((SELECT json_agg(json_build_object('permission_key', o.permission_key, 'effect', o.effect))
@@ -281,6 +304,22 @@ export class TeamStore {
        ORDER BY m.created_at`,
       [orgId],
     )).rows;
+  }
+
+  async updateEmployeeProfile(
+    employeeId: string,
+    patch: { legal_name?: string | null; email?: string | null; phone_number?: string | null; alt_phone?: string | null },
+  ): Promise<void> {
+    await this.ensureEmployeeProfileColumns();
+    const sets: string[] = [];
+    const vals: unknown[] = [employeeId];
+    for (const [k, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      vals.push(v);
+      sets.push(`${k} = $${vals.length}`);
+    }
+    if (!sets.length) return;
+    await this.db.query(`UPDATE zolexora_organization_memberships SET ${sets.join(", ")} WHERE id = $1`, vals);
   }
 
   /** Everything the engine needs to compute one member's access. */
@@ -361,12 +400,18 @@ export class TeamStore {
     )).rows[0].n;
   }
 
-  async setOverride(memberId: string, permissionKey: string, effect: "grant" | "block" | null, by: string | null): Promise<void> {
+  async setOverride(
+    memberId: string,
+    permissionKey: string,
+    effect: "grant" | "block" | null,
+    by: string | null,
+    db: Db = this.db,
+  ): Promise<void> {
     if (effect === null) {
-      await this.db.query("DELETE FROM zolexora_member_overrides WHERE member_id = $1 AND permission_key = $2", [memberId, permissionKey]);
+      await db.query("DELETE FROM zolexora_member_overrides WHERE member_id = $1 AND permission_key = $2", [memberId, permissionKey]);
       return;
     }
-    await this.db.query(
+    await db.query(
       `INSERT INTO zolexora_member_overrides (member_id, permission_key, effect, granted_by) VALUES ($1, $2, $3, $4)
        ON CONFLICT (member_id, permission_key) DO UPDATE SET effect = EXCLUDED.effect, granted_by = EXCLUDED.granted_by, created_at = now()`,
       [memberId, permissionKey, effect, by],

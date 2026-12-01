@@ -3,12 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeftRight,
   Building2,
-  ChevronDown,
-  Crown,
   LogOut,
+  Pencil,
   Settings,
   Shield,
-  UserCircle2,
   Users,
 } from 'lucide-react';
 
@@ -52,12 +50,6 @@ function getInitials(name: string): string {
 
 export function TopRightProfileMenu({
   displayName,
-  subtitle,
-  organisationName,
-  organisationType,
-  zolexoraOrgId,
-  roleLabel,
-  isCommander = false,
   personalSignedIn = false,
   profileHref,
   adminItems,
@@ -105,26 +97,11 @@ export function TopRightProfileMenu({
         onClick={() => setOpen((prev) => !prev)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-900/70 px-2.5 py-1.5 text-left hover:border-slate-700 hover:bg-slate-800/80 transition"
+        aria-label={`${displayName} profile menu`}
+        title={displayName}
+        className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border text-xs font-bold transition ring-offset-2 ring-offset-slate-950 hover:ring-2 hover:ring-cyan-500/50 focus:outline-none focus:ring-2 focus:ring-cyan-500/60 ${avatarBg}`}
       >
-        <div
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-xs font-bold ${avatarBg}`}
-        >
-          {getInitials(displayName)}
-        </div>
-        <div className="hidden sm:flex flex-col min-w-0 max-w-[150px]">
-          <span className="truncate text-xs font-semibold text-slate-100 leading-tight">
-            {displayName}
-          </span>
-          <span className="truncate text-[10px] text-slate-400 leading-tight">
-            {organisationName} · {isCommander ? 'Commander' : roleLabel}
-          </span>
-        </div>
-        <ChevronDown
-          className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-150 ${
-            open ? 'rotate-180' : ''
-          }`}
-        />
+        {getInitials(displayName)}
       </button>
 
       {/* Dropdown */}
@@ -133,58 +110,35 @@ export function TopRightProfileMenu({
           role="menu"
           className="absolute right-0 mt-2 w-72 origin-top-right rounded-2xl border border-slate-800 bg-slate-900/95 shadow-2xl shadow-black/60 backdrop-blur-xl z-50 overflow-hidden"
         >
-          {/* User + Workspace Header */}
+          {/* User Header */}
           <div className="border-b border-slate-800/80 bg-slate-950/50 px-4 py-3.5">
             <div className="flex items-center gap-3">
               <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border text-sm font-bold ${avatarBg}`}
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full border text-sm font-bold ${avatarBg}`}
               >
                 {getInitials(displayName)}
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-white">{displayName}</p>
-                <p className="truncate font-mono text-[11px] text-slate-400">{subtitle}</p>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => goTo(profileHref)}
+                  className="mt-1 inline-flex items-center gap-1 rounded-full border border-slate-700/80 bg-slate-900/80 px-2.5 py-0.5 text-[11px] font-medium text-cyan-300 hover:border-cyan-500/50 hover:bg-slate-800 transition"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Edit Profile
+                </button>
               </div>
-            </div>
-            <div className="mt-2.5 rounded-lg border border-slate-800/80 bg-slate-900/80 px-2.5 py-2 space-y-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-xs font-medium text-slate-200">{organisationName}</span>
-                {isCommander ? (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-silver-900/40 px-2 py-0.5 text-[10px] font-semibold text-silver-300 border border-silver-700/30">
-                    <Crown className="h-2.5 w-2.5" />
-                    Commander
-                  </span>
-                ) : (
-                  <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-slate-300 border border-slate-700">
-                    <Shield className="h-2.5 w-2.5" />
-                    {roleLabel}
-                  </span>
-                )}
-              </div>
-              {(organisationType || zolexoraOrgId) && (
-                <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
-                  <span className="truncate">{organisationType || ''}</span>
-                  {zolexoraOrgId && <span className="font-mono shrink-0">{zolexoraOrgId}</span>}
-                </div>
-              )}
             </div>
           </div>
 
           {/* Account Actions */}
-          <div className="p-1.5">
-            <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Account
-            </p>
-            <button
-              type="button"
-              role="menuitem"
-              onClick={() => goTo(profileHref)}
-              className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800/80 hover:text-white transition"
-            >
-              <UserCircle2 className="h-4 w-4 text-slate-400" />
-              <span>My Account &amp; 2FA</span>
-            </button>
-            {personalSignedIn && (
+          {personalSignedIn && (
+            <div className="p-1.5">
+              <p className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                Account
+              </p>
               <button
                 type="button"
                 role="menuitem"
@@ -197,8 +151,8 @@ export function TopRightProfileMenu({
                 <ArrowLeftRight className="h-4 w-4 text-cyan-400" />
                 <span>Switch Business</span>
               </button>
-            )}
-          </div>
+            </div>
+          )}
 
           {/* Administration Section */}
           {adminItems.length > 0 && (

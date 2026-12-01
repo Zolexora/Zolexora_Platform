@@ -99,11 +99,28 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
   app.patch<P<{ member: string }>>("/api/v1/organizations/:org/members/:member", pre, async (req) => {
     const actor = await actorFor(req, d, req.params.org);
     need(actor, "org:team:manage");
-    const body = parse(z.object({ org_role_id: id.optional(), status: z.enum(["active", "suspended"]).optional() }).strict(), req.body);
+    const e164Opt = z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/, "E.164, e.g. +919876543210").nullable().optional();
+    const body = parse(z.object({
+      org_role_id: id.optional(),
+      status: z.enum(["active", "suspended"]).optional(),
+      legal_name: z.string().trim().max(160).nullable().optional(),
+      email: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+      phone_number: e164Opt,
+      alt_phone: e164Opt,
+    }).strict(), req.body);
     const { m, orgRole } = await target(actor, req.params.member);
     notSelf(actor, m);
     protectOwner(actor, orgRole);
 
+    if (body.legal_name !== undefined || body.email !== undefined || body.phone_number !== undefined || body.alt_phone !== undefined) {
+      if (!m.employee_id) throw badRequest("People update their own name, phone and email from their Zolexora account.");
+      await d.team.updateEmployeeProfile(m.employee_id, {
+        legal_name: body.legal_name === "" ? null : body.legal_name,
+        email: body.email,
+        phone_number: body.phone_number,
+        alt_phone: body.alt_phone,
+      });
+    }
     if (body.org_role_id && body.org_role_id !== orgRole?.id) {
       const role = await orgRoleOr404(actor, body.org_role_id, "org");
       if (role.disabled) throw badRequest("That role is disabled.");
@@ -373,18 +390,22 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
   }
 
   /**
-   * Direct create (kept from before invites): an admin sets the employee's first password.
+   * Direct create (kept from before invites): an admin sets the employee/partner's first password.
    * Never an owner: owners are people with their own Zolexora account, added by invite.
    */
   app.post("/api/v1/auth/employee/create", pre, async (req, reply) => {
+    const e164 = z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/, "E.164, e.g. +919876543210");
     const b = parse(z.object({
       org_id: z.string(),
+      legal_name: z.string().trim().min(1).max(160).optional(),
       email: z.string().trim().toLowerCase().email().max(254).optional(),
-      phone_number: z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/, "E.164, e.g. +919876543210").optional(),
+      phone_number: e164.optional(),
+      alt_phone: e164.optional(),
       password: z.unknown(),
       role: z.enum(["owner", "admin", "manager", "member"]).optional(),
       org_role_id: id.optional(),
       product_roles: z.record(productScope, id).optional(),
+      overrides: z.array(z.object({ permission: z.string(), effect: z.enum(["grant", "block"]) }).strict()).max(100).optional(),
       permissions: z.array(z.string()).max(0, "Give access with roles (role, org_role_id, product_roles), not a permissions list.").optional(),
     }).strict(), req.body);
     if (!isValidZolexoraOrgId(b.org_id)) {
@@ -393,27 +414,70 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     const actor = await actorFor(req, d, normalizeZolexoraOrgId(b.org_id));
     need(actor, "org:team:invite");
     if (!b.email && !b.phone_number) throw badRequest("Give an email or a phone number.");
-    if (b.email && isPublicWebmailDomain(b.email)) {
-      throw badRequest("Public email domains like gmail.com are not permitted for corporate employees.", "AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
-    }
+
     const orgRole = b.org_role_id ? await orgRoleOr404(actor, b.org_role_id, "org") : await d.team.getBuiltInRole(actor.org.id, b.role ?? "member");
     if (isOwnerRole(orgRole)) {
       throw badRequest("Owners can't be created. Invite them as a person by email; they use their own Zolexora account.", "AUTH_OWNER_NEEDS_ZOLEXORA_ACCOUNT");
     }
     await checkGrantable(actor, orgRole, b.product_roles);
+
+    // Check whether this member is assigned a partner role (Client / Driver / Vendor) where personal webmail is expected
+    const PARTNER_ROLE_KEYS = new Set(["client", "driver", "vendor"]);
+    let isPartnerRole = PARTNER_ROLE_KEYS.has(orgRole.key.toLowerCase()) || PARTNER_ROLE_KEYS.has(orgRole.name.toLowerCase());
+    if (!isPartnerRole && b.product_roles) {
+      for (const [product, roleId] of Object.entries(b.product_roles)) {
+        const pr = await orgRoleOr404(actor, roleId, product);
+        if (PARTNER_ROLE_KEYS.has(pr.key.toLowerCase()) || PARTNER_ROLE_KEYS.has(pr.name.toLowerCase())) {
+          isPartnerRole = true;
+          break;
+        }
+      }
+    }
+    if (b.email && !isPartnerRole && isPublicWebmailDomain(b.email)) {
+      throw badRequest("Public email domains like gmail.com are not permitted for corporate employees.", "AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
+    }
+
+    const overrides = b.overrides ?? [];
+    if (overrides.length > 0) {
+      need(actor, "org:access:override");
+      for (const ov of overrides) {
+        const k = ov.permission;
+        const known = isOrgPermission(k) || isCommonPermission(k) || (isPermissionKey(k) && (await d.catalog.liveKeys(permissionPrefix(k))).has(k));
+        if (!known) throw badRequest(`Unknown permission: ${k}`);
+        if (ov.effect === "grant" && (OWNER_ONLY.includes(k) || k === MFA_GATED)) throw badRequest(`${k} can't be given to one person.`);
+        assertHolds(actor, [k]);
+      }
+    }
+
     await notInTeam(actor, b.email ?? null, b.phone_number ?? null);
     const hash = await hashNewPassword(b.password);
     if (await d.pwned.isPwned(b.password as string)) {
       throw badRequest("This password has appeared in a data breach. Choose a different one.", "AUTH_PASSWORD_PWNED");
     }
-    const created = await d.repo.authDb.tx((tx) => addEmployee(tx, actor.org, {
-      email: b.email ?? null, phone_number: b.phone_number ?? null, hash, invited_by: actor.member?.id ?? null,
-      organization_id: actor.org.id, org_role_id: orgRole.id, product_roles: b.product_roles ?? {},
-    }, orgRole));
-    await audit(d, req, actor.id, "member.created", created.memberId, { org_role: orgRole.key });
+    await d.team.ensureEmployeeProfileColumns();
+    const created = await d.repo.authDb.tx(async (tx) => {
+      const emp = await addEmployee(tx, actor.org, {
+        email: b.email ?? null, phone_number: b.phone_number ?? null, hash, invited_by: actor.member?.id ?? null,
+        organization_id: actor.org.id, org_role_id: orgRole.id, product_roles: b.product_roles ?? {},
+        legal_name: b.legal_name ?? null, alt_phone: b.alt_phone ?? null,
+      }, orgRole);
+      for (const ov of overrides) {
+        await d.team.setOverride(emp.memberId, ov.permission, ov.effect, actor.member?.id ?? null, tx);
+      }
+      return emp;
+    });
+    await audit(d, req, actor.id, "member.created", created.memberId, { org_role: orgRole.key, overrides: overrides.length });
     return reply.status(201).send({
       success: true,
-      employee: { zolexora_id: created.zolexora_id, email: b.email ?? null, phone_number: b.phone_number ?? null, org_id: actor.org.zolexora_org_id, status: "active" },
+      employee: {
+        zolexora_id: created.zolexora_id,
+        legal_name: b.legal_name ?? null,
+        email: b.email ?? null,
+        phone_number: b.phone_number ?? null,
+        alt_phone: b.alt_phone ?? null,
+        org_id: actor.org.zolexora_org_id,
+        status: "active",
+      },
       member_id: created.memberId,
     });
   });
@@ -511,15 +575,20 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
   /** A new employee login plus its team membership and roles, inside the caller's transaction. */
   async function addEmployee(
     tx: typeof d.repo.authDb, org: { id: string },
-    e: Pick<InviteRow, "email" | "phone_number" | "invited_by" | "organization_id" | "org_role_id" | "product_roles"> & { hash: string },
+    e: Pick<InviteRow, "email" | "phone_number" | "invited_by" | "organization_id" | "org_role_id" | "product_roles"> & {
+      hash: string;
+      legal_name?: string | null;
+      alt_phone?: string | null;
+    },
     orgRole: RoleRow | null,
   ) {
+    await d.team.ensureEmployeeProfileColumns();
     let row;
     try {
       row = (await tx.query<{ id: string; zolexora_id: string }>(
-        `INSERT INTO zolexora_organization_memberships (organization_id, zolexora_id, email, phone_number, password_hash, role, permissions, status)
-         VALUES ($1, $2, $3, $4, $5, $6, '[]'::jsonb, 'active') RETURNING id, zolexora_id`,
-        [org.id, generateZolexoraHandle("e"), e.email, e.phone_number, e.hash, orgRole?.built_in ? orgRole.key : "member"],
+        `INSERT INTO zolexora_organization_memberships (organization_id, zolexora_id, email, phone_number, legal_name, alt_phone, password_hash, role, permissions, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, '[]'::jsonb, 'active') RETURNING id, zolexora_id`,
+        [org.id, generateZolexoraHandle("e"), e.email, e.phone_number, e.legal_name ?? null, e.alt_phone ?? null, e.hash, orgRole?.built_in ? orgRole.key : "member"],
       )).rows[0];
     } catch (err: any) {
       if (err?.code === "23505") throw conflict("This person is already in the team.", "AUTH_EMPLOYEE_EXISTS");

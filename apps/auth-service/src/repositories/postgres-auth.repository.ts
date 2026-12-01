@@ -221,13 +221,38 @@ export class PostgresAuthRepository implements IAuthRepository {
   }
 
   // Revocation
-  public async revokeToken(targetId: string, revocationType: RevocationType, reason: string, actorId: string) {
+  public async revokeToken(
+    targetId: string,
+    revocationType: RevocationType,
+    reason: string,
+    actorId: string,
+    opts?: { minTimestampMs?: number },
+  ) {
+    const minMs = opts?.minTimestampMs ?? Date.now();
     return this.authDb.tx(async (client) => {
       const res = await client.query(
-        `INSERT INTO auth_revocations (target_id, revocation_type, reason, actor_id)
-         VALUES ($1, $2, $3, $4)
-         RETURNING extract(epoch from revoked_at) * 1000 AS revoked_at_ms`,
-        [targetId, revocationType, reason, actorId],
+        `INSERT INTO auth_revocations (target_id, revocation_type, reason, actor_id, revoked_at)
+         VALUES (
+           $1,
+           $2,
+           $3,
+           $4,
+           GREATEST(
+             clock_timestamp(),
+             to_timestamp($5::double precision / 1000.0),
+             CASE
+               WHEN $2 = 'user_all_tokens' THEN COALESCE(
+                 (SELECT MAX(revoked_at) + interval '2 milliseconds'
+                  FROM auth_revocations
+                  WHERE target_id = $1 AND revocation_type = 'user_all_tokens'),
+                 to_timestamp(0)
+               )
+               ELSE to_timestamp(0)
+             END
+           )
+         )
+         RETURNING round(extract(epoch from revoked_at) * 1000)::double precision AS revoked_at_ms`,
+        [targetId, revocationType, reason, actorId, minMs],
       );
       await client.query(
         `INSERT INTO zolexora_auth_audit_logs (actor_id, action, target_id, details)
@@ -238,13 +263,27 @@ export class PostgresAuthRepository implements IAuthRepository {
     });
   }
 
-  public async isTokenRevoked(uid: string, jti: string, issuedAtSeconds: number): Promise<boolean> {
+  public async isTokenRevoked(
+    uid: string,
+    jti: string,
+    issuedAtSeconds: number,
+    issuedAtMs?: number,
+    tokenType?: string,
+  ): Promise<boolean> {
     const res = await this.authDb.query(
       `SELECT 1 FROM auth_revocations
        WHERE (revocation_type = 'single_token' AND target_id = $2)
-          OR (revocation_type = 'user_all_tokens' AND target_id = $1 AND floor(extract(epoch from revoked_at)) >= $3)
+          OR (
+            revocation_type = 'user_all_tokens'
+            AND target_id = $1
+            AND NOT ($5::text = 'member' AND reason = 'Superseded by new login')
+            AND CASE
+              WHEN $4::double precision IS NOT NULL THEN round(extract(epoch from revoked_at) * 1000) >= $4::double precision
+              ELSE floor(extract(epoch from revoked_at)) >= $3
+            END
+          )
        LIMIT 1`,
-      [uid, jti, issuedAtSeconds],
+      [uid, jti, issuedAtSeconds, issuedAtMs ?? null, tokenType ?? null],
     );
     return res.rows.length > 0;
   }

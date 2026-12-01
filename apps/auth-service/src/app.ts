@@ -186,7 +186,7 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
 
   await app.register(healthRoutes, { repo });
   await app.register(track1PublicRoutes, {
-    repo, turnstile, rateLimiter, tokenService, otp, mail, firebase, tickets, mobileVerificationRequired,
+    repo, security, turnstile, rateLimiter, tokenService, otp, mail, firebase, tickets, mobileVerificationRequired,
   });
   await app.register(track2EmployeeRoutes, biz);
   await app.register(track3AdminRoutes, { repo, turnstile, rateLimiter, tokenService });

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Shield, Plus, Edit2, Trash2, Ban } from 'lucide-react';
 import { toast } from 'sonner';
@@ -6,11 +6,13 @@ import { useAuth } from '../auth/useAuth';
 import { canManageRoles as checkCanManageRoles } from '../../lib/permissions';
 import {
   deleteCentralRole,
+  getPermissionCatalog,
   listCentralRoles,
   updateCentralRole,
   type CentralRole,
 } from '../../lib/authServiceApi';
 import { RoleBuilder } from './RoleBuilder';
+import { ensureOperationalRoles, isLegacyHiddenRole } from './operationalRoles';
 
 export function RolesPage() {
   const queryClient = useQueryClient();
@@ -22,11 +24,26 @@ export function RolesPage() {
   const [editingRole, setEditingRole] = useState<CentralRole | null>(null);
   const [scopeFilter, setScopeFilter] = useState<'all' | 'tms' | 'org'>('all');
 
-  const { data: roles = [], isLoading } = useQuery({
+  const { data: roles = [], isLoading, isFetched: rolesFetched } = useQuery({
     queryKey: ['central-roles', zolexoraOrgId],
     queryFn: () => listCentralRoles(zolexoraOrgId!),
     enabled: !!zolexoraOrgId,
   });
+
+  const { data: catalog } = useQuery({
+    queryKey: ['central-catalog', 'tms'],
+    queryFn: () => getPermissionCatalog('tms'),
+    enabled: !!zolexoraOrgId && canManageRoles,
+  });
+
+  useEffect(() => {
+    if (!zolexoraOrgId || !rolesFetched || !catalog || !canManageRoles) return;
+    void ensureOperationalRoles(zolexoraOrgId, roles, catalog, canManageRoles).then((created) => {
+      if (created) {
+        void queryClient.invalidateQueries({ queryKey: ['central-roles', zolexoraOrgId] });
+      }
+    });
+  }, [zolexoraOrgId, rolesFetched, roles, catalog, canManageRoles, queryClient]);
 
   const deleteRoleMutation = useMutation({
     mutationFn: ({ roleId, moveTo }: { roleId: string; moveTo?: string }) =>
@@ -60,7 +77,9 @@ export function RolesPage() {
     return <div className="p-8 text-slate-400">Loading centralised roles…</div>;
   }
 
-  const filteredRoles = roles.filter((r) => scopeFilter === 'all' || r.scope === scopeFilter);
+  const filteredRoles = roles.filter(
+    (r) => !isLegacyHiddenRole(r) && (scopeFilter === 'all' || r.scope === scopeFilter),
+  );
 
   const handleDeleteOrDisable = (role: CentralRole, action: 'delete' | 'disable') => {
     let moveTo: string | undefined;

@@ -50,6 +50,12 @@ export class BusinessSessionService {
       ip: opts.ip,
       expires_at: new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
     });
+    // Single active session per account: signing in somewhere else logs out older sessions.
+    await this.security.revokeSessionsForUser(
+      { user_id: a.member.user_id, employee_id: a.member.employee_id },
+      "superseded_by_new_login",
+      session.id,
+    );
     return this.issue(a, session, refresh);
   }
 

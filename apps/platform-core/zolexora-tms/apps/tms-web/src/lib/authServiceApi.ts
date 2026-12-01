@@ -78,6 +78,8 @@ export interface CentralMember {
   zolexora_id: string;
   email: string | null;
   phone_number: string | null;
+  alt_phone?: string | null;
+  legal_name?: string | null;
   display_name: string | null;
   roles: CentralMemberRole[];
   overrides: CentralMemberOverride[];
@@ -328,7 +330,14 @@ export async function getMemberAccess(orgId: string, memberId: string): Promise<
 export async function updateCentralMember(
   orgId: string,
   memberId: string,
-  patch: { org_role_id?: string; status?: 'active' | 'suspended' },
+  patch: {
+    org_role_id?: string;
+    status?: 'active' | 'suspended';
+    legal_name?: string | null;
+    email?: string | null;
+    phone_number?: string | null;
+    alt_phone?: string | null;
+  },
 ): Promise<CentralMember> {
   const res = await authFetch<{ member: CentralMember }>(
     `/api/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}`,
@@ -372,12 +381,25 @@ export async function resetEmployeePassword(orgId: string, memberId: string): Pr
 
 export async function createEmployeeDirect(body: {
   org_id: string;
+  legal_name?: string;
   email?: string;
   phone_number?: string;
+  alt_phone?: string;
   password: string;
   org_role_id?: string;
   product_roles?: Record<string, string>;
-}): Promise<{ employee: { zolexora_id: string; email: string | null; phone_number: string | null; org_id: string }; member_id: string }> {
+  overrides?: { permission: string; effect: 'grant' | 'block' }[];
+}): Promise<{
+  employee: {
+    zolexora_id: string;
+    legal_name?: string | null;
+    email: string | null;
+    phone_number: string | null;
+    alt_phone?: string | null;
+    org_id: string;
+  };
+  member_id: string;
+}> {
   return authFetch('/api/v1/auth/employee/create', {
     method: 'POST',
     body: JSON.stringify(body),

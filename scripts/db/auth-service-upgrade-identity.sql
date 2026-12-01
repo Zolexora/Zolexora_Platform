@@ -77,7 +77,9 @@ ON CONFLICT (key) DO NOTHING;
 -- ------------------------------------------------------------------------------
 ALTER TABLE public.zolexora_organization_memberships
     ALTER COLUMN email DROP NOT NULL,
-    ADD COLUMN IF NOT EXISTS phone_number TEXT;
+    ADD COLUMN IF NOT EXISTS phone_number TEXT,
+    ADD COLUMN IF NOT EXISTS legal_name   TEXT,
+    ADD COLUMN IF NOT EXISTS alt_phone    TEXT;
 
 DO $$
 BEGIN

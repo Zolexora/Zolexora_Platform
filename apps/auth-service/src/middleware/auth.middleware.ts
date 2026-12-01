@@ -40,7 +40,7 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
 
     const p = result.payload;
     if (p.type && NON_ACCESS_TYPES.includes(p.type)) throw unauthorized("AUTH_UNAUTHORIZED", "Not an access token");
-    if (await opts.repo.isTokenRevoked(p.uid, p.jti, p.iat)) {
+    if (await opts.repo.isTokenRevoked(p.uid, p.jti, p.iat, p.iat_ms, p.type)) {
       throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
     }
     if (p.type === "member" && (!p.sid || !p.member_id || !(await opts.repo.isSessionActive(p.sid)))) {
