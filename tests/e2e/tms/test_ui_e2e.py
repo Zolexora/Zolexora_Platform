@@ -1019,6 +1019,10 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=Alt Phone (optional)", timeout=15000)
             page.wait_for_selector("text=Customize Permissions (Assign or Remove)", timeout=15000)
             page.get_by_role("button", name="Cancel").click()
+            page.get_by_role("button", name="Bulk Create").click()
+            page.wait_for_selector("text=Bulk Create Members & Logins", timeout=15000)
+            page.wait_for_selector("text=Download Template", timeout=15000)
+            page.get_by_role("button", name="Cancel").click()
 
             page.goto(f"{WEB_URL}/compliance", wait_until="domcontentloaded")
             page.wait_for_selector("h2:has-text('Compliance & Party Management')", timeout=15000)

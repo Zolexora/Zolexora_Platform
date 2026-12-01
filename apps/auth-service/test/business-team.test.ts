@@ -416,6 +416,39 @@ describe("Businesses, team and business sessions", () => {
       const driverLogin = await employeeLogin({ user_id_or_email: partnerRes.json().employee.zolexora_id, password: NEW_PASSWORD });
       expect(driverLogin.statusCode).toBe(200);
       expect(driverLogin.json().claims.permissions).toContain("org:team:view");
+
+      // Bulk create supports multiple partner/staff rows and reports per-row errors cleanly
+      const clientRole = (await inject("POST", `/api/v1/organizations/${ORG}/roles`, adminAuth(), { scope: "org", name: "Client", permissions: ["org:profile:view"] })).json().role;
+      const bulkRes = await inject("POST", "/api/v1/auth/employee/bulk-create", adminAuth(), {
+        org_id: ORG,
+        employees: [
+          {
+            legal_name: "Acme Client",
+            email: "acme.client@gmail.com",
+            phone_number: "+919876500333",
+            password: NEW_PASSWORD,
+            org_role_id: clientRole.id,
+          },
+          {
+            legal_name: "Blocked Webmail Staff",
+            email: "bad.corp@gmail.com",
+            password: NEW_PASSWORD,
+            role: "member",
+          },
+          {
+            legal_name: "Metro Partner",
+            phone_number: "+919876500444",
+            alt_phone: "+919876500445",
+            password: NEW_PASSWORD,
+            org_role_id: driverRole.id,
+          },
+        ],
+      });
+      expect(bulkRes.statusCode).toBe(201);
+      expect(bulkRes.json().created_count).toBe(2);
+      expect(bulkRes.json().failed_count).toBe(1);
+      expect(bulkRes.json().errors[0]).toMatchObject({ row: 2, code: "AUTH_WEBMAIL_DOMAIN_FORBIDDEN" });
+      expect(bulkRes.json().created.map((c: any) => c.legal_name)).toEqual(["Acme Client", "Metro Partner"]);
     });
 
     it("an owner invite goes to a Zolexora account: by email, accepted after sign-in or sign-up", async () => {

@@ -379,8 +379,7 @@ export async function resetEmployeePassword(orgId: string, memberId: string): Pr
   );
 }
 
-export async function createEmployeeDirect(body: {
-  org_id: string;
+export interface DirectEmployeeInput {
   legal_name?: string;
   email?: string;
   phone_number?: string;
@@ -389,7 +388,32 @@ export async function createEmployeeDirect(body: {
   org_role_id?: string;
   product_roles?: Record<string, string>;
   overrides?: { permission: string; effect: 'grant' | 'block' }[];
-}): Promise<{
+}
+
+export interface BulkCreateMembersResponse {
+  total: number;
+  created_count: number;
+  failed_count: number;
+  created: Array<{
+    row: number;
+    member_id: string;
+    zolexora_id: string;
+    legal_name: string | null;
+    email: string | null;
+    phone_number: string | null;
+    alt_phone: string | null;
+    status: 'active';
+  }>;
+  errors: Array<{
+    row: number;
+    legal_name: string | null;
+    identifier: string | null;
+    code: string;
+    message: string;
+  }>;
+}
+
+export async function createEmployeeDirect(body: DirectEmployeeInput & { org_id: string }): Promise<{
   employee: {
     zolexora_id: string;
     legal_name?: string | null;
@@ -401,6 +425,17 @@ export async function createEmployeeDirect(body: {
   member_id: string;
 }> {
   return authFetch('/api/v1/auth/employee/create', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    tokenMode: 'business',
+  });
+}
+
+export async function bulkCreateEmployeesDirect(body: {
+  org_id: string;
+  employees: DirectEmployeeInput[];
+}): Promise<BulkCreateMembersResponse> {
+  return authFetch('/api/v1/auth/employee/bulk-create', {
     method: 'POST',
     body: JSON.stringify(body),
     tokenMode: 'business',

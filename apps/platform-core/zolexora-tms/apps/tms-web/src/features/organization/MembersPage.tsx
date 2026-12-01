@@ -15,11 +15,13 @@ import {
   Eye,
   Check,
   Search,
+  Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
 import { FormModal } from '../../components/FormModal';
 import { hasAnyPermission } from '../../lib/permissions';
+import { BulkCreateMembersModal } from './BulkCreateMembersModal';
 import {
   createCentralInvite,
   createEmployeeDirect,
@@ -37,19 +39,10 @@ import {
   type CentralMember,
   type CentralRole,
 } from '../../lib/authServiceApi';
-import { ensureOperationalRoles, isLegacyHiddenRole } from './operationalRoles';
+import { ensureOperationalRoles, isLegacyHiddenRole, normalizePhoneInput } from './operationalRoles';
 
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
-
-/** Normalizes 10-digit Indian numbers to E.164 while keeping explicit +... numbers untouched. */
-function normalizePhoneInput(raw: string): string | undefined {
-  const cleaned = raw.trim().replace(/[\s\-()]/g, '');
-  if (!cleaned) return undefined;
-  if (/^\+[1-9][0-9]{7,14}$/.test(cleaned)) return cleaned;
-  if (/^[6-9][0-9]{9}$/.test(cleaned)) return `+91${cleaned}`;
-  return cleaned;
-}
 
 export function MembersPage() {
   const queryClient = useQueryClient();
@@ -71,6 +64,7 @@ export function MembersPage() {
   const [selectedMember, setSelectedMember] = useState<CentralMember | null>(null);
   const [showInviteModal, setShowInviteModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showBulkModal, setShowBulkModal] = useState(false);
   const [explainMemberId, setExplainMemberId] = useState<string | null>(null);
 
   // Invite modal state
@@ -394,6 +388,13 @@ export function MembersPage() {
 
         {canInvite && (
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBulkModal(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+            >
+              <Upload className="h-4 w-4" /> Bulk Create
+            </button>
             <button
               type="button"
               onClick={() => setShowInviteModal(true)}
@@ -1012,6 +1013,15 @@ export function MembersPage() {
           </div>
         )}
       </FormModal>
+
+      <BulkCreateMembersModal
+        isOpen={showBulkModal}
+        orgId={zolexoraOrgId}
+        assignableRoles={assignableRoles}
+        memberFallbackOrgRoleId={memberFallbackOrgRole?.id}
+        onClose={() => setShowBulkModal(false)}
+        onSuccess={refreshTeam}
+      />
     </div>
   );
 }

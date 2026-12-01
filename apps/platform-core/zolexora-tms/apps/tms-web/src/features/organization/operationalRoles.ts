@@ -6,6 +6,15 @@ import {
 
 export const LEGACY_HIDDEN_ORG_ROLE_KEYS = new Set(['admin', 'manager', 'member']);
 
+/** Normalizes 10-digit Indian numbers to E.164 while keeping explicit +... numbers untouched. */
+export function normalizePhoneInput(raw: string): string | undefined {
+  const cleaned = raw.trim().replace(/[\s\-()]/g, '');
+  if (!cleaned) return undefined;
+  if (/^\+[1-9][0-9]{7,14}$/.test(cleaned)) return cleaned;
+  if (/^[6-9][0-9]{9}$/.test(cleaned)) return `+91${cleaned}`;
+  return cleaned;
+}
+
 export function isLegacyHiddenRole(role: Pick<CentralRole, 'built_in' | 'key'>): boolean {
   return !!role.built_in && LEGACY_HIDDEN_ORG_ROLE_KEYS.has(role.key.toLowerCase());
 }

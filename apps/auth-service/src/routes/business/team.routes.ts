@@ -389,30 +389,28 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     if (exists.rows.length) throw conflict("This person is already in the team.", "AUTH_EMPLOYEE_EXISTS");
   }
 
-  /**
-   * Direct create (kept from before invites): an admin sets the employee/partner's first password.
-   * Never an owner: owners are people with their own Zolexora account, added by invite.
-   */
-  app.post("/api/v1/auth/employee/create", pre, async (req, reply) => {
-    const e164 = z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/, "E.164, e.g. +919876543210");
-    const b = parse(z.object({
-      org_id: z.string(),
-      legal_name: z.string().trim().min(1).max(160).optional(),
-      email: z.string().trim().toLowerCase().email().max(254).optional(),
-      phone_number: e164.optional(),
-      alt_phone: e164.optional(),
-      password: z.unknown(),
-      role: z.enum(["owner", "admin", "manager", "member"]).optional(),
-      org_role_id: id.optional(),
-      product_roles: z.record(productScope, id).optional(),
-      overrides: z.array(z.object({ permission: z.string(), effect: z.enum(["grant", "block"]) }).strict()).max(100).optional(),
-      permissions: z.array(z.string()).max(0, "Give access with roles (role, org_role_id, product_roles), not a permissions list.").optional(),
-    }).strict(), req.body);
-    if (!isValidZolexoraOrgId(b.org_id)) {
-      throw badRequest(`Invalid Zolexora Org ID format: "${b.org_id}". Expected <userid>@zolexora.com`, "AUTH_INVALID_ORG_ID_FORMAT");
-    }
-    const actor = await actorFor(req, d, normalizeZolexoraOrgId(b.org_id));
-    need(actor, "org:team:invite");
+  const e164 = z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/, "E.164, e.g. +919876543210");
+  const employeeCreateSchema = z.object({
+    legal_name: z.string().trim().min(1).max(160).optional(),
+    email: z.string().trim().toLowerCase().email().max(254).optional(),
+    phone_number: e164.optional(),
+    alt_phone: e164.optional(),
+    password: z.unknown(),
+    role: z.enum(["owner", "admin", "manager", "member"]).optional(),
+    org_role_id: id.optional(),
+    product_roles: z.record(productScope, id).optional(),
+    overrides: z.array(z.object({ permission: z.string(), effect: z.enum(["grant", "block"]) }).strict()).max(100).optional(),
+    permissions: z.array(z.string()).max(0, "Give access with roles (role, org_role_id, product_roles), not a permissions list.").optional(),
+  }).strict();
+
+  type EmployeeCreateInput = z.infer<typeof employeeCreateSchema>;
+  const PARTNER_ROLE_KEYS = new Set(["client", "driver", "vendor"]);
+
+  async function provisionDirectEmployee(
+    actor: Actor,
+    b: EmployeeCreateInput,
+    pwnedCache?: Map<string, boolean>,
+  ) {
     if (!b.email && !b.phone_number) throw badRequest("Give an email or a phone number.");
 
     const orgRole = b.org_role_id ? await orgRoleOr404(actor, b.org_role_id, "org") : await d.team.getBuiltInRole(actor.org.id, b.role ?? "member");
@@ -421,8 +419,6 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     }
     await checkGrantable(actor, orgRole, b.product_roles);
 
-    // Check whether this member is assigned a partner role (Client / Driver / Vendor) where personal webmail is expected
-    const PARTNER_ROLE_KEYS = new Set(["client", "driver", "vendor"]);
     let isPartnerRole = PARTNER_ROLE_KEYS.has(orgRole.key.toLowerCase()) || PARTNER_ROLE_KEYS.has(orgRole.name.toLowerCase());
     if (!isPartnerRole && b.product_roles) {
       for (const [product, roleId] of Object.entries(b.product_roles)) {
@@ -451,10 +447,16 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
 
     await notInTeam(actor, b.email ?? null, b.phone_number ?? null);
     const hash = await hashNewPassword(b.password);
-    if (await d.pwned.isPwned(b.password as string)) {
+    const pwdStr = b.password as string;
+    let isLeaked = pwnedCache?.get(pwdStr);
+    if (isLeaked === undefined) {
+      isLeaked = await d.pwned.isPwned(pwdStr);
+      pwnedCache?.set(pwdStr, isLeaked);
+    }
+    if (isLeaked) {
       throw badRequest("This password has appeared in a data breach. Choose a different one.", "AUTH_PASSWORD_PWNED");
     }
-    await d.team.ensureEmployeeProfileColumns();
+
     const created = await d.repo.authDb.tx(async (tx) => {
       const emp = await addEmployee(tx, actor.org, {
         email: b.email ?? null, phone_number: b.phone_number ?? null, hash, invited_by: actor.member?.id ?? null,
@@ -466,9 +468,8 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
       }
       return emp;
     });
-    await audit(d, req, actor.id, "member.created", created.memberId, { org_role: orgRole.key, overrides: overrides.length });
-    return reply.status(201).send({
-      success: true,
+
+    return {
       employee: {
         zolexora_id: created.zolexora_id,
         legal_name: b.legal_name ?? null,
@@ -476,9 +477,87 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
         phone_number: b.phone_number ?? null,
         alt_phone: b.alt_phone ?? null,
         org_id: actor.org.zolexora_org_id,
-        status: "active",
+        status: "active" as const,
       },
       member_id: created.memberId,
+      orgRole,
+      overrideCount: overrides.length,
+    };
+  }
+
+  /**
+   * Direct create (kept from before invites): an admin sets the employee/partner's first password.
+   * Never an owner: owners are people with their own Zolexora account, added by invite.
+   */
+  app.post("/api/v1/auth/employee/create", pre, async (req, reply) => {
+    const b = parse(employeeCreateSchema.extend({ org_id: z.string() }).strict(), req.body);
+    if (!isValidZolexoraOrgId(b.org_id)) {
+      throw badRequest(`Invalid Zolexora Org ID format: "${b.org_id}". Expected <userid>@zolexora.com`, "AUTH_INVALID_ORG_ID_FORMAT");
+    }
+    const actor = await actorFor(req, d, normalizeZolexoraOrgId(b.org_id));
+    need(actor, "org:team:invite");
+    await d.team.ensureEmployeeProfileColumns();
+    const res = await provisionDirectEmployee(actor, b);
+    await audit(d, req, actor.id, "member.created", res.member_id, { org_role: res.orgRole.key, overrides: res.overrideCount });
+    return reply.status(201).send({ success: true, employee: res.employee, member_id: res.member_id });
+  });
+
+  /** Bulk direct create: provisions multiple staff/partner accounts and reports per-row outcomes. */
+  app.post("/api/v1/auth/employee/bulk-create", pre, async (req, reply) => {
+    const b = parse(z.object({
+      org_id: z.string(),
+      employees: z.array(employeeCreateSchema).min(1).max(200),
+    }).strict(), req.body);
+    if (!isValidZolexoraOrgId(b.org_id)) {
+      throw badRequest(`Invalid Zolexora Org ID format: "${b.org_id}". Expected <userid>@zolexora.com`, "AUTH_INVALID_ORG_ID_FORMAT");
+    }
+    const actor = await actorFor(req, d, normalizeZolexoraOrgId(b.org_id));
+    need(actor, "org:team:invite");
+    await d.team.ensureEmployeeProfileColumns();
+
+    const pwnedCache = new Map<string, boolean>();
+    const created: Array<{
+      row: number;
+      member_id: string;
+      zolexora_id: string;
+      legal_name: string | null;
+      email: string | null;
+      phone_number: string | null;
+      alt_phone: string | null;
+      status: "active";
+    }> = [];
+    const errors: Array<{
+      row: number;
+      legal_name: string | null;
+      identifier: string | null;
+      code: string;
+      message: string;
+    }> = [];
+
+    for (let idx = 0; idx < b.employees.length; idx++) {
+      const item = b.employees[idx];
+      try {
+        const res = await provisionDirectEmployee(actor, item, pwnedCache);
+        created.push({ row: idx + 1, member_id: res.member_id, ...res.employee });
+      } catch (err) {
+        errors.push({
+          row: idx + 1,
+          legal_name: item.legal_name ?? null,
+          identifier: item.email ?? item.phone_number ?? null,
+          code: err instanceof AppError ? err.code : "BULK_CREATE_FAILED",
+          message: err instanceof Error ? err.message : "Failed to create member",
+        });
+      }
+    }
+
+    await audit(d, req, actor.id, "member.bulk_created", actor.org.id, { total: b.employees.length, created: created.length, failed: errors.length });
+    return reply.status(created.length > 0 ? 201 : 200).send({
+      success: true,
+      total: b.employees.length,
+      created_count: created.length,
+      failed_count: errors.length,
+      created,
+      errors,
     });
   });
 
