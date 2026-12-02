@@ -41,7 +41,7 @@ class FinancialEngine:
             "vendor_id": str(vendor_id) if vendor_id else None,
             "pickup_zone": None,
             "drop_zone": None,
-            "pickup_datetime": None,
+            "duty_start_time": None,
             "weekday": None,
             "passenger_count": Decimal("0"),
             "cargo_weight_kg": Decimal("0"),
@@ -53,9 +53,9 @@ class FinancialEngine:
         if booking:
             facts["booking_type"] = str(getattr(booking.booking_type, "value", booking.booking_type))
             facts["service_type"] = str(getattr(booking.service_type, "value", booking.service_type))
-            facts["pickup_datetime"] = booking.pickup_datetime
-            if booking.pickup_datetime:
-                facts["weekday"] = booking.pickup_datetime.weekday()
+            facts["duty_start_time"] = booking.duty_start_time
+            if booking.duty_start_time:
+                facts["weekday"] = booking.duty_start_time.weekday()
             requirements = booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {}
             facts["vehicle_type"] = vehicle_type or requirements.get("vehicle_type") or requirements.get("type")
             facts["pickup_zone"] = requirements.get("pickup_zone")
@@ -276,9 +276,9 @@ class FinancialEngine:
                     return False
         time_from = conditions.get("time_from")
         time_to = conditions.get("time_to")
-        pickup = facts.get("pickup_datetime")
-        if (time_from or time_to) and pickup:
-            local_time = pickup.timetz().replace(tzinfo=None)
+        duty_start = facts.get("duty_start_time")
+        if (time_from or time_to) and duty_start:
+            local_time = duty_start.timetz().replace(tzinfo=None)
             start = datetime.time.fromisoformat(time_from) if time_from else None
             end = datetime.time.fromisoformat(time_to) if time_to else None
             if start and end and start > end:

@@ -164,6 +164,14 @@ async def public_tracking(
     ]
 
     ri = booking.route_info if (booking and isinstance(booking.route_info, dict)) else {}
+    from app.modules.operations.bookings.service import extract_primary_route_summary
+
+    svc_val = (
+        booking.service_type.value
+        if booking and hasattr(booking.service_type, 'value')
+        else (str(booking.service_type) if booking else None)
+    )
+    summary = extract_primary_route_summary(ri, svc_val)
     return PublicTrackingResponse(
         trip_number=trip.trip_number,
         status=trip.status.value if hasattr(trip.status, 'value') else str(trip.status),
@@ -174,12 +182,12 @@ async def public_tracking(
         ),
         vehicle_registration=vehicle.registration_number if vehicle else None,
         driver_name=driver.full_name.split()[0] if (driver and driver.full_name) else None,
-        pickup_address=ri.get("pickup_address"),
-        pickup_lat=ri.get("pickup_lat"),
-        pickup_lng=ri.get("pickup_lng"),
-        drop_address=ri.get("drop_address"),
-        drop_lat=ri.get("drop_lat"),
-        drop_lng=ri.get("drop_lng"),
+        pickup_address=summary["pickup_address"],
+        pickup_lat=summary["pickup_lat"],
+        pickup_lng=summary["pickup_lng"],
+        drop_address=summary["drop_address"],
+        drop_lat=summary["drop_lat"],
+        drop_lng=summary["drop_lng"],
         latest_latitude=latest_evt.latitude if latest_evt else None,
         latest_longitude=latest_evt.longitude if latest_evt else None,
         latest_location_at=latest_evt.timestamp if latest_evt else None,

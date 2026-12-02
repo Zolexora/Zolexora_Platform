@@ -73,10 +73,23 @@ async def test_gap_features_end_to_end():
         assert v_res.status_code == 201, v_res.text
         vehicle_id = v_res.json()["id"]
 
-        # Create a service then a rate card for client (service_id is required by the API)
+        # Create an operating unit + service then a rate card for client (operating_unit_id & service_id required)
+        ou_res = await client.post(
+            "/api/v1/operations/operating-units",
+            json={"code": f"OU-{uuid.uuid4().hex[:6].upper()}", "name": "Primary Operations Unit"},
+            headers=headers,
+        )
+        assert ou_res.status_code == 201, ou_res.text
+        operating_unit_id = ou_res.json()["id"]
+
         svc_res = await client.post(
             "/api/v1/services",
-            json={"name": "ETS Service", "service_category": "PASSENGER", "client_id": client_id},
+            json={
+                "name": "ETS Service",
+                "service_category": "PASSENGER",
+                "operating_unit_id": operating_unit_id,
+                "client_id": client_id,
+            },
             headers=headers,
         )
         assert svc_res.status_code == 201, svc_res.text
@@ -108,7 +121,7 @@ async def test_gap_features_end_to_end():
                 "customer_id": client_id,
                 "booking_type": service_code,
                 "service_type": "PASSENGER",
-                "pickup_datetime": now.isoformat(),
+                "duty_start_time": now.isoformat(),
                 "route_info": {
                     "pickup_address": "Bhiwandi Pickup Point",
                     "pickup_lat": 19.2813,
@@ -264,7 +277,7 @@ async def test_gap_features_end_to_end():
                     "pickup_address": "Tech Park Night Gate",
                     "drop_address": "Indiranagar Home Drop",
                 },
-                "pickup_datetime": now.isoformat(),
+                "duty_start_time": now.isoformat(),
                 "escort_required": True,
                 "boarding_pin": "4321",
                 "stops": [{"seq": 1, "stop_type": "PICKUP", "address": "Gate 2", "status": "PENDING"}],
@@ -355,7 +368,7 @@ async def test_gap_features_end_to_end():
                 "booking_type": service_code,
                 "service_type": "PASSENGER",
                 "status": "REQUESTED",
-                "pickup_datetime": "2026-12-01T17:30:00Z",  # 23:00 IST -> night shift
+                "duty_start_time": "2026-12-01T17:30:00Z",  # 23:00 IST -> night shift
                 "route_info": {
                     "pickup_address": "Bellandur Gate 1",
                     "drop_address": "HSR Layout Sector 2",

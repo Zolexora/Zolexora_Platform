@@ -30,7 +30,7 @@ class YatraagoProfileResponse(BaseModel):
 class YatraagoRideCreate(BaseModel):
     pickup_address: str = Field(..., min_length=3)
     drop_address: str = Field(..., min_length=3)
-    pickup_datetime: Optional[datetime.datetime] = None
+    duty_start_time: Optional[datetime.datetime] = None
     vehicle_category: str = Field(default="SEDAN", min_length=2, max_length=32)
     stops: list[RideStop] = Field(default_factory=list)
     boarding_pin: Optional[str] = Field(None, min_length=4, max_length=8)
@@ -44,7 +44,7 @@ class CorporateCaptainRequestCreate(BaseModel):
     booking_id: Optional[uuid.UUID] = None
     pickup_address: Optional[str] = Field(None, min_length=3)
     drop_address: Optional[str] = Field(None, min_length=3)
-    pickup_datetime: Optional[datetime.datetime] = None
+    duty_start_time: Optional[datetime.datetime] = None
     vehicle_category: str = Field(default="SEDAN", min_length=2, max_length=32)
     stops: list[RideStop] = Field(default_factory=list)
     boarding_pin: Optional[str] = Field(None, min_length=4, max_length=8)
@@ -83,7 +83,7 @@ class RideRequestResponse(BaseModel):
     vehicle_category: str
     pickup_address: str
     drop_address: str
-    pickup_datetime: Optional[datetime.datetime] = None
+    duty_start_time: Optional[datetime.datetime] = None
     stops: list[dict[str, Any]] = Field(default_factory=list)
     boarding_pin: Optional[str] = None
     boarding_pin_required: bool = False

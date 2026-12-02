@@ -59,7 +59,15 @@ export function BookingCustomFieldsSection({ schema, values, onChange }: Props) 
                 </select>
               ) : (
                 <input
-                  type={field.type === 'number' ? 'number' : field.type === 'date' ? 'date' : 'text'}
+                  type={
+                    field.type === 'number'
+                      ? 'number'
+                      : field.type === 'date'
+                        ? 'date'
+                        : field.type === 'time'
+                          ? 'time'
+                          : 'text'
+                  }
                   value={val}
                   onChange={(e) => onChange({ ...values, [field.key]: e.target.value })}
                   required={getFieldMode(field) === 'REQUIRED'}

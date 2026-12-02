@@ -16,6 +16,7 @@ from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.enums import BookingStatus
+from app.modules.operations.bookings.service import extract_primary_route_summary
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.trips.models import Trip, TripEvent
 from app.modules.operations.duties.schemas import (
@@ -189,12 +190,13 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
             except (TypeError, ValueError):
                 weight_kg = None
             pax_list = ri.get("passengers") if isinstance(ri.get("passengers"), list) else []
-            raw_pax_count = len(pax_list) if pax_list else (ri.get("count") or ri.get("passenger_count"))
+            raw_pax_count = ri.get("count") or (len(pax_list) if pax_list else None) or ri.get("passenger_count")
             try:
                 pax_count = int(raw_pax_count) if raw_pax_count not in (None, "") else None
             except (TypeError, ValueError):
                 pax_count = None
-            first_pax = pax_list[0] if pax_list and isinstance(pax_list[0], dict) else {}
+            svc_val = b.service_type.value if hasattr(b.service_type, "value") else str(b.service_type)
+            summary = extract_primary_route_summary(ri, svc_val)
             cargo_desc = ri.get("material") or ri.get("description")
             if not cargo_desc and cargo_items:
                 cargo_desc = ", ".join(str(i.get("material", "")).strip() for i in cargo_items if isinstance(i, dict) and i.get("material"))
@@ -202,20 +204,20 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 id=b.id,
                 booking_number=b.booking_number,
                 booking_type=b.booking_type.value if hasattr(b.booking_type, "value") else str(b.booking_type),
-                service_type=b.service_type.value if hasattr(b.service_type, "value") else str(b.service_type),
+                service_type=svc_val,
                 customer_name=c.name if c else None,
                 customer_phone=c.phone if c else None,
-                passenger_name=first_pax.get("name") or ri.get("name") or ri.get("passenger_name"),
-                passenger_phone=first_pax.get("phone") or ri.get("phone") or ri.get("passenger_phone"),
+                passenger_name=summary["name"],
+                passenger_phone=summary["phone"],
                 passenger_count=pax_count,
                 shift_label=ri.get("flight_no"),
-                pickup_address=ri.get("pickup_address"),
-                pickup_lat=ri.get("pickup_lat"),
-                pickup_lng=ri.get("pickup_lng"),
-                drop_address=ri.get("drop_address"),
-                drop_lat=ri.get("drop_lat"),
-                drop_lng=ri.get("drop_lng"),
-                pickup_datetime=b.pickup_datetime,
+                pickup_address=summary["pickup_address"],
+                pickup_lat=summary["pickup_lat"],
+                pickup_lng=summary["pickup_lng"],
+                drop_address=summary["drop_address"],
+                drop_lat=summary["drop_lat"],
+                drop_lng=summary["drop_lng"],
+                duty_start_time=b.duty_start_time,
                 cargo_description=cargo_desc,
                 cargo_weight_kg=weight_kg,
                 special_instructions=b.operational_instructions,
@@ -282,6 +284,9 @@ def apply_duty_search_filter(stmt, organisation_id: uuid.UUID, search: Optional[
         Booking.service_provider_id == organisation_id,
         or_(
             Booking.booking_number.ilike(q),
+            Booking.route_info["route_code"].astext.ilike(q),
+            Booking.route_info["passengers"].astext.ilike(q),
+            Booking.route_info["cargo_items"].astext.ilike(q),
             Booking.route_info["pickup_address"].astext.ilike(q),
             Booking.route_info["drop_address"].astext.ilike(q),
         ),

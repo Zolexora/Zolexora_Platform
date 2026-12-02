@@ -17,7 +17,7 @@ export interface RideRequestRow {
   vehicle_category: string;
   pickup_address: string;
   drop_address: string;
-  pickup_datetime?: string | null;
+  duty_start_time?: string | null;
   offered_fare?: number | null;
   booking_id?: string | null;
   booking_number?: string | null;

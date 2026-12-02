@@ -3,7 +3,7 @@ import { apiClient } from '../../lib/api';
 export type SchemaScope = 'ORG_SELF' | 'PARTNER_CLIENT' | 'PARTNER_VENDOR';
 export type PresetType = 'PASSENGER_STANDARD' | 'CARGO_STANDARD' | 'CUSTOM';
 export type StandardFieldRule = 'REQUIRED' | 'OPTIONAL' | 'HIDDEN';
-export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'boolean';
+export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'time' | 'boolean';
 export type CustomFieldMode = 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
 
 export interface CustomFieldDefinition {
@@ -18,12 +18,16 @@ export interface CustomFieldDefinition {
   locked?: boolean;
 }
 
+export type MasterSheetCategory = 'PASSENGER' | 'CARGO';
+
 export interface MasterSheetJsonField {
   key: string;
   path: string;
   label: string;
   data_type: string;
   field_type: CustomFieldType;
+  group?: string | null;
+  description?: string | null;
   use_in_export: boolean;
   supports_allowed_rules: boolean;
   allowed: string[];
@@ -57,9 +61,21 @@ export interface MasterSheetColumn {
   json_fields?: MasterSheetJsonField[];
 }
 
+export interface MasterSheetMergedColumn {
+  key: string;
+  label: string;
+  first_path: string;
+  separator: string;
+  second_path: string;
+  hide_source_columns: boolean;
+  use_in_export: boolean;
+}
+
 export interface MasterSheetResponse {
   table_name: string;
+  service_category?: MasterSheetCategory;
   columns: MasterSheetColumn[];
+  merged_columns?: MasterSheetMergedColumn[];
 }
 
 export interface MasterSheetDbColumnUpdate {
@@ -72,8 +88,10 @@ export interface MasterSheetDbColumnUpdate {
 }
 
 export interface MasterSheetUpsert {
+  service_category?: MasterSheetCategory;
   database_columns: MasterSheetDbColumnUpdate[];
   custom_columns: Omit<CustomFieldDefinition, 'locked'>[];
+  merged_columns?: MasterSheetMergedColumn[];
 }
 
 export interface BookingFieldSchema {
@@ -126,8 +144,8 @@ export const PRESET_DEFAULTS: Record<PresetType, Record<string, StandardFieldRul
 
 export const STANDARD_FIELD_LABELS: Record<string, string> = {
   rate_card_version: 'Rate-card version',
-  pickup_datetime: 'Pickup date & time',
-  drop_datetime: 'Drop date & time',
+  duty_start_time: 'Duty start time',
+  duty_end_time: 'Duty end time',
   route_info: 'Route & Passenger / Cargo',
   intermediate_stops: 'Intermediate stops',
   vehicle_requirements: 'Vehicle requirements',
@@ -141,8 +159,8 @@ export const STANDARD_FIELD_LABELS: Record<string, string> = {
 };
 
 export const SERVICE_BOOKING_FIELD_KEYS = [
-  'pickup_datetime',
-  'drop_datetime',
+  'duty_start_time',
+  'duty_end_time',
   'route_info',
   'rate_card_version',
   'intermediate_stops',
@@ -159,7 +177,7 @@ export const SERVICE_BOOKING_FIELD_KEYS = [
 export const SERVICE_BOOKING_FIELD_GROUPS = [
   {
     label: 'Schedule & Route',
-    fields: ['pickup_datetime', 'drop_datetime', 'route_info', 'rate_card_version'],
+    fields: ['duty_start_time', 'duty_end_time', 'route_info', 'rate_card_version'],
   },
   {
     label: 'Operations',
@@ -173,8 +191,8 @@ export const SERVICE_BOOKING_FIELD_GROUPS = [
 
 export const STANDARD_FIELD_DESCRIPTIONS: Record<string, string> = {
   rate_card_version: 'Select a proposed card version during booking.',
-  pickup_datetime: 'Scheduled pickup date and time.',
-  drop_datetime: 'Planned completion time for the journey.',
+  duty_start_time: 'Scheduled duty start date and time.',
+  duty_end_time: 'Planned duty end date and time.',
   route_info: 'Pickup/drop addresses and passenger or cargo items.',
   intermediate_stops: 'Extra pickup and drop waypoints.',
   vehicle_requirements: 'Vehicle type, capacity, body, and AC needs.',
@@ -288,8 +306,8 @@ export async function resolveBookingFieldSchema(
   return apiClient<ResolvedBookingFieldSchema>(`/api/v1/booking-field-schemas/resolve${q}`);
 }
 
-export async function getMasterSheet(): Promise<MasterSheetResponse> {
-  return apiClient<MasterSheetResponse>('/api/v1/booking-field-schemas/master-sheet');
+export async function getMasterSheet(category: MasterSheetCategory = 'PASSENGER'): Promise<MasterSheetResponse> {
+  return apiClient<MasterSheetResponse>(`/api/v1/booking-field-schemas/master-sheet?category=${encodeURIComponent(category)}`);
 }
 
 export async function upsertMasterSheet(payload: MasterSheetUpsert): Promise<MasterSheetResponse> {

@@ -290,7 +290,7 @@ export type BookingType = string;
 export interface ServiceCustomField {
   key: string;
   label: string;
-  type: 'text' | 'number' | 'select' | 'date' | 'boolean';
+  type: 'text' | 'number' | 'select' | 'date' | 'time' | 'boolean';
   required: boolean;
   field_mode?: 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
   allowed: string[];
@@ -300,6 +300,7 @@ export interface ServiceCustomField {
 export interface OrganisationService {
   id: string;
   organisation_id: string;
+  operating_unit_id?: string | null;
   client_id?: string | null;
   name: string;
   code: string;
@@ -316,6 +317,7 @@ export interface OrganisationServiceCreate {
   name: string;
   service_category: BookingServiceType;
   description?: string;
+  operating_unit_id: string;
   client_id?: string | null;
   standard_fields?: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
   custom_fields?: ServiceCustomField[];
@@ -351,13 +353,21 @@ export interface BookingAuditEntry {
 
 export interface BookingPassengerEntry {
   name: string;
+  gender?: string;
   phone?: string;
   email?: string;
   employee_id?: string;
   boarding_pin?: string;
   pickup_address?: string;
+  pickup_lat?: number | string;
+  pickup_lng?: number | string;
   drop_address?: string;
-  same_as_first?: boolean;
+  drop_lat?: number | string;
+  drop_lng?: number | string;
+  actual_pickup_time?: string;
+  actual_drop_time?: string;
+  start_odometer?: number | string;
+  end_odometer?: number | string;
 }
 
 export interface BookingCargoItem {
@@ -365,6 +375,16 @@ export interface BookingCargoItem {
   weight_kg?: number | string;
   quantity?: number | string;
   notes?: string;
+  pickup_address?: string;
+  pickup_lat?: number | string;
+  pickup_lng?: number | string;
+  drop_address?: string;
+  drop_lat?: number | string;
+  drop_lng?: number | string;
+  actual_pickup_time?: string;
+  actual_drop_time?: string;
+  start_odometer?: number | string;
+  end_odometer?: number | string;
 }
 
 export interface BookingStop {
@@ -391,6 +411,8 @@ export interface BookingVehicleRequirements {
   min_capacity?: number | string;
   ac_required?: boolean;
   body_type?: string;
+  vehicle_registration_number?: string;
+  vehicle_owner?: string;
   notes?: string;
 }
 
@@ -403,21 +425,14 @@ export interface BookingDriverRequirements {
 }
 
 export interface BookingRouteInfo {
-  pickup_address?: string;
-  pickup_lat?: number;
-  pickup_lng?: number;
-  drop_address?: string;
-  drop_lat?: number;
-  drop_lng?: number;
+  route_code?: string;
+  start_odometer?: number | string;
+  end_odometer?: number | string;
   passengers?: BookingPassengerEntry[];
   cargo_items?: BookingCargoItem[];
-  name?: string;
-  phone?: string;
   count?: number;
   material?: string;
   weight_kg?: number | string;
-  route_code?: string;
-  route_name?: string;
   [key: string]: any;
 }
 
@@ -431,8 +446,8 @@ export interface Booking {
   custom_fields?: Record<string, any>;
   booking_type: BookingType;
   service_type: BookingServiceType;
-  pickup_datetime: string;
-  drop_datetime?: string;
+  duty_start_time: string;
+  duty_end_time?: string;
   route_info: BookingRouteInfo;
   vehicle_requirements: BookingVehicleRequirements & Record<string, any>;
   driver_requirements: BookingDriverRequirements & Record<string, any>;
@@ -459,8 +474,8 @@ export interface BookingCreate {
   custom_fields?: Record<string, any>;
   booking_type?: BookingType;
   service_type?: BookingServiceType;
-  pickup_datetime?: string;
-  drop_datetime?: string;
+  duty_start_time?: string;
+  duty_end_time?: string;
   route_info: BookingRouteInfo;
   vehicle_requirements?: BookingVehicleRequirements & Record<string, any>;
   driver_requirements?: BookingDriverRequirements & Record<string, any>;
@@ -480,7 +495,7 @@ export interface BookingBulkRow {
   service_type: BookingServiceType;
   pickup_address: string;
   drop_address: string;
-  pickup_datetime: string;
+  duty_start_time: string;
   passenger_name?: string;
   passenger_phone?: string;
   passenger_count?: number;
@@ -516,7 +531,7 @@ export interface DutyBookingSummary {
   shift_label?: string;
   pickup_address: string;
   drop_address: string;
-  pickup_datetime: string;
+  duty_start_time: string;
   cargo_description?: string;
   cargo_weight_kg?: number;
   special_instructions?: string;

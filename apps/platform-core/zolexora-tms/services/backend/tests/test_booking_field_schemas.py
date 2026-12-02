@@ -46,12 +46,12 @@ def test_upsert_requires_partner_id_for_partner_scopes():
 
 def test_merge_standard_fields_stricter_rule_wins():
     merged = _merge_standard_fields(
-        {"operational_instructions": "REQUIRED", "drop_datetime": "OPTIONAL", "eway_bill_number": "HIDDEN"},
-        {"operational_instructions": "HIDDEN", "drop_datetime": "REQUIRED", "eway_bill_number": "OPTIONAL"},
+        {"operational_instructions": "REQUIRED", "duty_end_time": "OPTIONAL", "eway_bill_number": "HIDDEN"},
+        {"operational_instructions": "HIDDEN", "duty_end_time": "REQUIRED", "eway_bill_number": "OPTIONAL"},
     )
     assert merged == {
         "operational_instructions": "REQUIRED",
-        "drop_datetime": "REQUIRED",
+        "duty_end_time": "REQUIRED",
         "eway_bill_number": "OPTIONAL",
     }
 

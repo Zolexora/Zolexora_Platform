@@ -59,7 +59,7 @@ export interface BookingDetails {
   drop_address: string;
   drop_lat?: number;
   drop_lng?: number;
-  pickup_datetime: string;
+  duty_start_time: string;
   cargo_description?: string;
   cargo_weight_kg?: number;
   special_instructions?: string;

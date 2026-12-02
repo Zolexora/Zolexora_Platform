@@ -23,7 +23,7 @@ interface BookingSummary {
   id: string;
   booking_number: string;
   status: string;
-  pickup_datetime?: string | null;
+  duty_start_time?: string | null;
   route_info?: {
     pickup_address?: string;
     drop_address?: string;

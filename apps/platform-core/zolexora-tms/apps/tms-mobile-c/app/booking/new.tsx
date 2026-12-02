@@ -68,17 +68,25 @@ export default function NewBookingScreen() {
           customer_id: customerId,
           booking_type: bookingType,
           service_type: serviceType,
-          pickup_datetime: pickupDt,
+          duty_start_time: pickupDt,
           route_info: {
-            pickup_address: pickupAddress.trim(),
-            drop_address: dropAddress.trim(),
             ...(serviceType === 'PASSENGER'
               ? {
-                  ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
-                  ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
+                  passengers: [{
+                    ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
+                    ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
+                    pickup_address: pickupAddress.trim(),
+                    drop_address: dropAddress.trim(),
+                  }],
                   ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
                 }
               : {
+                  cargo_items: [{
+                    material: material.trim(),
+                    ...(weightKg ? { weight_kg: parseFloat(weightKg) } : {}),
+                    pickup_address: pickupAddress.trim(),
+                    drop_address: dropAddress.trim(),
+                  }],
                   ...(material.trim() ? { material: material.trim() } : {}),
                   ...(weightKg ? { weight_kg: parseFloat(weightKg) } : {}),
                 }),

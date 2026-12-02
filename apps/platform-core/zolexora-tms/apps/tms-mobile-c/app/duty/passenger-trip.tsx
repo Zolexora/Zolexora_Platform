@@ -151,8 +151,8 @@ export default function PassengerTripScreen() {
           <InfoRow
             label="Scheduled Pickup"
             value={
-              duty.booking?.pickup_datetime
-                ? new Date(duty.booking.pickup_datetime).toLocaleString()
+              duty.booking?.duty_start_time
+                ? new Date(duty.booking.duty_start_time).toLocaleString()
                 : undefined
             }
           />

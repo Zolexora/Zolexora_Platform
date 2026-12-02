@@ -75,10 +75,23 @@ async def test_booking_to_duty_lifecycle():
         assert v_res.status_code == 201, v_res.text
         vehicle_id = v_res.json()["id"]
 
-        # Provision a service and active rate card for client (required before booking)
+        # Provision an operating unit, service, and active rate card for client (required before booking)
+        ou_res = await client.post(
+            "/api/v1/operations/operating-units",
+            json={"code": f"OU-{uuid.uuid4().hex[:6].upper()}", "name": "Phase7 Ops Unit"},
+            headers=headers,
+        )
+        assert ou_res.status_code == 201, ou_res.text
+        operating_unit_id = ou_res.json()["id"]
+
         svc_res = await client.post(
             "/api/v1/services",
-            json={"name": "Phase7 Cargo Spot", "service_category": "CARGO", "client_id": cust_id},
+            json={
+                "name": "Phase7 Cargo Spot",
+                "service_category": "CARGO",
+                "operating_unit_id": operating_unit_id,
+                "client_id": cust_id,
+            },
             headers=headers,
         )
         assert svc_res.status_code == 201, svc_res.text
@@ -124,7 +137,7 @@ async def test_booking_to_duty_lifecycle():
                 "service_type": "CARGO",
                 "status": "REQUESTED",
                 "rate_card_version_id": selected_version_id,
-                "pickup_datetime": "2026-10-01T10:00:00Z",
+                "duty_start_time": "2026-10-01T10:00:00Z",
                 "route_info": {
                     "pickup_address": "Test Pickup",
                     "drop_address": "Test Drop",
@@ -143,7 +156,7 @@ async def test_booking_to_duty_lifecycle():
                 "customer_id": cust_id,
                 "booking_type": service_code,
                 "service_type": "CARGO",
-                "pickup_datetime": "2026-10-01T11:00:00Z",
+                "duty_start_time": "2026-10-01T11:00:00Z",
                 "route_info": {
                     "pickup_address": "Amended Pickup",
                     "drop_address": "Test Drop",
@@ -210,7 +223,7 @@ async def test_booking_to_duty_lifecycle():
                 "customer_id": cust_id,
                 "booking_type": service_code,
                 "service_type": "CARGO",
-                "pickup_datetime": "2026-10-01T12:00:00Z",
+                "duty_start_time": "2026-10-01T12:00:00Z",
                 "route_info": {"pickup_address": "Later Pickup", "drop_address": "Test Drop"},
             },
             headers=headers,

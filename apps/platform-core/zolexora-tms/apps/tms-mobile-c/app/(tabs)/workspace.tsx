@@ -20,7 +20,7 @@ interface BookingSummary {
   pickup_address?: string;
   drop_address?: string;
   status: string;
-  pickup_datetime?: string;
+  duty_start_time?: string;
 }
 
 interface BookingRequestSummary {
@@ -29,7 +29,7 @@ interface BookingRequestSummary {
   pickup_address: string;
   drop_address: string;
   status: string;
-  pickup_datetime: string;
+  duty_start_time: string;
 }
 
 interface PayableSummary {
@@ -170,7 +170,7 @@ export default function WorkspaceScreen() {
 
   const createDutyFromBookingMutation = useMutation({
     mutationFn: (b: BookingSummary) => {
-      const start = b.pickup_datetime || new Date(Date.now() + 3600000).toISOString();
+      const start = b.duty_start_time || new Date(Date.now() + 3600000).toISOString();
       const end = new Date(new Date(start).getTime() + 4 * 3600000).toISOString();
       return apiClient(`/api/v1/bookings/${b.id}/create-duty`, {
         method: 'POST',

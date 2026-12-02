@@ -278,6 +278,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
                     <option value="number">Number</option>
                     <option value="select">Select</option>
                     <option value="date">Date</option>
+                    <option value="time">Time</option>
                     <option value="boolean">Boolean</option>
                   </select>
                 </div>

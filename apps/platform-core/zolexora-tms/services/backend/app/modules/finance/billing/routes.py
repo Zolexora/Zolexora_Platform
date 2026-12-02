@@ -258,7 +258,7 @@ async def list_rate_cards(ctx: OrgContext = Depends(require_org_any_permission("
 
 
 class RateQuoteRequest(BaseModel):
-    pickup_datetime: datetime.datetime = Field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc))
+    duty_start_time: datetime.datetime = Field(default_factory=lambda: datetime.datetime.now(datetime.timezone.utc))
     booking_type: Optional[str] = None
     service_code: Optional[str] = None
     service_type: Optional[str] = None
@@ -290,22 +290,22 @@ async def quote_rate_card(
     service_code = payload.service_code or payload.booking_type or card.booking_type
     if service_code != card.booking_type:
         raise HTTPException(status_code=422, detail="Quote service does not match this rate card")
-    pickup_datetime = payload.pickup_datetime
-    if pickup_datetime.tzinfo is None:
-        pickup_datetime = pickup_datetime.replace(tzinfo=datetime.timezone.utc)
+    duty_start_time = payload.duty_start_time
+    if duty_start_time.tzinfo is None:
+        duty_start_time = duty_start_time.replace(tzinfo=datetime.timezone.utc)
     version = (await ctx.db.execute(
         select(RateCardVersion)
         .options(selectinload(RateCardVersion.rules))
         .where(
             RateCardVersion.rate_card_id == card.id,
-            RateCardVersion.effective_from <= pickup_datetime,
-            (RateCardVersion.effective_to.is_(None)) | (RateCardVersion.effective_to > pickup_datetime),
+            RateCardVersion.effective_from <= duty_start_time,
+            (RateCardVersion.effective_to.is_(None)) | (RateCardVersion.effective_to > duty_start_time),
         )
         .order_by(RateCardVersion.version_number.desc())
         .limit(1)
     )).scalars().first()
     if not version:
-        raise HTTPException(status_code=422, detail="No rate card version is effective at the requested pickup time")
+        raise HTTPException(status_code=422, detail="No rate card version is effective at the requested duty start time")
     facts = {
         "booking_type": service_code,
         "service_type": payload.service_type,
@@ -313,8 +313,8 @@ async def quote_rate_card(
         "vendor_id": None,
         "pickup_zone": payload.pickup_zone,
         "drop_zone": payload.drop_zone,
-        "pickup_datetime": pickup_datetime,
-        "weekday": pickup_datetime.weekday(),
+        "duty_start_time": duty_start_time,
+        "weekday": duty_start_time.weekday(),
         "distance_km": payload.distance_km,
         "duration_hours": payload.duration_hours,
         "waiting_minutes": payload.waiting_minutes,

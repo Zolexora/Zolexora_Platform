@@ -249,9 +249,9 @@ async def notify_passengers_for_duty(
     ri = booking.route_info if isinstance(booking.route_info, dict) else {}
     pax_list = ri.get("passengers") if isinstance(ri.get("passengers"), list) else []
     first_pax = pax_list[0] if pax_list and isinstance(pax_list[0], dict) else {}
-    primary_name = first_pax.get("name") or ri.get("name")
-    primary_phone = first_pax.get("phone") or ri.get("phone")
-    primary_email = ri.get("email")
+    primary_name = first_pax.get("name")
+    primary_phone = first_pax.get("phone")
+    primary_email = first_pax.get("email")
     if not recipients or (primary_phone and all(r.get("phone") != primary_phone for r in recipients)):
         msg = _compose_message(
             stage=stage,

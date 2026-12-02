@@ -170,9 +170,22 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert veh_res.status_code == 201
         vehicle_id = veh_res.json()["id"]
 
+        ou_res = await client.post(
+            "/api/v1/operations/operating-units",
+            json={"code": f"OU-{uuid.uuid4().hex[:6].upper()}", "name": "Mobile Ops Unit"},
+            headers=owner_headers,
+        )
+        assert ou_res.status_code == 201, ou_res.text
+        operating_unit_id = ou_res.json()["id"]
+
         svc_res = await client.post(
             "/api/v1/services",
-            json={"name": "Mobile Test Service", "service_category": "CARGO", "client_id": customer_id},
+            json={
+                "name": "Mobile Test Service",
+                "service_category": "CARGO",
+                "operating_unit_id": operating_unit_id,
+                "client_id": customer_id,
+            },
             headers=owner_headers,
         )
         assert svc_res.status_code == 201, svc_res.text
@@ -202,7 +215,7 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
                 "customer_id": customer_id,
                 "booking_type": service_code,
                 "service_type": "CARGO",
-                "pickup_datetime": "2026-12-01T10:00:00Z",
+                "duty_start_time": "2026-12-01T10:00:00Z",
                 "route_info": {
                     "pickup_address": "Peenya Industrial Area, Bengaluru",
                     "drop_address": "Bhiwandi Logistics Park, Mumbai",

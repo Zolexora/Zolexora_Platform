@@ -37,8 +37,8 @@ class BookingBase(BaseModel):
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
     service_type: BookingServiceType = Field(default=BookingServiceType.PASSENGER)
-    pickup_datetime: Optional[datetime.datetime] = None
-    drop_datetime: Optional[datetime.datetime] = None
+    duty_start_time: Optional[datetime.datetime] = None
+    duty_end_time: Optional[datetime.datetime] = None
     # route_info holds pickup/drop addresses + coords + passenger list or cargo items
     route_info: Dict[str, Any] = Field(default_factory=dict)
     vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
@@ -56,15 +56,30 @@ class BookingBase(BaseModel):
     def _validate_route_info(self) -> "BookingBase":
         ri = dict(self.route_info or {})
         passengers = ri.get("passengers")
-        first_passenger = passengers[0] if isinstance(passengers, list) and passengers and isinstance(passengers[0], dict) else {}
-        if not ri.get("pickup_address") and first_passenger.get("pickup_address"):
-            ri["pickup_address"] = first_passenger.get("pickup_address")
-        if not ri.get("drop_address") and first_passenger.get("drop_address"):
-            ri["drop_address"] = first_passenger.get("drop_address")
-        if ri.get("pickup_address") is not None:
-            ri["pickup_address"] = str(ri["pickup_address"]).strip()
-        if ri.get("drop_address") is not None:
-            ri["drop_address"] = str(ri["drop_address"]).strip()
+        if isinstance(passengers, list):
+            cleaned_pax = []
+            for item in passengers:
+                if not isinstance(item, dict):
+                    continue
+                p = dict(item)
+                p.pop("same_as_first", None)
+                for key in ("pickup_address", "drop_address"):
+                    if p.get(key) is not None:
+                        p[key] = str(p[key]).strip()
+                cleaned_pax.append(p)
+            ri["passengers"] = cleaned_pax
+        cargo_items = ri.get("cargo_items")
+        if isinstance(cargo_items, list):
+            cleaned_cargo = []
+            for item in cargo_items:
+                if not isinstance(item, dict):
+                    continue
+                c = dict(item)
+                for key in ("pickup_address", "drop_address"):
+                    if c.get(key) is not None:
+                        c[key] = str(c[key]).strip()
+                cleaned_cargo.append(c)
+            ri["cargo_items"] = cleaned_cargo
         self.route_info = ri
         return self
 
@@ -74,8 +89,8 @@ class BookingCreate(BookingBase):
 
 
 class BookingUpdate(BaseModel):
-    pickup_datetime: Optional[datetime.datetime] = None
-    drop_datetime: Optional[datetime.datetime] = None
+    duty_start_time: Optional[datetime.datetime] = None
+    duty_end_time: Optional[datetime.datetime] = None
     route_info: Optional[Dict[str, Any]] = None
     vehicle_requirements: Optional[Dict[str, Any]] = None
     driver_requirements: Optional[Dict[str, Any]] = None
@@ -100,8 +115,8 @@ class BookingResponse(BaseModel):
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
     booking_type: str
     service_type: BookingServiceType
-    pickup_datetime: Optional[datetime.datetime] = None
-    drop_datetime: Optional[datetime.datetime] = None
+    duty_start_time: Optional[datetime.datetime] = None
+    duty_end_time: Optional[datetime.datetime] = None
     route_info: Dict[str, Any] = Field(default_factory=dict)
     vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
     driver_requirements: Dict[str, Any] = Field(default_factory=dict)

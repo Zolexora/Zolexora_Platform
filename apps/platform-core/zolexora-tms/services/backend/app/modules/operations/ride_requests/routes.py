@@ -77,7 +77,7 @@ def _serialize(
         vehicle_category=rr.vehicle_category,
         pickup_address=rr.pickup_address,
         drop_address=rr.drop_address,
-        pickup_datetime=rr.pickup_datetime,
+        duty_start_time=rr.duty_start_time,
         stops=list(rr.stops or []),
         boarding_pin=rr.boarding_pin if expose_pin else None,
         boarding_pin_required=bool(rr.boarding_pin),
@@ -156,7 +156,7 @@ async def create_yatraago_ride(
             vehicle_category=req.vehicle_category.strip().upper(),
             pickup_address=req.pickup_address.strip(),
             drop_address=req.drop_address.strip(),
-            pickup_datetime=req.pickup_datetime,
+            duty_start_time=req.duty_start_time,
             stops=[s.model_dump() for s in req.stops],
             boarding_pin=pin,
             offered_fare=req.offered_fare,
@@ -318,7 +318,7 @@ async def take_yatraago_request(
             service_type=BookingServiceType.PASSENGER,
             status=BookingStatus.REQUESTED,
             source="YATRAAGO",
-            pickup_datetime=ride.pickup_datetime,
+            duty_start_time=ride.duty_start_time,
             boarding_pin=ride.boarding_pin,
             stops=stops,
             operational_instructions=ride.notes,
@@ -357,7 +357,7 @@ async def create_corporate_captain_request(
 ):
     pickup = req.pickup_address
     drop = req.drop_address
-    pickup_dt = req.pickup_datetime
+    duty_start_dt = req.duty_start_time
     stops = [s.model_dump() for s in req.stops]
     pin = req.boarding_pin
     req_name = req.requester_name
@@ -372,14 +372,18 @@ async def create_corporate_captain_request(
         if not booking:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found in organisation")
         ri = dict(booking.route_info or {})
-        pickup = pickup or str(ri.get("pickup_address") or "")
-        drop = drop or str(ri.get("drop_address") or "")
-        pickup_dt = pickup_dt or booking.pickup_datetime
+        summary = bookings_service.extract_primary_route_summary(
+            ri,
+            booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type),
+        )
+        pickup = pickup or str(summary["pickup_address"] or "")
+        drop = drop or str(summary["drop_address"] or "")
+        duty_start_dt = duty_start_dt or booking.duty_start_time
         if not stops and booking.stops:
             stops = list(booking.stops)
         pin = pin or booking.boarding_pin
-        req_name = req_name or ri.get("name")
-        req_phone = req_phone or ri.get("phone")
+        req_name = req_name or summary["name"]
+        req_phone = req_phone or summary["phone"]
 
     if not pickup or len(pickup.strip()) < 3 or not drop or len(drop.strip()) < 3:
         raise HTTPException(
@@ -408,7 +412,7 @@ async def create_corporate_captain_request(
             vehicle_category=req.vehicle_category.strip().upper(),
             pickup_address=pickup.strip(),
             drop_address=drop.strip(),
-            pickup_datetime=pickup_dt,
+            duty_start_time=duty_start_dt,
             stops=stops,
             boarding_pin=pin,
             offered_fare=req.offered_fare,

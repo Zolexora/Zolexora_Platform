@@ -4,7 +4,7 @@ import uuid
 from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import Boolean, DateTime, ForeignKey, Index, String, Text, UniqueConstraint, Uuid, func, or_, select
+from sqlalchemy import Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, Uuid, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -13,12 +13,13 @@ from app.auth.dependencies import OrgContext, require_org_permission, require_or
 from app.db.base import Base
 from app.modules.crm.clients.models import Client
 from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefinition, StandardFieldRule
+from app.modules.operations.operating_units.models import OperatingUnit, OperatingUnitStatus
 
 
 SERVICE_CONFIGURABLE_BOOKING_FIELDS = frozenset({
     "rate_card_version",
-    "pickup_datetime",
-    "drop_datetime",
+    "duty_start_time",
+    "duty_end_time",
     "route_info",
     "intermediate_stops",
     "vehicle_requirements",
@@ -41,12 +42,20 @@ class OrganisationService(Base):
     __table_args__ = (
         UniqueConstraint("organisation_id", "code", name="uq_org_services_org_code"),
         Index("ix_organisation_services_organisation_id", "organisation_id"),
+        Index("ix_organisation_services_operating_unit_id", "operating_unit_id"),
+        ForeignKeyConstraint(
+            ["operating_unit_id", "organisation_id"],
+            ["operating_units.id", "operating_units.organisation_id"],
+            name="fk_organisation_services_ou_org",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     organisation_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False
     )
+    operating_unit_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     client_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         Uuid, ForeignKey("clients.id", ondelete="RESTRICT"), nullable=True
     )
@@ -65,6 +74,7 @@ class ServiceCatalogCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     service_category: str = Field(default="PASSENGER", pattern="^(PASSENGER|CARGO)$")
     description: Optional[str] = None
+    operating_unit_id: uuid.UUID
     client_id: Optional[uuid.UUID] = None
     standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
     custom_fields: list[CustomFieldDefinition] = Field(default_factory=list)
@@ -75,6 +85,7 @@ class ServiceCatalogUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     service_category: Optional[str] = Field(None, pattern="^(PASSENGER|CARGO)$")
     description: Optional[str] = None
+    operating_unit_id: Optional[uuid.UUID] = None
     client_id: Optional[uuid.UUID] = None
     standard_fields: Optional[dict[str, StandardFieldRule]] = None
     custom_fields: Optional[list[CustomFieldDefinition]] = None
@@ -86,6 +97,7 @@ class ServiceCatalogResponse(BaseModel):
 
     id: uuid.UUID
     organisation_id: uuid.UUID
+    operating_unit_id: Optional[uuid.UUID] = None
     client_id: Optional[uuid.UUID] = None
     name: str
     code: str
@@ -120,6 +132,7 @@ router = APIRouter(prefix="/api/v1/services", tags=["Our Services"])
 async def list_services(
     active_only: bool = Query(False),
     service_category: Optional[str] = Query(None),
+    operating_unit_id: Optional[uuid.UUID] = Query(None),
     client_id: Optional[uuid.UUID] = Query(None),
     ctx: OrgContext = Depends(require_org_any_permission("operations.services.view", "operations.bookings.view", "operations.bookings.create", "finance.rate_cards.view")),
 ):
@@ -130,6 +143,8 @@ async def list_services(
         stmt = stmt.where(OrganisationService.is_active == True)  # noqa: E712
     if service_category:
         stmt = stmt.where(OrganisationService.service_category == service_category.upper())
+    if operating_unit_id:
+        stmt = stmt.where(or_(OrganisationService.operating_unit_id == operating_unit_id, OrganisationService.operating_unit_id.is_(None)))
     if client_id:
         stmt = stmt.where(or_(OrganisationService.client_id == client_id, OrganisationService.client_id.is_(None)))
     stmt = stmt.order_by(OrganisationService.name.asc())
@@ -165,16 +180,34 @@ async def _ensure_client(ctx: OrgContext, client_id: Optional[uuid.UUID]) -> Non
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Client not found")
 
 
+async def _ensure_operating_unit(ctx: OrgContext, operating_unit_id: uuid.UUID) -> None:
+    ou = (await ctx.db.execute(
+        select(OperatingUnit).where(
+            OperatingUnit.id == operating_unit_id,
+            OperatingUnit.organisation_id == ctx.organisation_id,
+        )
+    )).scalars().first()
+    if ou is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operating unit not found")
+    if ou.status != OperatingUnitStatus.ACTIVE:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Selected operating unit is not active",
+        )
+
+
 async def _resolve_service_custom_fields(
     ctx: OrgContext,
     fields: list[CustomFieldDefinition],
+    *,
+    service_category: str = "PASSENGER",
 ) -> list[dict]:
     """Validate that service custom columns come from Master Sheet and inherit Master Sheet metadata."""
     if not fields:
         return []
     from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet_custom_columns
 
-    master_columns = await get_master_sheet_custom_columns(ctx.db, ctx.organisation_id)
+    master_columns = await get_master_sheet_custom_columns(ctx.db, ctx.organisation_id, category=service_category)
     missing = [f.key for f in fields if f.key not in master_columns]
     if missing:
         raise HTTPException(
@@ -209,12 +242,18 @@ async def create_service(
 ):
     clean_name = req.name.strip()
     await _ensure_unique_name(ctx, clean_name)
+    await _ensure_operating_unit(ctx, req.operating_unit_id)
     await _ensure_client(ctx, req.client_id)
-    custom_fields = await _resolve_service_custom_fields(ctx, req.custom_fields)
+    custom_fields = await _resolve_service_custom_fields(
+        ctx,
+        req.custom_fields,
+        service_category=req.service_category.upper(),
+    )
     # Service codes are system-owned stable identifiers derived at creation.
     code = _slug_code(clean_name)
     svc = OrganisationService(
         organisation_id=ctx.organisation_id,
+        operating_unit_id=req.operating_unit_id,
         client_id=req.client_id,
         name=clean_name,
         code=code,
@@ -261,13 +300,20 @@ async def update_service(
         svc.service_category = req.service_category.upper()
     if req.description is not None:
         svc.description = req.description.strip() or None
+    if req.operating_unit_id is not None:
+        await _ensure_operating_unit(ctx, req.operating_unit_id)
+        svc.operating_unit_id = req.operating_unit_id
     if req.client_id is not None:
         await _ensure_client(ctx, req.client_id)
         svc.client_id = req.client_id
     if req.standard_fields is not None:
         svc.standard_fields = _validate_standard_fields(req.standard_fields)
     if req.custom_fields is not None:
-        svc.custom_fields = await _resolve_service_custom_fields(ctx, req.custom_fields)
+        svc.custom_fields = await _resolve_service_custom_fields(
+            ctx,
+            req.custom_fields,
+            service_category=svc.service_category,
+        )
     if req.is_active is not None:
         svc.is_active = req.is_active
     try:

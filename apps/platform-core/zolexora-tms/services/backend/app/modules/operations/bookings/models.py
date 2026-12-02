@@ -51,9 +51,9 @@ class Booking(Base):
         Enum(BookingServiceType, name='booking_service_type', create_type=False, values_callable=lambda e: [m.value for m in e]),
         nullable=False,
     )
-    # nullable on templates (no actual pickup time — shift_time is used instead)
-    pickup_datetime: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
-    drop_datetime: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    # nullable on templates (no actual duty start time — shift_time is used instead)
+    duty_start_time: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
+    duty_end_time: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
     route_info: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)
     vehicle_requirements: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)
     driver_requirements: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)

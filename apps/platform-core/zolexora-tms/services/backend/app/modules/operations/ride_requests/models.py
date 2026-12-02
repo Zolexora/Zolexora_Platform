@@ -40,7 +40,7 @@ class RideRequest(Base, TimestampMixin):
     vehicle_category: Mapped[str] = mapped_column(String(32), nullable=False, default="SEDAN")
     pickup_address: Mapped[str] = mapped_column(String, nullable=False)
     drop_address: Mapped[str] = mapped_column(String, nullable=False)
-    pickup_datetime: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    duty_start_time: Mapped[datetime.datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     stops: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
     boarding_pin: Mapped[str | None] = mapped_column(String(8), nullable=True)
     offered_fare: Mapped[float | None] = mapped_column(DECIMAL(12, 2), nullable=True)

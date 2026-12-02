@@ -39,8 +39,9 @@ async def test_separate_rate_cards_csv_and_margin_live_db():
         ms_res = await client.put(
             "/api/v1/booking-field-schemas/master-sheet",
             json={
+                "service_category": "CARGO",
                 "database_columns": [
-                    {"key": "pickup_datetime", "label": "Pickup Date & Time", "use_in_export": True},
+                    {"key": "duty_start_time", "label": "Duty Start Time", "use_in_export": True},
                 ],
                 "custom_columns": [
                     {
@@ -88,11 +89,20 @@ async def test_separate_rate_cards_csv_and_margin_live_db():
         assert v2_res.status_code == 201, v2_res.text
         vendor2_id = v2_res.json()["id"]
 
+        ou_res = await client.post(
+            "/api/v1/operations/operating-units",
+            json={"code": f"OU-{uuid.uuid4().hex[:6].upper()}", "name": "Live Margin Unit"},
+            headers=headers,
+        )
+        assert ou_res.status_code == 201, ou_res.text
+        operating_unit_id = ou_res.json()["id"]
+
         svc_res = await client.post(
             "/api/v1/services",
             json={
                 "name": f"Live Margin Service {uuid.uuid4().hex[:5]}",
                 "service_category": "CARGO",
+                "operating_unit_id": operating_unit_id,
                 "client_id": client_id,
                 "custom_fields": [
                     {"key": "client_sell_amount", "label": "Client Sell Amount", "type": "number", "field_mode": "CALCULATED"},
@@ -188,7 +198,7 @@ async def test_separate_rate_cards_csv_and_margin_live_db():
                 "booking_type": service_code,
                 "service_type": "CARGO",
                 "rate_card_version_id": latest_version_id,
-                "pickup_datetime": "2026-12-10T10:00:00Z",
+                "duty_start_time": "2026-12-10T10:00:00Z",
                 "route_info": {"pickup_address": "Hub A", "drop_address": "Hub B"},
             },
             headers=headers,

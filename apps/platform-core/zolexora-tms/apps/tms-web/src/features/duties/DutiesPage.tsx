@@ -249,8 +249,8 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   });
 
   const { data: masterSheet } = useQuery({
-    queryKey: ['master-sheet'],
-    queryFn: getMasterSheet,
+    queryKey: ['master-sheet', 'PASSENGER'],
+    queryFn: () => getMasterSheet('PASSENGER'),
     enabled: !clientPortal && isMasterSheetOpen,
   });
 

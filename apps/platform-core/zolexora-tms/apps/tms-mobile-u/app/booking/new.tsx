@@ -113,7 +113,7 @@ export default function NewPassengerBookingScreen() {
           body: JSON.stringify({
             pickup_address: pickupAddress.trim(),
             drop_address: dropAddress.trim(),
-            pickup_datetime: pickupDt,
+            duty_start_time: pickupDt,
             vehicle_category: vehicleCategory,
             stops: yatraaStops,
             offered_fare: offeredFare.trim() ? Number(offeredFare) : undefined,
@@ -131,14 +131,15 @@ export default function NewPassengerBookingScreen() {
           customer_id: customerId,
           booking_type: bookingType,
           service_type: 'PASSENGER',
-          pickup_datetime: pickupDt,
+          duty_start_time: pickupDt,
           route_info: {
-            pickup_address: pickupAddress.trim(),
-            drop_address: dropAddress.trim(),
-            ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
-            ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
+            passengers: [{
+              ...(passengerName.trim() ? { name: passengerName.trim() } : {}),
+              ...(passengerPhone.trim() ? { phone: passengerPhone.trim() } : {}),
+              pickup_address: pickupAddress.trim(),
+              drop_address: dropAddress.trim(),
+            }],
             ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
-            ...(shiftLabel.trim() ? { shift_label: shiftLabel.trim() } : {}),
           },
           ...(payloadStops ? { stops: payloadStops } : {}),
           operational_instructions: instructions.trim() || undefined,
@@ -289,7 +290,7 @@ export default function NewPassengerBookingScreen() {
               onChangeText={setDropAddress}
             />
 
-            <Text style={[styles.label, { marginTop: 12 }]}>Pickup Time</Text>
+            <Text style={[styles.label, { marginTop: 12 }]}>Duty Start Time</Text>
             <View style={styles.chipRow}>
               {[
                 { label: 'In 2 hrs', hrs: 2 },

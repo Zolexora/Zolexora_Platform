@@ -47,10 +47,11 @@ async def resolve_effective_schema(
 
 @router.get("/master-sheet", response_model=MasterSheetResponse)
 async def get_master_sheet(
+    category: str = Query("PASSENGER", pattern="^(PASSENGER|CARGO)$"),
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    return await master_sheet.get_master_sheet(db, ctx.organisation_id)
+    return await master_sheet.get_master_sheet(db, ctx.organisation_id, category=category)
 
 
 @router.put("/master-sheet", response_model=MasterSheetResponse)
@@ -69,7 +70,7 @@ async def list_booking_field_schemas(
     db: AsyncSession = Depends(get_db),
 ):
     rows = await service.list_schemas(db, ctx.organisation_id, scope=scope)
-    return [row for row in rows if getattr(row, "schema_name", None) != master_sheet.MASTER_SHEET_SCHEMA_NAME]
+    return [row for row in rows if getattr(row, "schema_name", None) not in master_sheet.MASTER_SHEET_SCHEMA_NAMES]
 
 
 @router.put("", response_model=BookingFieldSchemaResponse)

@@ -66,7 +66,7 @@ def append_booking_audit(booking: Booking, event: str, user_id: Optional[uuid.UU
 
 def passenger_safety_defaults(
     service_type_value: str,
-    pickup_datetime: Optional[datetime.datetime],
+    duty_start_time: Optional[datetime.datetime],
     existing_pin: Optional[str] = None,
     existing_escort: Optional[bool] = None,
 ) -> tuple[Optional[str], bool]:
@@ -76,57 +76,192 @@ def passenger_safety_defaults(
         pin = str(secrets.randbelow(9000) + 1000)
     escort = existing_escort
     if escort is None:
-        if pickup_datetime is None:
+        if duty_start_time is None:
             escort = False
         else:
-            aware_dt = pickup_datetime if pickup_datetime.tzinfo else pickup_datetime.replace(tzinfo=datetime.timezone.utc)
+            aware_dt = duty_start_time if duty_start_time.tzinfo else duty_start_time.replace(tzinfo=datetime.timezone.utc)
             local_dt = aware_dt.astimezone(IST)
             escort = service_type_value == "PASSENGER" and (local_dt.hour >= 20 or local_dt.hour < 6)
     return pin, escort
 
 
+_ROOT_LEGACY_ROUTE_KEYS = (
+    "pickup_address",
+    "pickup_lat",
+    "pickup_lng",
+    "drop_address",
+    "drop_lat",
+    "drop_lng",
+    "name",
+    "phone",
+)
+_ITEM_ROUTE_TEXT_FIELDS = ("pickup_address", "drop_address", "actual_pickup_time", "actual_drop_time")
+_ITEM_ROUTE_COORD_FIELDS = ("pickup_lat", "pickup_lng", "drop_lat", "drop_lng")
+_ROUTE_ODOMETER_FIELDS = ("start_odometer", "end_odometer")
+_ITEM_ROUTE_NUM_FIELDS = (*_ITEM_ROUTE_COORD_FIELDS, *_ROUTE_ODOMETER_FIELDS)
+
+
+def _coerce_float(val: Any) -> Optional[float]:
+    if val in (None, ""):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _clean_route_item(raw_item: dict[str, Any], text_fields: tuple[str, ...]) -> dict[str, Any]:
+    cleaned: dict[str, Any] = {
+        k: v
+        for k, v in raw_item.items()
+        if k not in ("same_as_first", *text_fields, *_ITEM_ROUTE_NUM_FIELDS)
+    }
+    for field in text_fields:
+        if raw_item.get(field) is not None:
+            txt = str(raw_item[field]).strip()
+            if txt:
+                cleaned[field] = txt
+    for num_field in _ITEM_ROUTE_NUM_FIELDS:
+        num = _coerce_float(raw_item.get(num_field))
+        if num is not None:
+            cleaned[num_field] = num
+    return cleaned
+
+
+def extract_primary_route_summary(raw_ri: Any, service_type_value: Optional[str] = None) -> dict[str, Any]:
+    """Read primary pickup/drop/contact summary from item-level arrays (`passengers[]` or `cargo_items[]`)."""
+    ri = raw_ri if isinstance(raw_ri, dict) else {}
+    pax = [p for p in (ri.get("passengers") or []) if isinstance(p, dict)]
+    cargo = [c for c in (ri.get("cargo_items") or []) if isinstance(c, dict)]
+    items = cargo if (service_type_value == "CARGO" and cargo) or (not pax and cargo) else pax
+    first_item = items[0] if items else {}
+    first_pax = pax[0] if pax else {}
+
+    def pick(key: str, source: Optional[dict[str, Any]] = None) -> Any:
+        item = source if source is not None else first_item
+        val = item.get(key)
+        return val if val not in (None, "") else ri.get(key)
+
+    return {
+        "pickup_address": pick("pickup_address"),
+        "pickup_lat": _coerce_float(pick("pickup_lat")),
+        "pickup_lng": _coerce_float(pick("pickup_lng")),
+        "drop_address": pick("drop_address"),
+        "drop_lat": _coerce_float(pick("drop_lat")),
+        "drop_lng": _coerce_float(pick("drop_lng")),
+        "name": first_pax.get("name") or ri.get("name") or ri.get("passenger_name"),
+        "phone": first_pax.get("phone") or ri.get("phone") or ri.get("passenger_phone"),
+    }
+
+
 def _normalize_route_info(service_type_value: str, raw: dict[str, Any]) -> dict[str, Any]:
-    """Normalize route_info: auto-compute passenger count from passengers list and remove shift_label."""
+    """Normalize route_info cleanly into item-level passengers[] / cargo_items[] without root address/contact fields."""
     ri = dict(raw or {})
     ri.pop("shift", None)
     ri.pop("shift_label", None)
+    legacy_root = {key: ri.pop(key, None) for key in _ROOT_LEGACY_ROUTE_KEYS}
+    if ri.get("route_code") is not None:
+        code = str(ri["route_code"]).strip()
+        if code:
+            ri["route_code"] = code
+        else:
+            ri.pop("route_code", None)
+    for odo_key in _ROUTE_ODOMETER_FIELDS:
+        odo_val = _coerce_float(ri.get(odo_key))
+        if odo_val is not None:
+            ri[odo_key] = odo_val
+        else:
+            ri.pop(odo_key, None)
+
+    legacy_route_fields = ("pickup_address", "pickup_lat", "pickup_lng", "drop_address", "drop_lat", "drop_lng")
+
     if service_type_value == "PASSENGER":
         passengers = ri.get("passengers")
+        pax_text_fields = ("name", "phone", "email", "employee_id", "gender", "boarding_pin", *_ITEM_ROUTE_TEXT_FIELDS)
+        clean_pax: list[dict[str, Any]] = []
         if isinstance(passengers, list):
-            clean_pax = [
-                {
-                    **p,
-                    **{
-                        field: str(p[field]).strip()
-                        for field in ("name", "phone", "email", "employee_id", "boarding_pin", "pickup_address", "drop_address")
-                        if p.get(field) is not None and str(p[field]).strip()
-                    },
-                }
-                for p in passengers
-                if isinstance(p, dict) and any(str(p.get(k) or "").strip() for k in ("name", "phone", "employee_id"))
-            ]
-            if clean_pax:
-                ri["passengers"] = clean_pax
+            for p in passengers:
+                if not isinstance(p, dict):
+                    continue
+                cleaned = _clean_route_item(p, pax_text_fields)
+                if any(
+                    str(cleaned.get(k) or "").strip()
+                    for k in ("name", "phone", "employee_id", "pickup_address", "drop_address")
+                ):
+                    clean_pax.append(cleaned)
+
+        for idx, p in enumerate(clean_pax):
+            for rf in legacy_route_fields:
+                if p.get(rf) in (None, "") and legacy_root.get(rf) not in (None, ""):
+                    val = _coerce_float(legacy_root[rf]) if rf in _ITEM_ROUTE_COORD_FIELDS else str(legacy_root[rf]).strip()
+                    if val not in (None, ""):
+                        p[rf] = val
+            if idx == 0:
+                if not p.get("name") and legacy_root.get("name"):
+                    p["name"] = str(legacy_root["name"]).strip()
+                if not p.get("phone") and legacy_root.get("phone"):
+                    p["phone"] = str(legacy_root["phone"]).strip()
+
+        had_passengers_list = isinstance(passengers, list) and bool(clean_pax)
+        if not clean_pax and any(legacy_root.get(k) not in (None, "") for k in _ROOT_LEGACY_ROUTE_KEYS):
+            raw_entry = {k: legacy_root[k] for k in _ROOT_LEGACY_ROUTE_KEYS if legacy_root.get(k) not in (None, "")}
+            clean_pax = [_clean_route_item(raw_entry, pax_text_fields)]
+
+        if clean_pax:
+            ri["passengers"] = clean_pax
+            if had_passengers_list or ri.get("count") in (None, "", 0):
                 ri["count"] = len(clean_pax)
-                if not ri.get("name") and clean_pax[0].get("name"):
-                    ri["name"] = clean_pax[0]["name"]
-                if not ri.get("phone") and clean_pax[0].get("phone"):
-                    ri["phone"] = clean_pax[0]["phone"]
-                ri["pickup_address"] = str(clean_pax[0].get("pickup_address") or ri.get("pickup_address") or "").strip()
-                ri["drop_address"] = str(clean_pax[0].get("drop_address") or ri.get("drop_address") or "").strip()
-            elif "count" not in ri:
+        else:
+            ri.pop("passengers", None)
+            if "count" not in ri:
                 ri["count"] = 1
     elif service_type_value == "CARGO":
         cargo_items = ri.get("cargo_items")
+        cargo_text_fields = ("material", "notes", *_ITEM_ROUTE_TEXT_FIELDS)
+        clean_cargo: list[dict[str, Any]] = []
         if isinstance(cargo_items, list):
-            clean_cargo = [c for c in cargo_items if isinstance(c, dict) and str(c.get("material") or "").strip()]
-            if clean_cargo:
-                ri["cargo_items"] = clean_cargo
-                total_weight = sum(float(c.get("weight_kg") or 0) for c in clean_cargo)
-                if total_weight > 0:
-                    ri["weight_kg"] = total_weight
-                if not ri.get("material"):
-                    ri["material"] = ", ".join(str(c["material"]).strip() for c in clean_cargo)
+            for c in cargo_items:
+                if not isinstance(c, dict):
+                    continue
+                cleaned = _clean_route_item(c, cargo_text_fields)
+                for num_key in ("weight_kg", "quantity"):
+                    num_val = _coerce_float(cleaned.get(num_key))
+                    if num_val is not None:
+                        cleaned[num_key] = num_val
+                if str(cleaned.get("material") or "").strip() or any(
+                    str(cleaned.get(k) or "").strip() for k in ("pickup_address", "drop_address")
+                ):
+                    clean_cargo.append(cleaned)
+
+        for c in clean_cargo:
+            for rf in legacy_route_fields:
+                if c.get(rf) in (None, "") and legacy_root.get(rf) not in (None, ""):
+                    val = _coerce_float(legacy_root[rf]) if rf in _ITEM_ROUTE_COORD_FIELDS else str(legacy_root[rf]).strip()
+                    if val not in (None, ""):
+                        c[rf] = val
+
+        if not clean_cargo and (
+            any(legacy_root.get(k) not in (None, "") for k in legacy_route_fields)
+            or str(ri.get("material") or "").strip()
+            or ri.get("weight_kg") not in (None, "")
+        ):
+            raw_item = {
+                **({"material": str(ri["material"]).strip()} if str(ri.get("material") or "").strip() else {}),
+                **({"weight_kg": _coerce_float(ri.get("weight_kg"))} if _coerce_float(ri.get("weight_kg")) is not None else {}),
+                **{rf: legacy_root[rf] for rf in legacy_route_fields if legacy_root.get(rf) not in (None, "")},
+            }
+            clean_cargo = [_clean_route_item(raw_item, cargo_text_fields)]
+
+        if clean_cargo:
+            ri["cargo_items"] = clean_cargo
+            total_weight = sum(float(c.get("weight_kg") or 0) for c in clean_cargo)
+            if total_weight > 0:
+                ri["weight_kg"] = total_weight
+            materials = [str(c["material"]).strip() for c in clean_cargo if str(c.get("material") or "").strip()]
+            if materials:
+                ri["material"] = ", ".join(materials)
+        else:
+            ri.pop("cargo_items", None)
     return ri
 
 
@@ -162,8 +297,8 @@ async def _auto_confirm_requested_bookings(ctx: OrgContext) -> bool:
 
 STANDARD_FIELD_LABELS = {
     "rate_card_version": "Rate-card version",
-    "pickup_datetime": "Pickup date & time",
-    "drop_datetime": "Drop date & time",
+    "duty_start_time": "Duty start time",
+    "duty_end_time": "Duty end time",
     "route_info": "Pickup & drop route",
     "intermediate_stops": "Intermediate stops",
     "vehicle_requirements": "Vehicle requirements",
@@ -190,6 +325,16 @@ def _has_booking_field_value(value: Any) -> bool:
 def _has_route_addresses(value: Any) -> bool:
     if not isinstance(value, dict):
         return False
+    for key in ("passengers", "cargo_items"):
+        items = value.get(key)
+        if isinstance(items, list):
+            if any(
+                isinstance(item, dict)
+                and len(str(item.get("pickup_address") or "").strip()) >= 3
+                and len(str(item.get("drop_address") or "").strip()) >= 3
+                for item in items
+            ):
+                return True
     pickup = str(value.get("pickup_address") or "").strip()
     drop = str(value.get("drop_address") or "").strip()
     return len(pickup) >= 3 and len(drop) >= 3
@@ -248,8 +393,8 @@ async def create_booking(
     ri = _normalize_route_info(req.service_type.value, req.route_info)
     validate_booking_standard_fields(resolved_schema, {
         "rate_card_version": req.rate_card_version_id,
-        "pickup_datetime": req.pickup_datetime,
-        "drop_datetime": req.drop_datetime,
+        "duty_start_time": req.duty_start_time,
+        "duty_end_time": req.duty_end_time,
         "route_info": ri,
         "intermediate_stops": req.stops,
         "vehicle_requirements": req.vehicle_requirements,
@@ -263,28 +408,36 @@ async def create_booking(
     })
     from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
     await validate_master_db_column_rules(ctx.db, ctx.organisation_id, {
+        "route_info": ri,
+        "vehicle_requirements": req.vehicle_requirements,
+        "driver_requirements": req.driver_requirements,
         "operational_instructions": req.operational_instructions,
         "eway_bill_number": req.eway_bill_number,
         "escort_guard_name": req.escort_guard_name,
         "boarding_pin": req.boarding_pin,
         "source": req.source,
-    })
-    if str(ri.get("pickup_address") or "").strip() and (ri.get("pickup_lat") is None or ri.get("pickup_lng") is None):
-        p_geo = await geocoding_service.geocode(str(ri.get("pickup_address") or ""))
-        if p_geo:
-            ri["pickup_lat"], ri["pickup_lng"] = p_geo.latitude, p_geo.longitude
-
-    if str(ri.get("drop_address") or "").strip() and (ri.get("drop_lat") is None or ri.get("drop_lng") is None):
-        d_geo = await geocoding_service.geocode(str(ri.get("drop_address") or ""))
-        if d_geo:
-            ri["drop_lat"], ri["drop_lng"] = d_geo.latitude, d_geo.longitude
+    }, category=req.service_type.value)
+    for array_key in ("passengers", "cargo_items"):
+        for item in ri.get(array_key) or []:
+            if not isinstance(item, dict):
+                continue
+            p_addr = str(item.get("pickup_address") or "").strip()
+            if p_addr and (item.get("pickup_lat") is None or item.get("pickup_lng") is None):
+                p_geo = await geocoding_service.geocode(p_addr)
+                if p_geo:
+                    item["pickup_lat"], item["pickup_lng"] = p_geo.latitude, p_geo.longitude
+            d_addr = str(item.get("drop_address") or "").strip()
+            if d_addr and (item.get("drop_lat") is None or item.get("drop_lng") is None):
+                d_geo = await geocoding_service.geocode(d_addr)
+                if d_geo:
+                    item["drop_lat"], item["drop_lng"] = d_geo.latitude, d_geo.longitude
 
     data = req.model_dump(exclude={"status"})
     if selected_rate:
         data["rate_card_version_id"] = selected_rate[1].id
     pin, escort = passenger_safety_defaults(
         req.service_type.value,
-        req.pickup_datetime,
+        req.duty_start_time,
         existing_pin=data.get("boarding_pin"),
         existing_escort=data.get("escort_required"),
     )
@@ -405,7 +558,7 @@ def _parse_bulk_datetime(val: Any) -> datetime.datetime:
         return val if val.tzinfo else val.replace(tzinfo=datetime.timezone.utc)
     s = str(val).strip()
     if not s:
-        raise ValueError("pickup_datetime is required")
+        raise ValueError("duty_start_time is required")
     normalized = s.replace(" ", "T", 1) if len(s) >= 16 and s[10] == " " else s
     dt = datetime.datetime.fromisoformat(normalized)
     if dt.tzinfo is None:
@@ -447,33 +600,34 @@ async def bulk_create_bookings(
             continue
 
         try:
-            pickup_dt = _parse_bulk_datetime(cleaned.get("pickup_datetime", ""))
+            duty_start = _parse_bulk_datetime(cleaned.get("duty_start_time") or cleaned.get("pickup_datetime") or "")
         except Exception:
-            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid pickup_datetime (use YYYY-MM-DD HH:MM or ISO)"))
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_start_time (use YYYY-MM-DD HH:MM or ISO)"))
             continue
 
-        drop_dt = None
-        if cleaned.get("drop_datetime"):
+        duty_end = None
+        raw_end = cleaned.get("duty_end_time") or cleaned.get("drop_datetime")
+        if raw_end:
             try:
-                drop_dt = _parse_bulk_datetime(cleaned["drop_datetime"])
+                duty_end = _parse_bulk_datetime(raw_end)
             except Exception:
-                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid drop_datetime"))
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_end_time"))
                 continue
 
         svc_type = str(cleaned.get("service_type") or "PASSENGER").upper()
         ri = dict(cleaned.get("route_info") or {})
-        if cleaned.get("pickup_address"):
-            ri["pickup_address"] = str(cleaned["pickup_address"]).strip()
-        if cleaned.get("drop_address"):
-            ri["drop_address"] = str(cleaned["drop_address"]).strip()
+        pickup_addr = str(cleaned["pickup_address"]).strip() if cleaned.get("pickup_address") else None
+        drop_addr = str(cleaned["drop_address"]).strip() if cleaned.get("drop_address") else None
         if svc_type == "PASSENGER":
             pax_entry: dict[str, Any] = {}
             if cleaned.get("passenger_name"):
-                ri["name"] = str(cleaned["passenger_name"])
                 pax_entry["name"] = str(cleaned["passenger_name"])
             if cleaned.get("passenger_phone"):
-                ri["phone"] = str(cleaned["passenger_phone"])
                 pax_entry["phone"] = str(cleaned["passenger_phone"])
+            if pickup_addr:
+                pax_entry["pickup_address"] = pickup_addr
+            if drop_addr:
+                pax_entry["drop_address"] = drop_addr
             if pax_entry:
                 ri.setdefault("passengers", [pax_entry])
             if cleaned.get("passenger_count") is not None:
@@ -484,15 +638,16 @@ async def bulk_create_bookings(
         elif svc_type == "CARGO":
             cargo_entry: dict[str, Any] = {}
             if cleaned.get("cargo_material"):
-                ri["material"] = str(cleaned["cargo_material"])
                 cargo_entry["material"] = str(cleaned["cargo_material"])
             if cleaned.get("cargo_weight_kg") is not None:
                 try:
-                    w = float(cleaned["cargo_weight_kg"])
-                    ri["weight_kg"] = w
-                    cargo_entry["weight_kg"] = w
+                    cargo_entry["weight_kg"] = float(cleaned["cargo_weight_kg"])
                 except (TypeError, ValueError):
                     pass
+            if pickup_addr:
+                cargo_entry["pickup_address"] = pickup_addr
+            if drop_addr:
+                cargo_entry["drop_address"] = drop_addr
             if cargo_entry:
                 ri.setdefault("cargo_items", [cargo_entry])
 
@@ -523,8 +678,8 @@ async def bulk_create_bookings(
             "custom_fields": validated_custom,
             "booking_type": booking_type,
             "service_type": svc_type,
-            "pickup_datetime": pickup_dt,
-            "drop_datetime": drop_dt,
+            "duty_start_time": duty_start,
+            "duty_end_time": duty_end,
             "route_info": _normalize_route_info(svc_type, ri),
             "operational_instructions": cleaned.get("operational_instructions"),
             "eway_bill_number": cleaned.get("eway_bill_number"),
@@ -535,7 +690,7 @@ async def bulk_create_bookings(
             req = BookingCreate.model_validate(payload)
             validate_booking_standard_fields(resolved_schema, {
                 "rate_card_version": req.rate_card_version_id,
-                "drop_datetime": req.drop_datetime,
+                "duty_end_time": req.duty_end_time,
                 "intermediate_stops": req.stops,
                 "vehicle_requirements": req.vehicle_requirements,
                 "driver_requirements": req.driver_requirements,
@@ -555,7 +710,7 @@ async def bulk_create_bookings(
         data = req.model_dump(exclude={"status", "rate_card_version_id"})
         pin, escort = passenger_safety_defaults(
             req.service_type.value,
-            req.pickup_datetime,
+            req.duty_start_time,
             existing_pin=data.get("boarding_pin"),
             existing_escort=data.get("escort_required"),
         )

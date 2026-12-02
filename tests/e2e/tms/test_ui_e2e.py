@@ -39,6 +39,7 @@ TRIP_ID = "66666666-6666-4666-8666-666666666666"
 DUTY_ID = "77777777-7777-4777-8777-777777777777"
 BOOKING_ID = "88888888-8888-4888-8888-888888888888"
 VENDOR_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+OU_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 
 # Unexpired HS256 test JWT structure so client-side exp check treats session as valid.
 FAKE_JWT = (
@@ -65,6 +66,7 @@ def _make_initial_state() -> dict:
     return {
         "master_sheet": {
             "table_name": "bookings",
+            "merged_columns": [],
             "columns": [
                 {
                     "key": "booking_number",
@@ -82,8 +84,8 @@ def _make_initial_state() -> dict:
                     "system_managed": True,
                 },
                 {
-                    "key": "pickup_datetime",
-                    "label": "Pickup Date & Time",
+                    "key": "duty_start_time",
+                    "label": "Duty Start Time",
                     "db_type": "TIMESTAMPTZ",
                     "field_type": "date",
                     "source": "DATABASE",
@@ -93,7 +95,7 @@ def _make_initial_state() -> dict:
                     "not_allowed": [],
                     "field_mode": "OPTIONAL",
                     "service_configurable": True,
-                    "service_field_key": "pickup_datetime",
+                    "service_field_key": "duty_start_time",
                     "system_managed": False,
                 },
                 {
@@ -112,24 +114,13 @@ def _make_initial_state() -> dict:
                     "system_managed": False,
                     "json_fields": [
                         {
-                            "key": "pickup_address",
-                            "path": "route_info.pickup_address",
-                            "label": "Pickup Address",
+                            "key": "route_code",
+                            "path": "route_info.route_code",
+                            "label": "Route Code",
                             "data_type": "TEXT",
                             "field_type": "text",
-                            "use_in_export": True,
-                            "supports_allowed_rules": True,
-                            "allowed": [],
-                            "not_allowed": [],
-                            "is_array_item": False,
-                            "system_managed": False,
-                        },
-                        {
-                            "key": "drop_address",
-                            "path": "route_info.drop_address",
-                            "label": "Drop Address",
-                            "data_type": "TEXT",
-                            "field_type": "text",
+                            "group": "Route",
+                            "description": "Fixed route identifier for routed or recurring passenger shuttle trips.",
                             "use_in_export": True,
                             "supports_allowed_rules": True,
                             "allowed": [],
@@ -143,8 +134,70 @@ def _make_initial_state() -> dict:
                             "label": "Passenger Name",
                             "data_type": "TEXT",
                             "field_type": "text",
+                            "group": "Passenger",
+                            "description": "Full name of the passenger.",
                             "use_in_export": True,
                             "supports_allowed_rules": True,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": True,
+                            "system_managed": False,
+                        },
+                        {
+                            "key": "passengers[].pickup_address",
+                            "path": "route_info.passengers[].pickup_address",
+                            "label": "Passenger Pickup Address",
+                            "data_type": "TEXT",
+                            "field_type": "text",
+                            "group": "Passenger",
+                            "description": "Boarding pickup address specific to this passenger.",
+                            "use_in_export": True,
+                            "supports_allowed_rules": True,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": True,
+                            "system_managed": False,
+                        },
+                        {
+                            "key": "passengers[].drop_address",
+                            "path": "route_info.passengers[].drop_address",
+                            "label": "Passenger Drop Address",
+                            "data_type": "TEXT",
+                            "field_type": "text",
+                            "group": "Passenger",
+                            "description": "Alighting drop address specific to this passenger.",
+                            "use_in_export": True,
+                            "supports_allowed_rules": True,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": True,
+                            "system_managed": False,
+                        },
+                        {
+                            "key": "passengers[].pickup_lat",
+                            "path": "route_info.passengers[].pickup_lat",
+                            "label": "Passenger Pickup Latitude",
+                            "data_type": "NUMBER",
+                            "field_type": "number",
+                            "group": "Passenger",
+                            "description": "GPS latitude of this passenger's pickup location.",
+                            "use_in_export": False,
+                            "supports_allowed_rules": False,
+                            "allowed": [],
+                            "not_allowed": [],
+                            "is_array_item": True,
+                            "system_managed": False,
+                        },
+                        {
+                            "key": "passengers[].actual_pickup_time",
+                            "path": "route_info.passengers[].actual_pickup_time",
+                            "label": "Passenger Actual Pickup Time",
+                            "data_type": "TIMESTAMPTZ",
+                            "field_type": "date",
+                            "group": "Passenger",
+                            "description": "Actual timestamp when this passenger boarded the cab.",
+                            "use_in_export": False,
+                            "supports_allowed_rules": False,
                             "allowed": [],
                             "not_allowed": [],
                             "is_array_item": True,
@@ -185,6 +238,17 @@ def _make_initial_state() -> dict:
             ],
         },
         "services": [],
+        "operating_units": [
+            {
+                "id": OU_ID,
+                "organisation_id": ORG_ID,
+                "code": "BLR-HUB",
+                "name": "Bengaluru Hub",
+                "status": "ACTIVE",
+                "created_at": "2026-12-01T00:00:00Z",
+                "updated_at": "2026-12-01T00:00:00Z",
+            }
+        ],
         "rate_cards": [],
         "bookings": [],
         "clients": [
@@ -514,7 +578,10 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             if path == "/application/runtime":
                 return ok(bootstrap_payload["runtime"])
             if path == "/booking-field-schemas/master-sheet":
+                qs = url.split("?", 1)[1] if "?" in url else ""
+                req_category = "CARGO" if "category=CARGO" in qs else "PASSENGER"
                 if method == "PUT":
+                    req_category = body_data.get("service_category") or req_category
                     db_map = {item["key"]: item for item in body_data.get("database_columns", [])}
                     updated_cols = []
                     for col in state["master_sheet"]["columns"]:
@@ -559,7 +626,51 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                             "system_managed": False,
                         })
                     state["master_sheet"]["columns"] = updated_cols
-                return ok(state["master_sheet"])
+                    state["master_sheet"]["merged_columns"] = body_data.get("merged_columns", [])
+                if req_category == "CARGO":
+                    cargo_cols = [
+                        {
+                            **col,
+                            "json_fields": [
+                                {
+                                    "key": "route_code",
+                                    "path": "route_info.route_code",
+                                    "label": "Route Code",
+                                    "data_type": "TEXT",
+                                    "field_type": "text",
+                                    "group": "Route",
+                                    "description": "Fixed route identifier for routed cargo trips.",
+                                    "use_in_export": True,
+                                    "supports_allowed_rules": True,
+                                    "allowed": [],
+                                    "not_allowed": [],
+                                    "is_array_item": False,
+                                    "system_managed": False,
+                                },
+                                {
+                                    "key": "cargo_items[].pickup_address",
+                                    "path": "route_info.cargo_items[].pickup_address",
+                                    "label": "Item Pickup Address",
+                                    "data_type": "TEXT",
+                                    "field_type": "text",
+                                    "group": "Cargo Item",
+                                    "description": "Origin warehouse / dock pickup address for this cargo item.",
+                                    "use_in_export": True,
+                                    "supports_allowed_rules": True,
+                                    "allowed": [],
+                                    "not_allowed": [],
+                                    "is_array_item": True,
+                                    "system_managed": False,
+                                },
+                            ],
+                        }
+                        if col["key"] == "route_info"
+                        else col
+                        for col in state["master_sheet"]["columns"]
+                        if col["key"] != "escort_required"
+                    ]
+                    return ok({"table_name": "bookings", "service_category": "CARGO", "columns": cargo_cols})
+                return ok({**state["master_sheet"], "service_category": "PASSENGER"})
             if path == "/booking-field-schemas/resolve":
                 qs = url.split("?", 1)[1] if "?" in url else ""
                 svc = state["services"][-1] if state["services"] else None
@@ -574,11 +685,14 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                     "standard_fields": svc["standard_fields"] if svc else {},
                     "custom_fields": svc["custom_fields"] if svc else [],
                 })
+            if path == "/operations/operating-units":
+                return ok(state["operating_units"])
             if path == "/services":
                 if method == "POST":
                     svc = {
                         "id": f"svc-{len(state['services']) + 1}",
                         "organisation_id": ORG_ID,
+                        "operating_unit_id": body_data.get("operating_unit_id"),
                         "client_id": body_data.get("client_id"),
                         "name": body_data["name"],
                         "code": body_data["name"].upper().replace(" ", "_"),
@@ -633,7 +747,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                         "customer_id": body_data["customer_id"],
                         "booking_type": body_data["booking_type"],
                         "service_type": body_data["service_type"],
-                        "pickup_datetime": body_data.get("pickup_datetime"),
+                        "duty_start_time": body_data.get("duty_start_time"),
                         "route_info": body_data.get("route_info", {}),
                         "custom_fields": body_data.get("custom_fields", {}),
                         "status": body_data.get("status", "DRAFT"),
@@ -765,17 +879,84 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.get_by_role("button", name="Configure Master Sheet").first.click()
             page.wait_for_selector("text=Configure Master Sheet (bookings table)", timeout=10000)
 
-            # DB column types & DB-type allowed-rule locks are enforced visibly, and JSONB columns open into sub-fields
+            # 2-tab Master Sheet & JSONB sub-field explanations
             self.assertGreater(page.locator("text=TIMESTAMPTZ").count(), 0)
             self.assertGreater(page.locator("text=Locked by DB type (TIMESTAMPTZ)").count(), 0)
-            self.assertGreater(page.locator("text=route_info.pickup_address").count(), 0)
-            self.assertGreater(page.locator("text=route_info.drop_address").count(), 0)
-            self.assertGreater(page.locator("text=route_info.passengers[].name").count(), 0)
+            self.assertGreater(page.locator("text=route_info.route_code").count(), 0)
+            self.assertGreater(page.locator("text=route_info.passengers[].pickup_address").count(), 0)
+            self.assertGreater(page.locator("text=route_info.passengers[].pickup_lat").count(), 0)
+            self.assertGreater(page.locator("text=route_info.passengers[].actual_pickup_time").count(), 0)
+            self.assertEqual(page.locator("text=route_info.name").count(), 0)
+            self.assertEqual(page.locator("text=route_info.pickup_address").count(), 0)
 
-            # Add Cost Center + Client Sell Amount + Vendor Cost Amount columns exclusively inside Master Sheet
-            page.get_by_role("button", name="+ Cost Center").click()
-            page.get_by_role("button", name="+ Client Sell Amount").click()
-            page.get_by_role("button", name="+ Vendor Cost Amount").click()
+            page.get_by_role("button", name="Cargo Service Master Sheet").click()
+            page.wait_for_selector("text=route_info.cargo_items[].pickup_address", timeout=10000)
+            page.get_by_role("button", name="Passenger Service Master Sheet").click()
+            page.wait_for_selector("text=route_info.passengers[].pickup_address", timeout=10000)
+
+            # Add Cost Center + Client Sell Amount + Vendor Cost Amount in 1-row Additional Columns table (auto-generated non-editable keys) + 1 column via CSV
+            self.assertEqual(page.locator("text=Quick add:").count(), 0)
+            self.assertEqual(page.locator("text=Role / Rate Mode").count(), 0)
+            for col_label, expected_key, col_type, col_allowed in (
+                ("Cost Center", "cost_center", "select", "IT, OPS, FINANCE"),
+                ("Client Sell Amount", "client_sell_amount", "number", ""),
+                ("Vendor Cost Amount", "vendor_cost_amount", "number", ""),
+            ):
+                page.get_by_role("button", name="Add Column").click()
+                row = page.locator("tr", has=page.locator('input[placeholder="e.g. Cost Center"]')).last
+                row.locator('input[placeholder="e.g. Cost Center"]').fill(col_label)
+                key_input = row.locator('input[placeholder="auto_generated_key"]')
+                self.assertTrue(key_input.is_disabled())
+                self.assertEqual(key_input.input_value(), expected_key)
+                row.locator("select").nth(0).select_option(col_type)
+                if col_allowed:
+                    row.locator('input[placeholder="Comma-separated (optional)"]').first.fill(col_allowed)
+            page.locator('input[aria-label="Import additional columns CSV"]').set_input_files({
+                "name": "columns.csv",
+                "mimeType": "text/csv",
+                "buffer": b"Column Header,Type,Use in Export,Allowed Values,Not Allowed Values\nProject Code,time,Yes,,\n",
+            })
+            page.wait_for_function(
+                """() => {
+                    const els = document.querySelectorAll('input[placeholder="e.g. Cost Center"]');
+                    return els.length === 4 && els[3].value === 'Project Code';
+                }""",
+                timeout=10000,
+            )
+            csv_row = page.locator("tr", has=page.locator('input[placeholder="auto_generated_key"]')).last
+            self.assertEqual(csv_row.locator('input[placeholder="e.g. Cost Center"]').input_value(), "Project Code")
+            self.assertEqual(csv_row.locator('input[placeholder="auto_generated_key"]').input_value(), "project_code")
+            self.assertEqual(csv_row.locator("select").nth(0).input_value(), "time")
+            self.assertGreater(csv_row.locator('button[aria-label="Drag Project Code row"]').count(), 0)
+            csv_row.locator('button[aria-label="Move Project Code up"]').click()
+            extra_inputs = page.locator('input[placeholder="e.g. Cost Center"]')
+            self.assertEqual(extra_inputs.nth(2).input_value(), "Project Code")
+            self.assertEqual(extra_inputs.nth(3).input_value(), "Vendor Cost Amount")
+            # Verify Additional Master Sheet Columns table columns align with Database Columns table
+            tables = page.locator("form table")
+            self.assertGreaterEqual(tables.count(), 2)
+            db_ths = [tables.nth(0).locator("thead th").nth(i).bounding_box() for i in range(6)]
+            extra_ths = [tables.nth(1).locator("thead th").nth(i).bounding_box() for i in range(6)]
+            for db_b, ex_b in zip(db_ths, extra_ths):
+                self.assertIsNotNone(db_b)
+                self.assertIsNotNone(ex_b)
+                self.assertAlmostEqual(db_b["x"], ex_b["x"], delta=2.0)
+                self.assertAlmostEqual(db_b["width"], ex_b["width"], delta=2.0)
+
+            # Merge Passenger Pickup Address + Passenger Drop Address into one export column (dialog opens in viewport)
+            page.locator("tr", has_text="route_info.passengers[].pickup_address").get_by_role("button", name="Merge").click()
+            merge_dialog = page.locator('[role="dialog"][aria-label="Merge Columns for Export"]')
+            merge_dialog.wait_for(state="visible", timeout=10000)
+            mbox = merge_dialog.bounding_box()
+            vp = page.viewport_size
+            self.assertIsNotNone(mbox)
+            self.assertGreaterEqual(mbox["y"], 0)
+            self.assertLess(mbox["y"], vp["height"])
+            page.locator('select[aria-label="Merge separator"]').select_option(" -> ")
+            page.locator('select[aria-label="Merge second column"]').select_option("route_info.passengers[].drop_address")
+            merge_dialog.get_by_role("button", name="Save", exact=True).click()
+            page.wait_for_selector("text=Merged Export Columns (1)", timeout=10000)
+
             page.get_by_role("button", name="Save Master Sheet").click()
             page.wait_for_selector("text=Configure Master Sheet (bookings table)", state="detached", timeout=10000)
 
@@ -783,53 +964,90 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             self.assertIn("cost_center", custom_keys)
             self.assertIn("client_sell_amount", custom_keys)
             self.assertIn("vendor_cost_amount", custom_keys)
+            self.assertIn("project_code", custom_keys)
+            self.assertEqual(len(state["master_sheet"]["merged_columns"]), 1)
+            self.assertEqual(state["master_sheet"]["merged_columns"][0]["separator"], " -> ")
 
             # 2. Service Builder selects strictly from Master Sheet (no "+ Add Field" button)
             page.get_by_role("button", name="Add Service").click()
             page.wait_for_selector("text=Booking Columns (from Master Sheet)", timeout=10000)
             self.assertEqual(page.get_by_role("button", name="Add Field").count(), 0)
+            page.wait_for_selector("text=Booking Table Database Columns (bookings)", timeout=10000)
+            page.wait_for_selector("text=route_info.passengers[].pickup_address", timeout=10000)
+            page.wait_for_selector("text=Merged Export Columns (1)", timeout=10000)
+            page.wait_for_selector("text=Allowed Values (Software)", timeout=10000)
 
             page.fill('input[placeholder*="Airport Transfer"]', "Corporate Shuttle")
-            page.locator("select").first.select_option(CLIENT_ID)
+            page.locator('select[aria-label="Operating Unit"]').select_option(OU_ID)
+            page.locator('select[aria-label="Client"]').select_option(CLIENT_ID)
 
-            # Enable Pickup Date & Time and Route & Passenger/Cargo as REQUIRED on this service
-            pickup_row = page.locator("tr", has_text="Pickup Date & Time")
+            # Enable Duty Start Time and Route & Passenger/Cargo as REQUIRED on this service
+            pickup_row = page.locator("tr", has_text="Duty Start Time")
             pickup_row.locator("select").last.select_option("REQUIRED")
             route_row = page.locator("tr", has_text="Route & Passenger / Cargo")
             route_row.locator("select").last.select_option("REQUIRED")
 
-            # Include Cost Center, Client Sell Amount, and Vendor Cost Amount from Master Sheet extra columns
+            # Include Cost Center, Client Sell Amount, and Vendor Cost Amount from Master Sheet extra columns & pick Role/Rate Mode per service
             page.locator("tr", has_text="Cost Center").locator('input[type="checkbox"]').check()
-            page.locator("tr", has_text="Client Sell Amount").locator('input[type="checkbox"]').check()
-            page.locator("tr", has_text="Vendor Cost Amount").locator('input[type="checkbox"]').check()
+            client_sell_row = page.locator("tr", has_text="Client Sell Amount")
+            client_sell_row.locator('input[type="checkbox"]').check()
+            client_sell_row.locator("select").select_option("CALCULATED")
+            vendor_cost_row = page.locator("tr", has_text="Vendor Cost Amount")
+            vendor_cost_row.locator('input[type="checkbox"]').check()
+            vendor_cost_row.locator("select").select_option("CALCULATED")
 
             page.locator('button[type="submit"]:has-text("Add Service")').click()
             page.wait_for_selector("text=Corporate Shuttle", timeout=10000)
+            self.assertEqual(state["services"][-1]["operating_unit_id"], OU_ID)
+            page.wait_for_selector("text=Bengaluru Hub (BLR-HUB)", timeout=10000)
 
             # 3. Bookings FormModal hides ALL default fields until Service is selected
             page.goto(f"{WEB_URL}/bookings", wait_until="domcontentloaded")
             page.get_by_role("button", name="New Booking Request").click()
             page.wait_for_selector("text=Select a Customer / Client and Service above", timeout=15000)
 
-            self.assertEqual(page.locator("text=Passenger Details").count(), 0)
-            self.assertEqual(page.locator("text=Pickup Date & Time").count(), 0)
-            self.assertEqual(page.locator("text=Escort Guard Required").count(), 0)
+            form = page.locator("form")
+            self.assertEqual(form.locator("text=Passenger Details").count(), 0)
+            self.assertEqual(form.locator("text=Duty Start Time").count(), 0)
+            self.assertEqual(form.locator("text=Escort Guard Required").count(), 0)
 
             # Select Client and Service -> only configured Master Sheet columns render
-            form_selects = page.locator("form select")
+            form_selects = form.locator("select")
             form_selects.nth(0).select_option(CLIENT_ID)
             form_selects.nth(1).select_option("CORPORATE_SHUTTLE")
 
             page.wait_for_selector("text=Passenger Details", timeout=10000)
-            self.assertGreater(page.locator("text=Pickup Date & Time").count(), 0)
-            self.assertGreater(page.locator("text=Cost Center").count(), 0)
-            self.assertEqual(page.locator("text=Escort Guard Required").count(), 0)
+            self.assertGreater(form.locator("text=Duty Start Time").count(), 0)
+            self.assertGreater(form.locator("text=Cost Center").count(), 0)
+            self.assertEqual(form.locator("text=Escort Guard Required").count(), 0)
+            self.assertEqual(form.locator("text=Same as first passenger").count(), 0)
 
             page.fill('input[placeholder="Pickup address"]', "Electronic City Phase 1")
             page.fill('input[placeholder="Drop / destination"]', "Whitefield Campus")
-            page.locator('input[type="datetime-local"]').first.fill("2026-12-05T09:00")
+            page.locator('input[type="datetime-local"]:visible').first.fill("2026-12-05T09:00")
             page.locator('button[type="submit"]:has-text("Create Booking")').click()
             page.wait_for_selector("text=BK-2026-000101", timeout=10000)
+            saved_ri = state["bookings"][-1]["route_info"]
+            self.assertNotIn("pickup_address", saved_ri)
+            self.assertNotIn("drop_address", saved_ri)
+            self.assertNotIn("name", saved_ri)
+            self.assertNotIn("phone", saved_ri)
+            self.assertEqual(saved_ri["passengers"][0]["pickup_address"], "Electronic City Phase 1")
+            self.assertEqual(saved_ri["passengers"][0]["drop_address"], "Whitefield Campus")
+
+            # Verify CSV export outputs enabled subfields + merged pickup/drop column
+            with page.expect_download() as dl_info:
+                page.get_by_role("button", name="Export CSV").click()
+            csv_path = dl_info.value.path()
+            with open(csv_path, encoding="utf-8") as csv_file:
+                csv_text = csv_file.read()
+            header_line = csv_text.splitlines()[0]
+            self.assertIn("Route Code", header_line)
+            self.assertIn("Passenger Name", header_line)
+            self.assertIn("Cost Center", header_line)
+            self.assertIn("Passenger Pickup Address -> Passenger Drop Address", header_line)
+            self.assertNotIn(",Passenger Pickup Address,", header_line)
+            self.assertIn("Electronic City Phase 1 -> Whitefield Campus", csv_text)
 
             # 4. Separate Client Rate Card & Vendor Rate Card creation linked with the same Rate Card ID
             state["services"].append({
@@ -1072,7 +1290,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 "customer_id": CLIENT_ID,
                 "booking_type": "ETS",
                 "service_type": "CORPORATE_SHUTTLE",
-                "pickup_datetime": "2026-12-05T09:00:00Z",
+                "duty_start_time": "2026-12-05T09:00:00Z",
                 "route_info": {"pickup_address": "HQ", "drop_address": "Airport"},
                 "status": "REQUESTED",
                 "source": "MANUAL",

@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 SchemaScope = Literal["ORG_SELF", "PARTNER_CLIENT", "PARTNER_VENDOR"]
 PresetType = Literal["PASSENGER_STANDARD", "CARGO_STANDARD", "CUSTOM"]
 StandardFieldRule = Literal["REQUIRED", "OPTIONAL", "HIDDEN"]
-CustomFieldType = Literal["text", "number", "select", "date", "boolean"]
+CustomFieldType = Literal["text", "number", "select", "date", "time", "boolean"]
 CustomFieldMode = Literal["CALCULATED", "REQUIRED", "OPTIONAL"]
 
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
@@ -137,6 +137,8 @@ class MasterSheetJsonFieldResponse(BaseModel):
     label: str
     data_type: str
     field_type: CustomFieldType
+    group: Optional[str] = None
+    description: Optional[str] = None
     use_in_export: bool = True
     supports_allowed_rules: bool = False
     allowed: List[str] = Field(default_factory=list)
@@ -179,11 +181,36 @@ class MasterSheetDbColumnUpdate(BaseModel):
     json_fields: List[MasterSheetJsonFieldUpdate] = Field(default_factory=list)
 
 
+MasterSheetCategory = Literal["PASSENGER", "CARGO"]
+
+
+class MasterSheetMergedColumn(BaseModel):
+    key: str = Field(..., min_length=1, max_length=80)
+    label: str = Field(..., min_length=1, max_length=160)
+    first_path: str = Field(..., min_length=1, max_length=160)
+    separator: str = Field(default=" - ", max_length=32)
+    second_path: str = Field(..., min_length=1, max_length=160)
+    hide_source_columns: bool = True
+    use_in_export: bool = True
+
+    @field_validator("key", "label", "first_path", "second_path")
+    @classmethod
+    def _strip_non_empty(cls, v: str) -> str:
+        val = v.strip()
+        if not val:
+            raise ValueError("Value cannot be empty")
+        return val
+
+
 class MasterSheetUpsert(BaseModel):
+    service_category: MasterSheetCategory = "PASSENGER"
     database_columns: List[MasterSheetDbColumnUpdate] = Field(default_factory=list)
     custom_columns: List[CustomFieldDefinition] = Field(default_factory=list)
+    merged_columns: List[MasterSheetMergedColumn] = Field(default_factory=list)
 
 
 class MasterSheetResponse(BaseModel):
     table_name: str = "bookings"
+    service_category: MasterSheetCategory = "PASSENGER"
     columns: List[MasterSheetColumnResponse] = Field(default_factory=list)
+    merged_columns: List[MasterSheetMergedColumn] = Field(default_factory=list)

@@ -6,6 +6,7 @@ from typing import Optional
 from fastapi import HTTPException, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.auth.dependencies import CurrentUserContext, _resolve_member_permissions
 from app.core.passenger_notify import notify_passengers_for_duty
@@ -159,9 +160,15 @@ async def start_trip(
     )
     db.add(event)
 
-    # Sync duty status
+    # Sync duty status and booking root start_odometer
     duty.status = DutyStatus.IN_TRANSIT
     duty.actual_start_time = now
+    if booking and req.start_odometer is not None:
+        ri = dict(booking.route_info or {})
+        if ri.get("start_odometer") in (None, ""):
+            ri["start_odometer"] = float(req.start_odometer)
+            booking.route_info = ri
+            flag_modified(booking, "route_info")
 
     audit = AuditLog(
         id=uuid.uuid4(),
@@ -257,6 +264,15 @@ async def complete_trip(
     if duty:
         duty.status = DutyStatus.DUTY_COMPLETED
         duty.actual_end_time = now
+        if duty.booking_id and req.end_odometer is not None:
+            booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
+            if booking:
+                ri = dict(booking.route_info or {})
+                if ri.get("start_odometer") in (None, "") and trip.start_odometer is not None:
+                    ri["start_odometer"] = float(trip.start_odometer)
+                ri["end_odometer"] = float(req.end_odometer)
+                booking.route_info = ri
+                flag_modified(booking, "route_info")
 
     audit = AuditLog(
         id=uuid.uuid4(),

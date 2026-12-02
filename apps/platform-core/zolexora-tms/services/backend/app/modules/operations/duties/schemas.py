@@ -84,7 +84,7 @@ class DutyBookingSummary(BaseModel):
     drop_address: str
     drop_lat: Optional[float] = None
     drop_lng: Optional[float] = None
-    pickup_datetime: datetime.datetime
+    duty_start_time: datetime.datetime
     cargo_description: Optional[str] = None
     cargo_weight_kg: Optional[float] = None
     special_instructions: Optional[str] = None

@@ -1,6 +1,6 @@
 """Master Sheet backed directly by the bookings DB table and org column metadata."""
 import uuid
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -10,14 +10,30 @@ from app.modules.operations.booking_field_schemas.models import BookingFieldSche
 from app.modules.operations.booking_field_schemas.schemas import (
     CustomFieldDefinition,
     CustomFieldType,
+    MasterSheetCategory,
     MasterSheetColumnResponse,
     MasterSheetJsonFieldResponse,
+    MasterSheetMergedColumn,
     MasterSheetResponse,
     MasterSheetUpsert,
 )
 from app.modules.operations.bookings.models import Booking
 
 MASTER_SHEET_SCHEMA_NAME = "__MASTER_SHEET__"
+MASTER_SHEET_SCHEMA_NAMES_BY_CATEGORY: Dict[str, str] = {
+    "PASSENGER": "__MASTER_SHEET_PASSENGER__",
+    "CARGO": "__MASTER_SHEET_CARGO__",
+}
+MASTER_SHEET_PRESET_BY_CATEGORY: Dict[str, str] = {
+    "PASSENGER": "PASSENGER_STANDARD",
+    "CARGO": "CARGO_STANDARD",
+}
+MASTER_SHEET_SCHEMA_NAMES = frozenset({
+    MASTER_SHEET_SCHEMA_NAME,
+    *MASTER_SHEET_SCHEMA_NAMES_BY_CATEGORY.values(),
+})
+_PASSENGER_ONLY_DB_KEYS = frozenset({"escort_required", "escort_guard_name", "boarding_pin"})
+_CARGO_ONLY_DB_KEYS = frozenset({"eway_bill_number", "eway_bill_valid_until", "safe_drop_confirmed_at"})
 
 _DB_COLUMN_METADATA: List[Dict[str, Any]] = [
     {"key": "booking_number", "label": "Booking #", "export": True, "system": True},
@@ -25,8 +41,8 @@ _DB_COLUMN_METADATA: List[Dict[str, Any]] = [
     {"key": "booking_type", "label": "Service Code", "export": True, "system": False},
     {"key": "service_type", "label": "Service Category", "export": True, "system": True},
     {"key": "status", "label": "Booking Status", "export": True, "system": True},
-    {"key": "pickup_datetime", "label": "Pickup Date & Time", "export": True, "system": False, "service_key": "pickup_datetime"},
-    {"key": "drop_datetime", "label": "Drop Date & Time", "export": True, "system": False, "service_key": "drop_datetime"},
+    {"key": "duty_start_time", "label": "Duty Start Time", "export": True, "system": False, "service_key": "duty_start_time"},
+    {"key": "duty_end_time", "label": "Duty End Time", "export": True, "system": False, "service_key": "duty_end_time"},
     {"key": "route_info", "label": "Route & Passenger / Cargo", "export": True, "system": False, "service_key": "route_info"},
     {"key": "rate_card_version_id", "label": "Rate-Card Version", "export": False, "system": False, "service_key": "rate_card_version"},
     {"key": "stops", "label": "Intermediate Stops", "export": False, "system": False, "service_key": "intermediate_stops"},
@@ -68,6 +84,8 @@ def _jf(
     data_type: str = "TEXT",
     field_type: CustomFieldType = "text",
     *,
+    group: str = "General",
+    description: str = "",
     export: bool = True,
     supports_allowed: bool = True,
     is_array_item: bool = False,
@@ -78,6 +96,8 @@ def _jf(
         "label": label,
         "data_type": data_type,
         "field_type": field_type,
+        "group": group,
+        "description": description,
         "export": export,
         "supports_allowed": supports_allowed,
         "is_array_item": is_array_item,
@@ -85,74 +105,454 @@ def _jf(
     }
 
 
+_PASSENGER_ROUTE_INFO_SUBFIELDS: List[Dict[str, Any]] = [
+    _jf(
+        "route_code",
+        "Route Code",
+        "TEXT",
+        "text",
+        group="Route",
+        description="Fixed route identifier for routed or recurring passenger shuttle trips.",
+    ),
+    _jf(
+        "start_odometer",
+        "Duty Start Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading recorded at trip / duty start.",
+        supports_allowed=False,
+    ),
+    _jf(
+        "end_odometer",
+        "Duty End Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading recorded at trip / duty end.",
+        supports_allowed=False,
+    ),
+    _jf(
+        "count",
+        "Passenger Count",
+        "INTEGER",
+        "number",
+        group="Computed",
+        description="Auto-computed total passengers from route_info.passengers[].",
+        export=False,
+        system=True,
+    ),
+    _jf(
+        "passengers[].name",
+        "Passenger Name",
+        "TEXT",
+        "text",
+        group="Passenger",
+        description="Full name of the passenger.",
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].gender",
+        "Passenger Gender",
+        "TEXT",
+        "select",
+        group="Passenger",
+        description="Passenger gender (e.g., FEMALE, MALE, OTHER) for safety & escort planning.",
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].phone",
+        "Passenger Phone",
+        "TEXT",
+        "text",
+        group="Passenger",
+        description="Passenger contact phone for driver coordination and trip tracking alerts.",
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].email",
+        "Passenger Email",
+        "TEXT",
+        "text",
+        group="Passenger",
+        description="Optional email address for booking confirmation & alerts.",
+        export=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].employee_id",
+        "Passenger Employee ID",
+        "TEXT",
+        "text",
+        group="Passenger",
+        description="Client employee / staff ID used for shift rostering & billing reconciliation.",
+        export=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].boarding_pin",
+        "Passenger Boarding PIN",
+        "VARCHAR(8)",
+        "text",
+        group="Passenger",
+        description="Per-passenger boarding verification PIN.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].pickup_address",
+        "Passenger Pickup Address",
+        "TEXT",
+        "text",
+        group="Passenger",
+        description="Boarding pickup address specific to this passenger.",
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].pickup_lat",
+        "Passenger Pickup Latitude",
+        "NUMBER",
+        "number",
+        group="Passenger",
+        description="GPS latitude of this passenger's pickup location.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].pickup_lng",
+        "Passenger Pickup Longitude",
+        "NUMBER",
+        "number",
+        group="Passenger",
+        description="GPS longitude of this passenger's pickup location.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].drop_address",
+        "Passenger Drop Address",
+        "TEXT",
+        "text",
+        group="Passenger",
+        description="Alighting drop address specific to this passenger.",
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].drop_lat",
+        "Passenger Drop Latitude",
+        "NUMBER",
+        "number",
+        group="Passenger",
+        description="GPS latitude of this passenger's drop location.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].drop_lng",
+        "Passenger Drop Longitude",
+        "NUMBER",
+        "number",
+        group="Passenger",
+        description="GPS longitude of this passenger's drop location.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].actual_pickup_time",
+        "Passenger Actual Pickup Time",
+        "TIMESTAMPTZ",
+        "date",
+        group="Passenger",
+        description="Actual timestamp when this passenger boarded the cab.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].actual_drop_time",
+        "Passenger Actual Drop Time",
+        "TIMESTAMPTZ",
+        "date",
+        group="Passenger",
+        description="Actual timestamp when this passenger was dropped off.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].start_odometer",
+        "Passenger Boarding Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading when this passenger boarded.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "passengers[].end_odometer",
+        "Passenger Drop Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading when this passenger was dropped off.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+]
+
+_CARGO_ROUTE_INFO_SUBFIELDS: List[Dict[str, Any]] = [
+    _jf(
+        "route_code",
+        "Route Code",
+        "TEXT",
+        "text",
+        group="Route",
+        description="Fixed route identifier for routed cargo lane / milk-run trips.",
+    ),
+    _jf(
+        "start_odometer",
+        "Duty Start Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading recorded at trip / duty start.",
+        supports_allowed=False,
+    ),
+    _jf(
+        "end_odometer",
+        "Duty End Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading recorded at trip / duty end.",
+        supports_allowed=False,
+    ),
+    _jf(
+        "material",
+        "Summary Cargo Material",
+        "TEXT",
+        "text",
+        group="Computed",
+        description="Auto-joined material summary across route_info.cargo_items[].",
+        export=False,
+        system=True,
+    ),
+    _jf(
+        "weight_kg",
+        "Total Cargo Weight (kg)",
+        "NUMBER",
+        "number",
+        group="Computed",
+        description="Auto-summed weight in kg across route_info.cargo_items[].",
+        export=False,
+        system=True,
+    ),
+    _jf(
+        "cargo_items[].material",
+        "Cargo Item Material",
+        "TEXT",
+        "text",
+        group="Cargo Item",
+        description="Commodity / material name for this cargo line item.",
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].weight_kg",
+        "Cargo Item Weight (kg)",
+        "NUMBER",
+        "number",
+        group="Cargo Item",
+        description="Weight of this cargo item in kg (summed into route_info.weight_kg).",
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].quantity",
+        "Cargo Item Quantity",
+        "NUMBER",
+        "number",
+        group="Cargo Item",
+        description="Optional package / box / pallet count for this cargo item.",
+        export=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].notes",
+        "Cargo Item Notes",
+        "TEXT",
+        "text",
+        group="Cargo Item",
+        description="Special handling or packaging notes for this cargo item.",
+        export=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].pickup_address",
+        "Item Pickup Address",
+        "TEXT",
+        "text",
+        group="Cargo Item",
+        description="Origin warehouse / dock pickup address for this cargo item.",
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].pickup_lat",
+        "Item Pickup Latitude",
+        "NUMBER",
+        "number",
+        group="Cargo Item",
+        description="GPS latitude of this cargo item's pickup point.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].pickup_lng",
+        "Item Pickup Longitude",
+        "NUMBER",
+        "number",
+        group="Cargo Item",
+        description="GPS longitude of this cargo item's pickup point.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].drop_address",
+        "Item Drop Address",
+        "TEXT",
+        "text",
+        group="Cargo Item",
+        description="Destination warehouse / consignee drop address for this cargo item.",
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].drop_lat",
+        "Item Drop Latitude",
+        "NUMBER",
+        "number",
+        group="Cargo Item",
+        description="GPS latitude of this cargo item's drop point.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].drop_lng",
+        "Item Drop Longitude",
+        "NUMBER",
+        "number",
+        group="Cargo Item",
+        description="GPS longitude of this cargo item's drop point.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].actual_pickup_time",
+        "Item Actual Pickup Time",
+        "TIMESTAMPTZ",
+        "date",
+        group="Cargo Item",
+        description="Actual timestamp when this cargo item was loaded / picked up.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].actual_drop_time",
+        "Item Actual Drop Time",
+        "TIMESTAMPTZ",
+        "date",
+        group="Cargo Item",
+        description="Actual timestamp when this cargo item was unloaded / delivered.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].start_odometer",
+        "Item Pickup Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading when this cargo item was picked up.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+    _jf(
+        "cargo_items[].end_odometer",
+        "Item Delivery Odometer (km)",
+        "NUMBER",
+        "number",
+        group="Odometer",
+        description="Vehicle odometer reading when this cargo item was delivered.",
+        export=False,
+        supports_allowed=False,
+        is_array_item=True,
+    ),
+]
+
+
 _JSONB_SUBFIELD_SPECS: Dict[str, List[Dict[str, Any]]] = {
-    "route_info": [
-        _jf("pickup_address", "Pickup Address", "TEXT", "text"),
-        _jf("drop_address", "Drop Address", "TEXT", "text"),
-        _jf("count", "Passenger Count", "INTEGER", "number", export=False),
-        _jf("name", "Primary Passenger / Contact Name", "TEXT", "text", export=False),
-        _jf("phone", "Primary Passenger / Contact Phone", "TEXT", "text", export=False),
-        _jf("material", "Primary Cargo Material", "TEXT", "text", export=False),
-        _jf("weight_kg", "Total Cargo Weight (kg)", "NUMBER", "number", export=False),
-        _jf("passengers[].name", "Passenger Name", "TEXT", "text", is_array_item=True),
-        _jf("passengers[].phone", "Passenger Phone", "TEXT", "text", is_array_item=True),
-        _jf("passengers[].email", "Passenger Email", "TEXT", "text", export=False, is_array_item=True),
-        _jf("passengers[].employee_id", "Passenger Employee ID", "TEXT", "text", export=False, is_array_item=True),
-        _jf("passengers[].boarding_pin", "Passenger Boarding PIN", "VARCHAR(8)", "text", export=False, supports_allowed=False, is_array_item=True),
-        _jf("passengers[].pickup_address", "Passenger Pickup Address", "TEXT", "text", export=False, is_array_item=True),
-        _jf("passengers[].drop_address", "Passenger Drop Address", "TEXT", "text", export=False, is_array_item=True),
-        _jf("cargo_items[].material", "Cargo Item Material", "TEXT", "text", is_array_item=True),
-        _jf("cargo_items[].weight_kg", "Cargo Item Weight (kg)", "NUMBER", "number", is_array_item=True),
-        _jf("cargo_items[].quantity", "Cargo Item Quantity", "NUMBER", "number", export=False, is_array_item=True),
-        _jf("cargo_items[].notes", "Cargo Item Notes", "TEXT", "text", export=False, is_array_item=True),
-    ],
+    "route_info": _PASSENGER_ROUTE_INFO_SUBFIELDS,
     "vehicle_requirements": [
-        _jf("vehicle_type", "Vehicle Type", "TEXT", "text"),
-        _jf("min_capacity", "Minimum Seat / Load Capacity", "NUMBER", "number"),
-        _jf("body_type", "Vehicle Body Type", "TEXT", "text"),
-        _jf("ac_required", "AC Required", "BOOLEAN", "boolean", supports_allowed=False),
-        _jf("category", "Vehicle Category", "TEXT", "text"),
-        _jf("notes", "Vehicle Notes", "TEXT", "text", export=False),
+        _jf("vehicle_type", "Vehicle Type", "TEXT", "text", group="Vehicle", description="Requested vehicle model/segment (e.g., SEDAN, SUV, 32FT_MXL)."),
+        _jf("min_capacity", "Minimum Seat / Load Capacity", "NUMBER", "number", group="Vehicle", description="Minimum passenger seats or payload capacity required."),
+        _jf("body_type", "Vehicle Body Type", "TEXT", "text", group="Vehicle", description="Requested vehicle body type (e.g., Closed, Open, Reefer)."),
+        _jf("ac_required", "AC Required", "BOOLEAN", "boolean", group="Vehicle", description="Whether air conditioning is required.", supports_allowed=False),
+        _jf("category", "Vehicle Category", "TEXT", "text", group="Vehicle", description="Marketplace vehicle category tag."),
+        _jf("vehicle_registration_number", "Vehicle Registration Number", "TEXT", "text", group="Vehicle", description="Specific requested vehicle registration / plate number (if fixed)."),
+        _jf("vehicle_owner", "Vehicle Owner", "TEXT", "text", group="Vehicle", description="Requested vehicle ownership type or owner name (e.g., Own Fleet, Vendor, Client)."),
+        _jf("notes", "Vehicle Notes", "TEXT", "text", group="Vehicle", description="Additional vehicle requirements for dispatchers.", export=False),
     ],
     "driver_requirements": [
-        _jf("license_class", "Licence Class", "TEXT", "text"),
-        _jf("language", "Driver Language", "TEXT", "text"),
-        _jf("uniform_required", "Uniform Required", "BOOLEAN", "boolean", supports_allowed=False),
-        _jf("badge_required", "Badge Required", "BOOLEAN", "boolean", supports_allowed=False),
-        _jf("notes", "Driver Notes", "TEXT", "text", export=False),
+        _jf("license_class", "Licence Class", "TEXT", "text", group="Driver", description="Required driving licence class (e.g., LMV, HMV, Transport)."),
+        _jf("language", "Driver Language", "TEXT", "text", group="Driver", description="Preferred spoken language for the driver."),
+        _jf("uniform_required", "Uniform Required", "BOOLEAN", "boolean", group="Driver", description="Whether driver uniform is mandatory.", supports_allowed=False),
+        _jf("badge_required", "Badge Required", "BOOLEAN", "boolean", group="Driver", description="Whether commercial driver badge is mandatory.", supports_allowed=False),
+        _jf("notes", "Driver Notes", "TEXT", "text", group="Driver", description="Additional driver notes.", export=False),
     ],
     "stops": [
-        _jf("seq", "Stop Sequence", "INTEGER", "number", supports_allowed=False, is_array_item=True),
-        _jf("stop_type", "Stop Type (PICKUP / DROP)", "TEXT", "select", is_array_item=True),
-        _jf("address", "Stop Address", "TEXT", "text", is_array_item=True),
-        _jf("lat", "Stop Latitude", "NUMBER", "number", export=False, supports_allowed=False, is_array_item=True),
-        _jf("lng", "Stop Longitude", "NUMBER", "number", export=False, supports_allowed=False, is_array_item=True),
-        _jf("contact_name", "Stop Contact Name", "TEXT", "text", is_array_item=True),
-        _jf("contact_phone", "Stop Contact Phone", "TEXT", "text", is_array_item=True),
-        _jf("employee_id", "Stop Employee ID", "TEXT", "text", export=False, is_array_item=True),
-        _jf("boarding_pin", "Stop Boarding PIN", "VARCHAR(8)", "text", export=False, supports_allowed=False, is_array_item=True),
-        _jf("status", "Stop Status", "TEXT", "text", is_array_item=True),
-        _jf("arrived_at", "Stop Arrived At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
-        _jf("boarded_at", "Stop Boarded At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
-        _jf("dropped_at", "Stop Dropped At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
-        _jf("delivered_at", "Stop Delivered At", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True),
-        _jf("pod_url", "Stop POD URL", "TEXT", "text", export=False, supports_allowed=False, is_array_item=True),
-        _jf("notes", "Stop Notes", "TEXT", "text", export=False, is_array_item=True),
+        _jf("seq", "Stop Sequence", "INTEGER", "number", group="Stop", description="1-based waypoint sequence number.", supports_allowed=False, is_array_item=True),
+        _jf("stop_type", "Stop Type (PICKUP / DROP)", "TEXT", "select", group="Stop", description="Waypoint type: PICKUP or DROP.", is_array_item=True),
+        _jf("address", "Stop Address", "TEXT", "text", group="Stop", description="Waypoint street address.", is_array_item=True),
+        _jf("lat", "Stop Latitude", "NUMBER", "number", group="Stop", description="GPS latitude of the waypoint.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("lng", "Stop Longitude", "NUMBER", "number", group="Stop", description="GPS longitude of the waypoint.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("contact_name", "Stop Contact Name", "TEXT", "text", group="Stop", description="Contact or passenger name at this stop.", is_array_item=True),
+        _jf("contact_phone", "Stop Contact Phone", "TEXT", "text", group="Stop", description="Contact phone at this stop.", is_array_item=True),
+        _jf("employee_id", "Stop Employee ID", "TEXT", "text", group="Stop", description="Employee badge/ID linked to this stop.", export=False, is_array_item=True),
+        _jf("boarding_pin", "Stop Boarding PIN", "VARCHAR(8)", "text", group="Stop", description="Boarding OTP verified at this stop.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("status", "Stop Status", "TEXT", "text", group="Stop", description="Stop execution state (PENDING, ARRIVED, BOARDED, DROPPED, NO_SHOW, DELIVERED).", is_array_item=True),
+        _jf("arrived_at", "Stop Arrived At", "TIMESTAMPTZ", "date", group="Stop", description="Actual arrival time at this stop.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("boarded_at", "Stop Boarded At", "TIMESTAMPTZ", "date", group="Stop", description="Actual boarding time at this stop.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("dropped_at", "Stop Dropped At", "TIMESTAMPTZ", "date", group="Stop", description="Actual passenger drop time at this stop.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("delivered_at", "Stop Delivered At", "TIMESTAMPTZ", "date", group="Stop", description="Actual cargo delivery time at this stop.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("pod_url", "Stop POD URL", "TEXT", "text", group="Stop", description="Proof-of-Delivery attachment URL.", export=False, supports_allowed=False, is_array_item=True),
+        _jf("notes", "Stop Notes", "TEXT", "text", group="Stop", description="Notes for this waypoint.", export=False, is_array_item=True),
     ],
     "metadata": [
-        _jf("captain_request_id", "Captain Request ID", "UUID", "text", export=False, supports_allowed=False, system=True),
-        _jf("captain_request_number", "Captain Request #", "TEXT", "text", export=False, supports_allowed=False, system=True),
-        _jf("captain_status", "Captain Status", "TEXT", "text", export=False, supports_allowed=False, system=True),
-        _jf("captain_name", "Captain Name", "TEXT", "text", export=False, supports_allowed=False, system=True),
-        _jf("captain_phone", "Captain Phone", "TEXT", "text", export=False, supports_allowed=False, system=True),
+        _jf("captain_request_id", "Captain Request ID", "UUID", "text", group="System", description="Linked YatraaGo / Captain marketplace request UUID.", export=False, supports_allowed=False, system=True),
+        _jf("captain_request_number", "Captain Request #", "TEXT", "text", group="System", description="Human-readable reference of the linked Captain request.", export=False, supports_allowed=False, system=True),
+        _jf("captain_status", "Captain Status", "TEXT", "text", group="System", description="Synced dispatch status from Captain marketplace.", export=False, supports_allowed=False, system=True),
+        _jf("captain_name", "Captain Name", "TEXT", "text", group="System", description="Name of the assigned marketplace captain.", export=False, supports_allowed=False, system=True),
+        _jf("captain_phone", "Captain Phone", "TEXT", "text", group="System", description="Phone of the assigned marketplace captain.", export=False, supports_allowed=False, system=True),
     ],
     "audit_timestamps": [
-        _jf("event", "Audit Event Name", "TEXT", "text", export=False, supports_allowed=False, is_array_item=True, system=True),
-        _jf("at", "Audit Event Timestamp", "TIMESTAMPTZ", "date", export=False, supports_allowed=False, is_array_item=True, system=True),
-        _jf("user_id", "Audit Actor User ID", "UUID", "text", export=False, supports_allowed=False, is_array_item=True, system=True),
+        _jf("event", "Audit Event Name", "TEXT", "text", group="System", description="Lifecycle action (e.g., CREATED, CONFIRMED, CANCELLED).", export=False, supports_allowed=False, is_array_item=True, system=True),
+        _jf("at", "Audit Event Timestamp", "TIMESTAMPTZ", "date", group="System", description="UTC timestamp of the audit event.", export=False, supports_allowed=False, is_array_item=True, system=True),
+        _jf("user_id", "Audit Actor User ID", "UUID", "text", group="System", description="Actor user UUID.", export=False, supports_allowed=False, is_array_item=True, system=True),
     ],
     "weekdays": [
-        _jf("weekday_index", "Scheduled Weekday (0-6)", "INTEGER", "number", export=False, is_array_item=True),
+        _jf("weekday_index", "Scheduled Weekday (0-6)", "INTEGER", "number", group="Roster", description="Day-of-week indices (0=Mon..6=Sun) for recurring rosters.", export=False, is_array_item=True),
     ],
 }
 
@@ -165,7 +565,21 @@ def _jsonb_path(parent_key: str, sub_key: str, *, is_array_item: bool) -> str:
     return f"{parent_key}.{sub_key}"
 
 
-def master_sheet_partner_id(organisation_id: uuid.UUID) -> uuid.UUID:
+def _normalize_category(category: Optional[str]) -> MasterSheetCategory:
+    return "CARGO" if str(category or "").upper() == "CARGO" else "PASSENGER"
+
+
+def _route_info_subfields_for_category(category: MasterSheetCategory) -> List[Dict[str, Any]]:
+    return _CARGO_ROUTE_INFO_SUBFIELDS if category == "CARGO" else _PASSENGER_ROUTE_INFO_SUBFIELDS
+
+
+def master_sheet_partner_id(organisation_id: uuid.UUID, category: Optional[str] = "PASSENGER") -> uuid.UUID:
+    norm = _normalize_category(category)
+    seed = "master-sheet-cargo" if norm == "CARGO" else "master-sheet-passenger"
+    return uuid.uuid5(organisation_id, seed)
+
+
+def _legacy_master_sheet_partner_id(organisation_id: uuid.UUID) -> uuid.UUID:
     return uuid.uuid5(organisation_id, "master-sheet")
 
 
@@ -216,17 +630,30 @@ def _clean_values(values: List[str]) -> List[str]:
     return cleaned
 
 
-def _db_column_specs() -> List[Dict[str, Any]]:
+def _db_column_specs(category: Optional[str] = None) -> List[Dict[str, Any]]:
+    norm = _normalize_category(category) if category is not None else None
+    excluded_keys = (
+        _CARGO_ONLY_DB_KEYS
+        if norm == "PASSENGER"
+        else (_PASSENGER_ONLY_DB_KEYS if norm == "CARGO" else frozenset())
+    )
     meta_by_key = {item["key"]: item for item in _DB_COLUMN_METADATA}
     ordered_keys = [item["key"] for item in _DB_COLUMN_METADATA]
     remaining_keys = [col.key for col in Booking.__table__.columns if col.key not in meta_by_key]
     specs: List[Dict[str, Any]] = []
     for key in [*ordered_keys, *remaining_keys]:
+        if key in excluded_keys:
+            continue
         col = Booking.__table__.columns.get(key)
         if col is None:
             continue
         meta = meta_by_key.get(key, {})
         db_type, field_type, supports_allowed = _describe_db_column(col)
+        json_fields = (
+            _route_info_subfields_for_category(norm or "PASSENGER")
+            if key == "route_info"
+            else _JSONB_SUBFIELD_SPECS.get(key, [])
+        )
         specs.append({
             "key": key,
             "label": meta.get("label") or key.replace("_", " ").title(),
@@ -237,7 +664,7 @@ def _db_column_specs() -> List[Dict[str, Any]]:
             "service_configurable": bool(meta.get("service_key")),
             "service_field_key": meta.get("service_key"),
             "system_managed": bool(meta.get("system", key not in meta_by_key)),
-            "json_fields": _JSONB_SUBFIELD_SPECS.get(key, []),
+            "json_fields": json_fields,
         })
     return specs
 
@@ -245,9 +672,10 @@ def _db_column_specs() -> List[Dict[str, Any]]:
 async def _get_master_sheet_row(
     db: AsyncSession,
     organisation_id: uuid.UUID,
+    category: Optional[str] = "PASSENGER",
 ) -> BookingFieldSchema | None:
-    partner_id = master_sheet_partner_id(organisation_id)
-    return (
+    partner_id = master_sheet_partner_id(organisation_id, category)
+    row = (
         await db.execute(
             select(BookingFieldSchema).where(
                 BookingFieldSchema.organisation_id == organisation_id,
@@ -256,23 +684,58 @@ async def _get_master_sheet_row(
             )
         )
     ).scalars().first()
+    if row is not None:
+        return row
+    legacy_id = _legacy_master_sheet_partner_id(organisation_id)
+    return (
+        await db.execute(
+            select(BookingFieldSchema).where(
+                BookingFieldSchema.organisation_id == organisation_id,
+                BookingFieldSchema.schema_scope == "ORG_SELF",
+                BookingFieldSchema.partner_id == legacy_id,
+            )
+        )
+    ).scalars().first()
 
 
 async def get_master_sheet(
     db: AsyncSession,
     organisation_id: uuid.UUID,
+    category: str = "PASSENGER",
 ) -> MasterSheetResponse:
-    row = await _get_master_sheet_row(db, organisation_id)
+    norm = _normalize_category(category)
+    row = await _get_master_sheet_row(db, organisation_id, norm)
     saved_db_cols: Dict[str, Dict[str, Any]] = {}
+    saved_col_order: List[str] = []
     saved_custom: List[CustomFieldDefinition] = []
+    saved_merged: List[MasterSheetMergedColumn] = []
     if row is not None:
         raw_std = row.standard_fields if isinstance(row.standard_fields, dict) else {}
         saved_db_cols = raw_std.get("columns", {}) if isinstance(raw_std.get("columns"), dict) else {}
+        if isinstance(raw_std.get("column_order"), list):
+            saved_col_order = [str(k) for k in raw_std["column_order"] if isinstance(k, str)]
         for item in row.custom_fields or []:
             saved_custom.append(CustomFieldDefinition.model_validate(item))
+        raw_merged = raw_std.get("merged_columns")
+        if isinstance(raw_merged, list):
+            for item in raw_merged:
+                if isinstance(item, dict):
+                    try:
+                        saved_merged.append(MasterSheetMergedColumn.model_validate(item))
+                    except Exception:
+                        pass
+
+    order_index = {key: pos for pos, key in enumerate(saved_col_order)}
+    ordered_specs = [
+        spec
+        for _, spec in sorted(
+            enumerate(_db_column_specs(norm)),
+            key=lambda pair: (order_index.get(pair[1]["key"], 10_000 + pair[0])),
+        )
+    ]
 
     columns: List[MasterSheetColumnResponse] = []
-    for spec in _db_column_specs():
+    for spec in ordered_specs:
         saved = saved_db_cols.get(spec["key"]) or {}
         saved_jf = saved.get("json_fields") if isinstance(saved.get("json_fields"), dict) else {}
         supports_allowed = spec["supports_allowed_rules"]
@@ -284,6 +747,8 @@ async def get_master_sheet(
                     label=cf.label,
                     data_type=f"CUSTOM ({cf.type.upper()})",
                     field_type=cf.type,
+                    group="Calculated (Rate Card)" if (cf.field_mode or "") == "CALCULATED" else "Custom Booking Field",
+                    description="Custom column configured in Additional Master Sheet Columns below.",
                     use_in_export=bool(cf.use_in_export),
                     supports_allowed_rules=_custom_supports_allowed_rules(cf),
                     allowed=cf.allowed if _custom_supports_allowed_rules(cf) else [],
@@ -305,6 +770,8 @@ async def get_master_sheet(
                         label=str(sub_saved.get("label") or sub["label"]),
                         data_type=sub["data_type"],
                         field_type=sub["field_type"],
+                        group=sub.get("group"),
+                        description=sub.get("description") or None,
                         use_in_export=bool(sub_saved.get("use_in_export", sub["export"])),
                         supports_allowed_rules=sub_supports,
                         allowed=_clean_values(sub_saved.get("allowed", [])) if sub_supports else [],
@@ -353,7 +820,12 @@ async def get_master_sheet(
             )
         )
 
-    return MasterSheetResponse(table_name="bookings", columns=columns)
+    return MasterSheetResponse(
+        table_name="bookings",
+        service_category=norm,
+        columns=columns,
+        merged_columns=saved_merged,
+    )
 
 
 async def upsert_master_sheet(
@@ -363,7 +835,8 @@ async def upsert_master_sheet(
 ) -> MasterSheetResponse:
     from app.modules.operations.bookings.services_catalog import OrganisationService
 
-    specs = {spec["key"]: spec for spec in _db_column_specs()}
+    norm = _normalize_category(payload.service_category)
+    specs = {spec["key"]: spec for spec in _db_column_specs(norm)}
     db_config_map: Dict[str, Dict[str, Any]] = {}
     for col_upd in payload.database_columns:
         spec = specs.get(col_upd.key)
@@ -447,28 +920,76 @@ async def upsert_master_sheet(
         custom_by_key[cf.key] = dumped
         clean_custom.append(dumped)
 
-    row = await _get_master_sheet_row(db, organisation_id)
+    valid_merge_paths: set[str] = set()
+    for spec in specs.values():
+        if spec["key"] != "custom_fields" and not spec.get("json_fields"):
+            valid_merge_paths.add(spec["key"])
+        for sub in spec.get("json_fields", []):
+            valid_merge_paths.add(_jsonb_path(spec["key"], sub["key"], is_array_item=bool(sub["is_array_item"])))
+    for ck in custom_by_key:
+        valid_merge_paths.add(f"custom_fields.{ck}")
+
+    seen_merged_keys: set[str] = set()
+    clean_merged: List[Dict[str, Any]] = []
+    for m in payload.merged_columns:
+        if m.key in seen_merged_keys:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Duplicate merged column key '{m.key}'",
+            )
+        if m.first_path == m.second_path:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Merged column '{m.label}' must combine two different columns",
+            )
+        if m.first_path not in valid_merge_paths or m.second_path not in valid_merge_paths:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Merged column '{m.label}' references an unknown column path",
+            )
+        seen_merged_keys.add(m.key)
+        clean_merged.append(m.model_dump())
+
+    partner_id = master_sheet_partner_id(organisation_id, norm)
+    row = (
+        await db.execute(
+            select(BookingFieldSchema).where(
+                BookingFieldSchema.organisation_id == organisation_id,
+                BookingFieldSchema.schema_scope == "ORG_SELF",
+                BookingFieldSchema.partner_id == partner_id,
+            )
+        )
+    ).scalars().first()
+    std_payload = {
+        "columns": db_config_map,
+        "column_order": [col_upd.key for col_upd in payload.database_columns],
+        "service_category": norm,
+        **({"merged_columns": clean_merged} if clean_merged else {}),
+    }
     if row is None:
         row = BookingFieldSchema(
             organisation_id=organisation_id,
             schema_scope="ORG_SELF",
-            partner_id=master_sheet_partner_id(organisation_id),
-            schema_name=MASTER_SHEET_SCHEMA_NAME,
-            preset_type="CUSTOM",
-            standard_fields={"columns": db_config_map},
+            partner_id=partner_id,
+            schema_name=MASTER_SHEET_SCHEMA_NAMES_BY_CATEGORY[norm],
+            preset_type=MASTER_SHEET_PRESET_BY_CATEGORY[norm],
+            standard_fields=std_payload,
             custom_fields=clean_custom,
             is_active=True,
         )
         db.add(row)
     else:
-        row.standard_fields = {"columns": db_config_map}
+        row.standard_fields = std_payload
         row.custom_fields = clean_custom
         row.is_active = True
 
-    # Keep all service custom fields synced to Master Sheet definitions (preserving per-service mode).
+    # Sync custom fields strictly to services belonging to this Master Sheet category.
     services = (
         await db.execute(
-            select(OrganisationService).where(OrganisationService.organisation_id == organisation_id)
+            select(OrganisationService).where(
+                OrganisationService.organisation_id == organisation_id,
+                OrganisationService.service_category == norm,
+            )
         )
     ).scalars().all()
     for svc in services:
@@ -478,8 +999,8 @@ async def upsert_master_sheet(
             if key in custom_by_key:
                 master_def = custom_by_key[key]
                 mode = existing.get("field_mode") or master_def.get("field_mode") or "OPTIONAL"
-                if master_def.get("field_mode") == "CALCULATED":
-                    mode = "CALCULATED"
+                if mode == "CALCULATED" and master_def.get("type") != "number":
+                    mode = "OPTIONAL"
                 synced_fields.append({
                     **master_def,
                     "field_mode": mode,
@@ -488,14 +1009,16 @@ async def upsert_master_sheet(
         svc.custom_fields = synced_fields
 
     await db.commit()
-    return await get_master_sheet(db, organisation_id)
+    return await get_master_sheet(db, organisation_id, category=norm)
 
 
 async def get_master_sheet_custom_columns(
     db: AsyncSession,
     organisation_id: uuid.UUID,
+    category: str = "PASSENGER",
 ) -> Dict[str, CustomFieldDefinition]:
-    row = await _get_master_sheet_row(db, organisation_id)
+    norm = _normalize_category(category)
+    row = await _get_master_sheet_row(db, organisation_id, norm)
     if row is None:
         return {}
     out: Dict[str, CustomFieldDefinition] = {}
@@ -546,9 +1069,12 @@ async def validate_master_db_column_rules(
     db: AsyncSession,
     organisation_id: uuid.UUID,
     values: Dict[str, Any],
+    *,
+    category: str = "PASSENGER",
 ) -> None:
     """Enforce software-level allowed / not_allowed rules on booking DB and JSONB subfield columns."""
-    row = await _get_master_sheet_row(db, organisation_id)
+    norm = _normalize_category(category)
+    row = await _get_master_sheet_row(db, organisation_id, norm)
     if row is None or not isinstance(row.standard_fields, dict):
         return
     cols = row.standard_fields.get("columns")

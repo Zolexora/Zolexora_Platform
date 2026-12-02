@@ -171,7 +171,10 @@ async def _select_confirmed_rate_card_version(
 
 
 def _to_response(b: Booking) -> ShiftRosterResponse:
+    from app.modules.operations.bookings.service import extract_primary_route_summary
+
     ri = b.route_info if isinstance(b.route_info, dict) else {}
+    summary = extract_primary_route_summary(ri, "PASSENGER")
     return ShiftRosterResponse(
         id=b.id,
         organisation_id=b.service_provider_id,
@@ -183,8 +186,8 @@ def _to_response(b: Booking) -> ShiftRosterResponse:
         shift_time=b.shift_time or "09:00",
         duration_minutes=b.duration_minutes or 120,
         weekdays=list(b.weekdays) if isinstance(b.weekdays, list) else [0, 1, 2, 3, 4],
-        pickup_address=str(ri.get("pickup_address") or ""),
-        drop_address=str(ri.get("drop_address") or ""),
+        pickup_address=str(summary["pickup_address"] or ""),
+        drop_address=str(summary["drop_address"] or ""),
         default_driver_id=b.default_driver_id,
         default_vehicle_id=b.default_vehicle_id,
         stops=list(b.stops) if isinstance(b.stops, list) else [],
@@ -200,14 +203,20 @@ def _route_info_payload(
     drop_address: str,
     drop_lat: Optional[float],
     drop_lng: Optional[float],
+    route_code: Optional[str] = None,
 ) -> Dict[str, Any]:
-    return {
+    passenger_entry: Dict[str, Any] = {
         "pickup_address": pickup_address,
         **({"pickup_lat": pickup_lat} if pickup_lat is not None else {}),
         **({"pickup_lng": pickup_lng} if pickup_lng is not None else {}),
         "drop_address": drop_address,
         **({"drop_lat": drop_lat} if drop_lat is not None else {}),
         **({"drop_lng": drop_lng} if drop_lng is not None else {}),
+    }
+    return {
+        **({"route_code": route_code} if route_code else {}),
+        "passengers": [passenger_entry],
+        "count": 1,
     }
 
 
@@ -238,11 +247,12 @@ async def create_roster(
         customer_id=req.customer_id,
         booking_type=req.booking_type.strip().upper(),
         service_type=BookingServiceType.PASSENGER,
-        pickup_datetime=None,
-        drop_datetime=None,
+        duty_start_time=None,
+        duty_end_time=None,
         route_info=_route_info_payload(
             req.pickup_address.strip(), req.pickup_lat, req.pickup_lng,
             req.drop_address.strip(), req.drop_lat, req.drop_lng,
+            route_code=code,
         ),
         stops=[s.model_dump(mode="json") for s in req.stops],
         escort_required=escort,
@@ -394,17 +404,11 @@ async def generate_duties_from_roster(
             rate_card_version_id=rate_card_ver_id,
             booking_type=str(roster.booking_type or "ETS"),
             service_type=BookingServiceType.PASSENGER,
-            pickup_datetime=sched_start,
-            drop_datetime=sched_end,
+            duty_start_time=sched_start,
+            duty_end_time=sched_end,
             route_info={
-                "pickup_address": tpl_ri.get("pickup_address", ""),
-                **({"pickup_lat": tpl_ri["pickup_lat"]} if tpl_ri.get("pickup_lat") is not None else {}),
-                **({"pickup_lng": tpl_ri["pickup_lng"]} if tpl_ri.get("pickup_lng") is not None else {}),
-                "drop_address": tpl_ri.get("drop_address", ""),
-                **({"drop_lat": tpl_ri["drop_lat"]} if tpl_ri.get("drop_lat") is not None else {}),
-                **({"drop_lng": tpl_ri["drop_lng"]} if tpl_ri.get("drop_lng") is not None else {}),
+                **({"passengers": list(tpl_ri["passengers"])} if isinstance(tpl_ri.get("passengers"), list) and tpl_ri["passengers"] else {}),
                 "route_code": roster.route_code,
-                "route_name": roster.route_name,
                 "count": pax_count,
             },
             stops=daily_stops,
@@ -531,6 +535,7 @@ async def import_rosters_csv(
             first.get("drop_address") or (last_drop.address if last_drop else stops_models[-1].address),
             last_drop.lat if last_drop else None,
             last_drop.lng if last_drop else None,
+            route_code=route_code,
         )
 
         existing = (
@@ -568,8 +573,8 @@ async def import_rosters_csv(
                 customer_id=req.customer_id,
                 booking_type=b_type,
                 service_type=BookingServiceType.PASSENGER,
-                pickup_datetime=None,
-                drop_datetime=None,
+                duty_start_time=None,
+                duty_end_time=None,
                 route_info=ri_payload,
                 stops=stops_json,
                 escort_required=escort,

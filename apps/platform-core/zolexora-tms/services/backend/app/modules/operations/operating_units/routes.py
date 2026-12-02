@@ -19,7 +19,22 @@ def get_ou_service(
 ) -> OperatingUnitService:
     return OperatingUnitService(db, tenant)
 
-@router.get("", response_model=List[OperatingUnitResponse], dependencies=[Depends(require_any_permission("crm.operating_units.view", "org:profile:edit", "org:security:manage"))])
+@router.get(
+    "",
+    response_model=List[OperatingUnitResponse],
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "crm.operating_units.view",
+                "org:profile:edit",
+                "org:security:manage",
+                "operations.services.view",
+                "operations.services.create",
+                "operations.services.edit",
+            )
+        )
+    ],
+)
 async def list_operating_units(service: OperatingUnitService = Depends(get_ou_service)):
     return await service.list_operating_units()
 

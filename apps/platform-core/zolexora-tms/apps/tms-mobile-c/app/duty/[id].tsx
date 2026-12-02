@@ -451,7 +451,7 @@ export default function DutyDetailScreen() {
                   <Text style={styles.routePointLabel}>PICKUP</Text>
                   <Text style={styles.routeAddress}>{duty.booking.pickup_address}</Text>
                   <Text style={styles.routeDateTime}>
-                    {new Date(duty.booking.pickup_datetime).toLocaleString('en-IN', {
+                    {new Date(duty.booking.duty_start_time).toLocaleString('en-IN', {
                       month: 'short',
                       day: 'numeric',
                       hour: '2-digit',
