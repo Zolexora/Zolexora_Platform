@@ -77,7 +77,7 @@ export function OurServicesPage() {
   const ouNames = new Map(operatingUnits.map((ou) => [ou.id, `${ou.name} (${ou.code})`]));
   const activeOperatingUnits = operatingUnits.filter((ou) => ou.status === 'ACTIVE');
 
-  const masterDbCols = (masterSheet?.columns ?? []).filter((col) => col.source === 'DATABASE');
+  const masterDbCols = (masterSheet?.columns ?? []).filter((col) => col.source === 'DATABASE' && col.key !== 'custom_fields');
   const masterDbServiceCols = masterDbCols.filter(
     (col) => col.service_configurable && col.service_field_key
   );

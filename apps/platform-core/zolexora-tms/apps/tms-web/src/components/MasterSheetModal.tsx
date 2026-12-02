@@ -747,13 +747,13 @@ export function MasterSheetModal({
                 <button
                   type="button"
                   onClick={() => {
-                    const jsonKeys = dbCols.filter((c) => c.db_type === 'JSONB').map((c) => c.key);
+                    const jsonKeys = dbCols.filter((c) => c.db_type === 'JSONB' && c.key !== 'custom_fields').map((c) => c.key);
                     const allOpen = jsonKeys.every((k) => expandedJsonb[k] !== false);
                     setExpandedJsonb(Object.fromEntries(jsonKeys.map((k) => [k, !allOpen])));
                   }}
                   className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-800"
                 >
-                  {dbCols.filter((c) => c.db_type === 'JSONB').every((c) => expandedJsonb[c.key] !== false)
+                  {dbCols.filter((c) => c.db_type === 'JSONB' && c.key !== 'custom_fields').every((c) => expandedJsonb[c.key] !== false)
                     ? 'Collapse all JSONB'
                     : 'Expand all JSONB'}
                 </button>
@@ -786,26 +786,9 @@ export function MasterSheetModal({
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
                   {dbCols.map((col, idx) => {
-                    const isCustomFieldsCol = col.key === 'custom_fields';
-                    const subRows: JsonFieldDraft[] = isCustomFieldsCol
-                      ? customCols.map((cf) => ({
-                          key: cf.key,
-                          path: `custom_fields.${cf.key}`,
-                          label: cf.label || cf.key,
-                          data_type: `CUSTOM (${cf.type.toUpperCase()})`,
-                          field_type: cf.type,
-                          group: cf.field_mode === 'CALCULATED' ? 'Calculated (Rate Card)' : 'Custom Booking Field',
-                          description: 'Configured in Additional Master Sheet Columns below.',
-                          use_in_export: cf.use_in_export,
-                          supports_allowed_rules: cf.type !== 'boolean' && cf.field_mode !== 'CALCULATED',
-                          allowedRaw: cf.allowedRaw,
-                          notAllowedRaw: cf.notAllowedRaw,
-                          is_array_item: false,
-                          system_managed: false,
-                          rate_card_role: cf.rate_card_role ?? 'NONE',
-                          calculation_formula: cf.calculation_formula ?? null,
-                        }))
-                      : col.json_fields;
+                    if (col.key === 'custom_fields') return null;
+                    const isCustomFieldsCol = false;
+                    const subRows: JsonFieldDraft[] = col.json_fields;
                     const isJsonb = col.db_type === 'JSONB';
                     const isExpanded = isJsonb && expandedJsonb[col.key] !== false;
                     return (
