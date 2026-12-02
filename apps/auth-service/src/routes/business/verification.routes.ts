@@ -19,11 +19,21 @@ export async function verificationRoutes(app: FastifyInstance, d: BusinessDeps &
   type P<T = {}> = { Params: { org: string } & T };
 
   const person = async (req: FastifyRequest) => {
-    if (req.tokenPayload?.type !== "user") throw denied("Sign in with your Zolexora account.");
-    const u = (await d.repo.authDb.query<{ id: string; zolexora_id: string; email: string | null; phone_number: string | null; display_name: string | null }>(
-      "SELECT id, zolexora_id, email, phone_number, display_name FROM zolexora_auth_users WHERE id::text = $1 AND status = 'active'", [req.user!.uid],
-    )).rows[0];
-    if (!u) throw denied("Account is not active.");
+    if (req.tokenPayload?.type !== "account") throw denied("Sign in with your Zolexora account.");
+    const u = (
+      await d.repo.authDb.query<{
+        id: string;
+        account_type: string;
+        zolexora_id: string;
+        email: string | null;
+        phone_number: string | null;
+        display_name: string | null;
+      }>(
+        "SELECT id, account_type, zolexora_id, email, phone_number, display_name FROM zolexora_accounts WHERE id::text = $1 AND status = 'active'",
+        [req.user!.uid],
+      )
+    ).rows[0];
+    if (!u || u.account_type === "member") throw denied("Personal/organisation identity check is for primary Zolexora accounts.");
     return u;
   };
   const adminOnly = (req: FastifyRequest) => {
@@ -154,7 +164,7 @@ export async function verificationRoutes(app: FastifyInstance, d: BusinessDeps &
       is_primary: z.boolean().optional(),
       mfa_code: z.string().optional(),
     }).strict(), req.body);
-    const a = await vs.addPayout(actor.org.id, actor.member?.id ?? null, b);
+    const a = await vs.addPayout(actor.org.id, actor.accountId, b);
     await audit(d, req, actor.id, "payout_account.added", a.id, { kind: a.kind, last4: a.value_last4 });
     return reply.status(201).send({ success: true, account: vs.payoutView(a) });
   });

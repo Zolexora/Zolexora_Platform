@@ -4,14 +4,14 @@ on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-apps/textile-care/**'
+      - 'apps/platform-apps/the-textile-care/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/textile-care-ci.yml'
       - '.github/actions/**'
   pull_request:
     paths:
-      - 'apps/platform-apps/textile-care/**'
+      - 'apps/platform-apps/the-textile-care/**'
       - 'packages/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/textile-care-ci.yml'
@@ -39,19 +39,19 @@ jobs:
           --health-retries 10
     defaults:
       run:
-        working-directory: apps/platform-apps/textile-care/services/backend
+        working-directory: apps/platform-apps/the-textile-care/services/backend
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-python
         with:
-          packages: -e apps/platform-apps/textile-care/services/backend[dev]
+          packages: -e apps/platform-apps/the-textile-care/services/backend[dev]
       - run: pytest tests -q
 
   web:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/platform-apps/textile-care
+        working-directory: apps/platform-apps/the-textile-care
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-node

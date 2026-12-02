@@ -1,3 +1,4 @@
+import { FIXTURES } from "./fixtures";
 import { startRealService, type RealService } from "./real-service";
 
 export interface ZolexoraFetchOptions extends RequestInit {
@@ -32,34 +33,50 @@ export class TestHarness {
     return { Authorization: `Bearer ${this.service.token(claims)}` };
   }
 
-  /** The seeded consumer (consumer@clarityfi.app, ZX-8K9M-4P2W-7Y3X). */
+  /** The seeded consumer (consumer@clarityfi.app, u8k9m4p2w7y3x@zolexora.com). */
   public userAuth() {
-    return this.bearer({ uid: "usr_9981", zolexora_id: "ZX-8K9M-4P2W-7Y3X", email: "consumer@clarityfi.app" });
+    return this.bearer({
+      uid: FIXTURES.uids.consumer,
+      account_type: "user",
+      zolexora_id: FIXTURES.ids.validUser,
+      email: FIXTURES.emails.publicUser,
+    });
   }
 
-  /** An admin of the seeded organisation ZX-ORG-4B8T-9M2K-7Y4X. */
+  /** The seeded organisation owner (org.4b8t9m2k7y4x@zolexora.com). */
   public orgAdminAuth() {
-    return this.bearer({ uid: "emp_admin_1", zolexora_id: "ZX-4B8T-9M2K-7Y4X", org_id: "ZX-ORG-4B8T-9M2K-7Y4X", role: "admin", permissions: ["*"] });
+    return this.bearer({
+      uid: FIXTURES.uids.defaultOrg,
+      account_type: "organisation",
+      zolexora_id: FIXTURES.ids.validOrg,
+      org_id: FIXTURES.ids.validOrg,
+      role: "owner",
+      permissions: ["*"],
+    });
   }
 
-  /** A platform admin: may invite into any business (employees join by invite link only, ADR 0005). */
+  /** A platform admin (Platform Admin Track 2). */
   public platformAdminAuth() {
-    return this.bearer({ uid: "00000000-0000-4000-8000-000000000201", is_platform_admin: true, type: "platform_admin" });
+    return this.bearer({
+      uid: FIXTURES.uids.admin,
+      is_platform_admin: true,
+      type: "platform_admin",
+      role: "superadmin",
+      permissions: ["*"],
+    });
   }
 
-  /** Invites an employee by email into `orgId` and accepts the emailed link with `password`. */
+  /** Provisions a scoped member under `orgId` via v2 `/api/v1/organizations/:org/members`. */
   public async inviteEmployee(orgId: string, email: string, password: string, extra: Record<string, unknown> = {}) {
-    const invite = await fetch(`${this.baseUrl}/api/v1/organizations/${orgId}/invites`, {
+    return fetch(`${this.baseUrl}/api/v1/organizations/${encodeURIComponent(orgId)}/members`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...this.platformAdminAuth() },
-      body: JSON.stringify({ kind: "employee", email, ...extra }),
-    });
-    if (invite.status !== 201) return invite;
-    const token = this.service.lastMail(email)!.match(/token=([A-Za-z0-9_%-]+)/)![1];
-    return fetch(`${this.baseUrl}/api/v1/invites/${token}/accept`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password, turnstile_token: "0.valid-e2e" }),
+      body: JSON.stringify({
+        email,
+        password,
+        product_scope: (extra.product_scope as string | undefined) ?? "tms",
+        ...extra,
+      }),
     });
   }
 

@@ -75,15 +75,14 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
     expect(elapsed).toBeLessThan(100); // Fast rejection without running Scrypt/Argon2id
   });
 
-  it("T3.03: Custom Token issued with RBAC claims is instantly invalidated by token revocation", async () => {
-    // 1. Employee signs in and receives custom token
-    const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+  it("T3.03: Access token issued with RBAC claims is instantly invalidated by token revocation", async () => {
+    // 1. Scoped member signs in and receives ES256 access token
+    const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        org_id: FIXTURES.ids.validOrg,
-        user_id_or_email: "dispatcher@zolexora.com",
+        product: "tms",
+        identifier: "dispatcher@zolexora.com",
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
@@ -91,7 +90,7 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
     expect(loginRes.status).toBe(200);
     const loginData = await loginRes.json();
     const employeeUid = loginData.user.uid;
-    const token = loginData.customToken;
+    const token = loginData.access_token;
 
     // 2. Token is authorized on /api/v1/auth/me
     const verifyBefore = await fetch(`${harness.baseUrl}/api/v1/auth/me`, {
@@ -99,10 +98,10 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
     });
     expect(verifyBefore.status).toBe(200);
 
-    // 3. A platform admin revokes the employee's sessions
+    // 3. A platform admin revokes the member's sessions
     const revokeRes = await fetch(`${harness.baseUrl}/api/v1/auth/tokens/revoke`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...harness.bearer({ uid: "adm_101", is_platform_admin: true, role: "superadmin", permissions: ["*"] }) },
+      headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
       body: JSON.stringify({ uid: employeeUid, reason: "Security incident" }),
     });
     expect(revokeRes.status).toBe(200);
@@ -115,7 +114,6 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
   });
 
   it("T3.04: Valid Turnstile token does not bypass Webmail Domain Blocking", async () => {
-    // Inviting an employee with @gmail.com: nothing about the request bypasses the domain rule
     const res = await harness.inviteEmployee(FIXTURES.ids.validOrg, "sneaky.employee@gmail.com", FIXTURES.passwords.standard);
 
     expect(res.status).toBe(400);
@@ -123,14 +121,13 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
     expect(data.code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
   });
 
-  it("T3.05: Lowercase Org ID input normalizes and propagates through Custom Token claims", async () => {
-    const res = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+  it("T3.05: Uppercase Zolexora handle input normalizes and propagates through token claims", async () => {
+    const res = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        org_id: FIXTURES.ids.validOrgLowercase, // lowercase
-        user_id_or_email: "dispatcher@zolexora.com",
+        product: "tms",
+        identifier: FIXTURES.ids.dispatcher.toUpperCase(),
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
@@ -138,19 +135,19 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
 
     expect(res.status).toBe(200);
     const data = await res.json();
-    // Uppercase normalization in claims
     expect(data.claims.org_id).toBe(FIXTURES.ids.validOrg);
+    expect(data.claims.zolexora_id).toBe(FIXTURES.ids.dispatcher);
     expect(data.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
   });
 
   it("T3.06: zolexoraFetch 401 refresh fails cleanly when session is globally revoked", async () => {
-    const revokedUid = "user_revoked_999";
+    const revokedUid = FIXTURES.uids.consumer;
     const revokedToken = harness.service.token({ uid: revokedUid });
 
     // 1. Mark uid as revoked in the service
     const revokeRes = await fetch(`${harness.baseUrl}/api/v1/auth/tokens/revoke`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...harness.bearer({ uid: "adm_101", is_platform_admin: true, role: "superadmin", permissions: ["*"] }) },
+      headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
       body: JSON.stringify({ uid: revokedUid, reason: "Account terminated" }),
     });
     expect(revokeRes.status).toBe(200);
@@ -159,37 +156,32 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
 
     const customFetch = createTestZolexoraFetch({
       baseUrl: harness.baseUrl,
-      getToken: async (forceRefresh) => {
-        // Even after force-refresh attempt, user is revoked
-        return revokedToken;
-      },
+      getToken: async () => revokedToken,
       onSessionExpired: () => {
         sessionExpiredHandled = true;
       },
     });
 
-    // Make request: backend returns 401, SDK attempts refresh, receives 401 again, triggers sessionExpired
     const res = await customFetch("/api/v1/auth/me");
     expect(res.status).toBe(401);
     expect(sessionExpiredHandled).toBe(true);
   });
 
-  it("T3.07: Platform Admin and Employee credentials cannot cross-authenticate across tracks", async () => {
-    // 1. Attempting to use Platform Admin credentials on Org Employee endpoint
-    const cross1 = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+  it("T3.07: Platform Admin and Track 1 credentials cannot cross-authenticate across tracks", async () => {
+    // 1. Attempting to use Platform Admin credentials on unified Track 1 endpoint
+    const cross1 = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        org_id: FIXTURES.ids.validOrg,
-        user_id_or_email: FIXTURES.emails.adminUser,
+        product: "tms",
+        identifier: FIXTURES.emails.adminUser,
         password: FIXTURES.passwords.admin,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
     });
     expect(cross1.status).toBe(401);
 
-    // 2. Attempting to use Employee credentials on Platform Admin endpoint
+    // 2. Attempting to use member credentials on Platform Admin endpoint
     const cross2 = await fetch(`${harness.baseUrl}/api/v1/auth/admin/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

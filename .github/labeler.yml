@@ -22,7 +22,7 @@ product:ironclub:
       - any-glob-to-any-file: 'apps/platform-apps/ironclub/**'
 product:marketplace:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/marketplace/**'
+      - any-glob-to-any-file: 'apps/platform-core/zolexora-shop/**'
 product:maunkavach:
   - changed-files:
       - any-glob-to-any-file: 'apps/platform-apps/maunkavach/**'
@@ -31,7 +31,7 @@ product:rentoeasy:
       - any-glob-to-any-file: 'apps/platform-apps/rentoeasy/**'
 product:textile-care:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/textile-care/**'
+      - any-glob-to-any-file: 'apps/platform-apps/the-textile-care/**'
 product:tms:
   - changed-files:
       - any-glob-to-any-file: 'apps/platform-core/zolexora-tms/**'

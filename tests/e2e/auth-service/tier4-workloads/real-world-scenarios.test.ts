@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
 import { TestHarness, createTestZolexoraFetch } from "../helpers/http-client";
 import { FIXTURES } from "../helpers/fixtures";
 import { pdfDataUrl, pngDataUrl } from "../helpers/files";
-import { isValidZolexoraId, isValidZolexoraOrgId } from "../helpers/crypto";
+import { isValidZolexoraHandle } from "../helpers/crypto";
 
 describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", () => {
   let harness: TestHarness;
@@ -35,35 +35,39 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
     expect(identify.data.next).toBe("verify_email");
     const afterEmail = await post("/signup/email/verify", { email: consumerEmail, otp: harness.service.lastCode(consumerEmail) });
 
-    // Step 2: Phone verified by Firebase (SMS code), then name + password
+    // Step 2: Phone verified by Firebase (SMS code), then account_type + custom handle + password
     const firebase_id_token = await harness.service.firebaseIdToken({ provider: "phone", phoneNumber: "+919812345678" });
     const afterPhone = await post("/signup/phone", { firebase_id_token, signup_token: afterEmail.data.signup_token });
-    expect(afterPhone.data.next).toBe("profile");
-    const created = await post("/signup/complete", {
-      signup_token: afterPhone.data.signup_token,
-      display_name: "Sarah Connor",
-      password: FIXTURES.passwords.standard,
+    expect(afterPhone.data.next).toBe("account_setup");
+    const created = await fetch(`${harness.baseUrl}/api/v1/auth/signup/complete`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        signup_token: afterPhone.data.signup_token,
+        account_type: "user",
+        zolexora_id: "sarah.connor@zolexora.com",
+        display_name: "Sarah Connor",
+        password: FIXTURES.passwords.standard,
+      }),
     });
     expect(created.status).toBe(201);
 
     // Step 3: Consumer login to ClarityFi
-    const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/public/login`, {
+    const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Target-Product": "clarityfi",
-      },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        email: consumerEmail,
+        identifier: consumerEmail,
         password: FIXTURES.passwords.standard,
+        product: "clarityfi",
         turnstile_token: FIXTURES.turnstile.valid,
       }),
     });
     expect(loginRes.status).toBe(200);
     const loginData = await loginRes.json();
-    expect(loginData.routing.user_type).toBe("consumer");
-    expect(loginData.routing.redirect_route).toBe("/dashboard"); // Direct to consumer dashboard
-    expect(isValidZolexoraId(loginData.user.zolexora_id)).toBe(true);
+    expect(loginData.account.account_type).toBe("user");
+    expect(loginData.access_token).toBeDefined();
+    expect(isValidZolexoraHandle(loginData.user.zolexora_id)).toBe(true);
 
     const zxId = loginData.user.zolexora_id;
 
@@ -72,7 +76,7 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${loginData.customToken}`,
+        Authorization: `Bearer ${loginData.access_token}`,
         "X-Zolexora-ID": zxId,
       },
       body: JSON.stringify({ file: "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==" }),
@@ -84,13 +88,13 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
   });
 
   // =========================================================================
-  // Scenario 2: Enterprise Tenant Onboarding & Employee Provisioning Journey
+  // Scenario 2: Enterprise Tenant Onboarding & Scoped Member Provisioning
   // =========================================================================
-  it("T4.02: Scenario 2 — Enterprise org onboarding, webmail rejection, zero-friction employee provisioning, RBAC token", async () => {
+  it("T4.02: Scenario 2 — Enterprise org onboarding, webmail rejection, scoped member provisioning, RBAC token", async () => {
     const orgId = FIXTURES.ids.validOrg;
-    expect(isValidZolexoraOrgId(orgId)).toBe(true);
+    expect(isValidZolexoraHandle(orgId)).toBe(true);
 
-    // Step 1: Inviting an employee with public webmail -> REJECTED
+    // Step 1: Provisioning corporate staff member with public webmail -> REJECTED
     const webmailRes = await harness.inviteEmployee(orgId, "driver.bob@yahoo.com", FIXTURES.passwords.standard);
     expect(webmailRes.status).toBe(400);
     const webmailData = await webmailRes.json();
@@ -107,7 +111,7 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
       ] }),
     });
     expect(catalogRes.status).toBe(200);
-    const roleRes = await fetch(`${harness.baseUrl}/api/v1/organizations/${orgId}/roles`, {
+    const roleRes = await fetch(`${harness.baseUrl}/api/v1/organizations/${encodeURIComponent(orgId)}/roles`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
       body: JSON.stringify({ scope: "tms", name: "Dispatcher", permissions: ["tms:fleet:view", "tms:trips:create", "tms:trips:update"] }),
@@ -115,19 +119,21 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
     expect(roleRes.status).toBe(201);
     const dispatcherRole = (await roleRes.json()).role.id;
 
-    // Step 3: Invite with that TMS role; the employee accepts and sets a password (zero friction)
+    // Step 3: Provision scoped TMS member directly
     const corporateEmail = "driver.bob@speedy-freight.com";
-    const createRes = await harness.inviteEmployee(orgId, corporateEmail, FIXTURES.passwords.standard, { product_roles: { tms: dispatcherRole } });
+    const createRes = await harness.inviteEmployee(orgId, corporateEmail, FIXTURES.passwords.standard, {
+      product_scope: "tms",
+      product_roles: { tms: dispatcherRole },
+    });
     expect(createRes.status).toBe(201);
 
-    // Step 3b: The employee logs in to TMS; the token carries only org-level and TMS permissions
-    const empLoginRes = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+    // Step 3b: The member logs in to TMS via unified login; token carries org-level and TMS permissions
+    const empLoginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        org_id: orgId,
-        user_id_or_email: corporateEmail,
+        product: "tms",
+        identifier: corporateEmail,
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
@@ -174,8 +180,8 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
     expect(adminData.admin.is_platform_admin).toBe(true);
     expect(adminData.admin.permissions).toEqual(["*"]);
 
-    // Step 2: An employee session is active
-    const compromisedUid = "emp_compromised_404";
+    // Step 2: A member session is active
+    const compromisedUid = FIXTURES.uids.dispatcher;
     const employeeToken = harness.service.token({ uid: compromisedUid, org_id: FIXTURES.ids.validOrg, role: "member" });
 
     // Step 3: Platform admin revokes compromised employee token

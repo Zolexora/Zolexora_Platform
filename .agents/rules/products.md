@@ -6,8 +6,8 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 
 | Product | Description | Path |
 | --- | --- | --- |
-| Zolexora Shop | Ecom marketplace app | `apps/platform-apps/marketplace/` |
-| The Textile Care | Laundry app | `apps/platform-apps/textile-care/` |
+| Zolexora Shop | Ecom marketplace app | `apps/platform-core/zolexora-shop/` |
+| The Textile Care | Laundry app | `apps/platform-apps/the-textile-care/` |
 | Zolexora TMS | Transport management | `apps/platform-core/zolexora-tms/` |
 | Zolexora IMS | Inventory management | `apps/platform-core/zolexora-ims/` |
 | Zolexora ERP | ERP on Frappe/ERPNext | `apps/platform-core/zolexora-erp/` |
@@ -28,7 +28,7 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 - Backend: FastAPI (Python 3.12) · PostgreSQL · Redis — `services/marketplace-api/`
 - Frontend: Next.js (web) + Expo React Native (mobile)
 - Product-local packages: `packages/shared-api`, `packages/shared-config`
-- Path: `apps/platform-apps/marketplace/`
+- Path: `apps/platform-core/zolexora-shop/`
 
 ## The Textile Care — Laundry App
 
@@ -41,4 +41,4 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 - Backend: FastAPI (Python 3.12) · PostgreSQL · Redis — `services/backend/`
 - Frontend: Next.js (web) + Expo React Native (mobile)
 - Key domains: orders, pickups, driver assignment, pricing, billing, settlement, memberships, multi-tenant RBAC
-- Path: `apps/platform-apps/textile-care/`
+- Path: `apps/platform-apps/the-textile-care/`

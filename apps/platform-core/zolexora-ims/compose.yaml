@@ -54,6 +54,7 @@ services:
     environment:
     - IMS_API_URL=http://ims-user-backend:4050
     - AUTH_SERVICE_PUBLIC_URL=${AUTH_SERVICE_PUBLIC_URL:?AUTH_SERVICE_PUBLIC_URL missing - run via scripts/setup/with-infisical.sh}
+    - MYACCOUNT_PUBLIC_URL=${MYACCOUNT_PUBLIC_URL:-}
     - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:?TURNSTILE_SITE_KEY missing - run via scripts/setup/with-infisical.sh}
     - NEXT_PUBLIC_IMS_CLIENT_FIREBASE_API_KEY=${NEXT_PUBLIC_IMS_CLIENT_FIREBASE_API_KEY:?NEXT_PUBLIC_IMS_CLIENT_FIREBASE_API_KEY missing - run via scripts/setup/with-infisical.sh}
     - NEXT_PUBLIC_IMS_CLIENT_FIREBASE_AUTH_DOMAIN=${NEXT_PUBLIC_IMS_CLIENT_FIREBASE_AUTH_DOMAIN:?NEXT_PUBLIC_IMS_CLIENT_FIREBASE_AUTH_DOMAIN missing - run via scripts/setup/with-infisical.sh}

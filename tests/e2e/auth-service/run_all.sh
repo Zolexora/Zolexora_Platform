@@ -3,7 +3,7 @@
 # Zolexora Auth Service & Client SDK — 4-Tier Automated E2E Test Suite Runner
 # Usage: ./tests/e2e/auth-service/run_all.sh [OPTIONS]
 # Options:
-#   --tier <1|2|3|4>    Execute only tests in the specified tier
+#   --tier <1|2|3|4|5>  Execute only tests in the specified tier
 #   -v, --verbose       Enable verbose test case output
 #   --json              Produce machine-readable JSON output for CI/CD
 # ==============================================================================
@@ -52,6 +52,7 @@ if [[ -z "${TIER_ARG}" ]]; then
     "${SCRIPT_DIR}/tier2-boundaries"
     "${SCRIPT_DIR}/tier3-combinations"
     "${SCRIPT_DIR}/tier4-workloads"
+    "${SCRIPT_DIR}/tier5-adversarial"
   )
 elif [[ "${TIER_ARG}" == "1" ]]; then
   TARGET_PATHS=("${SCRIPT_DIR}/tier1-features")
@@ -61,8 +62,10 @@ elif [[ "${TIER_ARG}" == "3" ]]; then
   TARGET_PATHS=("${SCRIPT_DIR}/tier3-combinations")
 elif [[ "${TIER_ARG}" == "4" ]]; then
   TARGET_PATHS=("${SCRIPT_DIR}/tier4-workloads")
+elif [[ "${TIER_ARG}" == "5" ]]; then
+  TARGET_PATHS=("${SCRIPT_DIR}/tier5-adversarial")
 else
-  echo "Error: Invalid tier '${TIER_ARG}'. Must be 1, 2, 3, or 4."
+  echo "Error: Invalid tier '${TIER_ARG}'. Must be 1, 2, 3, 4, or 5."
   exit 1
 fi
 

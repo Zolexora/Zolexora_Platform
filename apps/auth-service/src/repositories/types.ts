@@ -1,37 +1,38 @@
 export type AccountStatus = "active" | "suspended" | "deactivated" | "pending";
+export type AccountType = "user" | "organisation" | "member";
 
-export interface OrganizationRecord {
+export interface AccountRecord {
   id: string;
-  zolexora_org_id: string;
-  name: string;
-  slug?: string | null;
-  status: AccountStatus;
-}
-
-export interface EmployeeRecord {
-  id: string;
-  organization_id: string;
-  zolexora_org_id: string;
+  account_type: AccountType;
   zolexora_id: string;
-  email: string;
+  email: string | null;
+  phone_number: string | null;
+  alt_phone: string | null;
+  display_name: string;
+  legal_name: string | null;
+  trade_name: string | null;
+  firebase_uid: string | null;
   password_hash: string;
-  role: string;
-  product?: string;
-  permissions: string[];
-  status: AccountStatus;
-}
-
-export interface GlobalUserRecord {
-  id: string;
-  zolexora_id: string;
-  email: string;
-  phone_number?: string | null;
-  display_name?: string | null;
-  firebase_uid?: string | null;
-  password_hash: string;
+  parent_org_id: string | null;
+  product_scope: string | null;
+  avatar_url: string | null;
+  logo_url: string | null;
+  addresses: any[];
+  pan_holder_type: string | null;
+  business_kind: string | null;
+  pan_encrypted: string | null;
+  pan_last4: string | null;
+  pan_hash: string | null;
+  address: Record<string, string | null> | null;
+  activity_primary: string | null;
+  activity_others: string[];
+  official_activities: string[];
+  mfa_policy: "off" | "optional" | "required";
   status: AccountStatus;
   email_verified: boolean;
   phone_verified: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface PlatformAdminRecord {
@@ -46,7 +47,7 @@ export interface PlatformAdminRecord {
   status: "active" | "suspended" | "deactivated";
 }
 
-export type OtpPurpose = "signup" | "reset";
+export type OtpPurpose = "signup" | "reset" | "password_reset";
 
 export interface OtpRecord {
   email: string;
@@ -72,23 +73,17 @@ export interface KycDocumentRecord {
 
 export type RevocationType = "user_all_tokens" | "single_token";
 
-export interface NewGlobalUser {
+export interface NewAccount {
+  account_type: "user" | "organisation";
   zolexora_id: string;
-  email: string; // already verified
+  email: string;
   phone_number?: string;
   phone_verified: boolean;
   display_name: string;
+  legal_name?: string | null;
+  trade_name?: string | null;
   firebase_uid?: string;
   password_hash: string;
-}
-
-export interface NewEmployee {
-  zolexora_org_id: string;
-  email: string;
-  password_hash: string;
-  role: string;
-  product?: string;
-  permissions: string[];
 }
 
 export interface IAuthRepository {
@@ -101,26 +96,23 @@ export interface IAuthRepository {
   incrementOtpAttempts(email: string, purpose: OtpPurpose): Promise<void>;
   deleteOtp(email: string, purpose: OtpPurpose): Promise<void>;
 
-  // Track 1: Public Identity
-  getGlobalUserByEmail(email: string): Promise<GlobalUserRecord | null>;
-  getGlobalUserByPhone(phoneNumber: string): Promise<GlobalUserRecord | null>;
-  getGlobalUserByFirebaseUid(firebaseUid: string): Promise<GlobalUserRecord | null>;
-  /** Links a Google (Firebase) identity to an account that has none yet. */
-  linkFirebaseUid(userId: string, firebaseUid: string): Promise<void>;
-  /** Returns null when the email, phone or Firebase UID is already registered (never overwrites). */
-  createGlobalUser(data: NewGlobalUser): Promise<GlobalUserRecord | null>;
-  updateGlobalUserPassword(email: string, passwordHash: string): Promise<GlobalUserRecord | null>;
+  // Track 1: Unified Accounts (user | organisation | member)
+  getAccountById(id: string): Promise<AccountRecord | null>;
+  getAccountByIdentifier(identifier: string): Promise<AccountRecord | null>;
+  getAccountByZolexoraId(zxId: string): Promise<AccountRecord | null>;
+  getAccountByEmail(email: string): Promise<AccountRecord | null>;
+  getAccountByPhone(phoneNumber: string): Promise<AccountRecord | null>;
+  getAccountByFirebaseUid(firebaseUid: string): Promise<AccountRecord | null>;
+  isZolexoraIdTaken(zxId: string): Promise<boolean>;
+  linkFirebaseUid(accountId: string, firebaseUid: string): Promise<void>;
+  createAccount(data: NewAccount): Promise<AccountRecord | null>;
+  updateAccountPasswordByEmail(email: string, passwordHash: string): Promise<AccountRecord | null>;
+  updateAccountPasswordById(accountId: string, passwordHash: string): Promise<AccountRecord | null>;
 
-  // Track 2: Employee
-  getOrganizationByOrgId(orgId: string): Promise<OrganizationRecord | null>;
-  getEmployeeByOrgAndIdentifier(orgId: string, identifier: string): Promise<EmployeeRecord | null>;
-  /** Organisation must exist. Returns null when the employee already exists (never overwrites). */
-  createEmployee(data: NewEmployee): Promise<EmployeeRecord | null>;
-
-  // Track 3: Admin
+  // Track 2: Platform Admin
   getAdminByIdentifier(identifier: string): Promise<PlatformAdminRecord | null>;
 
-  // Revocation: user_all_tokens targets a uid, single_token targets a token jti.
+  // Revocation & Sessions
   revokeToken(
     targetId: string,
     revocationType: RevocationType,

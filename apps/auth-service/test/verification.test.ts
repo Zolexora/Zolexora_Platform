@@ -1,14 +1,15 @@
-// ADR 0004 §4: verification with providers, the rulebook, admin review, limits and re-verification.
+// ADR 0004 §4: optional verification with providers, the rulebook, admin review, limits and re-verification.
 import { randomUUID, generateKeyPairSync } from "node:crypto";
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeAll, beforeEach, afterEach } from "vitest";
 import { SignedXml } from "xml-crypto";
 import { TextReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js";
 import { buildTestApp } from "./helpers/fakes.js";
-import { InMemoryAuthRepository } from "./helpers/in-memory-auth.repository.js";
-import { PEOPLE, adminAuth, userAuth } from "./helpers/business.js";
+import { InMemoryAuthRepository, TEST_PASSWORDS } from "./helpers/in-memory-auth.repository.js";
+import { adminAuth, bearerFor } from "./helpers/business.js";
 import { UIDAI_TEST_KEYS } from "./helpers/test-env.js";
 import { fakeProviders } from "./helpers/fake-network.js";
 import { isValidGstin } from "../src/business/identifiers.js";
+import { hashPassword } from "@zolexora/utils";
 
 const COMPANY_PAN = "AABCZ1234F";
 const COMPANY = "Meena Textiles Private Limited";
@@ -21,7 +22,7 @@ const gstinFor = (pan: string, state = "27") => {
 
 /** A UIDAI Offline e-KYC ZIP signed with the test "UIDAI" key (or another key, to test forgery). */
 async function aadhaarZip(o: { name?: string; shareCode?: string; hoursOld?: number; key?: string } = {}) {
-  const at = new Date(Date.now() - (o.hoursOld ?? 1) * 3600_000 + 330 * 60_000); // IST digits
+  const at = new Date(Date.now() - (o.hoursOld ?? 1) * 3600_000 + 330 * 60_000);
   const p = (n: number, l = 2) => String(n).padStart(l, "0");
   const ts = `${at.getUTCFullYear()}${p(at.getUTCMonth() + 1)}${p(at.getUTCDate())}${p(at.getUTCHours())}${p(at.getUTCMinutes())}${p(at.getUTCSeconds())}000`;
   const xml = `<?xml version="1.0" encoding="UTF-8"?><OfflinePaperlessKyc referenceId="6789${ts}"><UidData>` +
@@ -46,23 +47,64 @@ describe("Verification", () => {
   let repo: InMemoryAuthRepository;
   let app: Awaited<ReturnType<typeof buildTestApp>>;
   let org: string;
-  const owner = () => userAuth(PEOPLE.consumer);
+  let ownerUid: string;
+  let ownerHeaders: Record<string, string>;
+  let passwordHash: string;
+
+  const owner = () => ownerHeaders;
   const inject = (method: string, url: string, headers: Record<string, string> = {}, payload?: unknown) =>
     app.inject({ method: method as any, url, headers, payload: payload as any });
   const v = (path = "") => `/api/v1/organizations/${org}/verification${path}`;
 
+  const createOrgWithPan = async (
+    handle: string,
+    email: string,
+    legalName: string,
+    panPayload?: { pan: string; has_business_registration?: boolean; has_llpin?: boolean },
+  ) => {
+    const acc = await repo.createAccount({
+      account_type: "organisation",
+      zolexora_id: `${handle}@zolexora.com`,
+      email,
+      display_name: legalName,
+      legal_name: legalName,
+      password_hash: passwordHash,
+    });
+    const hdrs = await bearerFor(app, acc!.zolexora_id);
+    if (panPayload) {
+      const link = await inject("PUT", `/api/v1/organizations/${acc!.zolexora_id}/compliance-pan`, hdrs, panPayload);
+      expect(link.statusCode).toBe(200);
+    }
+    return { acc: acc!, hdrs };
+  };
+
+  beforeAll(async () => {
+    passwordHash = await hashPassword(TEST_PASSWORDS.standard);
+  });
+
   beforeEach(async () => {
     repo = new InMemoryAuthRepository();
     app = await buildTestApp(repo);
-    org = (await inject("POST", "/api/v1/organizations", owner(), { pan: COMPANY_PAN, legal_name: COMPANY, email: "accounts@meena.example", userid: "meena.textiles" })).json().organization.zolexora_org_id;
+    const created = await createOrgWithPan("meena.textiles", "accounts@meena.example", COMPANY, { pan: COMPANY_PAN });
+    org = created.acc.zolexora_id;
+    ownerUid = created.acc.id;
+    ownerHeaders = created.hdrs;
   });
   afterEach(() => app.close());
 
-  /** A KYC upload of `type` for business `orgId` (the upload route itself is covered by storage tests). */
   const doc = async (type: string, orgId = org) => {
     const id = randomUUID();
-    await repo.saveKycDocument({ document_id: id, user_id: PEOPLE.consumer.zx, owner_id: PEOPLE.consumer.zx, org_id: orgId, document_type: type,
-      storage_key: `kyc/${orgId}/${id}.pdf`, file_size: 1000, mime_type: "application/pdf", created_at: new Date().toISOString() });
+    await repo.saveKycDocument({
+      document_id: id,
+      user_id: ownerUid,
+      owner_id: ownerUid,
+      org_id: orgId,
+      document_type: type,
+      storage_key: `kyc/${orgId}/${id}.pdf`,
+      file_size: 1000,
+      mime_type: "application/pdf",
+      created_at: new Date().toISOString(),
+    });
     return id;
   };
 
@@ -76,7 +118,11 @@ describe("Verification", () => {
 
   describe("identity", () => {
     it("Aadhaar Offline e-KYC: checks UIDAI's signature and keeps only name, birth year and last 4", async () => {
-      const res = await inject("POST", "/api/v1/me/verification/identity", owner(), { method: "aadhaar_offline", zip_base64: await aadhaarZip(), share_code: "1234" });
+      const res = await inject("POST", "/api/v1/me/verification/identity", owner(), {
+        method: "aadhaar_offline",
+        zip_base64: await aadhaarZip(),
+        share_code: "1234",
+      });
       expect(res.statusCode).toBe(200);
       expect(res.json().identity).toMatchObject({ status: "verified", registered_name: "Meena Kumari" });
       const row = (await repo.authDb.query("SELECT details, value_encrypted FROM zolexora_verifications WHERE check_type = 'identity'")).rows[0];
@@ -153,7 +199,7 @@ describe("Verification", () => {
 
     it("registration follows the rulebook: a company needs its CIN and incorporation certificate", async () => {
       expect((await inject("POST", v("/registration"), owner(), { document_ids: [await doc("incorporation_certificate")] })).statusCode).toBe(400);
-      const other = await doc("incorporation_certificate", "org.9z8y7x6w5v4u@zolexora.com");
+      const other = await doc("incorporation_certificate", "other.org@zolexora.com");
       expect((await inject("POST", v("/registration"), owner(), { cin: "U17110MH2015PTC123456", document_ids: [other] })).json().code).toBe("VERIFICATION_BAD_DOCUMENT");
       expect((await inject("POST", v("/registration"), owner(), { cin: "U17110MH2015PTC123456", document_ids: [await doc("udyam")] })).json().code).toBe("VERIFICATION_BAD_DOCUMENT");
       const ok = (await inject("POST", v("/registration"), owner(), { cin: "U17110MH2015PTC123456", document_ids: [await doc("incorporation_certificate")] })).json().verification;
@@ -161,15 +207,17 @@ describe("Verification", () => {
     });
 
     it("a proprietor needs any two different registration documents", async () => {
-      const prop = (await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.manager), { pan: "ABCPE1234F", legal_name: "Meena Store", has_business_registration: true, userid: "meena.store" })).json().organization.zolexora_org_id;
-      const url = `/api/v1/organizations/${prop}/verification/registration`;
-      const one = await inject("POST", url, userAuth(PEOPLE.manager), { document_ids: [await doc("udyam", prop), await doc("udyam", prop)] });
+      const prop = await createOrgWithPan("meena.store", "store@meena.example", "Meena Store", { pan: "ABCPE1234F", has_business_registration: true });
+      const propOrg = prop.acc.zolexora_id;
+      const url = `/api/v1/organizations/${propOrg}/verification/registration`;
+      const one = await inject("POST", url, prop.hdrs, { document_ids: [await doc("udyam", propOrg), await doc("udyam", propOrg)] });
       expect(one.json().code).toBe("VERIFICATION_DOCUMENTS_REQUIRED");
-      const two = await inject("POST", url, userAuth(PEOPLE.manager), { document_ids: [await doc("udyam", prop), await doc("fssai", prop)] });
+      const two = await inject("POST", url, prop.hdrs, { document_ids: [await doc("udyam", propOrg), await doc("fssai", propOrg)] });
       expect(two.json().verification.status).toBe("pending");
-      // An individual has no registration check at all.
-      const ind = (await inject("POST", "/api/v1/organizations", userAuth(PEOPLE.manager), { pan: "ABCPE1234F", legal_name: "Meena", has_business_registration: false, userid: "meena.indiv" })).json().organization.zolexora_org_id;
-      expect((await inject("POST", `/api/v1/organizations/${ind}/verification/registration`, userAuth(PEOPLE.manager), {})).json().code).toBe("VERIFICATION_NOT_REQUIRED");
+
+      // An individual proprietorship without registration has no registration check at all.
+      const ind = await createOrgWithPan("meena.indiv", "indiv@meena.example", "Meena", { pan: "ABCPE1234F", has_business_registration: false });
+      expect((await inject("POST", `/api/v1/organizations/${ind.acc.zolexora_id}/verification/registration`, ind.hdrs, {})).json().code).toBe("VERIFICATION_NOT_REQUIRED");
     });
 
     it("changing the business name sends verified checks back for review", async () => {
@@ -196,7 +244,7 @@ describe("Verification", () => {
 
       const upi = (await add({ kind: "upi", holder_name: COMPANY, vpa: "meena@okhdfc" })).json().account;
       const r = (await verifyAcc(upi.id)).json().verification;
-      expect(r).toMatchObject({ status: "pending", method: "upi_vpa", registered_name: "Ramesh Gupta" }); // mismatch → admin
+      expect(r).toMatchObject({ status: "pending", method: "upi_vpa", registered_name: "Ramesh Gupta" }); // mismatch -> admin
     });
 
     it("reverse penny drop: pay ₹1 from the same account", async () => {
@@ -214,17 +262,21 @@ describe("Verification", () => {
       expect((await complete()).json().verification).toMatchObject({ status: "verified", registered_name: "MEENA TEXTILES PVT LTD" });
     });
 
-    it("only payout managers add accounts; a delegated role needs a fresh MFA code", async () => {
-      const orgUuid = (await repo.authDb.query("SELECT id FROM zolexora_organizations WHERE zolexora_org_id = $1", [org])).rows[0].id;
-      const { addPerson } = await import("./helpers/business.js");
-      await addPerson(repo, orgUuid, PEOPLE.manager, "admin");
-      const r = await inject("POST", `/api/v1/organizations/${org}/payout-accounts`, userAuth(PEOPLE.manager), { kind: "upi", holder_name: COMPANY, vpa: "meena@okhdfc" });
+    it("only payout managers add accounts; an admin without org:payouts:manage is blocked", async () => {
+      const res = await inject("POST", `/api/v1/organizations/${org}/members`, owner(), {
+        email: "mgr@meena.example",
+        password: TEST_PASSWORDS.standard,
+        role: "admin",
+        product_scope: "org",
+      });
+      expect(res.statusCode).toBe(201);
+      const mgrHdrs = await bearerFor(app, res.json().employee.zolexora_id);
+      const r = await inject("POST", `/api/v1/organizations/${org}/payout-accounts`, mgrHdrs, { kind: "upi", holder_name: COMPANY, vpa: "meena@okhdfc" });
       expect(r.statusCode).toBe(403);
     });
 
     it("/auth/me carries the verification summary", async () => {
-      const s = (await inject("POST", "/api/v1/auth/org-session", owner(), { org_id: org })).json();
-      const me = (await inject("GET", "/api/v1/auth/me", { authorization: `Bearer ${s.access_token}` })).json();
+      const me = (await inject("GET", "/api/v1/auth/me", owner())).json();
       expect(me.verification).toMatchObject({ pan: "not_submitted", gst: "not_submitted", bank: "not_submitted", identity: "not_submitted" });
     });
   });

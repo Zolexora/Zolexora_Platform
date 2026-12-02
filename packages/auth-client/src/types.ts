@@ -3,11 +3,14 @@
  */
 export interface ZolexoraUser {
   uid: string;
+  account_type?: "user" | "organisation" | "member";
   zolexora_id: string; // Handle: <userid>@zolexora.com
   email: string;
   email_verified?: boolean;
   phone_number?: string | null;
   display_name?: string | null;
+  legal_name?: string | null;
+  product_scope?: string | null;
   photo_url?: string | null;
   status?: string;
   is_platform_admin?: boolean;
@@ -59,7 +62,7 @@ export interface AdminSignInParams {
  * Post-Authentication Routing Directives.
  */
 export interface AuthRoutingInfo {
-  user_type: "consumer" | "enterprise";
+  user_type: "consumer" | "enterprise" | "workspace";
   redirect_route: string;
 }
 

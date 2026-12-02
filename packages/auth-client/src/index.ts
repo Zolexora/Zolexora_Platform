@@ -1,6 +1,7 @@
 export * from "./types.js";
 export * from "./constants.js";
 export * from "./env.js";
+export * from "./oauth/index.js";
 
 export {
   isValidZolexoraId,
@@ -8,6 +9,8 @@ export {
   isValidZolexoraOrgId,
   normalizeZolexoraOrgId,
   isValidZolexoraHandle,
+  isReservedZolexoraHandle,
+  RESERVED_ZOLEXORA_HANDLES,
   formatZolexoraHandle,
   generateZolexoraHandle,
   generatePartnerZolexoraId,

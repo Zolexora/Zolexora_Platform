@@ -58,7 +58,7 @@ export class FakeMail extends MailService {
   }
 }
 
-export const testTokens = () => new TokenService(env.SESSION_SECRET, env.TOKEN_TTL_SECONDS);
+export const testTokens = () => new TokenService(env.SESSION_SECRET, env.TOKEN_TTL_SECONDS, undefined, env.AUTH_SIGNING_PRIVATE_KEY);
 
 // Local stand-ins for Google's Firebase signing keys: real signatures, verified by the real FirebaseService.
 const authKey = await generateKeyPair("RS256");

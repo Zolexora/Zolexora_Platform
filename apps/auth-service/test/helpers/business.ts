@@ -1,32 +1,32 @@
-// Real business actors for tests: people with Track 1 tokens who are members of a seeded business.
-import { InMemoryAuthRepository, SEED } from "./in-memory-auth.repository.js";
-import { testTokens } from "./fakes.js";
+import { SEED, TEST_PASSWORDS } from "./in-memory-auth.repository.js";
+import { TURNSTILE, testTokens } from "./fakes.js";
+import { FastifyInstance } from "fastify";
 
-export const PEOPLE = {
+export const ACCOUNTS = {
   consumer: { id: SEED.ids.consumer, zx: SEED.consumerZxId, email: "consumer@clarityfi.app" },
-  manager: { id: SEED.ids.logisticsManager, zx: "u9k3m5p2w2y7x@zolexora.com", email: "logistics.manager@globalfreight.com" },
+  defaultOrg: { id: SEED.ids.defaultOrg, zx: SEED.defaultOrg, email: "ops@zolexora-logistics.com" },
+  secondOrg: { id: SEED.ids.secondOrg, zx: SEED.secondOrg, email: "ops@express-cargo.com" },
+  dispatcher: { id: SEED.ids.dispatcher, zx: SEED.dispatcherZxId, email: "dispatcher@zolexora.com", org: SEED.defaultOrg },
 };
-type Person = (typeof PEOPLE)[keyof typeof PEOPLE];
 
-export const userAuth = (p: Person) => ({ authorization: `Bearer ${testTokens().mintUserCustomToken(p.id, p.zx, p.email)}` });
-export const adminAuth = () => ({ authorization: `Bearer ${testTokens().signJwt({ uid: SEED.ids.admin, is_platform_admin: true, type: "platform_admin" })}` });
-/** A legacy employee token for the seeded dispatcher (a manager of the default business). */
-export const dispatcherAuth = () => ({
-  authorization: `Bearer ${testTokens().mintEmployeeCustomToken(SEED.ids.dispatcher, { zolexora_id: SEED.dispatcherZxId, org_id: SEED.defaultOrg, role: "manager", permissions: [] }, "dispatcher@zolexora.com")}`,
+export const adminAuth = () => ({
+  authorization: `Bearer ${testTokens().signJwt({ uid: SEED.ids.admin, is_platform_admin: true, type: "platform_admin" })}`,
 });
 
-/** Adds a person to a seeded business with a built-in business role; returns the member id. */
-export async function addPerson(repo: InMemoryAuthRepository, orgUuid: string, p: Person, role: "owner" | "admin" | "manager" | "member") {
-  const m = await repo.authDb.query<{ id: string }>(
-    "INSERT INTO zolexora_org_members (organization_id, user_id) VALUES ($1, $2) RETURNING id", [orgUuid, p.id],
-  );
-  await repo.authDb.query(
-    `INSERT INTO zolexora_member_roles (member_id, scope, role_id)
-     SELECT $1, 'org', id FROM zolexora_roles WHERE organization_id = $2 AND scope = 'org' AND key = $3`,
-    [m.rows[0].id, orgUuid, role],
-  );
-  return m.rows[0].id;
+export async function loginAs(app: FastifyInstance, identifier: string, password = TEST_PASSWORDS.standard, product?: string) {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/v1/auth/login",
+    headers: product ? { "x-target-product": product } : {},
+    payload: { identifier, password, ...(product ? { product } : {}), turnstile_token: TURNSTILE.VALID_TOKEN },
+  });
+  return res;
 }
 
-export const memberIdOf = async (repo: InMemoryAuthRepository, employeeId: string) =>
-  (await repo.authDb.query<{ id: string }>("SELECT id FROM zolexora_org_members WHERE employee_id = $1", [employeeId])).rows[0].id;
+export async function bearerFor(app: FastifyInstance, identifier: string, product?: string): Promise<{ authorization: string }> {
+  const res = await loginAs(app, identifier, TEST_PASSWORDS.standard, product);
+  if (res.statusCode !== 200 || !res.json().access_token) {
+    throw new Error(`Failed test login for ${identifier}: ${res.statusCode} ${res.body}`);
+  }
+  return { authorization: `Bearer ${res.json().access_token}` };
+}

@@ -17,6 +17,8 @@ import type { OrbitPermission } from "../config/constants.js";
 export interface AuthMeResponse {
   id: string;
   zolexora_id: string;
+  account_type?: "user" | "organisation" | "member";
+  product_scope?: string | null;
   email?: string | null;
   phone?: string | null;
   display_name?: string | null;
@@ -72,7 +74,26 @@ async function verifyWithAuthService(
 
   if (!res.ok) return null;
 
-  const data = (await res.json()) as AuthMeResponse;
+  const raw = (await res.json()) as Record<string, any>;
+  const userObj = (raw.user && typeof raw.user === "object" ? raw.user : raw) as Record<string, any>;
+  const orgObj = (raw.org && typeof raw.org === "object" ? raw.org : null) as Record<string, any> | null;
+  const claimsObj = (raw.claims && typeof raw.claims === "object" ? raw.claims : null) as Record<string, any> | null;
+
+  const data: AuthMeResponse = {
+    id: String(userObj.uid ?? userObj.member_id ?? raw.id ?? ""),
+    zolexora_id: String(userObj.zolexora_id ?? raw.zolexora_id ?? ""),
+    account_type: userObj.account_type ?? raw.account_type,
+    product_scope: userObj.product_scope ?? raw.product_scope ?? null,
+    email: userObj.email ?? raw.email ?? null,
+    phone: userObj.phone_number ?? userObj.phone ?? raw.phone ?? null,
+    display_name: userObj.display_name ?? raw.display_name ?? null,
+    org_id: String(orgObj?.zolexora_org_id ?? raw.org_id ?? userObj.org_id ?? ""),
+    role: raw.role ?? userObj.role ?? null,
+    permissions: Array.isArray(raw.permissions) ? raw.permissions : [],
+    session_id: String(raw.session_id ?? userObj.session_id ?? ""),
+    product: String(raw.product ?? userObj.product ?? claimsObj?.product ?? ""),
+    mfa_verified: Boolean(raw.mfa_verified ?? userObj.mfa_verified ?? claimsObj?.mfa),
+  };
   setCache(token, data);
   return data;
 }
@@ -96,6 +117,12 @@ export function requireAuth(opts: { enforceOrg?: boolean } = {}) {
     if (!actor) throw unauthorized("Invalid or expired session");
     if (actor.product !== env.ORBIT_PRODUCT_ID) {
       throw unauthorized("Token not issued for this product");
+    }
+    if (actor.account_type === "member" && actor.product_scope && actor.product_scope !== env.ORBIT_PRODUCT_ID) {
+      throw unauthorized("Member account is not scoped for this product");
+    }
+    if (!actor.org_id) {
+      throw unauthorized("Organization workspace required");
     }
 
     // Attach actor to request

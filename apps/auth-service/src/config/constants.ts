@@ -9,7 +9,7 @@ export const CONSTANTS = {
 
   PRODUCTS: {
     CONSUMER: ["clarityfi", "marketplace", "maunkavach"],
-    ENTERPRISE: ["zolexora-tms", "zolexora-ims", "zolexora-erp"],
+    ENTERPRISE: ["zolexora-tms", "zolexora-ims", "zolexora-erp", "tms", "ims", "erp"],
   },
 
   STORAGE: {
@@ -23,11 +23,12 @@ export const CONSTANTS = {
     CLOCK_SKEW_TOLERANCE_SECONDS: 300,
   },
 
-  // Business sessions (ADR 0005 §6.6): short access token, rotating refresh token.
+  // Unified sessions: short ES256 access token, rotating refresh token, PKCE code TTL.
   BUSINESS: {
     ACCESS_TTL_SECONDS: 900,
     REFRESH_TTL_SECONDS: 24 * 3600,
-    TICKET_TTL_SECONDS: 300, // business picker and MFA step
+    TICKET_TTL_SECONDS: 300, // MFA challenge step
+    OAUTH_CODE_TTL_SECONDS: 120,
     INVITE_TTL_SECONDS: 7 * 24 * 3600,
   },
 

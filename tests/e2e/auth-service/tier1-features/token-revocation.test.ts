@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { FIXTURES } from "../helpers/fixtures";
 import { TestHarness } from "../helpers/http-client";
 
 describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validation", () => {
@@ -17,9 +18,9 @@ describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validatio
   it("T1.7.01: Revocation endpoint POST /api/v1/auth/tokens/revoke returns HTTP 200 with revoked_at", async () => {
     const res = await fetch(`${harness.baseUrl}/api/v1/auth/tokens/revoke`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...harness.bearer({ uid: "adm_101", is_platform_admin: true, role: "superadmin", permissions: ["*"] }) },
+      headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
       body: JSON.stringify({
-        uid: "emp_compromised_01",
+        uid: FIXTURES.uids.dispatcher,
         reason: "Employee termination",
       }),
     });
@@ -27,7 +28,7 @@ describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validatio
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
-    expect(data.uid).toBe("emp_compromised_01");
+    expect(data.uid).toBe(FIXTURES.uids.dispatcher);
     expect(data.revoked_at).toBeDefined();
   });
 
@@ -35,7 +36,7 @@ describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validatio
     const res = await fetch(`${harness.baseUrl}/api/v1/auth/me`, {
       method: "GET",
       headers: {
-        ...harness.bearer({ uid: "usr_active_101" }),
+        ...harness.userAuth(),
       },
     });
 
@@ -45,13 +46,13 @@ describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validatio
   });
 
   it("T1.7.03: Token for revoked user is immediately rejected with HTTP 401 AUTH_TOKEN_REVOKED", async () => {
-    const targetUid = "emp_suspended_99";
+    const targetUid = FIXTURES.uids.dispatcher;
     const victimToken = harness.service.token({ uid: targetUid });
 
     // 1. Revoke the user's tokens
     await fetch(`${harness.baseUrl}/api/v1/auth/tokens/revoke`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...harness.bearer({ uid: "adm_101", is_platform_admin: true, role: "superadmin", permissions: ["*"] }) },
+      headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
       body: JSON.stringify({ uid: targetUid }),
     });
 
@@ -69,7 +70,7 @@ describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validatio
   });
 
   it("T1.7.04: Revocation takes effect in seconds without waiting for JWT TTL expiration", async () => {
-    const targetUid = "emp_rapid_revoke_55";
+    const targetUid = FIXTURES.uids.consumer;
     const token = harness.service.token({ uid: targetUid });
 
     // Token works before revocation
@@ -82,7 +83,7 @@ describe("Tier 1: Feature 7 — Immediate Token Revocation & Timestamp Validatio
     // Call revoke
     await fetch(`${harness.baseUrl}/api/v1/auth/tokens/revoke`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...harness.bearer({ uid: "adm_101", is_platform_admin: true, role: "superadmin", permissions: ["*"] }) },
+      headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
       body: JSON.stringify({ uid: targetUid }),
     });
 

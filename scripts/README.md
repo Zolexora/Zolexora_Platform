@@ -45,13 +45,13 @@ Product-specific deployment, lifecycle, and testing scripts are located in their
 |---|---|---|
 | **ClarityFi** | [`apps/platform-apps/clarityfi/scripts/`](../apps/platform-apps/clarityfi/scripts/) | `verify-tunnel.js` |
 | **RentoEasy** | [`apps/platform-apps/rentoeasy/scripts/`](../apps/platform-apps/rentoeasy/scripts/) | `migrate-prisma-codespaces.sh` |
-| **The Textile Care** | [`apps/platform-apps/textile-care/scripts/`](../apps/platform-apps/textile-care/scripts/) | `start-docker.sh`, `start-local.sh` |
+| **The Textile Care** | [`apps/platform-apps/the-textile-care/scripts/`](../apps/platform-apps/the-textile-care/scripts/) | `start-docker.sh`, `start-local.sh` |
 | **Zolexora AI** | [`apps/platform-core/zolexora-ai/scripts/`](../apps/platform-core/zolexora-ai/scripts/) | `deploy-azure.sh`, `seed-ai-memory.sh`, `setup-azure-resources.sh` |
 | **Zolexora Engage** | [`apps/platform-core/zolexora-engage/scripts/`](../apps/platform-core/zolexora-engage/scripts/) | `start-project.sh`, `start-web-dev.sh`, `run-post-merge-hooks.sh` |
 | **Zolexora ERP** | [`apps/platform-core/zolexora-erp/scripts/`](../apps/platform-core/zolexora-erp/scripts/) | `bootstrap-frappe-site.sh`, `backup-frappe-site.sh`, `restore-frappe-site.sh`, `schedule-daily-backup.sh`, `check-frappe-stack-health.sh`, `report-frappe-stack-status.sh`, `cleanup-workspaces.py`, `tests/` |
 | **Zolexora IMS** | [`apps/platform-core/zolexora-ims/scripts/`](../apps/platform-core/zolexora-ims/scripts/) | `setup.sh`, `deploy.sh`, `check-health.sh`, `db-ops.sh`, `docker-start.sh`, `menu.sh`, `run-all-tests.sh`, `mcp-payments-server.py` |
 | **Zolexora IronClub** | [`apps/platform-apps/ironclub/scripts/`](../apps/platform-apps/ironclub/scripts/) | `dev.sh`, `test.sh` |
-| **Zolexora Shop** | [`apps/platform-apps/marketplace/scripts/`](../apps/platform-apps/marketplace/scripts/) | `check-openapi-drift.sh`, `generate-openapi.py`, `validate-doc-links.py`, `verify-workspace.mjs` |
+| **Zolexora Shop** | [`apps/platform-core/zolexora-shop/scripts/`](../apps/platform-core/zolexora-shop/scripts/) | `check-openapi-drift.sh`, `generate-openapi.py`, `validate-doc-links.py`, `verify-workspace.mjs` |
 | **Every product** | `apps/<category>/<product>/scripts/` | `docker-start.sh` (start, stop, restart, build, pull, status, logs) |
 | **Zolexora TMS** | [`apps/platform-core/zolexora-tms/scripts/`](../apps/platform-core/zolexora-tms/scripts/) | `docker-start.sh`, `local-start.sh` |
 

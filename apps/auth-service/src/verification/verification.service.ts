@@ -61,9 +61,11 @@ export interface PayoutRow {
 
 type Subject = { user_id: string } | { organization_id: string; payout_account_id?: string | null };
 
+const subjectAccountId = (s: Subject) => ("user_id" in s ? s.user_id : s.organization_id);
+
 const DAILY_PAID_LIMIT = 5;
 const AADHAAR_MAX_AGE_DAYS = 3; // UIDAI: use an Offline e-KYC file generated within the last few days
-const V_COLS = `id, user_id, organization_id, payout_account_id, check_type, status, provider, method, provider_ref, value_encrypted,
+const V_COLS = `id, account_id, payout_account_id, check_type, status, provider, method, provider_ref, value_encrypted,
   value_last4, registered_name, document_ids, details, reason, submitted_by, decided_by, decided_at, created_at, updated_at`;
 const P_COLS = "id, organization_id, kind, holder_name, value_encrypted, value_last4, ifsc, is_primary, created_at";
 const PAID = new Set(["cashfree", "cleartax", "digio"]);
@@ -101,10 +103,10 @@ export class VerificationService {
 
   // ── Rows ──────────────────────────────────────────────────────────────────
   private where(s: Subject, check: CheckType): [string, unknown[]] {
-    if ("user_id" in s) return ["user_id = $1 AND organization_id IS NULL AND payout_account_id IS NULL AND check_type = $2", [s.user_id, check]];
+    const payout = "payout_account_id" in s ? s.payout_account_id ?? null : null;
     return [
-      "user_id IS NULL AND organization_id = $1 AND payout_account_id IS NOT DISTINCT FROM $2 AND check_type = $3",
-      [s.organization_id, s.payout_account_id ?? null, check],
+      "account_id = $1 AND payout_account_id IS NOT DISTINCT FROM $2 AND check_type = $3",
+      [subjectAccountId(s), payout, check],
     ];
   }
 
@@ -119,19 +121,20 @@ export class VerificationService {
 
   /** Starts (or restarts) a check: a fresh pending row, ready for attempts. */
   private async open(s: Subject, check: CheckType, f: Partial<VRow> & { provider: string; submitted_by: string | null }): Promise<VRow> {
-    const subj = "user_id" in s ? [s.user_id, null, null] : [null, s.organization_id, s.payout_account_id ?? null];
+    const accId = subjectAccountId(s);
+    const payoutId = "payout_account_id" in s ? s.payout_account_id ?? null : null;
     return (await this.db.query<VRow>(
       `INSERT INTO zolexora_verifications
-         (user_id, organization_id, payout_account_id, check_type, status, provider, method, value_encrypted, value_last4, document_ids, details, submitted_by)
-       VALUES ($1, $2, $3, $4, 'pending', $5, $6, $7, $8, $9::jsonb, $10::jsonb, $11)
-       ON CONFLICT (user_id, organization_id, payout_account_id, check_type) DO UPDATE SET
+         (account_id, payout_account_id, check_type, status, provider, method, value_encrypted, value_last4, document_ids, details, submitted_by)
+       VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8::jsonb, $9::jsonb, $10)
+       ON CONFLICT (account_id, payout_account_id, check_type) DO UPDATE SET
          status = 'pending', provider = EXCLUDED.provider, method = EXCLUDED.method, provider_ref = NULL,
          value_encrypted = COALESCE(EXCLUDED.value_encrypted, zolexora_verifications.value_encrypted),
          value_last4 = COALESCE(EXCLUDED.value_last4, zolexora_verifications.value_last4),
          registered_name = NULL, document_ids = EXCLUDED.document_ids, details = EXCLUDED.details, reason = NULL,
          submitted_by = EXCLUDED.submitted_by, decided_by = NULL, decided_at = NULL
        RETURNING ${V_COLS}`,
-      [...subj, check, f.provider, f.method ?? null, f.value_encrypted ?? null, f.value_last4 ?? null,
+      [accId, payoutId, check, f.provider, f.method ?? null, f.value_encrypted ?? null, f.value_last4 ?? null,
         JSON.stringify(f.document_ids ?? []), JSON.stringify(f.details ?? {}), f.submitted_by],
     )).rows[0];
   }
@@ -215,10 +218,7 @@ export class VerificationService {
   private async ownerIdentityNames(orgId: string): Promise<string[]> {
     return (await this.db.query<{ registered_name: string }>(
       `SELECT v.registered_name FROM zolexora_verifications v
-       JOIN zolexora_org_members m ON m.user_id = v.user_id AND m.organization_id = $1
-       JOIN zolexora_member_roles mr ON mr.member_id = m.id AND mr.scope = 'org'
-       JOIN zolexora_roles r ON r.id = mr.role_id AND r.key = 'owner' AND r.built_in
-       WHERE v.check_type = 'identity' AND v.status = 'verified' AND v.registered_name IS NOT NULL`,
+       WHERE v.account_id = $1 AND v.check_type = 'identity' AND v.status = 'verified' AND v.registered_name IS NOT NULL`,
       [orgId],
     )).rows.map((r) => r.registered_name);
   }
@@ -250,31 +250,29 @@ export class VerificationService {
   }
 
   private pan(org: OrgRow): string {
-    return this.cipher.decrypt(org.pan_encrypted!);
+    if (!org.pan_encrypted) throw bad("Link your business PAN on myaccount.zolexora.com first.", "ORG_PAN_REQUIRED");
+    return this.cipher.decrypt(org.pan_encrypted);
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────────
   async orgSummary(org: OrgRow) {
     const kind = (org.business_kind ?? "individual") as BusinessKind;
     const required = new Set(requiredChecks(kind));
-    const rows = (await this.db.query<VRow>(`SELECT ${V_COLS} FROM zolexora_verifications WHERE organization_id = $1`, [org.id])).rows;
+    const rows = (await this.db.query<VRow>(`SELECT ${V_COLS} FROM zolexora_verifications WHERE account_id = $1`, [org.id])).rows;
     const one = (c: CheckType) => rows.find((r) => r.check_type === c && !r.payout_account_id) ?? null;
     const accounts = await this.listPayouts(org.id);
+    const idRow = one("identity");
     return {
-      business_kind: kind,
+      business_kind: org.business_kind,
       checks: ORG_CHECKS.filter((c) => c !== "bank").map((c) => vView(one(c), c, required.has(c), this.enabled(c))),
       bank: accounts.map((a) => ({
         payout_account: this.payoutView(a),
         ...vView(rows.find((r) => r.payout_account_id === a.id) ?? null, "bank", true, this.enabled("bank")),
       })),
-      owners_identity: (await this.db.query<{ zolexora_id: string; status: string | null }>(
-        `SELECT u.zolexora_id, v.status FROM zolexora_org_members m
-         JOIN zolexora_auth_users u ON u.id = m.user_id
-         JOIN zolexora_member_roles mr ON mr.member_id = m.id AND mr.scope = 'org'
-         JOIN zolexora_roles r ON r.id = mr.role_id AND r.key = 'owner' AND r.built_in
-         LEFT JOIN zolexora_verifications v ON v.user_id = u.id AND v.check_type = 'identity'
-         WHERE m.organization_id = $1`, [org.id],
-      )).rows.map((r) => ({ zolexora_id: r.zolexora_id, status: (this.enabled("identity") ? r.status ?? "not_submitted" : "not_required") as Status })),
+      owners_identity: [{
+        zolexora_id: org.zolexora_org_id,
+        status: (this.enabled("identity") ? idRow?.status ?? "not_submitted" : "not_required") as Status,
+      }],
     };
   }
 
@@ -351,6 +349,7 @@ export class VerificationService {
   async submit(org: OrgRow, by: string, check: "pan" | "gst" | "registration" | "authority", b: Record<string, any>) {
     const list = this.cfg.providers[check];
     if (!list.length) throw bad(`${check} verification is not required.`, "VERIFICATION_NOT_REQUIRED");
+    if (!org.business_kind) throw bad("Link your business PAN on myaccount.zolexora.com first.", "ORG_PAN_REQUIRED");
     const kind = org.business_kind as BusinessKind;
     if (check !== "gst" && !requiredChecks(kind).includes(check)) throw bad(`A ${kind} business doesn't need ${check} verification.`, "VERIFICATION_NOT_REQUIRED");
     const s = { organization_id: org.id };
@@ -646,7 +645,7 @@ export class VerificationService {
     await this.db.query(
       `UPDATE zolexora_verifications SET status = 'pending', reason = 'The business name changed. An admin will review it.',
               decided_by = NULL, decided_at = NULL
-       WHERE organization_id = $1 AND status IN ('verified', 'needs_revision')`,
+       WHERE account_id = $1 AND check_type <> 'identity' AND status IN ('verified', 'needs_revision')`,
       [org.id],
     );
   }
@@ -661,11 +660,14 @@ export class VerificationService {
   async adminList(f: { status?: string; check?: string; limit?: number }) {
     return (await this.db.query(
       `SELECT v.id, v.check_type, v.status, v.provider, v.method, v.value_last4, v.registered_name, v.reason, v.created_at, v.updated_at,
-              o.zolexora_org_id, o.name AS org_name, o.business_kind, u.zolexora_id AS user_zolexora_id, u.display_name AS user_name,
+              CASE WHEN a.account_type = 'organisation' THEN a.zolexora_id ELSE NULL END AS zolexora_org_id,
+              CASE WHEN a.account_type = 'organisation' THEN COALESCE(NULLIF(a.trade_name, ''), NULLIF(a.legal_name, ''), a.display_name) ELSE NULL END AS org_name,
+              a.business_kind,
+              a.zolexora_id AS user_zolexora_id,
+              a.display_name AS user_name,
               v.payout_account_id
        FROM zolexora_verifications v
-       LEFT JOIN zolexora_organizations o ON o.id = v.organization_id
-       LEFT JOIN zolexora_auth_users u ON u.id = v.user_id
+       JOIN zolexora_accounts a ON a.id = v.account_id
        WHERE ($1::text IS NULL OR v.status = $1) AND ($2::text IS NULL OR v.check_type = $2)
        ORDER BY v.updated_at ASC LIMIT $3`,
       [f.status ?? null, f.check ?? null, Math.min(f.limit ?? 100, 500)],
@@ -676,7 +678,8 @@ export class VerificationService {
   async adminDetail(id: string) {
     const v = await this.getById(id);
     if (!v) return null;
-    const org = v.organization_id ? await this.team.getOrgById(v.organization_id) : null;
+    const accId = (v as any).account_id as string;
+    const org = await this.team.getOrgById(accId);
     const attempts = (await this.db.query(
       "SELECT provider, method, paid, outcome, registered_name, note, actor_id, created_at FROM zolexora_verification_attempts WHERE verification_id = $1 ORDER BY created_at",
       [v.id],

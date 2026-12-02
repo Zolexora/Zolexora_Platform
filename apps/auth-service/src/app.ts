@@ -14,8 +14,8 @@ import { FirebaseService } from "./services/firebase.service.js";
 import { SignupTicketService } from "./services/signup-ticket.service.js";
 import { env } from "./config/env.js";
 import { healthRoutes } from "./routes/health.routes.js";
-import { track1PublicRoutes } from "./routes/auth/track1-public.routes.js";
-import { track2EmployeeRoutes } from "./routes/auth/track2-employee.routes.js";
+import { accountAuthRoutes } from "./routes/auth/account-auth.routes.js";
+import { oauthRoutes } from "./routes/auth/oauth.routes.js";
 import { track3AdminRoutes } from "./routes/auth/track3-admin.routes.js";
 import { sessionRoutes } from "./routes/auth/session.routes.js";
 import { mediaRoutes } from "./routes/storage/media.routes.js";
@@ -23,7 +23,7 @@ import { kycRoutes } from "./routes/storage/kyc.routes.js";
 import { CipherService } from "./services/cipher.service.js";
 import { PwnedPasswordService } from "./services/pwned.service.js";
 import { LockoutService } from "./services/lockout.service.js";
-import { BusinessSessionService } from "./services/business-session.service.js";
+import { AccountSessionService } from "./services/account-session.service.js";
 import { TeamStore } from "./stores/team.store.js";
 import { SecurityStore } from "./stores/security.store.js";
 import { CatalogStore } from "./stores/catalog.store.js";
@@ -42,7 +42,6 @@ export interface BuildAppOptions {
   turnstile?: TurnstileService;
   mail?: MailService;
   firebase?: FirebaseService;
-  /** Overrides MOBILE_OTP_VERIFICATION (tests). */
   mobileVerificationRequired?: boolean;
   logger?: boolean;
 }
@@ -74,10 +73,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
   const repo = opts.repo ?? (await getAuthRepository());
   app.addHook("onClose", () => repo.close());
 
-  const turnstile = opts.turnstile ?? new TurnstileService(env.TURNSTILE_SECRET_KEY, env.TURNSTILE_VERIFY_URL, {
-    timeoutMs: env.TURNSTILE_TIMEOUT_MS,
-    expectedHostnames: env.TURNSTILE_EXPECTED_HOSTNAMES,
-  });
+  const turnstile =
+    opts.turnstile ??
+    new TurnstileService(env.TURNSTILE_SECRET_KEY, env.TURNSTILE_VERIFY_URL, {
+      timeoutMs: env.TURNSTILE_TIMEOUT_MS,
+      expectedHostnames: env.TURNSTILE_EXPECTED_HOSTNAMES,
+    });
   const rateLimiter = new RateLimitService({
     maxAttempts: env.RATE_LIMIT_MAX_ATTEMPTS,
     windowSeconds: env.RATE_LIMIT_WINDOW_SECONDS,
@@ -89,10 +90,12 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     ttlSeconds: env.OTP_TTL_SECONDS,
     maxAttempts: env.OTP_MAX_ATTEMPTS,
   });
-  const mail = opts.mail ?? new MailService(
-    { apiUrl: env.RESEND_API_URL, apiKey: env.RESEND_API_KEY, from: env.AUTH_FROM_EMAIL },
-    (m) => app.log.error(m),
-  );
+  const mail =
+    opts.mail ??
+    new MailService(
+      { apiUrl: env.RESEND_API_URL, apiKey: env.RESEND_API_KEY, from: env.AUTH_FROM_EMAIL },
+      (m) => app.log.error(m),
+    );
   const storage = new StorageService({
     cloudName: env.CLOUDINARY_CLOUD_NAME,
     apiKey: env.CLOUDINARY_API_KEY,
@@ -107,35 +110,46 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     defaultSignedUrlTtl: env.KYC_SIGNED_URL_DEFAULT_TTL,
   });
 
-  const firebase = opts.firebase ?? new FirebaseService({
-    projectId: env.FIREBASE_PROJECT_ID,
-    authIssuer: env.FIREBASE_AUTH_ISSUER,
-    authJwksUrl: env.FIREBASE_AUTH_JWKS_URL,
-    pnv: env.FIREBASE_PNV_JWKS_URL
-      ? { jwksUrl: env.FIREBASE_PNV_JWKS_URL, issuer: env.FIREBASE_PNV_ISSUER!, audience: env.FIREBASE_PNV_AUDIENCE! }
-      : undefined,
-  });
+  const firebase =
+    opts.firebase ??
+    new FirebaseService({
+      projectId: env.FIREBASE_PROJECT_ID,
+      authIssuer: env.FIREBASE_AUTH_ISSUER,
+      authJwksUrl: env.FIREBASE_AUTH_JWKS_URL,
+      pnv: env.FIREBASE_PNV_JWKS_URL
+        ? { jwksUrl: env.FIREBASE_PNV_JWKS_URL, issuer: env.FIREBASE_PNV_ISSUER!, audience: env.FIREBASE_PNV_AUDIENCE! }
+        : undefined,
+    });
   const tickets = new SignupTicketService(env.SESSION_SECRET, env.SIGNUP_TICKET_TTL_SECONDS);
   const mobileVerificationRequired = opts.mobileVerificationRequired ?? env.MOBILE_OTP_VERIFICATION;
 
-  // Businesses, teams, roles and business sessions (ADR 0004, ADR 0005).
   const team = new TeamStore(repo.authDb);
   const security = new SecurityStore(repo.authDb);
   const catalog = new CatalogStore(repo.authDb);
   const cipher = new CipherService(env.AUTH_ENCRYPTION_KEY);
-  const sessions = new BusinessSessionService(team, security, catalog, tokenService, cipher);
+  const pwned = new PwnedPasswordService(env.PWNED_PASSWORDS_API_URL, (m) => app.log.warn(m));
+  const lockout = new LockoutService(security, {
+    maxAttempts: env.RATE_LIMIT_MAX_ATTEMPTS,
+    windowSeconds: env.RATE_LIMIT_WINDOW_SECONDS,
+    lockoutSeconds: env.RATE_LIMIT_LOCKOUT_SECONDS,
+  });
+  const sessions = new AccountSessionService(repo, team, security, catalog, tokenService, cipher, env.CATALOG_PRODUCT_KEYS);
+
   const biz: BusinessDeps = {
-    repo, team, security, catalog, sessions, tokens: tokenService, cipher, mail, turnstile,
-    pwned: new PwnedPasswordService(env.PWNED_PASSWORDS_API_URL, (m) => app.log.warn(m)),
-    lockout: new LockoutService(security, {
-      maxAttempts: env.RATE_LIMIT_MAX_ATTEMPTS,
-      windowSeconds: env.RATE_LIMIT_WINDOW_SECONDS,
-      lockoutSeconds: env.RATE_LIMIT_LOCKOUT_SECONDS,
-    }),
-    inviteUrl: env.INVITE_ACCEPT_URL,
+    repo,
+    team,
+    security,
+    catalog,
+    sessions,
+    tokens: tokenService,
+    cipher,
+    mail,
+    turnstile,
+    pwned,
+    lockout,
     productKeys: env.CATALOG_PRODUCT_KEYS,
   };
-  // Verification providers (ADR 0004 §4.3): config checks already ensured each chosen provider has its keys.
+
   const verification = new VerificationService(repo.authDb, team, cipher, mail, {
     providers: {
       identity: env.IDENTITY_VERIFICATION_PROVIDER,
@@ -147,15 +161,27 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     bankProvider: env.BANK_VERIFICATION_PROVIDER,
     bankMethods: env.BANK_VERIFICATION_METHODS ?? [],
     uidaiCert: env.UIDAI_OFFLINE_EKYC_CERT,
-    cashfree: env.CASHFREE_VERIFICATION_BASE_URL ? new CashfreeClient({
-      baseUrl: env.CASHFREE_VERIFICATION_BASE_URL, clientId: env.CASHFREE_VERIFICATION_CLIENT_ID!, clientSecret: env.CASHFREE_VERIFICATION_CLIENT_SECRET!,
-    }) : undefined,
-    cleartax: env.GST_CLEARTAX_BASE_URL ? new ClearTaxClient({
-      baseUrl: env.GST_CLEARTAX_BASE_URL, authToken: env.GST_CLEARTAX_AUTH_TOKEN!, taxableEntityId: env.GST_CLEARTAX_TAXABLE_ENTITY_ID!,
-    }) : undefined,
-    digio: env.DIGIO_BASE_URL ? new DigioClient({
-      baseUrl: env.DIGIO_BASE_URL, clientId: env.DIGIO_CLIENT_ID!, clientSecret: env.DIGIO_CLIENT_SECRET!,
-    }) : undefined,
+    cashfree: env.CASHFREE_VERIFICATION_BASE_URL
+      ? new CashfreeClient({
+          baseUrl: env.CASHFREE_VERIFICATION_BASE_URL,
+          clientId: env.CASHFREE_VERIFICATION_CLIENT_ID!,
+          clientSecret: env.CASHFREE_VERIFICATION_CLIENT_SECRET!,
+        })
+      : undefined,
+    cleartax: env.GST_CLEARTAX_BASE_URL
+      ? new ClearTaxClient({
+          baseUrl: env.GST_CLEARTAX_BASE_URL,
+          authToken: env.GST_CLEARTAX_AUTH_TOKEN!,
+          taxableEntityId: env.GST_CLEARTAX_TAXABLE_ENTITY_ID!,
+        })
+      : undefined,
+    digio: env.DIGIO_BASE_URL
+      ? new DigioClient({
+          baseUrl: env.DIGIO_BASE_URL,
+          clientId: env.DIGIO_CLIENT_ID!,
+          clientSecret: env.DIGIO_CLIENT_SECRET!,
+        })
+      : undefined,
     digioTemplates: {
       identity: env.DIGIO_IDENTITY_TEMPLATE,
       pan: env.DIGIO_PAN_TEMPLATE,
@@ -164,33 +190,75 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     },
   });
 
-  const memberMe = async (memberId: string, product: string | null) => {
-    const a = await sessions.access(memberId);
-    const who = await team.getMemberIdentity(memberId);
-    if (!a || !who || !a.input.memberActive || !a.input.orgActive) {
-      throw new AppError({ statusCode: 401, code: "AUTH_UNAUTHORIZED", message: "Your access to this business is not active." });
+  const accountMe = async (accountId: string, product: string | null, hasMfa: boolean) => {
+    const ctx = await sessions.resolveAccess(accountId, product, hasMfa);
+    if (!ctx || ctx.account.status !== "active" || (ctx.org && ctx.org.status !== "active")) {
+      throw new AppError({ statusCode: 401, code: "AUTH_UNAUTHORIZED", message: "Your Zolexora session is not active." });
     }
+    const a = ctx.account;
     return {
       user: {
-        member_id: memberId, kind: who.user_id ? "person" : "employee", zolexora_id: who.zolexora_id, email: who.email,
-        phone_number: who.phone_number, display_name: who.display_name,
+        uid: a.id,
+        account_type: a.account_type,
+        zolexora_id: a.zolexora_id,
+        email: a.email,
+        email_verified: a.email_verified,
+        phone_number: a.phone_number,
+        phone_verified: a.phone_verified,
+        display_name: a.display_name,
+        legal_name: a.legal_name,
+        avatar_url: a.avatar_url,
+        product_scope: a.product_scope,
+        org_id: ctx.org?.zolexora_org_id ?? null,
+        role: a.account_type === "user" ? "user" : ctx.orgRoleKey,
+        permissions: scopeToProduct(ctx.permissions, product),
       },
-      org: { zolexora_org_id: a.org.zolexora_org_id, name: a.org.name, status: a.org.status, business_kind: a.org.business_kind },
-      role: a.access.orgRoleKey,
+      org: ctx.org
+        ? {
+            id: ctx.org.id,
+            zolexora_org_id: ctx.org.zolexora_org_id,
+            name: ctx.org.name,
+            legal_name: ctx.org.legal_name,
+            status: ctx.org.status,
+            business_kind: ctx.org.business_kind,
+            logo_url: ctx.org.logo_url,
+          }
+        : null,
+      role: a.account_type === "user" ? "user" : ctx.orgRoleKey,
       product,
-      permissions: scopeToProduct(a.access.permissions, product),
-      mfa_setup_required: a.access.mfaSetupRequired,
-      verification: await verification.orgStatusMap(a.org),
+      permissions: scopeToProduct(ctx.permissions, product),
+      mfa_setup_required: ctx.mfaSetupRequired,
+      verification: ctx.org ? await verification.orgStatusMap(ctx.org) : null,
     };
   };
 
   await app.register(healthRoutes, { repo });
-  await app.register(track1PublicRoutes, {
-    repo, security, turnstile, rateLimiter, tokenService, otp, mail, firebase, tickets, mobileVerificationRequired,
+  await app.register(accountAuthRoutes, {
+    repo,
+    security,
+    sessions,
+    cipher,
+    turnstile,
+    rateLimiter,
+    lockout,
+    pwned,
+    tokenService,
+    otp,
+    mail,
+    firebase,
+    tickets,
+    mobileVerificationRequired,
   });
-  await app.register(track2EmployeeRoutes, biz);
-  await app.register(track3AdminRoutes, { repo, turnstile, rateLimiter, tokenService });
-  await app.register(sessionRoutes, { repo, tokenService, memberMe });
+  await app.register(oauthRoutes, {
+    repo,
+    security,
+    sessions,
+    tokenService,
+    cipher,
+    allowedRedirectOrigins: env.OAUTH_ALLOWED_REDIRECT_ORIGINS ?? env.CORS_ORIGIN,
+  });
+  await app.register(track3AdminRoutes, { repo, turnstile, lockout, tokenService });
+  await app.register(sessionRoutes, { repo, security, tokenService, accountMe });
   await app.register(organizationRoutes, { ...biz, onOrgEdited: (org, changed) => verification.onOrgEdited(org, changed) });
   await app.register(teamRoutes, biz);
   await app.register(businessSessionRoutes, biz);

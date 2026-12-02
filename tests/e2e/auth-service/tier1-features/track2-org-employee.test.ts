@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { createHash } from "node:crypto";
 import { TestHarness } from "../helpers/http-client";
 import { FIXTURES } from "../helpers/fixtures";
-import { isValidZolexoraOrgId, normalizeZolexoraOrgId } from "../helpers/crypto";
+import { isValidZolexoraHandle, normalizeZolexoraHandle } from "../helpers/crypto";
 
-describe("Tier 1: Feature 2 — Track 2 Org-Scoped Employee Login & Claims", () => {
+describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth2 PKCE", () => {
   let harness: TestHarness;
 
   beforeAll(async () => {
@@ -16,12 +17,12 @@ describe("Tier 1: Feature 2 — Track 2 Org-Scoped Employee Login & Claims", () 
 
   beforeEach(() => harness.resetState());
 
-  it("T1.2.01: Org employee login accepts canonical Org ID format ZX-ORG-XXXX-XXXX-XXXX", async () => {
+  it("T1.2.01: Legacy Track 2 /api/v1/auth/employee/login endpoint is removed (404)", async () => {
     const res = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
+        product: "tms",
         org_id: FIXTURES.ids.validOrg,
         user_id_or_email: "dispatcher@zolexora.com",
         password: FIXTURES.passwords.standard,
@@ -29,21 +30,16 @@ describe("Tier 1: Feature 2 — Track 2 Org-Scoped Employee Login & Claims", () 
       }),
     });
 
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.success).toBe(true);
-    expect(data.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
-    expect(isValidZolexoraOrgId(data.org.zolexora_org_id)).toBe(true);
+    expect(res.status).toBe(404);
   });
 
-  it("T1.2.02: Lowercase valid org_id is automatically normalized to uppercase", async () => {
-    const res = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+  it("T1.2.02: Scoped member logs in via unified /api/v1/auth/login with custom handle or uppercase org handle", async () => {
+    const res = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        org_id: FIXTURES.ids.validOrgLowercase,
-        user_id_or_email: "dispatcher@zolexora.com",
+        product: "tms",
+        identifier: FIXTURES.ids.dispatcher.toUpperCase(),
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
@@ -52,10 +48,13 @@ describe("Tier 1: Feature 2 — Track 2 Org-Scoped Employee Login & Claims", () 
     expect(res.status).toBe(200);
     const data = await res.json();
     expect(data.success).toBe(true);
+    expect(data.account.account_type).toBe("member");
     expect(data.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
+    expect(isValidZolexoraHandle(data.org.zolexora_org_id)).toBe(true);
+    expect(data.access_token).toBeDefined();
   });
 
-  it("T1.2.03: Org employee invites strictly reject public webmail domains", async () => {
+  it("T1.2.03: Corporate staff provisioning strictly rejects public webmail domains", async () => {
     for (const webmail of FIXTURES.emails.webmailList) {
       const res = await harness.inviteEmployee(FIXTURES.ids.validOrg, webmail, FIXTURES.passwords.standard);
       expect(res.status).toBe(400);
@@ -64,54 +63,97 @@ describe("Tier 1: Feature 2 — Track 2 Org-Scoped Employee Login & Claims", () 
     }
   });
 
-  it("T1.2.04: An invited employee sets a password and logs in immediately", async () => {
-    // 1. Invite by corporate email; the employee accepts the link and sets their own password
-    const accepted = await harness.inviteEmployee(FIXTURES.ids.validOrg, "fleet.driver01@acme-transport.com", FIXTURES.passwords.standard);
-    expect(accepted.status).toBe(201);
-    const { zolexora_id } = await accepted.json();
+  it("T1.2.04: Provisioned TMS member logs in directly via unified Track 1 and is blocked from other products", async () => {
+    const created = await harness.inviteEmployee(
+      FIXTURES.ids.validOrg,
+      "fleet.driver01@acme-transport.com",
+      FIXTURES.passwords.standard,
+      { zolexora_id: "fleet.driver01@zolexora.com", product_scope: "tms" },
+    );
+    expect(created.status).toBe(201);
+    const { employee } = await created.json();
+    expect(normalizeZolexoraHandle(employee.zolexora_id)).toBe("fleet.driver01@zolexora.com");
 
-    // 2. Login with the ZX id alone: no org id, no OTP
-    const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+    // Succeeds for scoped product (tms)
+    const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        user_id_or_email: zolexora_id,
+        product: "tms",
+        identifier: employee.zolexora_id,
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
     });
-
     expect(loginRes.status).toBe(200);
     const loginData = await loginRes.json();
-    expect(loginData.success).toBe(true);
-    expect(loginData.user.email).toBe("fleet.driver01@acme-transport.com");
-    expect(loginData.user.status).toBe("active");
+    expect(loginData.account.account_type).toBe("member");
+    expect(loginData.account.product_scope).toBe("tms");
     expect(loginData.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
     expect(loginData.access_token).toBeDefined();
-  });
 
-  it("T1.2.05: Employee login mints Firebase Custom Token containing full RBAC claims", async () => {
-    const res = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+    // Blocked for non-scoped product (marketplace)
+    const crossProductRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "zolexora-tms",
-        org_id: FIXTURES.ids.validOrg,
-        user_id_or_email: "dispatcher@zolexora.com",
+        product: "marketplace",
+        identifier: employee.zolexora_id,
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
       }),
     });
+    expect(crossProductRes.status).toBe(403);
+    expect((await crossProductRes.json()).code).toBe("AUTH_PRODUCT_SCOPE_FORBIDDEN");
+  });
 
-    expect(res.status).toBe(200);
-    const data = await res.json();
-    expect(data.customToken).toBeDefined();
-    expect(data.claims).toBeDefined();
-    expect(data.claims.zolexora_id).toBe("ZX-7K2M-9P4W-2Y8X");
-    expect(data.claims.org_id).toBe(FIXTURES.ids.validOrg);
-    expect(data.claims.role).toBe("manager");
-    expect(data.claims.product).toBe("zolexora-tms");
-    expect(Array.isArray(data.claims.permissions)).toBe(true);
+  it("T1.2.05: OAuth2 PKCE authorize + token exchange mints ES256 product session for TMS", async () => {
+    const verifier = "e2e-pkce-verifier-string-with-enough-entropy-123456";
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const redirectUri = "http://localhost:3000/auth/callback";
+
+    const ssoLoginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        product: "myaccount",
+        identifier: FIXTURES.emails.enterpriseUser,
+        password: FIXTURES.passwords.standard,
+        turnstile_token: FIXTURES.turnstile.valid,
+      }),
+    });
+    expect(ssoLoginRes.status).toBe(200);
+    const { access_token: ssoToken } = await ssoLoginRes.json();
+
+    const authRes = await fetch(`${harness.baseUrl}/api/v1/oauth/authorize`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${ssoToken}` },
+      body: JSON.stringify({
+        product: "tms",
+        redirect_uri: redirectUri,
+        code_challenge: challenge,
+        code_challenge_method: "S256",
+      }),
+    });
+    expect(authRes.status).toBe(200);
+    const { code } = await authRes.json();
+    expect(code).toBeTruthy();
+
+    const tokenRes = await fetch(`${harness.baseUrl}/api/v1/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code,
+        code_verifier: verifier,
+        redirect_uri: redirectUri,
+      }),
+    });
+    expect(tokenRes.status).toBe(200);
+    const tokens = await tokenRes.json();
+    expect(tokens.access_token).toBeDefined();
+    expect(tokens.refresh_token).toBeDefined();
+    expect(tokens.claims.product).toBe("tms");
+    expect(tokens.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
   });
 });

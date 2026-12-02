@@ -6,6 +6,7 @@ import React, {
   type ReactNode,
 } from "react";
 import { isValidZolexoraOrgId } from "@zolexora/utils/zolexora-id";
+import { completeOAuthSignIn as completeOAuthExchange, getMyAccountUrl, startOAuthSignIn as launchOAuth } from "../oauth/index.js";
 import {
   DEFAULT_AUTH_SERVICE_URL,
   SESSION_STORAGE_KEY,
@@ -100,6 +101,7 @@ function loadValidStoredSession(mode: AuthStorageMode = "local"): StoredSession 
 export interface ZolexoraAuthProviderProps {
   children: ReactNode;
   authUrl?: string;
+  myAccountUrl?: string;
   product?: string;
   /** Hydrate immediately from a non-expired stored session and revalidate in the background. */
   optimisticHydration?: boolean;
@@ -121,6 +123,7 @@ export interface ZolexoraAuthProviderProps {
 export function ZolexoraAuthProvider({
   children,
   authUrl,
+  myAccountUrl,
   product = "zolexora-platform",
   optimisticHydration = false,
   storageMode = "local",
@@ -129,6 +132,7 @@ export function ZolexoraAuthProvider({
   onAuthStateChange,
 }: ZolexoraAuthProviderProps) {
   const baseUrl = useMemo(() => resolveAuthUrl(authUrl), [authUrl]);
+  const centralAccountUrl = useMemo(() => getMyAccountUrl(myAccountUrl), [myAccountUrl]);
 
   const [bootSession] = useState<StoredSession | null>(() =>
     optimisticHydration && !initialSession?.user ? loadValidStoredSession(storageMode) : null
@@ -247,23 +251,41 @@ export function ZolexoraAuthProvider({
     };
   }, [baseUrl, firebaseAuth, onAuthStateChange, bootSession, storageMode]);
 
-  // Track 1 Login
-  /** Stores a Track 1 session returned by the auth service (password login or Firebase sign-in). */
+  // Track 1 Unified Login
+  /** Stores a Track 1 session returned by the auth service (password login, Google sign-in, or OAuth PKCE). */
   const applySession = useCallback(
-    (data: { customToken: string; user: any; routing?: { user_type?: string } }): ZolexoraUser => {
+    (data: { customToken?: string; access_token?: string; user?: any; account?: any; org?: any; claims?: any; routing?: { user_type?: string } }): ZolexoraUser => {
+      const resolvedToken = data.access_token || data.customToken || "";
+      const rawUser = data.account || data.user || {};
       const newUser: ZolexoraUser = {
-        uid: data.user.uid,
-        zolexora_id: data.user.zolexora_id,
-        email: data.user.email,
-        email_verified: data.user.email_verified,
+        uid: rawUser.uid,
+        account_type: rawUser.account_type ?? data.claims?.account_type,
+        zolexora_id: rawUser.zolexora_id,
+        email: rawUser.email ?? "",
+        email_verified: rawUser.email_verified,
+        phone_number: rawUser.phone_number ?? null,
+        display_name: rawUser.display_name ?? null,
+        legal_name: rawUser.legal_name ?? null,
+        product_scope: rawUser.product_scope ?? data.claims?.product_scope ?? null,
       };
-      const resolvedRole = data.routing?.user_type === "consumer" ? "consumer" : "member";
+      const newOrg: ZolexoraOrganization | null = data.org
+        ? {
+            org_id: data.org.zolexora_org_id || data.org.org_id,
+            zolexora_org_id: data.org.zolexora_org_id || data.org.org_id,
+            name: data.org.name,
+            role: data.claims?.org_role || data.claims?.role || data.org.role || "member",
+            permissions: data.claims?.permissions || [],
+          }
+        : null;
+      const resolvedRole =
+        data.claims?.role ||
+        (data.routing?.user_type === "consumer" ? "consumer" : "member");
       setUser(newUser);
-      setOrg(null);
+      setOrg(newOrg);
       setRole(resolvedRole);
-      setToken(data.customToken);
-      saveSession({ token: data.customToken, user: newUser, org: null, role: resolvedRole, savedAt: Date.now() }, storageMode);
-      onAuthStateChange?.(newUser, null);
+      setToken(resolvedToken);
+      saveSession({ token: resolvedToken, user: newUser, org: newOrg, role: resolvedRole, savedAt: Date.now() }, storageMode);
+      onAuthStateChange?.(newUser, newOrg);
       return newUser;
     },
     [onAuthStateChange, storageMode]
@@ -301,7 +323,7 @@ export function ZolexoraAuthProvider({
         const newUser = applySession(data);
         return {
           user: newUser,
-          customToken: data.customToken,
+          customToken: data.customToken ?? data.access_token,
           routing: data.routing,
         };
       } catch (err: any) {
@@ -514,6 +536,41 @@ export function ZolexoraAuthProvider({
 
   const clearError = useCallback(() => setError(null), []);
 
+  const startOAuthSignIn = useCallback(
+    (opts?: { product?: string; redirectUri?: string; returnTo?: string; mode?: "login" | "signup" }) =>
+      launchOAuth({
+        myAccountUrl: centralAccountUrl,
+        product: opts?.product || product,
+        redirectUri: opts?.redirectUri,
+        returnTo: opts?.returnTo,
+        mode: opts?.mode,
+      }),
+    [centralAccountUrl, product]
+  );
+
+  const completeOAuthSignIn = useCallback(
+    async (code: string, state?: string | null, redirectUri?: string) => {
+      setError(null);
+      setLoading(true);
+      try {
+        const res = await completeOAuthExchange({
+          authUrl: baseUrl,
+          code,
+          state,
+          redirectUri,
+        });
+        applySession(res);
+        return res;
+      } catch (err: any) {
+        setError(err);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [baseUrl, applySession]
+  );
+
   const value = useMemo<ZolexoraAuthContextValue>(
     () => ({
       user,
@@ -529,6 +586,9 @@ export function ZolexoraAuthProvider({
       getToken,
       switchOrganization,
       clearError,
+      myAccountUrl: centralAccountUrl,
+      startOAuthSignIn,
+      completeOAuthSignIn,
       firebaseUser,
       isAuthenticated: !!user,
     }),
@@ -546,6 +606,9 @@ export function ZolexoraAuthProvider({
       getToken,
       switchOrganization,
       clearError,
+      centralAccountUrl,
+      startOAuthSignIn,
+      completeOAuthSignIn,
       firebaseUser,
     ]
   );

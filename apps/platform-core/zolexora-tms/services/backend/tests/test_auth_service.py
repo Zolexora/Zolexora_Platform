@@ -132,3 +132,57 @@ async def test_business_session_introspection_and_catalog_mapping(auth_service):
     with pytest.raises(HTTPException) as exc:
         await identity_from_token("biz-ims")
     assert exc.value.status_code == 401
+
+
+async def test_v2_unified_organisation_and_scoped_member_introspection(auth_service):
+    org_uid = "88888888-1111-4444-8888-999900001111"
+    driver_uid = "99999999-1111-4444-8888-999900001111"
+
+    auth_service.responses["org-owner"] = httpx.Response(
+        200,
+        json={
+            "authenticated": True,
+            "user": {
+                "uid": org_uid,
+                "account_type": "organisation",
+                "zolexora_id": "denebpollux@zolexora.com",
+                "email": "ops@denebpollux.com",
+                "legal_name": "Denebpollux Logistics",
+            },
+            "org": {
+                "zolexora_org_id": "denebpollux@zolexora.com",
+                "name": "Denebpollux",
+                "status": "active",
+            },
+            "role": "owner",
+            "product": "tms",
+            "permissions": ["org:profile:view", "tms:trips:create"],
+        },
+    )
+    auth_service.responses["mkt-member"] = httpx.Response(
+        200,
+        json={
+            "authenticated": True,
+            "user": {
+                "uid": driver_uid,
+                "account_type": "member",
+                "product_scope": "marketplace",
+                "zolexora_id": "seller.staff@zolexora.com",
+            },
+            "org": {"zolexora_org_id": "denebpollux@zolexora.com", "name": "Denebpollux", "status": "active"},
+            "role": "member",
+            "product": "tms",
+            "permissions": [],
+        },
+    )
+
+    ident = await identity_from_token("org-owner")
+    assert str(ident.id) == org_uid
+    assert ident.is_business_session is True
+    assert ident.zolexora_org_id == "denebpollux@zolexora.com"
+    assert ident.auth_role == "owner"
+
+    with pytest.raises(HTTPException) as exc:
+        await identity_from_token("mkt-member")
+    assert exc.value.status_code == 401
+

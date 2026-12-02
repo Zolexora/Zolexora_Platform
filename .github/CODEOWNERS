@@ -2,13 +2,13 @@
 * @Zolexora/core-team
 
 # Zolexora Shop
-/apps/platform-apps/marketplace/services/ @Zolexora/backend-team
-/apps/platform-apps/marketplace/contracts/ @Zolexora/backend-team
-/apps/platform-apps/marketplace/apps/ @Zolexora/frontend-team
-/apps/platform-apps/marketplace/packages/ @Zolexora/frontend-team
+/apps/platform-core/zolexora-shop/services/ @Zolexora/backend-team
+/apps/platform-core/zolexora-shop/contracts/ @Zolexora/backend-team
+/apps/platform-core/zolexora-shop/apps/ @Zolexora/frontend-team
+/apps/platform-core/zolexora-shop/packages/ @Zolexora/frontend-team
 
 # The Textile Care
-/apps/platform-apps/textile-care/ @TheTextileCare
+/apps/platform-apps/the-textile-care/ @TheTextileCare
 
 # Infrastructure & CI/CD
 /infrastructure/ @Zolexora/devops-team

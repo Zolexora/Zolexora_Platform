@@ -31,6 +31,11 @@ export interface ZolexoraAuthContextValue {
   switchOrganization: (orgId: string) => Promise<void>;
   clearError: () => void;
 
+  /** Unified v2 OAuth2 PKCE + central myaccount.zolexora.com helpers */
+  myAccountUrl?: string;
+  startOAuthSignIn?: (opts?: { product?: string; redirectUri?: string; returnTo?: string; mode?: "login" | "signup" }) => Promise<string>;
+  completeOAuthSignIn?: (code: string, state?: string | null, redirectUri?: string) => Promise<any>;
+
   firebaseUser: any | null;
   isAuthenticated: boolean;
 }

@@ -3,6 +3,20 @@ import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash } fr
 export const CROCKFORD_BASE32_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 export const USER_ID_REGEX = /^ZX-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/i;
 export const ORG_ID_REGEX = /^ZX-ORG-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}-[2-9A-HJ-NP-Z]{4}$/i;
+export const ZOLEXORA_HANDLE_REGEX = /^[a-z0-9][a-z0-9._-]{1,48}[a-z0-9]@zolexora\.com$/i;
+
+export function isValidZolexoraHandle(id: string): boolean {
+  if (!id || typeof id !== "string") return false;
+  return ZOLEXORA_HANDLE_REGEX.test(id.trim());
+}
+
+export function normalizeZolexoraHandle(id: string): string {
+  const clean = id.trim().toLowerCase();
+  if (!isValidZolexoraHandle(clean)) {
+    throw new Error(`Invalid Zolexora handle: "${id}". Expected <userid>@zolexora.com`);
+  }
+  return clean;
+}
 
 export const SCRYPT_N = 32768;
 export const SCRYPT_R = 8;

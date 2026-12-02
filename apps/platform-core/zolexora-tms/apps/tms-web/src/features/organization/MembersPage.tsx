@@ -5,13 +5,10 @@ import {
   Shield,
   ShieldAlert,
   Key,
-  UserPlus,
-  Mail,
   Trash2,
   Ban,
   CheckCircle2,
   RotateCcw,
-  Copy,
   Eye,
   Check,
   Search,
@@ -23,16 +20,13 @@ import { FormModal } from '../../components/FormModal';
 import { hasAnyPermission } from '../../lib/permissions';
 import { BulkCreateMembersModal } from './BulkCreateMembersModal';
 import {
-  createCentralInvite,
   createEmployeeDirect,
   getMemberAccess,
   getPermissionCatalog,
-  listCentralInvites,
   listCentralMembers,
   listCentralRoles,
   removeCentralMember,
   resetEmployeePassword,
-  revokeCentralInvite,
   setMemberPermissionOverride,
   setMemberProductRole,
   updateCentralMember,
@@ -62,20 +56,13 @@ export function MembersPage() {
   ]);
 
   const [selectedMember, setSelectedMember] = useState<CentralMember | null>(null);
-  const [showInviteModal, setShowInviteModal] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [explainMemberId, setExplainMemberId] = useState<string | null>(null);
 
-  // Invite modal state
-  const [inviteKind, setInviteKind] = useState<'person' | 'employee'>('person');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [invitePhone, setInvitePhone] = useState('');
-  const [inviteRoleId, setInviteRoleId] = useState('');
-  const [shareLink, setShareLink] = useState<string | null>(null);
-
-  // Unified Create Member & Login state (Staff, Client, Driver, Vendor)
+  // Unified Create Member & Login state (Staff, Client, Driver, Vendor — scoped to tms)
   const [legalName, setLegalName] = useState('');
+  const [customZolexoraId, setCustomZolexoraId] = useState('');
   const [phone, setPhone] = useState('');
   const [altPhone, setAltPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -103,12 +90,6 @@ export function MembersPage() {
     queryKey: ['central-roles', zolexoraOrgId],
     queryFn: () => listCentralRoles(zolexoraOrgId!),
     enabled: !!zolexoraOrgId && canManageTeam,
-  });
-
-  const { data: invites = [] } = useQuery({
-    queryKey: ['central-invites', zolexoraOrgId],
-    queryFn: () => listCentralInvites(zolexoraOrgId!),
-    enabled: !!zolexoraOrgId && canInvite,
   });
 
   const { data: catalog } = useQuery({
@@ -178,7 +159,6 @@ export function MembersPage() {
 
   const refreshTeam = () => {
     queryClient.invalidateQueries({ queryKey: ['central-members', zolexoraOrgId] });
-    queryClient.invalidateQueries({ queryKey: ['central-invites', zolexoraOrgId] });
     queryClient.invalidateQueries({ queryKey: ['central-roles', zolexoraOrgId] });
     if (explainMemberId) {
       queryClient.invalidateQueries({ queryKey: ['central-member-access', zolexoraOrgId, explainMemberId] });
@@ -250,33 +230,10 @@ export function MembersPage() {
   });
 
   const resetPasswordMutation = useMutation({
-    mutationFn: (memberId: string) => resetEmployeePassword(zolexoraOrgId!, memberId),
-    onSuccess: (res) => {
-      if (res.link) {
-        setShareLink(res.link);
-        toast.success('Reset link generated');
-      } else {
-        toast.success('Password reset link sent via email');
-      }
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const inviteMutation = useMutation({
-    mutationFn: () =>
-      createCentralInvite(zolexoraOrgId!, {
-        kind: inviteKind,
-        email: inviteEmail.trim() || undefined,
-        phone_number: inviteKind === 'employee' ? normalizePhoneInput(invitePhone) : undefined,
-        ...resolveRolePayload(inviteRoleId),
-      }),
-    onSuccess: (res) => {
-      toast.success('Invitation created');
-      setShowInviteModal(false);
-      setInviteEmail('');
-      setInvitePhone('');
-      if (res.link) setShareLink(res.link);
+    mutationFn: ({ memberId, newPassword }: { memberId: string; newPassword: string }) =>
+      resetEmployeePassword(zolexoraOrgId!, memberId, newPassword),
+    onSuccess: () => {
+      toast.success('Password updated and previous sessions revoked');
       refreshTeam();
     },
     onError: (err: Error) => toast.error(err.message),
@@ -293,6 +250,8 @@ export function MembersPage() {
         : undefined;
       return createEmployeeDirect({
         org_id: zolexoraOrgId!,
+        product_scope: 'tms',
+        zolexora_id: customZolexoraId.trim() || undefined,
         legal_name: legalName.trim() || undefined,
         phone_number: normalizePhoneInput(phone),
         alt_phone: normalizePhoneInput(altPhone),
@@ -306,6 +265,7 @@ export function MembersPage() {
       toast.success(`Member & login created (${res.employee.zolexora_id})`);
       setShowCreateModal(false);
       setLegalName('');
+      setCustomZolexoraId('');
       setPhone('');
       setAltPhone('');
       setEmail('');
@@ -313,15 +273,6 @@ export function MembersPage() {
       setPermSearch('');
       setExtraGrants(new Set());
       setExtraBlocks(new Set());
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const revokeInviteMutation = useMutation({
-    mutationFn: (inviteId: string) => revokeCentralInvite(zolexoraOrgId!, inviteId),
-    onSuccess: () => {
-      toast.success('Invitation revoked');
       refreshTeam();
     },
     onError: (err: Error) => toast.error(err.message),
@@ -397,13 +348,6 @@ export function MembersPage() {
             </button>
             <button
               type="button"
-              onClick={() => setShowInviteModal(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-            >
-              <UserPlus className="h-4 w-4" /> Invite Member
-            </button>
-            <button
-              type="button"
               onClick={() => setShowCreateModal(true)}
               className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
             >
@@ -412,34 +356,6 @@ export function MembersPage() {
           </div>
         )}
       </div>
-
-      {shareLink && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-700/40 bg-cyan-950/30 p-4 text-xs">
-          <div className="min-w-0">
-            <p className="font-semibold text-cyan-300">Share this secure link (valid 7 days):</p>
-            <p className="font-mono text-slate-200 truncate mt-1">{shareLink}</p>
-          </div>
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(shareLink);
-                toast.success('Copied link');
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-cyan-700/40 px-3 py-1.5 text-cyan-200 hover:bg-cyan-900/40"
-            >
-              <Copy className="h-3.5 w-3.5" /> Copy
-            </button>
-            <button
-              type="button"
-              onClick={() => setShareLink(null)}
-              className="rounded-lg px-2 py-1 text-slate-400 hover:text-white"
-            >
-              Dismiss
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Unified Members Directory */}
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
@@ -529,34 +445,6 @@ export function MembersPage() {
           </tbody>
         </table>
       </div>
-
-      {/* Pending Invitations */}
-      {canInvite && invites.length > 0 && (
-        <div className="rounded-xl border border-slate-800 bg-slate-900/40 p-5 space-y-3">
-          <h3 className="text-sm font-semibold text-white flex items-center gap-2">
-            <Mail className="h-4 w-4 text-cyan-400" />
-            Pending Invitations ({invites.length})
-          </h3>
-          <div className="divide-y divide-slate-800">
-            {invites.map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between py-2.5 text-xs">
-                <div>
-                  <span className="font-medium text-slate-200">{inv.email || inv.phone_number}</span>
-                  <span className="ml-2 text-slate-400 capitalize">({inv.kind}{inv.reset ? ' password reset' : ''})</span>
-                  <span className="ml-2 text-slate-500">Expires {new Date(inv.expires_at).toLocaleDateString()}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => revokeInviteMutation.mutate(inv.id)}
-                  className="text-red-400 hover:text-red-300"
-                >
-                  Revoke
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Manage Member Modal */}
       {liveSelected && (
@@ -720,13 +608,20 @@ export function MembersPage() {
                 <Ban className="h-3.5 w-3.5" />
                 {liveSelected.status === 'active' ? 'Suspend' : 'Reactivate'}
               </button>
-              {liveSelected.kind === 'employee' && (
+              {liveSelected.id !== auth.user?.uid && (
                 <button
                   type="button"
-                  onClick={() => resetPasswordMutation.mutate(liveSelected.id)}
+                  onClick={() => {
+                    const pw = window.prompt('Enter new password (minimum 12 characters):');
+                    if (pw && pw.trim().length >= 12) {
+                      resetPasswordMutation.mutate({ memberId: liveSelected.id, newPassword: pw.trim() });
+                    } else if (pw !== null) {
+                      toast.error('Password must be at least 12 characters.');
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
                 >
-                  <RotateCcw className="h-3.5 w-3.5" /> Force Password Reset
+                  <RotateCcw className="h-3.5 w-3.5" /> Reset Password
                 </button>
               )}
               <button
@@ -792,72 +687,7 @@ export function MembersPage() {
         ) : null}
       </FormModal>
 
-      {/* Invite Member Modal */}
-      <FormModal
-        isOpen={showInviteModal}
-        onClose={() => setShowInviteModal(false)}
-        size="compact"
-        title="Invite Team Member"
-        onSubmit={(e) => {
-          e.preventDefault();
-          inviteMutation.mutate();
-        }}
-        footer={
-          <>
-            <button type="button" onClick={() => setShowInviteModal(false)} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
-            <button type="submit" disabled={inviteMutation.isPending} className="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition">
-              {inviteMutation.isPending ? 'Sending…' : 'Send Invite'}
-            </button>
-          </>
-        }
-      >
-        <div className="grid grid-cols-2 rounded-xl bg-slate-950 p-1 border border-slate-800 text-xs">
-          {(['person', 'employee'] as const).map((k) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => setInviteKind(k)}
-              className={`py-2 rounded-lg font-medium capitalize ${inviteKind === k ? 'bg-slate-800 text-white' : 'text-slate-400'}`}
-            >
-              {k === 'person' ? 'Person (Zolexora Account)' : 'Staff / Partner'}
-            </button>
-          ))}
-        </div>
-        <label className="block text-xs font-medium text-slate-300">
-          Email {inviteKind === 'employee' ? '(or leave blank for phone invite)' : ''}
-          <input
-            type="email"
-            required={inviteKind === 'person'}
-            className={`${inputCls} mt-1.5`}
-            placeholder={inviteKind === 'person' ? 'person@example.com' : 'member@company.com'}
-            value={inviteEmail}
-            onChange={(e) => setInviteEmail(e.target.value)}
-          />
-        </label>
-        {inviteKind === 'employee' && (
-          <label className="block text-xs font-medium text-slate-300">
-            Phone Number (optional)
-            <input
-              type="tel"
-              className={`${inputCls} mt-1.5`}
-              placeholder="+919876543210"
-              value={invitePhone}
-              onChange={(e) => setInvitePhone(e.target.value)}
-            />
-          </label>
-        )}
-        <label className="block text-xs font-medium text-slate-300">
-          Role
-          <select className={`${inputCls} mt-1.5`} value={inviteRoleId} onChange={(e) => setInviteRoleId(e.target.value)}>
-            <option value="">-- Select Role --</option>
-            {assignableRoles.map((r) => (
-              <option key={r.id} value={r.id}>{r.name}</option>
-            ))}
-          </select>
-        </label>
-      </FormModal>
-
-      {/* Unified Create Member & Login Modal (Staff, Client, Driver, Vendor) */}
+      {/* Unified Create Member & Login Modal (Staff, Client, Driver, Vendor — scoped to TMS) */}
       <FormModal
         isOpen={showCreateModal}
         onClose={() => setShowCreateModal(false)}
@@ -937,6 +767,17 @@ export function MembersPage() {
               placeholder="member@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+            />
+          </label>
+
+          <label className="block text-xs font-medium text-slate-300">
+            Custom Zolexora ID (optional)
+            <input
+              type="text"
+              className={`${inputCls} mt-1.5`}
+              placeholder="driver.raju@zolexora.com"
+              value={customZolexoraId}
+              onChange={(e) => setCustomZolexoraId(e.target.value)}
             />
           </label>
 

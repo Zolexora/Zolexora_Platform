@@ -17,8 +17,8 @@ updates:
       - /apps/platform-core/zolexora-ai/services/api/backend
       - /apps/platform-core/zolexora-ims/services/user-api
       - /apps/platform-apps/ironclub/services/backend
-      - /apps/platform-apps/marketplace/services/marketplace-api
-      - /apps/platform-apps/textile-care/services/backend
+      - /apps/platform-core/zolexora-shop/services/marketplace-api
+      - /apps/platform-apps/the-textile-care/services/backend
       - /apps/platform-core/zolexora-tms/services/backend
     schedule:
       interval: weekly

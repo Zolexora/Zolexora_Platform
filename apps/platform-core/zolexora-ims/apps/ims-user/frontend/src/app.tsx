@@ -35,6 +35,7 @@ import CmdCompanyProfile from './pages/cmd-panal-pages/company-profile';
 // Shared Pages
 import LandingPage from './pages/shared-pages/landing-page';
 import LoginPage from './pages/shared-pages/login-page';
+import OAuthCallbackPage from './pages/shared-pages/oauth-callback-page';
 import NotFoundPage from './pages/shared-pages/not-found-page';
 
 import { useAuth } from './lib/auth-context';
@@ -77,7 +78,7 @@ export default function App() {
   const { user, org, role, signOut, switchBusiness } = useAuth();
 
   // Public standalone authentication/onboarding routes
-  const isPublicRoute = ['/landing', '/login', '/onboarding'].includes(location.pathname);
+  const isPublicRoute = ['/landing', '/login', '/onboarding', '/auth/callback'].includes(location.pathname);
   const isPosRoute = location.pathname.startsWith('/pos');
   const isCmdRoute = location.pathname.startsWith('/cmd-panal') || location.pathname.startsWith('/admin') || location.pathname.startsWith('/org');
 
@@ -166,6 +167,7 @@ export default function App() {
             {/* Public Unprotected Pages */}
             <Route path="/landing" element={<LandingPage />} />
             <Route path="/login" element={<LoginPage />} />
+            <Route path="/auth/callback" element={<OAuthCallbackPage />} />
             <Route path="/onboarding" element={<Navigate to="/login" replace />} />
 
             {/* Main Application Entry Roots */}

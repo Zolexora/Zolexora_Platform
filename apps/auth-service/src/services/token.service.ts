@@ -1,5 +1,17 @@
-import { createHash, createHmac, createPrivateKey, createPublicKey, KeyObject, randomUUID, sign, timingSafeEqual, verify } from "node:crypto";
+import {
+  createHash,
+  createHmac,
+  createPrivateKey,
+  createPublicKey,
+  KeyObject,
+  randomUUID,
+  sign,
+  timingSafeEqual,
+  verify,
+} from "node:crypto";
 import { CONSTANTS } from "../config/constants.js";
+
+export type AccountTypeClaim = "user" | "organisation" | "member";
 
 export interface CustomTokenClaims {
   zolexora_id: string;
@@ -23,26 +35,27 @@ export interface TokenPayload {
   jti: string;
   email?: string;
   zolexora_id?: string;
+  display_name?: string;
+  account_type?: AccountTypeClaim;
   org_id?: string;
+  org_uuid?: string;
   role?: string;
+  org_role?: string;
   product?: string;
+  product_scope?: string;
   permissions?: string[];
   is_platform_admin?: boolean;
-  type?: "user" | "employee" | "platform_admin" | "member" | "login_ticket" | "mfa_ticket";
-  // Business-session tokens (ADR 0005 §5): one member of one business, optionally in one product.
-  member_id?: string;
-  user_id?: string; // person (Track 1 account)
-  employee_id?: string; // employee (Track 2)
-  org_role?: string;
-  sid?: string; // session id; refresh-token family
-  mfa?: boolean; // the session was opened with an MFA code
+  type?: "account" | "platform_admin" | "mfa_ticket";
+  sid?: string;
+  mfa?: boolean;
+  mfa_setup_required?: boolean;
   iat: number;
   iat_ms?: number;
   exp: number;
 }
 
 /** Short-lived helper tokens that must never be accepted as access tokens. */
-export const NON_ACCESS_TYPES = ["login_ticket", "mfa_ticket"];
+export const NON_ACCESS_TYPES = ["mfa_ticket"];
 
 const HEADER = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
 
@@ -55,7 +68,6 @@ export class TokenService {
     private readonly secret: string,
     private readonly ttlSeconds: number,
     public readonly maxClockSkewSeconds: number = CONSTANTS.TOKEN.CLOCK_SKEW_TOLERANCE_SECONDS,
-    /** ES256 (P-256) PKCS#8 PEM for business-session tokens. */
     signingPrivateKeyPem?: string,
   ) {
     if (!secret) throw new Error("[CONFIG_FATAL] SESSION_SECRET must come from Infisical");
@@ -66,7 +78,6 @@ export class TokenService {
       }
       this.publicKey = createPublicKey(this.signingKey);
       const { x, y } = this.publicKey.export({ format: "jwk" });
-      // RFC 7638 thumbprint
       this.kid = createHash("sha256").update(JSON.stringify({ crv: "P-256", kty: "EC", x, y })).digest("base64url");
     }
   }
@@ -77,13 +88,15 @@ export class TokenService {
     return { keys: [{ ...this.publicKey.export({ format: "jwk" }), kid: this.kid, alg: "ES256", use: "sig" }] };
   }
 
-  /** ES256 business-session token. */
+  /** ES256 unified account session token (user | organisation | member). */
   public signEs256(payload: Record<string, any>, expiresInSeconds: number): string {
     if (!this.signingKey) throw new Error("ES256 signing key is not configured");
     const nowMs = Date.now();
     const now = Math.floor(nowMs / 1000);
     const head = Buffer.from(JSON.stringify({ alg: "ES256", typ: "JWT", kid: this.kid })).toString("base64url");
-    const body = Buffer.from(JSON.stringify({ ...payload, jti: randomUUID(), iat: now, iat_ms: nowMs, exp: now + expiresInSeconds })).toString("base64url");
+    const body = Buffer.from(
+      JSON.stringify({ ...payload, jti: randomUUID(), iat: now, iat_ms: nowMs, exp: now + expiresInSeconds }),
+    ).toString("base64url");
     const sig = sign("sha256", Buffer.from(`${head}.${body}`), { key: this.signingKey, dsaEncoding: "ieee-p1363" });
     return `${head}.${body}.${sig.toString("base64url")}`;
   }
@@ -109,36 +122,40 @@ export class TokenService {
     if (parts.length !== 3) return { valid: false, reason: "MALFORMED_TOKEN" };
 
     const [h, p, s] = parts;
-    let alg: unknown;
-    try {
-      alg = JSON.parse(Buffer.from(h, "base64url").toString("utf8"))?.alg;
-    } catch {
-      return { valid: false, reason: "MALFORMED_TOKEN" };
-    }
-    const actual = Buffer.from(s, "base64url");
-    if (alg === "ES256") {
-      if (!this.publicKey || actual.length !== 64 ||
-          !verify("sha256", Buffer.from(`${h}.${p}`), { key: this.publicKey, dsaEncoding: "ieee-p1363" }, actual)) {
-        return { valid: false, reason: "INVALID_SIGNATURE" };
-      }
-    } else {
-      const expected = this.sign(`${h}.${p}`);
-      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-        return { valid: false, reason: "INVALID_SIGNATURE" };
-      }
-    }
-
     let header: any;
     let payload: TokenPayload;
     try {
       header = JSON.parse(Buffer.from(h, "base64url").toString("utf8"));
       payload = JSON.parse(Buffer.from(p, "base64url").toString("utf8"));
     } catch {
-      return { valid: false, reason: "MALFORMED_PAYLOAD" };
+      return { valid: false, reason: "MALFORMED_TOKEN" };
     }
-    if (!["HS256", "ES256"].includes(header?.alg) || (header.alg === "ES256") !== (payload?.type === "member") ||
-        typeof payload?.uid !== "string" || typeof payload.jti !== "string" ||
-        typeof payload.iat !== "number" || typeof payload.exp !== "number") {
+
+    const actual = Buffer.from(s, "base64url");
+    if (header?.alg === "ES256") {
+      if (
+        !this.publicKey ||
+        actual.length !== 64 ||
+        !verify("sha256", Buffer.from(`${h}.${p}`), { key: this.publicKey, dsaEncoding: "ieee-p1363" }, actual)
+      ) {
+        return { valid: false, reason: "INVALID_SIGNATURE" };
+      }
+    } else if (header?.alg === "HS256") {
+      const expected = this.sign(`${h}.${p}`);
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        return { valid: false, reason: "INVALID_SIGNATURE" };
+      }
+    } else {
+      return { valid: false, reason: "INVALID_ALGORITHM" };
+    }
+
+    if (
+      (header.alg === "ES256") !== (payload?.type === "account") ||
+      typeof payload?.uid !== "string" ||
+      typeof payload.jti !== "string" ||
+      typeof payload.iat !== "number" ||
+      typeof payload.exp !== "number"
+    ) {
       return { valid: false, reason: "MALFORMED_PAYLOAD" };
     }
 
@@ -150,15 +167,13 @@ export class TokenService {
     return { valid: true, payload };
   }
 
-  public mintUserCustomToken(uid: string, zolexoraId: string, email: string, opts?: { iatMs?: number }): string {
-    return this.signJwt({ uid, zolexora_id: zolexoraId, email, type: "user", ...(opts?.iatMs !== undefined ? { iat_ms: opts.iatMs } : {}) });
-  }
-
-  public mintEmployeeCustomToken(uid: string, claims: CustomTokenClaims, email: string): string {
-    return this.signJwt({ uid, email, ...claims, type: "employee" });
-  }
-
   public mintAdminCustomToken(adminId: string, claims: CustomTokenClaims, email: string, opts?: { iatMs?: number }): string {
-    return this.signJwt({ uid: adminId, email, ...claims, type: "platform_admin", ...(opts?.iatMs !== undefined ? { iat_ms: opts.iatMs } : {}) });
+    return this.signJwt({
+      uid: adminId,
+      email,
+      ...claims,
+      type: "platform_admin",
+      ...(opts?.iatMs !== undefined ? { iat_ms: opts.iatMs } : {}),
+    });
   }
 }

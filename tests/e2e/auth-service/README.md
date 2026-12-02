@@ -92,11 +92,12 @@ tests/e2e/auth-service/
 
 | Tier | Directory / File | Methodology & Primary Scope | Min. Required | Implemented Tests |
 | :--- | :--- | :--- | :--- | :--- |
-| **Tier 1** | `tier1-features/` (9 files) | **Category-Partitioning**: Isolated happy path verification across all 9 feature domains (Track 1, Track 2, Track 3, Turnstile, Rate Limiting, Password Crypto, Token Revocation, Storage & KYC, Client SDK). | ≥45 (≥5 per feature) | **45 passed** |
-| **Tier 2** | `tier2-boundaries/` | **Boundary Value Analysis (BVA)** & Equivalence Partitioning: Exact password bounds (11, 12, 1024, 1025 bytes), Base32 character exclusions, 10.0MB vs 10.1MB KYC size limits, MIME rejections, 5th vs 6th attempt 429 lockout, signed URL TTL limits. | ≥25 (≥5 per domain) | **25 passed** |
-| **Tier 3** | `tier3-combinations/` | **Pairwise Integration**: Cross-feature interactions between Turnstile + Rate Limiter, Rate Limiting + Crypto execution, Custom Token claims + Revocation race, Turnstile + Webmail blocking, Org ID normalization + RBAC custom token minting, 401 refresh + Revocation cascade. | ≥8 combinations | **8 passed** |
-| **Tier 4** | `tier4-workloads/` | **Real-World Workload Scenarios**: Complete stateful lifecycle journeys (Consumer signup to dashboard; Org creation to employee login; Admin login to employee token revocation; KYC upload to signed URL compliance audit; Brute-force attack to lockout to password reset recovery). | ≥5 scenarios | **5 passed** |
-| **Total** | Full E2E Suite | **Complete 4-Tier Opaque-Box Verification Suite** | ≥83 tests | **83 passed** |
+| **Tier 1** | `tier1-features/` (10 files) | **Category-Partitioning**: Isolated happy-path verification across unified identity, scoped members + OAuth2 PKCE, Platform Admin, Turnstile, Rate Limiting, Password Crypto, Token Revocation, Avatar/Logo & KYC Storage, and Client SDK. | ≥50 | **50 passed** |
+| **Tier 2** | `tier2-boundaries/` | **Boundary Value Analysis (BVA)** & Equivalence Partitioning: Exact password bounds (11, 12, 1024, 1025 bytes), Base32 character exclusions, 10.0MB vs 10.1MB KYC size limits, MIME rejections, 5th vs 6th attempt 429 lockout, signed URL TTL limits. | ≥25 | **25 passed** |
+| **Tier 3** | `tier3-combinations/` | **Pairwise Integration**: Cross-feature interactions between Turnstile + Rate Limiter, Rate Limiting + Crypto execution, ES256 Token claims + Revocation race, Turnstile + Webmail blocking, handle normalization, 401 refresh + Revocation cascade. | ≥8 | **8 passed** |
+| **Tier 4** | `tier4-workloads/` | **Real-World Workload Scenarios**: Complete stateful lifecycle journeys (Consumer signup + avatar upload; Org provisioning + scoped member RBAC login + logo upload; Admin login + token revocation; KYC upload + signed URL; Brute-force lockout + recovery). | ≥5 | **5 passed** |
+| **Tier 5** | `tier5-adversarial/` | **Adversarial Security**: Turnstile bypasses, brute-force isolation, MIME/size/presigned URL tampering, RBAC & product-scope isolation, forged JWT resistance. | ≥33 | **33 passed** |
+| **Total** | Full E2E Suite (14 files) | **Complete 5-Tier Opaque-Box Verification Suite** | — | **121 passed** |
 
 ---
 
@@ -104,17 +105,17 @@ tests/e2e/auth-service/
 
 | Feature ID | Category | Feature Name | Description | Verification Test File |
 | :--- | :--- | :--- | :--- | :--- |
-| **F-01** | Track 1 | Dual-Verification Public Signup | Enforces email OTP and phone number verification before account activation. | `tier1-features/track1-public-identity.test.ts` (5 tests) |
-| **F-02** | Track 1 | Consumer vs SaaS Routing | Direct dashboard routing for consumer apps; org listing/onboarding for enterprise SaaS. | `tier1-features/track1-public-identity.test.ts` |
-| **F-03** | Track 1 | Canonical Zolexora User ID | Crockford Base32 ID `ZX-XXXX-XXXX-XXXX` validation and deterministic formatting. | `tier1-features/track1-public-identity.test.ts` |
-| **F-04** | Track 2 | Org Employee Login | Dedicated login with `{ product, org_id, user_id_or_email, password }` and PostgreSQL verification. | `tier1-features/track2-org-employee.test.ts` (5 tests) |
-| **F-05** | Track 2 | Strict Canonical Org ID | Enforces `ZX-ORG-XXXX-XXXX-XXXX` Crockford Base32 format for unambiguous tenant isolation. | `tier1-features/track2-org-employee.test.ts` |
-| **F-06** | Track 2 | Webmail Domain Blocking | Strictly blocks public webmail domains (`@gmail.com`, `@yahoo.com`, etc.) during employee creation. | `tier1-features/track2-org-employee.test.ts` |
-| **F-07** | Track 2 | Zero-Friction Provisioning | Org employees provisioned without requiring mobile numbers or email challenge OTPs. | `tier1-features/track2-org-employee.test.ts` |
-| **F-08** | Track 2 | Firebase Custom Token RBAC | Mints Firebase Custom Token with claims `{ zolexora_id, org_id, role, product, permissions }`. | `tier1-features/track2-org-employee.test.ts` |
-| **F-09** | Track 3 | Platform Admin Login | Authenticates internal staff against independent PostgreSQL without requiring `org_id`. | `tier1-features/track3-platform-admin.test.ts` (5 tests) |
-| **F-10** | Track 3 | Public Admin Signup Disabled | Rejects any attempt to register platform admin accounts through public endpoints. | `tier1-features/track3-platform-admin.test.ts` |
-| **F-11** | Track 3 | Superadmin Custom Token | Mints custom token with claims `{ role: "superadmin", is_platform_admin: true, permissions: ["*"] }`. | `tier1-features/track3-platform-admin.test.ts` |
+| **F-01** | Track 1 | Dual-Verification Unified Signup | Enforces email OTP and phone verification before `account_setup` (`user` or `organisation`). | `tier1-features/track1-public-identity.test.ts` (5 tests) |
+| **F-02** | Track 1 | Unified Account & Org Sessions | Personal (`user`) and business (`organisation`) logins mint ES256 product sessions directly. | `tier1-features/track1-public-identity.test.ts` |
+| **F-03** | Track 1 | Custom `@zolexora.com` Handles | Validated, reserved-checked, normalized `@zolexora.com` user & organisation handles. | `tier1-features/track1-public-identity.test.ts` |
+| **F-04** | Members & SSO | Legacy Track 2 Removed | Verifies `/api/v1/auth/employee/login` returns HTTP `404`. | `tier1-features/track2-org-employee.test.ts` (5 tests) |
+| **F-05** | Members & SSO | Scoped Member Login | Unified Track 1 login for `member` accounts provisioned with `zolexora_id` and `parent_org_id`. | `tier1-features/track2-org-employee.test.ts` |
+| **F-06** | Members & SSO | Webmail Domain Blocking | Rejects public webmail domains (`@gmail.com`, `@yahoo.com`, etc.) for non-partner corporate staff. | `tier1-features/track2-org-employee.test.ts` |
+| **F-07** | Members & SSO | Strict Product-Scope Lock | Blocks scoped `member` tokens from logging into other products (`AUTH_PRODUCT_SCOPE_FORBIDDEN`). | `tier1-features/track2-org-employee.test.ts` |
+| **F-08** | Members & SSO | OAuth2 PKCE SSO Flow | Central `/api/v1/oauth/authorize` + `/api/v1/oauth/token` PKCE S256 session exchange. | `tier1-features/track2-org-employee.test.ts` |
+| **F-09** | Admin Track | Platform Admin Login | Authenticates internal staff against `platform_admin_users` without requiring `org_id`. | `tier1-features/track3-platform-admin.test.ts` (5 tests) |
+| **F-10** | Admin Track | Public Admin Signup Disabled | Rejects any attempt to register platform admin accounts through public endpoints. | `tier1-features/track3-platform-admin.test.ts` |
+| **F-11** | Admin Track | Superadmin Token Claims | Issues admin token with `{ role: "superadmin", is_platform_admin: true, permissions: ["*"] }`. | `tier1-features/track3-platform-admin.test.ts` |
 | **F-12** | Security | Cloudflare Turnstile Defense | Server-side `/siteverify` validation rejecting missing, invalid, or replayed challenge tokens. | `tier1-features/turnstile-bot-defense.test.ts` (5 tests) |
 | **F-13** | Security | Brute-Force Rate Limiting | Max 5 failed attempts in 15 min per IP/account; 6th attempt triggers HTTP 429 with `Retry-After: 900`. | `tier1-features/rate-limiting.test.ts` (5 tests) |
 | **F-14** | Security | Argon2id & Scrypt Hashing | Argon2id (`t=3, m=65536, p=4`) & Scrypt (`N=32768, r=8, p=3`) password hashing with 16-byte salt. | `tier1-features/password-crypto.test.ts` (5 tests) |

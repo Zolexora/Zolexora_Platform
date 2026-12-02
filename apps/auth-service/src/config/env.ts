@@ -43,6 +43,8 @@ const envSchema = z.object({
   BASE_URL: z.string().url(),
   // Comma-separated allow-list; "*" is rejected because credentials are enabled.
   CORS_ORIGIN: list.refine((o) => !o.includes("*"), "CORS_ORIGIN must list explicit origins, not *"),
+  // Explicit origins allowed as OAuth PKCE redirect targets (defaults to CORS_ORIGIN when unset).
+  OAUTH_ALLOWED_REDIRECT_ORIGINS: unsetIfEmpty(list),
   // Fastify trustProxy: "false", "true" (trust every hop — only behind a proxy that overwrites X-Forwarded-For),
   // or a comma-separated list of proxy IPs/CIDRs (recommended).
   TRUST_PROXY: str.transform((v): boolean | string[] =>

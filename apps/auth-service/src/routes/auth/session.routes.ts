@@ -1,9 +1,9 @@
 import { FastifyInstance } from "fastify";
 import { IAuthRepository, RevocationType } from "../../repositories/types.js";
 import { TokenService } from "../../services/token.service.js";
+import { SecurityStore } from "../../stores/security.store.js";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
 import { forbidden } from "./request.js";
-import { AppError } from "../../plugins/error-handler.js";
 
 interface RevokeTokenBody {
   uid?: string;
@@ -13,31 +13,56 @@ interface RevokeTokenBody {
 
 export async function sessionRoutes(
   app: FastifyInstance,
-  opts: { repo: IAuthRepository; tokenService: TokenService; memberMe: (memberId: string, product: string | null) => Promise<unknown> },
+  opts: {
+    repo: IAuthRepository;
+    security: SecurityStore;
+    tokenService: TokenService;
+    accountMe: (accountId: string, product: string | null, hasMfa: boolean) => Promise<unknown>;
+  },
 ) {
   const authenticate = createAuthMiddleware({ tokenService: opts.tokenService, repo: opts.repo });
 
-  // single_token revokes the caller's current token (logout).
-  // user_all_tokens revokes every session of `uid` (default: the caller); other users require a platform admin.
   app.post<{ Body: RevokeTokenBody }>(
     "/api/v1/auth/tokens/revoke",
     {
       preHandler: [authenticate],
-      schema: { description: "Log out the current token, or invalidate all sessions of a user", tags: ["Session & Tokens"] },
+      schema: { description: "Log out current session, or invalidate all sessions of an account", tags: ["Session & Tokens"] },
     },
     async (req, reply) => {
       const body = req.body ?? {};
       const caller = req.user!;
-      const type: RevocationType = body.revocation_type === "single_token" ? "single_token" : "user_all_tokens";
+      const p = req.tokenPayload!;
 
+      if (p.type === "account") {
+        const type: RevocationType = body.revocation_type === "single_token" ? "single_token" : "user_all_tokens";
+        const targetUid = type === "single_token" ? caller.uid : body.uid || caller.uid;
+        if (targetUid !== caller.uid && !caller.is_platform_admin) {
+          throw forbidden("Only platform admins can revoke other accounts' sessions.");
+        }
+        if (type === "single_token" && caller.session_id) {
+          await opts.security.revokeSession(caller.session_id, body.reason || "logout", caller.uid);
+        } else {
+          await opts.security.revokeAccountSessions(targetUid, body.reason || "Session revocation");
+        }
+        return reply.status(200).send({
+          success: true,
+          uid: targetUid,
+          revocation_type: type,
+          revoked_at: new Date().toISOString(),
+        });
+      }
+
+      const type: RevocationType = body.revocation_type === "single_token" ? "single_token" : "user_all_tokens";
       let target: string;
       if (type === "single_token") {
-        target = req.tokenPayload!.jti;
+        target = p.jti;
       } else {
         target = body.uid || caller.uid;
         if (target !== caller.uid && !caller.is_platform_admin) {
           throw forbidden("Only platform admins can revoke other users' sessions.");
         }
+        // Allow platform admins to revoke any account's unified sessions too
+        await opts.security.revokeAccountSessions(target, body.reason || "Admin revocation").catch(() => 0);
       }
 
       const result = await opts.repo.revokeToken(target, type, body.reason || "Session revocation", caller.uid);
@@ -54,28 +79,11 @@ export async function sessionRoutes(
     "/api/v1/auth/me",
     { preHandler: [authenticate], schema: { description: "Introspect the active bearer token", tags: ["Session & Tokens"] } },
     async (req, reply) => {
-      // Business sessions: membership and permissions fresh from the database (ADR 0005 §5).
-      if (req.tokenPayload?.type === "member") {
-        return reply.status(200).send({ authenticated: true, ...(await opts.memberMe(req.user!.member_id!, req.user!.product ?? null) as object) });
+      if (req.tokenPayload?.type === "account") {
+        const payload = await opts.accountMe(req.user!.uid, req.user!.product ?? null, req.user!.mfa === true);
+        return reply.status(200).send({ authenticated: true, ...(payload as object) });
       }
-      // Public users: products also need the profile (name, phone) the auth service owns.
-      if (req.tokenPayload?.type !== "user" || !req.user?.email) {
-        return reply.status(200).send({ user: req.user, authenticated: true });
-      }
-      const record = await opts.repo.getGlobalUserByEmail(req.user.email);
-      if (!record || record.id !== req.user.uid || record.status !== "active") {
-        throw new AppError({ statusCode: 401, code: "AUTH_UNAUTHORIZED", message: "Account is not active." });
-      }
-      return reply.status(200).send({
-        user: {
-          ...req.user,
-          display_name: record.display_name ?? null,
-          email_verified: record.email_verified,
-          phone_number: record.phone_number ?? null,
-          phone_verified: record.phone_verified,
-        },
-        authenticated: true,
-      });
+      return reply.status(200).send({ user: req.user, authenticated: true });
     },
   );
 }

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Linking } from 'react-native';
 import {
   BusinessOption,
   BusinessSession,
@@ -11,15 +12,13 @@ import {
   VendorProfile,
 } from '../types/tms';
 import { storage } from '../lib/storage';
-import { authApi, EmployeeLoginResult } from '../lib/authApi';
+import { authApi, UnifiedLoginResult } from '../lib/authApi';
 import { apiClient, setUnauthorizedHandler } from '../lib/api';
 import { resolvePersonas } from '../lib/personas';
 
-interface Track2LoginParams {
-  orgId?: string;
-  identifier?: string;
-  password?: string;
-  loginTicket?: string;
+interface UnifiedLoginParams {
+  identifier: string;
+  password: string;
   turnstileToken?: string;
 }
 
@@ -42,11 +41,9 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  loginTrack1: (params: { identifier: string; password: string; turnstileToken: string }) => Promise<BusinessOption[]>;
-  selectTrack1Business: (orgId: string, mfaCode?: string) => Promise<void>;
+  login: (params: UnifiedLoginParams) => Promise<UnifiedLoginResult>;
+  completeMfa: (mfaTicket: string, code: string) => Promise<void>;
   continuePersonalMode: () => Promise<void>;
-  loginTrack2: (params: Track2LoginParams) => Promise<EmployeeLoginResult>;
-  completeTrack2Mfa: (mfaTicket: string, code: string) => Promise<void>;
   switchBusiness: (orgId: string, mfaCode?: string) => Promise<void>;
   refreshContext: () => Promise<void>;
   logout: () => Promise<void>;
@@ -71,13 +68,15 @@ function toDriverProfile(raw: MobileBootstrapResponse['driver']): DriverProfile 
   };
 }
 
-/** Unified role-adaptive auth context for Track 1 (Owner/Client) & Track 2 (Driver/Vendor/Staff). */
+export function openMyAccountPortal(path = '/profile') {
+  void Linking.openURL(`https://myaccount.zolexora.com${path}`).catch(() => {});
+}
+
+/** Unified v2 Track 1 auth context supporting both Captain personal mode and Organisation/Member workspace mode. */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [bootstrap, setBootstrap] = useState<MobileBootstrapResponse | null>(null);
   const [personalMe, setPersonalMe] = useState<UserMe | null>(null);
   const [session, setSession] = useState<BusinessSession | null>(null);
-  const [businesses, setBusinesses] = useState<BusinessOption[]>([]);
-  const [hasPersonalSession, setHasPersonalSession] = useState(false);
   const [activeModeState, setActiveModeState] = useState<MobilePersona | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,8 +86,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setBootstrap(null);
     setPersonalMe(null);
     setSession(null);
-    setBusinesses([]);
-    setHasPersonalSession(false);
     setActiveModeState(null);
   }, []);
 
@@ -102,12 +99,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (storedSession) {
       const boot = await apiClient<MobileBootstrapResponse>('/api/v1/auth/mobile-bootstrap');
       if (!boot.me.organisation_id || !boot.organisation) {
-        throw new Error('No active TMS workspace is linked to this account yet. Complete onboarding on web or contact your admin.');
+        throw new Error('No active TMS workspace is linked to this account yet. Create or join one on myaccount.zolexora.com.');
       }
       setPersonalMe(null);
       setBootstrap(boot);
       setSession(storedSession);
-      setHasPersonalSession(!!personalToken);
 
       const resolved = resolvePersonas(boot);
       if (savedMode && resolved.available.includes(savedMode)) {
@@ -125,7 +121,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }>('/api/v1/yatraago/me');
       setBootstrap(null);
       setSession(null);
-      setHasPersonalSession(true);
       setPersonalMe({
         id: prof.id,
         user_id: prof.id,
@@ -144,12 +139,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setActiveModeState('driver');
     } else {
       throw new Error('Not signed in');
-    }
-
-    if (personalToken) {
-      authApi.listBusinesses(personalToken).then(setBusinesses).catch(() => {});
-    } else {
-      setBusinesses([]);
     }
   }, []);
 
@@ -176,15 +165,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storage.setActiveMode(mode).catch(() => {});
   }, []);
 
-  const loginTrack1 = async ({ identifier, password, turnstileToken }: { identifier: string; password: string; turnstileToken: string }) => {
+  const login = async (params: UnifiedLoginParams): Promise<UnifiedLoginResult> => {
     setError(null);
     setIsLoading(true);
     try {
-      const loginRes = await authApi.track1Login({ identifier, password, turnstileToken });
-      const orgs = await authApi.listBusinesses(loginRes.customToken);
-      setHasPersonalSession(true);
-      setBusinesses(orgs);
-      return orgs;
+      const res = await authApi.unifiedLogin(params);
+      if (res.status === 'signed_in') {
+        await loadContext();
+      }
+      return res;
     } catch (e: any) {
       await clear();
       setError(e?.message ?? 'Sign-in failed');
@@ -194,59 +183,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const selectTrack1Business = async (orgId: string, mfaCode?: string) => {
+  const completeMfa = async (mfaTicket: string, code: string) => {
     setError(null);
     setIsLoading(true);
     try {
-      const personalToken = await storage.getPersonalToken();
-      if (!personalToken) throw new Error('Personal session expired. Please sign in again.');
-      await authApi.openBusinessSession(personalToken, { orgId, mfaCode });
-      await loadContext();
-    } catch (e: any) {
-      setError(e?.message ?? 'Unable to open workspace');
-      throw e;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const loginTrack2 = async (params: Track2LoginParams): Promise<EmployeeLoginResult> => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const res = await authApi.track2Login(params);
+      const res = await authApi.verifyMfa(mfaTicket, code);
       if (res.status === 'signed_in') {
         await loadContext();
       }
-      return res;
-    } catch (e: any) {
-      setError(e?.message ?? 'Sign-in failed');
-      throw e;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const completeTrack2Mfa = async (mfaTicket: string, code: string) => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      await authApi.verifyTrack2Mfa(mfaTicket, code);
-      await loadContext();
     } catch (e: any) {
       setError(e?.message ?? 'Verification failed');
       throw e;
     } finally {
       setIsLoading(false);
     }
-  };
-
-  const switchBusiness = async (orgId: string, mfaCode?: string) => {
-    await selectTrack1Business(orgId, mfaCode);
-  };
-
-  const refreshContext = async () => {
-    await loadContext();
   };
 
   const continuePersonalMode = async () => {
@@ -262,13 +212,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
+  const switchBusiness = async () => {
+    openMyAccountPortal('/profile');
+  };
+
+  const refreshContext = async () => {
+    await loadContext();
+  };
+
   const logout = async () => {
     await authApi.logout();
     setBootstrap(null);
     setPersonalMe(null);
     setSession(null);
-    setBusinesses([]);
-    setHasPersonalSession(false);
     setActiveModeState(null);
   };
 
@@ -300,16 +256,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         availableModes,
         activeMode,
         setActiveMode,
-        businesses,
-        hasPersonalSession,
+        businesses: [],
+        hasPersonalSession: false,
         isAuthenticated: !!bootstrap?.me?.organisation_id || !!personalMe,
         isLoading,
         error,
-        loginTrack1,
-        selectTrack1Business,
+        login,
+        completeMfa,
         continuePersonalMode,
-        loginTrack2,
-        completeTrack2Mfa,
         switchBusiness,
         refreshContext,
         logout,

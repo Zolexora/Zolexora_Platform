@@ -52,12 +52,13 @@ export function registerErrorHandler(server: FastifyInstance) {
     }
 
     // Fastify's own validation errors
-    if (error.validation) {
+    const validation = (error as { validation?: unknown } | null)?.validation;
+    if (validation) {
       return reply.status(400).send({
         error: {
           code: "BAD_REQUEST",
           message: "Invalid request",
-          details: error.validation,
+          details: validation,
         },
       });
     }

@@ -1,0 +1,31 @@
+name: MyAccount — Docker images
+
+# Builds apps/myaccount/compose.yaml service and pushes ghcr.io/zolexora/zolexora-myaccount-web:{latest,<sha>}.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'apps/myaccount/**'
+      - 'packages/**'
+      - 'pnpm-lock.yaml'
+      - '.github/workflows/zolexora-myaccount-docker.yml'
+      - '.github/workflows/reusable-docker-ghcr.yml'
+      - '.github/actions/docker-login/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  images:
+    uses: ./.github/workflows/reusable-docker-ghcr.yml
+    with:
+      product: myaccount
+      services: |
+        [
+          {
+            "service": "web",
+            "file": "apps/myaccount/Dockerfile"
+          }
+        ]

@@ -4,6 +4,34 @@
 export const ZOLEXORA_HANDLE_REGEX = /^[a-z0-9][a-z0-9._-]{1,48}[a-z0-9]@zolexora\.com$/i;
 export const ZOLEXORA_PARTNER_HANDLE_REGEX = /^(?:[cv]|sp)[0-9]{6,12}@zolexora\.com$/i;
 
+export const RESERVED_ZOLEXORA_HANDLES = new Set([
+  "admin",
+  "administrator",
+  "root",
+  "system",
+  "support",
+  "security",
+  "auth",
+  "accounts",
+  "myaccount",
+  "billing",
+  "noreply",
+  "no-reply",
+  "postmaster",
+  "abuse",
+  "api",
+  "zolexora",
+  "superadmin",
+  "help",
+  "info",
+  "official",
+]);
+
+export function isReservedZolexoraHandle(id: string): boolean {
+  const local = id.trim().toLowerCase().replace(/@zolexora\.com$/i, "");
+  return RESERVED_ZOLEXORA_HANDLES.has(local);
+}
+
 /**
  * Generates cryptographically secure random bytes across Browser, Node, Edge, and Mobile.
  */

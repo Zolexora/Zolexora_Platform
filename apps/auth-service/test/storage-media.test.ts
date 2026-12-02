@@ -70,6 +70,7 @@ describe("Milestone 4: Storage Media Unit Tests (Avatars & Logos)", () => {
       role: "superadmin",
       is_platform_admin: true,
       permissions: ["*"],
+      type: "platform_admin",
     });
 
     app = await buildTestApp(repo);

@@ -6,7 +6,7 @@ set -eu
 out=/usr/share/nginx/html/env-config.js
 {
   echo "window.__ENV__ = {"
-  for var in AUTH_SERVICE_PUBLIC_URL TURNSTILE_SITE_KEY \
+  for var in AUTH_SERVICE_PUBLIC_URL MYACCOUNT_PUBLIC_URL TURNSTILE_SITE_KEY \
     NEXT_PUBLIC_IMS_CLIENT_FIREBASE_API_KEY NEXT_PUBLIC_IMS_CLIENT_FIREBASE_AUTH_DOMAIN \
     NEXT_PUBLIC_IMS_CLIENT_FIREBASE_APP_ID NEXT_PUBLIC_FIREBASE_PROJECT_ID $(env | grep -oE '^VITE_[A-Z0-9_]+' || true); do
     eval "val=\${$var-}"

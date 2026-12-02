@@ -1,0 +1,3 @@
+# Build context: repo root (docker build -f apps/platform-apps/the-textile-care/Dockerfile.nginx .)
+FROM nginx:alpine
+COPY apps/platform-apps/the-textile-care/nginx-conf.d/ /etc/nginx/conf.d/

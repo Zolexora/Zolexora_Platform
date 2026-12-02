@@ -143,6 +143,7 @@ export function usePublicSignIn(opts: UsePublicSignInOptions) {
       if (data.suggested_name) setSuggestedName(data.suggested_name);
       if (data.next === "verify_phone") setStep("enter_phone");
       else if (data.next === "verify_email") setStep(data.email ? "verify_email" : "enter_email");
+      else if (data.next === "profile" || data.next === "account_setup") setStep("profile");
       else setStep(data.next);
     },
     [finish],

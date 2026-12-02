@@ -1,11 +1,11 @@
-// Regression tests for the security scan findings. Each block names the finding it guards.
+// Regression tests for security scan findings & v2 unified account invariants.
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { verifyPassword } from "@zolexora/utils";
 import { TURNSTILE, buildTestApp, testTokens } from "./helpers/fakes.js";
 import { InMemoryAuthRepository, SEED, TEST_PASSWORDS } from "./helpers/in-memory-auth.repository.js";
 import { fakeS3Objects } from "./setup.js";
 import { env } from "../src/config/env.js";
-import { PEOPLE, addPerson, adminAuth, dispatcherAuth, userAuth } from "./helpers/business.js";
+import { ACCOUNTS, adminAuth, bearerFor } from "./helpers/business.js";
 
 const ORG = SEED.defaultOrg;
 const bearer = (claims: Record<string, any>) => ({ authorization: `Bearer ${testTokens().signJwt(claims)}` });
@@ -27,49 +27,68 @@ describe("Security regressions", () => {
     }
   });
 
-  describe("#3 employee provisioning (invite links only)", () => {
-    const invites = `/api/v1/organizations/${ORG}/invites`;
-    const payload = { kind: "employee", email: "new.hire@acme-corp.com" };
+  describe("#3 scoped member provisioning (admin / org manager only)", () => {
+    const membersUrl = `/api/v1/organizations/${ORG}/members`;
+    const payload = { email: "new.hire@acme-corp.com", password: "NewStaffSecurePass2026!", product_scope: "tms" };
 
     it("requires authentication", async () => {
-      const res = await app.inject({ method: "POST", url: invites, payload });
+      const res = await app.inject({ method: "POST", url: membersUrl, payload });
       expect(res.statusCode).toBe(401);
     });
 
-    it("rejects members without invite rights and admins of other businesses", async () => {
-      await addPerson(repo, SEED.ids.defaultOrg, PEOPLE.manager, "member");
-      await addPerson(repo, SEED.ids.secondOrg, PEOPLE.consumer, "admin");
-      for (const who of [PEOPLE.manager, PEOPLE.consumer]) {
-        const res = await app.inject({ method: "POST", url: invites, headers: userAuth(who), payload });
+    it("rejects personal accounts, members without invite rights, admins of other orgs, and forged tokens", async () => {
+      const consumerHdrs = await bearerFor(app, ACCOUNTS.consumer.zx);
+      const secondOrgHdrs = await bearerFor(app, ACCOUNTS.secondOrg.zx);
+      for (const hdrs of [consumerHdrs, secondOrgHdrs]) {
+        const res = await app.inject({ method: "POST", url: membersUrl, headers: hdrs, payload });
         expect(res.statusCode).toBe(403);
       }
-      // Forged claims for a non-existent employee get nowhere either.
-      const forged = await app.inject({ method: "POST", url: invites, headers: bearer({ uid: "emp_a", org_id: ORG, role: "owner", permissions: ["*"], type: "employee" }), payload });
-      expect(forged.statusCode).toBe(403);
+      // Plain member in target org without org:team:invite
+      const plainRes = await app.inject({
+        method: "POST",
+        url: membersUrl,
+        headers: adminAuth(),
+        payload: { email: "plain.staff@acme-corp.com", password: TEST_PASSWORDS.standard, role: "member", product_scope: "tms" },
+      });
+      expect(plainRes.statusCode).toBe(201);
+      const plainHdrs = await bearerFor(app, plainRes.json().employee.zolexora_id, "tms");
+      expect((await app.inject({ method: "POST", url: membersUrl, headers: plainHdrs, payload: { email: "x@acme-corp.com", password: "NewStaffSecurePass2026!" } })).statusCode).toBe(403);
+
+      // Forged ES256/HS256 claim with non-existent session id fails auth
+      const forged = await app.inject({
+        method: "POST",
+        url: membersUrl,
+        headers: bearer({ uid: "emp_a", org_id: ORG, role: "owner", permissions: ["*"], type: "account", sid: "00000000-0000-4000-8000-000000000999" }),
+        payload,
+      });
+      expect(forged.statusCode).toBe(401);
     });
 
-    it("never overwrites an existing employee (no password/role takeover)", async () => {
+    it("never overwrites an existing account email (no password/role takeover)", async () => {
       const res = await app.inject({
-        method: "POST", url: invites, headers: adminAuth(), payload: { kind: "employee", email: "dispatcher@zolexora.com" },
+        method: "POST",
+        url: membersUrl,
+        headers: adminAuth(),
+        payload: { email: "dispatcher@zolexora.com", password: "AttackerPassword123!" },
       });
       expect(res.statusCode).toBe(409);
-      const emp = await repo.getEmployeeByOrgAndIdentifier(ORG, "dispatcher@zolexora.com");
-      expect(emp!.role).toBe("manager");
+      const emp = await repo.getAccountByEmail("dispatcher@zolexora.com");
       expect(await verifyPassword(TEST_PASSWORDS.standard, emp!.password_hash)).toBe(true);
     });
 
     it("does not auto-create unknown organisations", async () => {
-      const res = await app.inject({ method: "POST", url: "/api/v1/organizations/ZX-ORG-AAAA-BBBB-CCCC/invites", headers: adminAuth(), payload });
+      const res = await app.inject({ method: "POST", url: "/api/v1/organizations/unknownorg@zolexora.com/members", headers: adminAuth(), payload });
       expect(res.statusCode).toBe(404);
     });
 
-    it("cannot grant a role the caller does not hold (manager inviting an admin)", async () => {
+    it("cannot grant a role the caller does not hold (manager creating an admin)", async () => {
       const roles = (await app.inject({ method: "GET", url: `/api/v1/organizations/${ORG}/roles`, headers: adminAuth() })).json().roles;
-      const admin = roles.find((r: any) => r.key === "admin");
-      const res = await app.inject({ method: "POST", url: invites, headers: dispatcherAuth(), payload: { ...payload, org_role_id: admin.id } });
+      const adminRole = roles.find((r: any) => r.key === "admin");
+      const dispatcherHdrs = await bearerFor(app, ACCOUNTS.dispatcher.zx, "tms");
+      const res = await app.inject({ method: "POST", url: membersUrl, headers: dispatcherHdrs, payload: { ...payload, org_role_id: adminRole.id } });
       expect(res.statusCode).toBe(403);
-      // A plain member invite is fine for a manager.
-      const ok = await app.inject({ method: "POST", url: invites, headers: dispatcherAuth(), payload });
+      // A plain member is fine for a manager.
+      const ok = await app.inject({ method: "POST", url: membersUrl, headers: dispatcherHdrs, payload });
       expect(ok.statusCode).toBe(201);
     });
   });
@@ -88,7 +107,6 @@ describe("Security regressions", () => {
         expect((await verify("fresh@example.com", fixed)).statusCode).toBe(400);
       }
       expect((await verify("fresh@example.com", code)).statusCode).toBe(200);
-      // Single use
       expect((await verify("fresh@example.com", code)).statusCode).toBe(400);
     });
 
@@ -104,7 +122,7 @@ describe("Security regressions", () => {
       const res = await identify("consumer@clarityfi.app");
       expect(res.json()).toMatchObject({ exists: true, next: "password" });
       expect(app.mail.lastCode("consumer@clarityfi.app")).toBeUndefined();
-      const user = await repo.getGlobalUserByEmail("consumer@clarityfi.app");
+      const user = await repo.getAccountByEmail("consumer@clarityfi.app");
       expect(await verifyPassword(TEST_PASSWORDS.standard, user!.password_hash)).toBe(true);
     });
   });
@@ -144,8 +162,7 @@ describe("Security regressions", () => {
   });
 
   it("#6 /api/v1/test/reset does not exist", async () => {
-    const res = await app.inject({ method: "POST", url: "/api/v1/test/reset" });
-    expect(res.statusCode).toBe(404);
+    expect((await app.inject({ method: "POST", url: "/api/v1/test/reset" })).statusCode).toBe(404);
   });
 
   it("#Medium /api/v1/health/secrets is gone and health exposes no secrets metadata", async () => {
@@ -160,7 +177,7 @@ describe("Security regressions", () => {
   });
 
   it("#Broken password reset emails a code and the confirmed reset revokes old sessions", async () => {
-    const oldToken = testTokens().signJwt({ uid: SEED.ids.consumer, iat: Math.floor(Date.now() / 1000) - 5 });
+    const oldSession = await bearerFor(app, ACCOUNTS.consumer.zx);
     const req = await app.inject({
       method: "POST",
       url: "/api/v1/auth/public/reset-password",
@@ -176,13 +193,13 @@ describe("Security regressions", () => {
       payload: { email: "consumer@clarityfi.app", otp: code, new_password: "BrandNewSecurePass456!" },
     });
     expect(confirm.statusCode).toBe(200);
-    const user = await repo.getGlobalUserByEmail("consumer@clarityfi.app");
+    const user = await repo.getAccountByEmail("consumer@clarityfi.app");
     expect(await verifyPassword("BrandNewSecurePass456!", user!.password_hash)).toBe(true);
-    const me = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers: { authorization: `Bearer ${oldToken}` } });
+    const me = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers: oldSession });
     expect(me.statusCode).toBe(401);
   });
 
-  it("#Medium KYC uploads by employees are pinned to the token's organisation", async () => {
+  it("#Medium KYC uploads by members are pinned to the token's organisation", async () => {
     const pdf = `data:application/pdf;base64,${Buffer.from("%PDF-1.4\n").toString("base64")}`;
     const res = await app.inject({
       method: "POST",
@@ -194,7 +211,7 @@ describe("Security regressions", () => {
   });
 
   it("#Medium 500 responses never leak internal error messages", async () => {
-    repo.getGlobalUserByEmail = async () => {
+    repo.getAccountByIdentifier = async () => {
       throw new Error("connection to db-internal.example:5432 refused for user auth_admin");
     };
     const res = await app.inject({

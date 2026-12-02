@@ -79,8 +79,9 @@ services:
     volumes:
       - ./docker-entrypoint-env.sh:/docker-entrypoint.d/40-env-config.sh:ro
     environment:
-      # Sign-in goes through the Zolexora auth service; values come from Infisical.
+      # Sign-in goes through the Zolexora auth service & myaccount portal; values come from Infisical.
       - AUTH_SERVICE_PUBLIC_URL=${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?TMS_AUTH_SERVICE_PUBLIC_URL missing - run via scripts/setup/with-infisical.sh}}
+      - MYACCOUNT_PUBLIC_URL
       - TURNSTILE_SITE_KEY=${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?TMS_TURNSTILE_SITE_KEY missing - run via scripts/setup/with-infisical.sh}}
       # Firebase web app (Track 1 Google / phone verification).
       - NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY=${NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY:?NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY missing - run via scripts/setup/with-infisical.sh}
@@ -111,8 +112,9 @@ services:
     volumes:
       - ./docker-entrypoint-env.sh:/docker-entrypoint.d/40-env-config.sh:ro
     environment:
-      # Sign-in goes through the Zolexora auth service; values come from Infisical.
+      # Sign-in goes through the Zolexora auth service & myaccount portal; values come from Infisical.
       - AUTH_SERVICE_PUBLIC_URL=${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?TMS_AUTH_SERVICE_PUBLIC_URL missing - run via scripts/setup/with-infisical.sh}}
+      - MYACCOUNT_PUBLIC_URL
       - TURNSTILE_SITE_KEY=${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?TMS_TURNSTILE_SITE_KEY missing - run via scripts/setup/with-infisical.sh}}
     deploy:
       resources:

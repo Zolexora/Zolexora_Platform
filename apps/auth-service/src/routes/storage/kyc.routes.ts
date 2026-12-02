@@ -23,7 +23,7 @@ interface SignedUrlBody {
 
 export async function kycRoutes(
   app: FastifyInstance,
-  opts: { kycStorage: KycStorageService; repo: IAuthRepository; tokenService: TokenService }
+  opts: { kycStorage: KycStorageService; repo: IAuthRepository; tokenService: TokenService },
 ) {
   const authenticate = createAuthMiddleware({ tokenService: opts.tokenService, repo: opts.repo });
 
@@ -31,23 +31,20 @@ export async function kycRoutes(
     "/api/v1/storage/kyc/upload",
     {
       bodyLimit: UPLOAD_BODY_LIMIT,
-      schema: { description: "Upload a private KYC document (PDF/PNG/JPEG/WebP, ≤10MB)", tags: ["Storage"] },
+      schema: { description: "Upload a private KYC document (PDF/PNG/JPEG/WebP, <=10MB)", tags: ["Storage"] },
     },
     async (req, reply) => {
-      // Reject bad files before touching auth or storage, then always require a valid token.
       const u = parseUpload(req);
       validateUpload(u, CONSTANTS.STORAGE.ALLOWED_MIMES);
       await authenticate(req, reply);
-      const user = req.user!;
+      const caller = req.user!;
 
-      // The owner is always the caller (platform admins may upload on behalf of a user).
-      // Employees are pinned to their token's organisation; consumers (no org claim) choose the organisation
-      // they submit to, which only shares their own document with that organisation.
-      const header = (name: string) => (req.headers[name] as string | undefined)?.trim();
+      const header = (name: string) => (req.headers[name] as string | undefined)?.trim().toLowerCase();
       const headerOrg = header("x-organisation-id") || header("x-organization-id");
-      const userId = (user.is_platform_admin && header("x-zolexora-id")) || user.zolexora_id || "";
-      const orgId = (user.is_platform_admin && headerOrg) || user.org_id || headerOrg || "";
-      if ((header("x-zolexora-id") && header("x-zolexora-id") !== userId) || (headerOrg && headerOrg !== orgId)) {
+      const userId = ((caller.is_platform_admin && header("x-zolexora-id")) || caller.zolexora_id || "").toLowerCase();
+      const orgId = ((caller.is_platform_admin && headerOrg) || caller.org_id || headerOrg || userId).toLowerCase();
+
+      if ((header("x-zolexora-id") && header("x-zolexora-id") !== userId) || (headerOrg && caller.org_id && headerOrg !== caller.org_id)) {
         throw forbidden("You can only upload KYC documents for your own account and organisation.");
       }
       if (!USER_ID_RE.test(userId)) {
@@ -56,11 +53,11 @@ export async function kycRoutes(
       if (!ORG_ID_RE.test(orgId)) {
         throw new AppError({ statusCode: 400, code: "AUTH_INVALID_ORG_ID_FORMAT", message: "Token or X-Organisation-ID must carry a <userid>@zolexora.com handle." });
       }
-      if (!(await opts.repo.getOrganizationByOrgId(orgId))) {
-        throw new AppError({ statusCode: 404, code: "AUTH_ORG_NOT_FOUND", message: "Organisation not found." });
+      const targetAcc = await opts.repo.getAccountByZolexoraId(orgId);
+      if (!targetAcc || (orgId !== userId && targetAcc.account_type !== "organisation")) {
+        throw new AppError({ statusCode: 404, code: "AUTH_ORG_NOT_FOUND", message: "Account or organisation not found." });
       }
 
-      // File first (private bucket, random key), then metadata. Roll the file back if metadata fails.
       const documentId = randomUUID();
       const key = `kyc/${orgId}/${userId}/${documentId}.${EXT[u.mime]}`;
       await opts.kycStorage.put(key, u.buffer!, u.mime);
@@ -89,14 +86,14 @@ export async function kycRoutes(
         file_size: doc.file_size,
         created_at: doc.created_at,
       });
-    }
+    },
   );
 
   app.post<{ Body: SignedUrlBody }>(
     "/api/v1/storage/kyc/signed-url",
     {
       preHandler: [authenticate],
-      schema: { description: "Issue a 10–15 minute signed URL (document owner, org admin/owner, or platform admin)", tags: ["Storage"] },
+      schema: { description: "Issue a 10-15 minute signed URL (owner, org admin/owner, or platform admin)", tags: ["Storage"] },
     },
     async (req, reply) => {
       const { document_id, expiry_seconds } = req.body || {};
@@ -110,11 +107,11 @@ export async function kycRoutes(
       const user = req.user!;
       const allowed =
         user.is_platform_admin ||
-        doc.owner_id === user.zolexora_id ||
-        (!!doc.org_id && user.org_id === doc.org_id && isOrgAdmin(user.role));
+        doc.owner_id.toLowerCase() === user.zolexora_id?.toLowerCase() ||
+        (!!doc.org_id && user.org_id?.toLowerCase() === doc.org_id.toLowerCase() && isOrgAdmin(user.role));
       if (!allowed) throw forbidden("You cannot access this document.");
 
       return reply.send(await opts.kycStorage.signedGetUrl(doc.storage_key, expiry_seconds));
-    }
+    },
   );
 }

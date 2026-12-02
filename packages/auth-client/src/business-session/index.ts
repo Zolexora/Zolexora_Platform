@@ -42,7 +42,27 @@ export interface BusinessSession {
   /** Epoch milliseconds. */
   expires_at: number;
   session_id: string;
-  org: { zolexora_org_id: string; name: string; role: string | null };
+  org: { zolexora_org_id: string; name: string; role: string | null } | null;
+  account?: {
+    uid: string;
+    account_type: "user" | "organisation" | "member";
+    zolexora_id: string;
+    display_name: string | null;
+    legal_name?: string | null;
+    email?: string | null;
+    product_scope?: string | null;
+  };
+  claims?: {
+    account_type?: "user" | "organisation" | "member";
+    zolexora_id?: string;
+    org_id?: string;
+    org_uuid?: string;
+    org_role?: string;
+    role?: string;
+    product?: string;
+    product_scope?: string;
+    permissions?: string[];
+  };
 }
 
 /** Employee login asked the person to pick a business, or for an authenticator code. */
@@ -131,7 +151,9 @@ interface SessionResponse {
   refresh_token: string;
   expires_in: number;
   session_id: string;
-  org: { zolexora_org_id: string; name: string; role: string | null };
+  org?: { zolexora_org_id: string; name: string; role: string | null } | null;
+  account?: BusinessSession["account"];
+  claims?: BusinessSession["claims"];
 }
 
 const toSession = (r: SessionResponse): BusinessSession => ({
@@ -139,8 +161,38 @@ const toSession = (r: SessionResponse): BusinessSession => ({
   refresh_token: r.refresh_token,
   expires_at: Date.now() + r.expires_in * 1000,
   session_id: r.session_id,
-  org: r.org,
+  org: r.org ?? null,
+  ...(r.account ? { account: r.account } : {}),
+  ...(r.claims ? { claims: r.claims } : {}),
 });
+
+/** Persists a unified v2 /oauth/token or /auth/login session into the product session store. */
+export function saveAuthSession(response: SessionResponse): BusinessSession {
+  return save(toSession(response))!;
+}
+
+/** Unified v2 account password login (user, organisation, or scoped member). */
+export async function unifiedSignIn(
+  authUrl: string,
+  params: { product: string; identifier: string; password: string; turnstileToken?: string; mfaCode?: string },
+): Promise<EmployeeSignInResult> {
+  const r = await call<any>(authUrl, "/api/v1/auth/login", {
+    turnstile: params.turnstileToken,
+    body: {
+      product: params.product,
+      identifier: params.identifier,
+      password: params.password,
+      mfa_code: params.mfaCode,
+      turnstile_token: params.turnstileToken,
+    },
+  });
+  if (r.mfa_required) return { status: "mfa_required", mfa_ticket: r.mfa_ticket };
+  return { status: "signed_in", session: save(toSession(r))! };
+}
+
+export async function verifyMfaChallenge(authUrl: string, mfaTicket: string, code: string): Promise<BusinessSession> {
+  return save(toSession(await call<SessionResponse>(authUrl, "/api/v1/auth/mfa/verify", { body: { mfa_ticket: mfaTicket, code } })))!;
+}
 
 /** Businesses the signed-in person belongs to (personal token). */
 export async function listBusinesses(authUrl: string, personalToken: string): Promise<Business[]> {

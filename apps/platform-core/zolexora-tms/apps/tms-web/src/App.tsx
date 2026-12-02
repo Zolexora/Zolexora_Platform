@@ -4,7 +4,7 @@ import { ArrowLeft } from 'lucide-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ZolexoraAuthProvider } from '@zolexora/auth-client/react';
 import { setBusinessSessionStorageMode } from '@zolexora/auth-client/business-session';
-import { AUTH_SERVICE_PUBLIC_URL, TURNSTILE_SITE_KEY } from './lib/runtime';
+import { AUTH_SERVICE_PUBLIC_URL, MYACCOUNT_PUBLIC_URL } from './lib/runtime';
 import { purgeLegacyLocalSessions } from './lib/session';
 import { PermissionRoute } from './components/PermissionRoute';
 import { AuthProvider } from './features/auth/useAuth';
@@ -68,7 +68,7 @@ const ClientDutiesPage = lazyNamed(() => import('./features/client-duties/Client
 const ClientInvoicesPage = lazyNamed(() => import('./features/client-invoices/ClientInvoicesPage'), 'ClientInvoicesPage');
 const ClientPaymentsPage = lazyNamed(() => import('./features/client-payments/ClientPaymentsPage'), 'ClientPaymentsPage');
 const UserProfilePage = lazyNamed(() => import('./features/profile/UserProfilePage'), 'UserProfilePage');
-const AcceptInvitePage = lazyNamed(() => import('./pages/AcceptInvitePage'), 'AcceptInvitePage');
+const OAuthCallbackPage = lazyNamed(() => import('./pages/OAuthCallbackPage'), 'OAuthCallbackPage');
 const PublicTrackingPage = lazyNamed(() => import('./pages/PublicTrackingPage'), 'PublicTrackingPage');
 
 setBusinessSessionStorageMode('session');
@@ -112,18 +112,19 @@ function AuthPageWrapper({ children, showBack = false }: { children: React.React
 
 export function App() {
   const authUrl = AUTH_SERVICE_PUBLIC_URL();
-  if (!authUrl || !TURNSTILE_SITE_KEY()) {
+  const myAccountUrl = MYACCOUNT_PUBLIC_URL();
+  if (!authUrl) {
     return (
       <AuthPageWrapper>
         <p className="text-sm text-rose-300">
-          Sign-in is not configured: set TMS_AUTH_SERVICE_PUBLIC_URL and TMS_TURNSTILE_SITE_KEY in Infisical.
+          Sign-in is not configured: set TMS_AUTH_SERVICE_PUBLIC_URL in Infisical.
         </p>
       </AuthPageWrapper>
     );
   }
   return (
     <QueryClientProvider client={queryClient}>
-      <ZolexoraAuthProvider authUrl={authUrl} product="zolexora-tms" storageMode="session" optimisticHydration>
+      <ZolexoraAuthProvider authUrl={authUrl} myAccountUrl={myAccountUrl} product="tms" storageMode="session" optimisticHydration>
         <AuthProvider>
           <BrowserRouter>
             <Suspense fallback={<RouteLoader />}>
@@ -140,10 +141,11 @@ export function App() {
                   <Route path="/contact" element={<ContactPage />} />
                 </Route>
 
-                {/* Authentication & Invites */}
+                {/* Authentication & Central OAuth Callback */}
                 <Route path="/authentication" element={<AuthPageWrapper showBack><AuthenticationForm /></AuthPageWrapper>} />
-                <Route path="/invite" element={<AcceptInvitePage />} />
-                <Route path="/invites/accept" element={<AcceptInvitePage />} />
+                <Route path="/auth/callback" element={<OAuthCallbackPage />} />
+                <Route path="/invite" element={<Navigate to="/authentication" replace />} />
+                <Route path="/invites/accept" element={<Navigate to="/authentication" replace />} />
                 <Route path="/t/:token" element={<PublicTrackingPage />} />
                 <Route path="/login" element={<Navigate to="/authentication" replace />} />
                 <Route path="/onboarding" element={<Navigate to="/authentication" replace />} />

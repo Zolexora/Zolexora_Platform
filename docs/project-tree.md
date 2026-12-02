@@ -601,9 +601,9 @@ Zolexora_Platform/
 │   │       ├── apps/
 │   │       │   ├── tms-admin/  (19 files)
 │   │       │   ├── tms-mobile-c/  (55 files)
-│   │       │   ├── tms-mobile-r/  (55 files)
-│   │       │   ├── tms-mobile-u/  (55 files)
-│   │       │   └── tms-web/  (92 files)
+│   │       │   ├── tms-mobile-r/  (52 files)
+│   │       │   ├── tms-mobile-u/  (44 files)
+│   │       │   └── tms-web/  (107 files)
 │   │       ├── docs/
 │   │       │   ├── agents/  (2 files)
 │   │       │   ├── architecture/  (26 files)
@@ -611,16 +611,20 @@ Zolexora_Platform/
 │   │       │   ├── branding/  (2 files)
 │   │       │   ├── customizations/  (1 files)
 │   │       │   ├── database/  (2 files)
+│   │       │   ├── denebpollux-reference/  (4 files)
 │   │       │   ├── ecosystem_and_tooling/  (1 files)
+│   │       │   ├── booking-lifecycle-and-rate-card-locking.md
+│   │       │   ├── bookings-refactor-plan.md
 │   │       │   ├── customizable-booking-fields-db-design.md
-│   │       │   └── database-schema-reference.md
+│   │       │   ├── database-schema-reference.md
+│   │       │   └── rbac-members-and-dashboard-plan.md
 │   │       ├── nginx-conf.d/
 │   │       │   └── default.conf
 │   │       ├── scripts/
 │   │       │   ├── docker-start.sh
 │   │       │   └── local-start.sh
 │   │       ├── services/
-│   │       │   └── backend/  (231 files)
+│   │       │   └── backend/  (247 files)
 │   │       ├── .gitignore
 │   │       ├── .infisical.json
 │   │       ├── compose.yaml
@@ -656,6 +660,7 @@ Zolexora_Platform/
 │   │   │   └── CREDENTIAL_STORAGE_PLAN.md
 │   │   └── unified-firebase-auth-guide.md
 │   ├── architecture.md
+│   ├── pending-works.md
 │   ├── ports.md
 │   ├── project-tree.md
 │   └── secrets.md
@@ -809,7 +814,8 @@ Zolexora_Platform/
 │           ├── test_tier3_combinations.py
 │           ├── test_tier4_workloads.py
 │           ├── test_tier5_adversarial.py
-│           └── test_tier5_security.py
+│           ├── test_tier5_security.py
+│           └── test_ui_e2e.py
 ├── .dockerignore
 ├── .eslintrc.json
 ├── .firebaserc

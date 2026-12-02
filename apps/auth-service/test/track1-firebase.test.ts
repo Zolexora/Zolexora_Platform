@@ -1,4 +1,5 @@
-// Track 1: Continue with Google / Email / Phone (Firebase), MOBILE_OTP_VERIFICATION.
+// Track 1: Continue with Google / Email / Phone / Zolexora ID, Personal & Business accounts, OAuth2 PKCE.
+import { createHash } from "node:crypto";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { TURNSTILE, buildTestApp, firebaseIdToken, pnvToken, testFirebase, testTokens } from "./helpers/fakes.js";
 import { InMemoryAuthRepository, TEST_PASSWORDS } from "./helpers/in-memory-auth.repository.js";
@@ -6,7 +7,9 @@ import { InMemoryAuthRepository, TEST_PASSWORDS } from "./helpers/in-memory-auth
 const PASSWORD = "SecureNewUserPass123!";
 const TS = { turnstile_token: TURNSTILE.VALID_TOKEN };
 
-describe("Track 1 — Firebase sign-in", () => {
+let seq = 0;
+
+describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
   let repo: InMemoryAuthRepository;
   let app: Awaited<ReturnType<typeof buildTestApp>>;
 
@@ -22,8 +25,32 @@ describe("Track 1 — Firebase sign-in", () => {
     const firebase_id_token = await firebaseIdToken({ provider: "phone", phoneNumber: phone });
     return post("/signup/phone", { firebase_id_token, signup_token });
   };
-  const complete = (signup_token: string, password = PASSWORD) =>
-    post("/signup/complete", { signup_token, display_name: "Asha Rao", password });
+  const complete = (
+    signup_token: string,
+    passwordOrOpts:
+      | string
+      | {
+          password?: string;
+          account_type?: "user" | "organisation";
+          zolexora_id?: string;
+          display_name?: string;
+          legal_name?: string;
+          trade_name?: string;
+        } = PASSWORD,
+  ) => {
+    const opts = typeof passwordOrOpts === "string" ? { password: passwordOrOpts } : passwordOrOpts;
+    seq += 1;
+    const zolexora_id = opts.zolexora_id ?? `user_${seq}@zolexora.com`;
+    return post("/signup/complete", {
+      signup_token,
+      account_type: opts.account_type ?? "user",
+      zolexora_id,
+      display_name: opts.display_name ?? "Asha Rao",
+      legal_name: opts.legal_name,
+      trade_name: opts.trade_name,
+      password: opts.password ?? PASSWORD,
+    });
+  };
 
   beforeEach(async () => {
     repo = new InMemoryAuthRepository();
@@ -33,20 +60,25 @@ describe("Track 1 — Firebase sign-in", () => {
 
   it("publishes the sign-in options", async () => {
     const res = await app.inject({ method: "GET", url: "/api/v1/auth/public/config" });
-    expect(res.json()).toEqual({ mobile_verification_required: true, phone_number_verification: "pnv_or_sms" });
+    expect(res.json()).toEqual({
+      mobile_verification_required: true,
+      phone_number_verification: "pnv_or_sms",
+      account_types: ["user", "organisation"],
+    });
   });
 
   describe("Continue with Email", () => {
     it("existing email → password step, no code sent", async () => {
       const res = await post("/identify", { email: "Consumer@ClarityFi.app", ...TS });
-      expect(res.json()).toMatchObject({ exists: true, next: "password" });
+      expect(res.json()).toMatchObject({ exists: true, next: "password", account_type: "user" });
       expect(app.mail.sent).toHaveLength(0);
       const login = await post("/login", { email: "consumer@clarityfi.app", password: TEST_PASSWORDS.standard, ...TS });
       expect(login.statusCode).toBe(200);
-      expect(login.json().customToken).toBeTruthy();
+      expect(login.json().access_token).toBeTruthy();
+      expect(login.json().refresh_token).toBeTruthy();
     });
 
-    it("new email → verify email → verify phone → name + password → signed in", async () => {
+    it("new email → verify email → verify phone → custom zolexora_id + name + password → signed in", async () => {
       const id = await post("/identify", { email: "asha@example.com", ...TS });
       expect(id.json()).toMatchObject({ exists: false, next: "verify_email" });
 
@@ -55,25 +87,76 @@ describe("Track 1 — Firebase sign-in", () => {
 
       const afterPhone = await verifyPhoneSms("+919800000001", afterEmail.signup_token);
       expect(afterPhone.statusCode).toBe(200);
-      expect(afterPhone.json()).toMatchObject({ next: "profile", email: "asha@example.com", phone_number: "+919800000001" });
+      expect(afterPhone.json()).toMatchObject({ next: "account_setup", email: "asha@example.com", phone_number: "+919800000001" });
 
-      const done = await complete(afterPhone.json().signup_token);
+      const avail = await app.inject({ method: "GET", url: "/api/v1/auth/handle-available?handle=asha.rao" });
+      expect(avail.json()).toEqual({ available: true, zolexora_id: "asha.rao@zolexora.com" });
+
+      const done = await complete(afterPhone.json().signup_token, { zolexora_id: "asha.rao@zolexora.com" });
       expect(done.statusCode).toBe(201);
-      expect(done.json().user).toMatchObject({ email: "asha@example.com", phone_number: "+919800000001", phone_verified: true, display_name: "Asha Rao" });
+      expect(done.json().user).toMatchObject({
+        email: "asha@example.com",
+        phone_number: "+919800000001",
+        phone_verified: true,
+        display_name: "Asha Rao",
+        zolexora_id: "asha.rao@zolexora.com",
+        account_type: "user",
+      });
 
-      const me = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers: { authorization: `Bearer ${done.json().customToken}` } });
+      const me = await app.inject({ method: "GET", url: "/api/v1/auth/me", headers: { authorization: `Bearer ${done.json().access_token}` } });
       expect(me.statusCode).toBe(200);
-      expect(me.json().user).toMatchObject({ display_name: "Asha Rao", phone_number: "+919800000001", phone_verified: true, email_verified: true });
-      // Both identifiers now sign in with the password.
+      expect(me.json().user).toMatchObject({
+        display_name: "Asha Rao",
+        zolexora_id: "asha.rao@zolexora.com",
+        account_type: "user",
+        phone_number: "+919800000001",
+        phone_verified: true,
+        email_verified: true,
+      });
+      // Phone and custom Zolexora ID both sign in with the password.
       expect((await post("/login", { phone_number: "+91 98000 00001", password: PASSWORD, ...TS })).statusCode).toBe(200);
+      expect((await post("/login", { zolexora_id: "asha.rao@zolexora.com", password: PASSWORD, ...TS })).statusCode).toBe(200);
       expect((await post("/identify", { phone_number: "+919800000001", ...TS })).json().next).toBe("password");
+      expect((await post("/identify", { identifier: "asha.rao@zolexora.com", ...TS })).json()).toMatchObject({ exists: true, next: "password" });
+    });
+
+    it("Business (organisation) signup creates direct org session with custom zolexora_id", async () => {
+      await post("/identify", { email: "ops@newfleet.io", ...TS });
+      const { signup_token } = await verifyEmail("ops@newfleet.io");
+      const afterPhone = await verifyPhoneSms("+919800000099", signup_token);
+      expect(afterPhone.json().next).toBe("account_setup");
+
+      const done = await complete(afterPhone.json().signup_token, {
+        account_type: "organisation",
+        zolexora_id: "newfleet@zolexora.com",
+        legal_name: "NewFleet Logistics Pvt Ltd",
+        trade_name: "NewFleet",
+      });
+      expect(done.statusCode).toBe(201);
+      expect(done.json()).toMatchObject({
+        next: "done",
+        user: {
+          account_type: "organisation",
+          zolexora_id: "newfleet@zolexora.com",
+          email: "ops@newfleet.io",
+        },
+        org: {
+          zolexora_org_id: "newfleet@zolexora.com",
+          legal_name: "NewFleet Logistics Pvt Ltd",
+          name: "NewFleet",
+        },
+      });
+      expect(done.json().access_token).toBeTruthy();
+
+      const taken = await app.inject({ method: "GET", url: "/api/v1/auth/handle-available?handle=newfleet@zolexora.com" });
+      expect(taken.json().available).toBe(false);
     });
 
     it("phone can be verified with Firebase PNV instead of the SMS code", async () => {
       await post("/identify", { email: "pnv@example.com", ...TS });
       const { signup_token } = await verifyEmail("pnv@example.com");
       const res = await post("/signup/phone", { signup_token, pnv_token: await pnvToken("+919800000002") });
-      expect(res.json()).toMatchObject({ next: "profile", phone_number: "+919800000002" });
+      expect(res.json()).toMatchObject({ next: "account_setup", phone_number: "+919800000002" });
     });
 
     it("a wrong email code is rejected", async () => {
@@ -98,7 +181,7 @@ describe("Track 1 — Firebase sign-in", () => {
       const send = await post("/signup/email/send", { signup_token: afterPhone.signup_token, email: "ravi@example.com" });
       expect(send.statusCode).toBe(200);
       const afterEmail = await verifyEmail("ravi@example.com", afterPhone.signup_token);
-      expect(afterEmail).toMatchObject({ next: "profile", phone_number: "+919800000003", email: "ravi@example.com" });
+      expect(afterEmail).toMatchObject({ next: "account_setup", phone_number: "+919800000003", email: "ravi@example.com" });
 
       expect((await complete(afterEmail.signup_token)).statusCode).toBe(201);
     });
@@ -120,16 +203,17 @@ describe("Track 1 — Firebase sign-in", () => {
       const res = await post("/google", { id_token, ...TS });
       expect(res.statusCode).toBe(200);
       expect(res.json()).toMatchObject({ next: "done", user: { email: "consumer@clarityfi.app" } });
-      expect((await repo.getGlobalUserByEmail("consumer@clarityfi.app"))!.firebase_uid).toBe("g_consumer");
+      expect(res.json().access_token).toBeTruthy();
+      expect((await repo.getAccountByEmail("consumer@clarityfi.app"))!.firebase_uid).toBe("g_consumer");
     });
 
-    it("new Google user → verify phone → name + password", async () => {
+    it("new Google user → verify phone → account_setup → signed in", async () => {
       const id_token = await firebaseIdToken({ uid: "g_new", email: "new.google@gmail.com", name: "Neha" });
       const start = (await post("/google", { id_token, ...TS })).json();
       expect(start).toMatchObject({ next: "verify_phone", email: "new.google@gmail.com", suggested_name: "Neha" });
 
       const afterPhone = (await verifyPhoneSms("+919800000005", start.signup_token)).json();
-      expect(afterPhone.next).toBe("profile");
+      expect(afterPhone.next).toBe("account_setup");
       expect((await complete(afterPhone.signup_token)).statusCode).toBe(201);
 
       // Next time: straight in, matched by the Firebase UID.
@@ -168,14 +252,14 @@ describe("Track 1 — Firebase sign-in", () => {
         app = await buildTestApp(repo, undefined, { mobileVerificationRequired: false });
       });
 
-      it("email sign-up → number typed in → name + password; stored unverified", async () => {
+      it("email sign-up → number typed in → account_setup; stored unverified", async () => {
         await post("/identify", { email: "nophone@example.com", ...TS });
         const afterEmail = await verifyEmail("nophone@example.com");
         expect(afterEmail.next).toBe("verify_phone"); // the number is always asked for
         expect((await complete(afterEmail.signup_token)).json().code).toBe("AUTH_SIGNUP_INCOMPLETE");
 
         const afterPhone = await post("/signup/phone", { phone_number: "+91 98000 00011", signup_token: afterEmail.signup_token });
-        expect(afterPhone.json()).toMatchObject({ next: "profile", phone_number: "+919800000011" });
+        expect(afterPhone.json()).toMatchObject({ next: "account_setup", phone_number: "+919800000011" });
         const done = await complete(afterPhone.json().signup_token);
         expect(done.statusCode).toBe(201);
         expect(done.json().user).toMatchObject({ phone_number: "+919800000011", phone_verified: false });
@@ -203,8 +287,100 @@ describe("Track 1 — Firebase sign-in", () => {
         await post("/signup/email/send", { signup_token: owner.json().signup_token, email: "owner@example.com" });
         const done = await complete((await verifyEmail("owner@example.com", owner.json().signup_token)).signup_token);
         expect(done.json().user).toMatchObject({ phone_number: "+919800000013", phone_verified: true });
-        expect((await repo.getGlobalUserByEmail("squatter@example.com"))!.phone_number).toBeNull();
+        expect((await repo.getAccountByEmail("squatter@example.com"))!.phone_number).toBeNull();
       });
+    });
+  });
+
+  describe("OAuth2 PKCE Central SSO", () => {
+    it("issues a single-use S256 PKCE code for allowed redirect_uri and exchanges it for ES256 tokens", async () => {
+      const login = (await post("/login", { email: "consumer@clarityfi.app", password: TEST_PASSWORDS.standard, ...TS })).json();
+      const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-extra";
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+
+      const authRes = await app.inject({
+        method: "POST",
+        url: "/api/v1/oauth/authorize",
+        headers: { authorization: `Bearer ${login.access_token}` },
+        payload: {
+          product: "tms",
+          redirect_uri: "http://localhost:3000/auth/callback",
+          code_challenge: challenge,
+          code_challenge_method: "S256",
+        },
+      });
+      expect(authRes.statusCode).toBe(200);
+      const { code } = authRes.json();
+      expect(code).toBeTruthy();
+
+      // Wrong verifier fails
+      const badVerifier = await app.inject({
+        method: "POST",
+        url: "/api/v1/oauth/token",
+        payload: {
+          grant_type: "authorization_code",
+          code,
+          code_verifier: "wrong-verifier-value-that-is-at-least-43-chars-long",
+          redirect_uri: "http://localhost:3000/auth/callback",
+        },
+      });
+      expect(badVerifier.statusCode).toBe(401);
+
+      // Reusing consumed code also fails
+      const replay = await app.inject({
+        method: "POST",
+        url: "/api/v1/oauth/token",
+        payload: {
+          grant_type: "authorization_code",
+          code,
+          code_verifier: verifier,
+          redirect_uri: "http://localhost:3000/auth/callback",
+        },
+      });
+      expect(replay.statusCode).toBe(401);
+
+      // Fresh code + valid verifier succeeds
+      const authRes2 = await app.inject({
+        method: "POST",
+        url: "/api/v1/oauth/authorize",
+        headers: { authorization: `Bearer ${login.access_token}` },
+        payload: {
+          product: "tms",
+          redirect_uri: "http://localhost:3000/auth/callback",
+          code_challenge: challenge,
+        },
+      });
+      const tok = await app.inject({
+        method: "POST",
+        url: "/api/v1/oauth/token",
+        payload: {
+          grant_type: "authorization_code",
+          code: authRes2.json().code,
+          code_verifier: verifier,
+          redirect_uri: "http://localhost:3000/auth/callback",
+        },
+      });
+      expect(tok.statusCode).toBe(200);
+      expect(tok.json().access_token).toBeTruthy();
+      expect(tok.json().refresh_token).toBeTruthy();
+      expect(tok.json().claims.product).toBe("tms");
+    });
+
+    it("rejects disallowed OAuth redirect origins", async () => {
+      const login = (await post("/login", { email: "consumer@clarityfi.app", password: TEST_PASSWORDS.standard, ...TS })).json();
+      const challenge = createHash("sha256").update("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-extra").digest("base64url");
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/oauth/authorize",
+        headers: { authorization: `Bearer ${login.access_token}` },
+        payload: {
+          product: "tms",
+          redirect_uri: "https://evil-phish.example.com/callback",
+          code_challenge: challenge,
+        },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().code).toBe("OAUTH_REDIRECT_FORBIDDEN");
     });
   });
 

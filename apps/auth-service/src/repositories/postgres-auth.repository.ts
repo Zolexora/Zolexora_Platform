@@ -1,45 +1,71 @@
 import { Db } from "../db.js";
-import { normalizeZolexoraOrgId, generateZolexoraHandle } from "@zolexora/utils";
+import { normalizeZolexoraId } from "@zolexora/utils";
 import {
+  AccountRecord,
   IAuthRepository,
-  OrganizationRecord,
-  EmployeeRecord,
-  GlobalUserRecord,
-  PlatformAdminRecord,
   KycDocumentRecord,
-  OtpRecord,
+  NewAccount,
   OtpPurpose,
-  NewGlobalUser,
-  NewEmployee,
+  OtpRecord,
+  PlatformAdminRecord,
   RevocationType,
 } from "./types.js";
 
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 const isUniqueViolation = (err: any) => err?.code === "23505";
 
-const USER_COLUMNS = `id, zolexora_id, email, phone_number, display_name, firebase_uid, password_hash, status,
-  (email_verified_at IS NOT NULL) AS email_verified, (phone_verified_at IS NOT NULL) AS phone_verified`;
-const KYC_COLUMNS = "document_id, user_id, owner_id, org_id, document_type, storage_key, file_size, mime_type, created_at";
+const ACCOUNT_COLUMNS = `
+  id, account_type, zolexora_id, email, phone_number, alt_phone,
+  display_name, legal_name, trade_name, firebase_uid, password_hash,
+  parent_org_id, product_scope, avatar_url, logo_url, addresses,
+  pan_holder_type, business_kind, pan_encrypted, pan_last4, pan_hash,
+  address, activity_primary, activity_others, official_activities, mfa_policy,
+  status, (email_verified_at IS NOT NULL) AS email_verified,
+  (phone_verified_at IS NOT NULL) AS phone_verified, created_at, updated_at
+`;
 
-function toUser(row: any): GlobalUserRecord {
+const KYC_COLUMNS = "document_id, owner_id AS user_id, owner_id, org_id, document_type, storage_key, file_size, mime_type, created_at";
+
+function toAccount(row: any): AccountRecord {
   return {
     id: row.id,
+    account_type: row.account_type,
     zolexora_id: row.zolexora_id,
-    email: row.email,
-    phone_number: row.phone_number,
+    email: row.email ?? null,
+    phone_number: row.phone_number ?? null,
+    alt_phone: row.alt_phone ?? null,
     display_name: row.display_name,
-    firebase_uid: row.firebase_uid,
+    legal_name: row.legal_name ?? null,
+    trade_name: row.trade_name ?? null,
+    firebase_uid: row.firebase_uid ?? null,
     password_hash: row.password_hash,
+    parent_org_id: row.parent_org_id ?? null,
+    product_scope: row.product_scope ?? null,
+    avatar_url: row.avatar_url ?? null,
+    logo_url: row.logo_url ?? null,
+    addresses: Array.isArray(row.addresses) ? row.addresses : [],
+    pan_holder_type: row.pan_holder_type ?? null,
+    business_kind: row.business_kind ?? null,
+    pan_encrypted: row.pan_encrypted ?? null,
+    pan_last4: row.pan_last4 ?? null,
+    pan_hash: row.pan_hash ?? null,
+    address: row.address ?? null,
+    activity_primary: row.activity_primary ?? null,
+    activity_others: Array.isArray(row.activity_others) ? row.activity_others : [],
+    official_activities: Array.isArray(row.official_activities) ? row.official_activities : [],
+    mfa_policy: row.mfa_policy ?? "off",
     status: row.status,
     email_verified: Boolean(row.email_verified),
     phone_verified: Boolean(row.phone_verified),
+    created_at: iso(row.created_at),
+    updated_at: iso(row.updated_at),
   };
 }
 
 function toKyc(row: any): KycDocumentRecord {
   return {
     document_id: row.document_id,
-    user_id: row.user_id,
+    user_id: row.user_id ?? row.owner_id,
     owner_id: row.owner_id,
     org_id: row.org_id || undefined,
     document_type: row.document_type,
@@ -50,7 +76,7 @@ function toKyc(row: any): KycDocumentRecord {
   };
 }
 
-/** PostgreSQL is the only store. Errors propagate; there is no in-memory fallback. */
+/** PostgreSQL repository for Unified Auth v2. */
 export class PostgresAuthRepository implements IAuthRepository {
   constructor(
     public readonly authDb: Db,
@@ -103,50 +129,105 @@ export class PostgresAuthRepository implements IAuthRepository {
     await this.authDb.query("DELETE FROM zolexora_auth_otps WHERE email = $1 AND purpose = $2", [email, purpose]);
   }
 
-  // Track 1
-  public async getGlobalUserByEmail(email: string): Promise<GlobalUserRecord | null> {
-    const res = await this.authDb.query(`SELECT ${USER_COLUMNS} FROM zolexora_auth_users WHERE email = $1`, [
+  // Unified Accounts (Track 1: user | organisation | member)
+  public async getAccountById(id: string): Promise<AccountRecord | null> {
+    const res = await this.authDb.query(`SELECT ${ACCOUNT_COLUMNS} FROM zolexora_accounts WHERE id::text = $1`, [id]);
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
+  }
+
+  public async getAccountByIdentifier(identifier: string): Promise<AccountRecord | null> {
+    const clean = identifier.trim();
+    const lower = clean.toLowerCase();
+    const compactPhone = clean.replace(/[\s\-()]/g, "");
+    const res = await this.authDb.query(
+      `SELECT ${ACCOUNT_COLUMNS} FROM zolexora_accounts
+       WHERE lower(zolexora_id) = $1 OR email = $1 OR phone_number = $2
+       LIMIT 1`,
+      [lower, compactPhone],
+    );
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
+  }
+
+  public async getAccountByZolexoraId(zxId: string): Promise<AccountRecord | null> {
+    let normalized: string;
+    try {
+      normalized = normalizeZolexoraId(zxId);
+    } catch {
+      return null;
+    }
+    const res = await this.authDb.query(`SELECT ${ACCOUNT_COLUMNS} FROM zolexora_accounts WHERE lower(zolexora_id) = lower($1)`, [
+      normalized,
+    ]);
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
+  }
+
+  public async getAccountByEmail(email: string): Promise<AccountRecord | null> {
+    const res = await this.authDb.query(`SELECT ${ACCOUNT_COLUMNS} FROM zolexora_accounts WHERE email = $1`, [
       email.toLowerCase().trim(),
     ]);
-    return res.rows[0] ? toUser(res.rows[0]) : null;
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
   }
 
-  public async getGlobalUserByPhone(phoneNumber: string): Promise<GlobalUserRecord | null> {
-    const res = await this.authDb.query(`SELECT ${USER_COLUMNS} FROM zolexora_auth_users WHERE phone_number = $1`, [phoneNumber]);
-    return res.rows[0] ? toUser(res.rows[0]) : null;
+  public async getAccountByPhone(phoneNumber: string): Promise<AccountRecord | null> {
+    const res = await this.authDb.query(`SELECT ${ACCOUNT_COLUMNS} FROM zolexora_accounts WHERE phone_number = $1`, [
+      phoneNumber,
+    ]);
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
   }
 
-  public async getGlobalUserByFirebaseUid(firebaseUid: string): Promise<GlobalUserRecord | null> {
-    const res = await this.authDb.query(`SELECT ${USER_COLUMNS} FROM zolexora_auth_users WHERE firebase_uid = $1`, [firebaseUid]);
-    return res.rows[0] ? toUser(res.rows[0]) : null;
-  }
-
-  public async linkFirebaseUid(userId: string, firebaseUid: string): Promise<void> {
-    await this.authDb.query("UPDATE zolexora_auth_users SET firebase_uid = $2 WHERE id = $1 AND firebase_uid IS NULL", [
-      userId,
+  public async getAccountByFirebaseUid(firebaseUid: string): Promise<AccountRecord | null> {
+    const res = await this.authDb.query(`SELECT ${ACCOUNT_COLUMNS} FROM zolexora_accounts WHERE firebase_uid = $1`, [
       firebaseUid,
     ]);
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
   }
 
-  public async createGlobalUser(data: NewGlobalUser): Promise<GlobalUserRecord | null> {
+  public async isZolexoraIdTaken(zxId: string): Promise<boolean> {
+    const res = await this.authDb.query<{ taken: boolean }>(
+      "SELECT EXISTS(SELECT 1 FROM zolexora_accounts WHERE lower(zolexora_id) = lower($1)) AS taken",
+      [zxId.trim()],
+    );
+    return res.rows[0]?.taken === true;
+  }
+
+  public async linkFirebaseUid(accountId: string, firebaseUid: string): Promise<void> {
+    await this.authDb.query(
+      "UPDATE zolexora_accounts SET firebase_uid = $2 WHERE id = $1 AND account_type IN ('user', 'organisation') AND firebase_uid IS NULL",
+      [accountId, firebaseUid],
+    );
+  }
+
+  public async createAccount(data: NewAccount): Promise<AccountRecord | null> {
     try {
       return await this.authDb.tx(async (client) => {
-      if (data.phone_number && data.phone_verified) {
-        // A verified number is released from any account that only typed it in.
-        await client.query(
-          "UPDATE zolexora_auth_users SET phone_number = NULL WHERE phone_number = $1 AND phone_verified_at IS NULL",
-          [data.phone_number],
+        if (data.phone_number && data.phone_verified) {
+          // A verified number replaces an unverified phone claim on another account.
+          await client.query(
+            "UPDATE zolexora_accounts SET phone_number = NULL WHERE phone_number = $1 AND phone_verified_at IS NULL AND email IS NOT NULL",
+            [data.phone_number],
+          );
+        }
+        const legal = data.account_type === "organisation" ? (data.legal_name ?? data.display_name) : null;
+        const res = await client.query(
+          `INSERT INTO zolexora_accounts
+             (account_type, zolexora_id, email, phone_number, display_name, legal_name, trade_name,
+              firebase_uid, password_hash, email_verified_at, phone_verified_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, now(), CASE WHEN $10 THEN now() ELSE NULL END)
+           RETURNING ${ACCOUNT_COLUMNS}`,
+          [
+            data.account_type,
+            data.zolexora_id.toLowerCase().trim(),
+            data.email.toLowerCase().trim(),
+            data.phone_number ?? null,
+            data.display_name,
+            legal,
+            data.trade_name ?? null,
+            data.firebase_uid ?? null,
+            data.password_hash,
+            Boolean(data.phone_number && data.phone_verified),
+          ],
         );
-      }
-      const res = await client.query(
-        `INSERT INTO zolexora_auth_users
-           (zolexora_id, email, phone_number, display_name, firebase_uid, password_hash, email_verified_at, phone_verified_at)
-         VALUES ($1, $2, $3, $4, $5, $6, now(), CASE WHEN $7 THEN now() ELSE NULL END)
-         RETURNING ${USER_COLUMNS}`,
-        [data.zolexora_id, data.email.toLowerCase().trim(), data.phone_number ?? null, data.display_name,
-         data.firebase_uid ?? null, data.password_hash, Boolean(data.phone_number && data.phone_verified)],
-      );
-      return toUser(res.rows[0]);
+        return toAccount(res.rows[0]);
       });
     } catch (err) {
       if (isUniqueViolation(err)) return null;
@@ -154,57 +235,23 @@ export class PostgresAuthRepository implements IAuthRepository {
     }
   }
 
-  public async updateGlobalUserPassword(email: string, passwordHash: string): Promise<GlobalUserRecord | null> {
+  public async updateAccountPasswordByEmail(email: string, passwordHash: string): Promise<AccountRecord | null> {
     const res = await this.authDb.query(
-      `UPDATE zolexora_auth_users SET password_hash = $2 WHERE email = $1 RETURNING ${USER_COLUMNS}`,
+      `UPDATE zolexora_accounts SET password_hash = $2 WHERE email = $1 RETURNING ${ACCOUNT_COLUMNS}`,
       [email.toLowerCase().trim(), passwordHash],
     );
-    return res.rows[0] ? toUser(res.rows[0]) : null;
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
   }
 
-  // Track 2
-  public async getOrganizationByOrgId(orgId: string): Promise<OrganizationRecord | null> {
+  public async updateAccountPasswordById(accountId: string, passwordHash: string): Promise<AccountRecord | null> {
     const res = await this.authDb.query(
-      "SELECT id, zolexora_org_id, name, slug, status FROM zolexora_organizations WHERE zolexora_org_id = $1",
-      [normalizeZolexoraOrgId(orgId)],
+      `UPDATE zolexora_accounts SET password_hash = $2 WHERE id::text = $1 RETURNING ${ACCOUNT_COLUMNS}`,
+      [accountId, passwordHash],
     );
-    return res.rows[0] ?? null;
+    return res.rows[0] ? toAccount(res.rows[0]) : null;
   }
 
-  public async getEmployeeByOrgAndIdentifier(orgId: string, identifier: string): Promise<EmployeeRecord | null> {
-    const res = await this.authDb.query(
-      `SELECT m.id, m.organization_id, o.zolexora_org_id, m.zolexora_id, m.email,
-              m.password_hash, m.role, m.permissions, m.status
-       FROM zolexora_organization_memberships m
-       JOIN zolexora_organizations o ON m.organization_id = o.id
-       WHERE o.zolexora_org_id = $1 AND (m.email = $2 OR lower(m.zolexora_id) = $2)
-       LIMIT 1`,
-      [normalizeZolexoraOrgId(orgId), identifier.toLowerCase().trim()],
-    );
-    const row = res.rows[0];
-    return row ? { ...row, permissions: Array.isArray(row.permissions) ? row.permissions : [] } : null;
-  }
-
-  public async createEmployee(data: NewEmployee): Promise<EmployeeRecord | null> {
-    const org = await this.getOrganizationByOrgId(data.zolexora_org_id);
-    if (!org) return null;
-    try {
-      const res = await this.authDb.query(
-        `INSERT INTO zolexora_organization_memberships
-           (organization_id, zolexora_id, email, password_hash, role, permissions, status)
-         VALUES ($1, $2, $3, $4, $5, $6::jsonb, 'active')
-         RETURNING id, organization_id, zolexora_id, email, password_hash, role, permissions, status`,
-        [org.id, generateZolexoraHandle("e"), data.email.toLowerCase().trim(), data.password_hash, data.role,
-          JSON.stringify(data.permissions)],
-      );
-      return { ...res.rows[0], zolexora_org_id: org.zolexora_org_id, product: data.product };
-    } catch (err) {
-      if (isUniqueViolation(err)) return null;
-      throw err;
-    }
-  }
-
-  // Track 3
+  // Track 2: Platform Admin
   public async getAdminByIdentifier(identifier: string): Promise<PlatformAdminRecord | null> {
     const res = await this.adminDb.query(
       `SELECT id, zolexora_id, username, email, password_hash, role, permissions, is_platform_admin, status
@@ -233,10 +280,7 @@ export class PostgresAuthRepository implements IAuthRepository {
       const res = await client.query(
         `INSERT INTO auth_revocations (target_id, revocation_type, reason, actor_id, revoked_at)
          VALUES (
-           $1,
-           $2,
-           $3,
-           $4,
+           $1, $2, $3, $4,
            GREATEST(
              clock_timestamp(),
              to_timestamp($5::double precision / 1000.0),
@@ -268,7 +312,7 @@ export class PostgresAuthRepository implements IAuthRepository {
     jti: string,
     issuedAtSeconds: number,
     issuedAtMs?: number,
-    tokenType?: string,
+    _tokenType?: string,
   ): Promise<boolean> {
     const res = await this.authDb.query(
       `SELECT 1 FROM auth_revocations
@@ -276,19 +320,17 @@ export class PostgresAuthRepository implements IAuthRepository {
           OR (
             revocation_type = 'user_all_tokens'
             AND target_id = $1
-            AND NOT ($5::text = 'member' AND reason = 'Superseded by new login')
             AND CASE
               WHEN $4::double precision IS NOT NULL THEN round(extract(epoch from revoked_at) * 1000) >= $4::double precision
               ELSE floor(extract(epoch from revoked_at)) >= $3
             END
           )
        LIMIT 1`,
-      [uid, jti, issuedAtSeconds, issuedAtMs ?? null, tokenType ?? null],
+      [uid, jti, issuedAtSeconds, issuedAtMs ?? null],
     );
     return res.rows.length > 0;
   }
 
-  /** Business-session tokens stay valid only while their session is open (revoke = instant logout). */
   public async isSessionActive(sessionId: string): Promise<boolean> {
     const res = await this.authDb.query(
       "SELECT 1 FROM zolexora_sessions WHERE id::text = $1 AND revoked_at IS NULL AND expires_at > now()",
@@ -299,12 +341,22 @@ export class PostgresAuthRepository implements IAuthRepository {
 
   // KYC
   public async saveKycDocument(doc: KycDocumentRecord): Promise<KycDocumentRecord> {
+    const acc = await this.getAccountByZolexoraId(doc.owner_id);
     const res = await this.authDb.query(
-      `INSERT INTO zolexora_kyc_documents (${KYC_COLUMNS})
+      `INSERT INTO zolexora_kyc_documents (document_id, account_id, owner_id, org_id, document_type, storage_key, file_size, mime_type, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
        RETURNING ${KYC_COLUMNS}`,
-      [doc.document_id, doc.user_id, doc.owner_id, doc.org_id ?? null, doc.document_type ?? "id_document",
-        doc.storage_key, doc.file_size, doc.mime_type, doc.created_at],
+      [
+        doc.document_id,
+        acc?.id ?? null,
+        doc.owner_id,
+        doc.org_id ?? null,
+        doc.document_type ?? "id_document",
+        doc.storage_key,
+        doc.file_size,
+        doc.mime_type,
+        doc.created_at,
+      ],
     );
     return toKyc(res.rows[0]);
   }

@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Linking } from 'react-native';
 import {
   BusinessOption,
   BusinessSession,
@@ -11,15 +12,13 @@ import {
   VendorProfile,
 } from '../types/tms';
 import { storage } from '../lib/storage';
-import { authApi, EmployeeLoginResult } from '../lib/authApi';
+import { authApi, UnifiedLoginResult } from '../lib/authApi';
 import { apiClient, setUnauthorizedHandler } from '../lib/api';
 import { resolvePersonas } from '../lib/personas';
 
-interface Track2LoginParams {
-  orgId?: string;
-  identifier?: string;
-  password?: string;
-  loginTicket?: string;
+interface UnifiedLoginParams {
+  identifier: string;
+  password: string;
   turnstileToken?: string;
 }
 
@@ -42,10 +41,8 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  loginTrack1: (params: { identifier: string; password: string; turnstileToken: string }) => Promise<BusinessOption[]>;
-  selectTrack1Business: (orgId: string, mfaCode?: string) => Promise<void>;
-  loginTrack2: (params: Track2LoginParams) => Promise<EmployeeLoginResult>;
-  completeTrack2Mfa: (mfaTicket: string, code: string) => Promise<void>;
+  login: (params: UnifiedLoginParams) => Promise<UnifiedLoginResult>;
+  completeMfa: (mfaTicket: string, code: string) => Promise<void>;
   switchBusiness: (orgId: string, mfaCode?: string) => Promise<void>;
   refreshContext: () => Promise<void>;
   logout: () => Promise<void>;
@@ -70,12 +67,14 @@ function toDriverProfile(raw: MobileBootstrapResponse['driver']): DriverProfile 
   };
 }
 
-/** Unified role-adaptive auth context for Track 1 (Owner/Client) & Track 2 (Driver/Vendor/Staff). */
+export function openMyAccountPortal(path = '/profile') {
+  void Linking.openURL(`https://myaccount.zolexora.com${path}`).catch(() => {});
+}
+
+/** Unified v2 Track 1 auth context for Organisation owners and scoped TMS members. */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [bootstrap, setBootstrap] = useState<MobileBootstrapResponse | null>(null);
   const [session, setSession] = useState<BusinessSession | null>(null);
-  const [businesses, setBusinesses] = useState<BusinessOption[]>([]);
-  const [hasPersonalSession, setHasPersonalSession] = useState(false);
   const [activeModeState, setActiveModeState] = useState<MobilePersona | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -84,38 +83,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await storage.clearSession();
     setBootstrap(null);
     setSession(null);
-    setBusinesses([]);
-    setHasPersonalSession(false);
     setActiveModeState(null);
   }, []);
 
   const loadContext = useCallback(async () => {
-    const [boot, storedSession, personalToken, savedMode] = await Promise.all([
+    const [boot, storedSession, savedMode] = await Promise.all([
       apiClient<MobileBootstrapResponse>('/api/v1/auth/mobile-bootstrap'),
       storage.getBusinessSession(),
-      storage.getPersonalToken(),
       storage.getActiveMode(),
     ]);
 
     if (!boot.me.organisation_id || !boot.organisation) {
-      throw new Error('No active TMS workspace is linked to this account yet. Complete onboarding on web or contact your admin.');
+      throw new Error('No active TMS workspace is linked to this account yet. Create or join one on myaccount.zolexora.com.');
     }
 
     setBootstrap(boot);
     setSession(storedSession);
-    setHasPersonalSession(!!personalToken);
 
     const resolved = resolvePersonas(boot);
     if (savedMode && resolved.available.includes(savedMode)) {
       setActiveModeState(savedMode);
     } else {
       setActiveModeState(resolved.primary);
-    }
-
-    if (personalToken) {
-      authApi.listBusinesses(personalToken).then(setBusinesses).catch(() => {});
-    } else {
-      setBusinesses([]);
     }
   }, []);
 
@@ -142,15 +131,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storage.setActiveMode(mode).catch(() => {});
   }, []);
 
-  const loginTrack1 = async ({ identifier, password, turnstileToken }: { identifier: string; password: string; turnstileToken: string }) => {
+  const login = async (params: UnifiedLoginParams): Promise<UnifiedLoginResult> => {
     setError(null);
     setIsLoading(true);
     try {
-      const loginRes = await authApi.track1Login({ identifier, password, turnstileToken });
-      const orgs = await authApi.listBusinesses(loginRes.customToken);
-      setHasPersonalSession(true);
-      setBusinesses(orgs);
-      return orgs;
+      const res = await authApi.unifiedLogin(params);
+      if (res.status === 'signed_in') {
+        if (res.mode !== 'business') {
+          await clear();
+          throw new Error('Zolexora TMS Corporate requires a Business Account or scoped TMS member account.');
+        }
+        await loadContext();
+      }
+      return res;
     } catch (e: any) {
       await clear();
       setError(e?.message ?? 'Sign-in failed');
@@ -160,45 +153,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const selectTrack1Business = async (orgId: string, mfaCode?: string) => {
+  const completeMfa = async (mfaTicket: string, code: string) => {
     setError(null);
     setIsLoading(true);
     try {
-      const personalToken = await storage.getPersonalToken();
-      if (!personalToken) throw new Error('Personal session expired. Please sign in again.');
-      await authApi.openBusinessSession(personalToken, { orgId, mfaCode });
-      await loadContext();
-    } catch (e: any) {
-      setError(e?.message ?? 'Unable to open workspace');
-      throw e;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const loginTrack2 = async (params: Track2LoginParams): Promise<EmployeeLoginResult> => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const res = await authApi.track2Login(params);
+      const res = await authApi.verifyMfa(mfaTicket, code);
       if (res.status === 'signed_in') {
+        if (res.mode !== 'business') {
+          await clear();
+          throw new Error('Zolexora TMS Corporate requires a Business Account or scoped TMS member account.');
+        }
         await loadContext();
       }
-      return res;
-    } catch (e: any) {
-      setError(e?.message ?? 'Sign-in failed');
-      throw e;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const completeTrack2Mfa = async (mfaTicket: string, code: string) => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      await authApi.verifyTrack2Mfa(mfaTicket, code);
-      await loadContext();
     } catch (e: any) {
       setError(e?.message ?? 'Verification failed');
       throw e;
@@ -207,8 +173,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const switchBusiness = async (orgId: string, mfaCode?: string) => {
-    await selectTrack1Business(orgId, mfaCode);
+  const switchBusiness = async () => {
+    openMyAccountPortal('/profile');
   };
 
   const refreshContext = async () => {
@@ -219,8 +185,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await authApi.logout();
     setBootstrap(null);
     setSession(null);
-    setBusinesses([]);
-    setHasPersonalSession(false);
     setActiveModeState(null);
   };
 
@@ -252,15 +216,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         availableModes,
         activeMode,
         setActiveMode,
-        businesses,
-        hasPersonalSession,
+        businesses: [],
+        hasPersonalSession: false,
         isAuthenticated: !!bootstrap?.me?.organisation_id,
         isLoading,
         error,
-        loginTrack1,
-        selectTrack1Business,
-        loginTrack2,
-        completeTrack2Mfa,
+        login,
+        completeMfa,
         switchBusiness,
         refreshContext,
         logout,

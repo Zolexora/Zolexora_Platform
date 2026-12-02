@@ -98,26 +98,34 @@ async def introspect(token: str) -> Dict[str, Any]:
     user = data.get("user") or {}
     org = data.get("org") or {}
 
-    if user.get("member_id") and org.get("zolexora_org_id"):
+    member_or_uid = user.get("member_id") or (
+        user.get("uid") if user.get("account_type") in ("organisation", "member") else None
+    )
+    if member_or_uid and org.get("zolexora_org_id"):
         product = data.get("product")
-        if product not in ("tms", "zolexora-tms"):
+        product_scope = user.get("product_scope")
+        if product and product not in ("tms", "zolexora-tms"):
             raise InvalidToken("Token not issued for Zolexora TMS")
+        if product_scope and product_scope not in ("org", "tms", "zolexora-tms"):
+            raise InvalidToken("Member is not scoped to Zolexora TMS")
         if org.get("status") not in (None, "active"):
             raise InvalidToken("Business is not active")
         identity: Dict[str, Any] = {
-            "uid": str(user["member_id"]),
-            "member_id": str(user["member_id"]),
+            "uid": str(member_or_uid),
+            "member_id": str(member_or_uid),
+            "account_type": user.get("account_type"),
             "kind": user.get("kind"),
             "zolexora_id": user.get("zolexora_id"),
             "email": user.get("email"),
             "phone_number": user.get("phone_number"),
             "display_name": user.get("display_name"),
+            "legal_name": user.get("legal_name"),
             "org_id": org.get("zolexora_org_id"),
             "org_name": org.get("name"),
             "org_status": org.get("status"),
             "business_kind": org.get("business_kind"),
             "role": data.get("role"),
-            "product": product,
+            "product": product or "tms",
             "permissions": list(data.get("permissions") or []),
             "mfa_setup_required": bool(data.get("mfa_setup_required")),
             "verification": data.get("verification") or {},

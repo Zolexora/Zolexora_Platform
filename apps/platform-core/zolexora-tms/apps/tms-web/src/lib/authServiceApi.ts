@@ -372,15 +372,17 @@ export async function setMemberPermissionOverride(
   );
 }
 
-export async function resetEmployeePassword(orgId: string, memberId: string): Promise<{ invite: CentralInvite; link?: string }> {
+export async function resetEmployeePassword(orgId: string, memberId: string, password: string): Promise<{ success: boolean }> {
   return authFetch(
     `/api/v1/organizations/${encodeURIComponent(orgId)}/members/${encodeURIComponent(memberId)}/reset-password`,
-    { method: 'POST', body: JSON.stringify({}), tokenMode: 'business' },
+    { method: 'POST', body: JSON.stringify({ password }), tokenMode: 'business' },
   );
 }
 
 export interface DirectEmployeeInput {
   legal_name?: string;
+  zolexora_id?: string;
+  product_scope?: string;
   email?: string;
   phone_number?: string;
   alt_phone?: string;
@@ -442,37 +444,6 @@ export async function bulkCreateEmployeesDirect(body: {
   });
 }
 
-export async function listCentralInvites(orgId: string): Promise<CentralInvite[]> {
-  const res = await authFetch<{ invites: CentralInvite[] }>(`/api/v1/organizations/${encodeURIComponent(orgId)}/invites`, {
-    tokenMode: 'business',
-  });
-  return res.invites;
-}
-
-export async function createCentralInvite(
-  orgId: string,
-  body: {
-    kind: 'person' | 'employee';
-    email?: string;
-    phone_number?: string;
-    org_role_id?: string;
-    product_roles?: Record<string, string>;
-  },
-): Promise<{ invite: CentralInvite; link?: string }> {
-  return authFetch(`/api/v1/organizations/${encodeURIComponent(orgId)}/invites`, {
-    method: 'POST',
-    body: JSON.stringify(body),
-    tokenMode: 'business',
-  });
-}
-
-export async function revokeCentralInvite(orgId: string, inviteId: string): Promise<void> {
-  await authFetch(
-    `/api/v1/organizations/${encodeURIComponent(orgId)}/invites/${encodeURIComponent(inviteId)}`,
-    { method: 'DELETE', tokenMode: 'business' },
-  );
-}
-
 export async function listCentralRoles(orgId: string): Promise<CentralRole[]> {
   const res = await authFetch<{ roles: CentralRole[] }>(`/api/v1/organizations/${encodeURIComponent(orgId)}/roles`, {
     tokenMode: 'business',
@@ -514,24 +485,4 @@ export async function deleteCentralRole(orgId: string, roleId: string, moveTo?: 
 
 export async function getPermissionCatalog(product = 'tms'): Promise<CentralCatalog> {
   return authFetch(`/api/v1/catalog?product=${encodeURIComponent(product)}`, { tokenMode: 'business' });
-}
-
-export async function previewInvite(token: string): Promise<InvitePreview> {
-  const res = await authFetch<{ invite: InvitePreview }>(`/api/v1/invites/${encodeURIComponent(token)}`, {
-    tokenMode: 'none',
-  });
-  return res.invite;
-}
-
-export async function acceptInvite(
-  token: string,
-  opts: { password?: string; turnstileToken?: string; personalToken?: string | null },
-): Promise<{ zolexora_id?: string; org_id?: string; member_id: string }> {
-  return authFetch(`/api/v1/invites/${encodeURIComponent(token)}/accept`, {
-    method: 'POST',
-    body: opts.password ? JSON.stringify({ password: opts.password, turnstile_token: opts.turnstileToken }) : undefined,
-    headers: opts.turnstileToken ? { 'CF-Turnstile-Token': opts.turnstileToken } : undefined,
-    tokenMode: opts.personalToken ? 'personal' : 'none',
-    explicitToken: opts.personalToken ?? null,
-  });
 }

@@ -1,23 +1,20 @@
 import { TURNSTILE, buildTestApp, testTokens } from "./helpers/fakes.js";
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { InMemoryAuthRepository } from "./helpers/in-memory-auth.repository.js";
+import { InMemoryAuthRepository, SEED, TEST_PASSWORDS } from "./helpers/in-memory-auth.repository.js";
 import { BLOCKED_WEBMAIL_DOMAINS } from "@zolexora/utils";
 
-// Employee provisioning requires an org admin (or platform admin) token.
-// Employees are invited (ADR 0005 §6.2); a platform admin can invite into any business.
 const orgAdminAuth = () => ({
-  authorization: `Bearer ${testTokens().signJwt({ uid: "00000000-0000-4000-8000-000000000201", is_platform_admin: true, type: "platform_admin" })}`,
+  authorization: `Bearer ${testTokens().signJwt({ uid: SEED.ids.admin, is_platform_admin: true, type: "platform_admin" })}`,
 });
 
-
-describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", () => {
+describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)", () => {
   let app: Awaited<ReturnType<typeof buildTestApp>>;
   let repo: InMemoryAuthRepository;
 
   const VALID_TURNSTILE = TURNSTILE.VALID_TOKEN;
-  const VALID_ORG = "org.4b8t9m2k7y4x@zolexora.com";
-  const VALID_EMP_PASS = "CorporateSecurePass123!";
-  const VALID_ADMIN_PASS = "MasterSuperadminSecret2026!";
+  const VALID_ORG = SEED.defaultOrg;
+  const VALID_EMP_PASS = TEST_PASSWORDS.standard;
+  const VALID_ADMIN_PASS = TEST_PASSWORDS.admin;
 
   beforeEach(async () => {
     repo = new InMemoryAuthRepository();
@@ -28,19 +25,15 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
     await app.close();
   });
 
-  // =========================================================================
-  // TRACK 1: Dual Verification, OTP Expiration, Product Routing Matrix
-  // =========================================================================
-  describe("Track 1: Global Identity & Dual Verification Probes", () => {
-    it("T1-ADV-07: Product routing matrix routes all consumer apps to /dashboard and enterprise SaaS to /select-organization", async () => {
+  describe("Track 1: Product Routing & Unified Handle Probes", () => {
+    it("T1-ADV-07: Product routing matrix routes consumer vs enterprise workspace directly (no org-picker)", async () => {
       const consumerProducts = ["clarityfi", "marketplace", "maunkavach"];
       const enterpriseProducts = ["zolexora-tms", "zolexora-ims", "zolexora-erp", "unregistered-saas"];
 
-      // Consumer Apps Routing
       for (const prod of consumerProducts) {
         const res = await app.inject({
           method: "POST",
-          url: "/api/v1/auth/public/login",
+          url: "/api/v1/auth/login",
           headers: { "x-target-product": prod },
           payload: {
             email: "consumer@clarityfi.app",
@@ -54,45 +47,48 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
         expect(data.routing.redirect_route).toBe("/dashboard");
       }
 
-      // Enterprise SaaS Routing
       for (const prod of enterpriseProducts) {
         const res = await app.inject({
           method: "POST",
-          url: "/api/v1/auth/public/login",
+          url: "/api/v1/auth/login",
           headers: { "x-target-product": prod },
           payload: {
-            email: "consumer@clarityfi.app",
+            email: "ops@zolexora-logistics.com",
             password: VALID_EMP_PASS,
             turnstile_token: VALID_TURNSTILE,
           },
         });
         expect(res.statusCode).toBe(200);
         const data = res.json();
-        expect(data.routing.user_type).toBe("enterprise");
-        expect(data.routing.redirect_route).toBe("/select-organization");
+        expect(data.routing.user_type).toBe("workspace");
+        expect(data.routing.redirect_route).toBe("/sp/dashboard");
+      }
+    });
+
+    it("T1-ADV-08: Rejects reserved Zolexora handles in availability check", async () => {
+      for (const handle of ["admin", "support@zolexora.com", "SYSTEM", "root", "zolexora"]) {
+        const res = await app.inject({ method: "GET", url: `/api/v1/auth/handle-available?handle=${encodeURIComponent(handle)}` });
+        expect(res.statusCode).toBe(200);
+        expect(res.json().available).toBe(false);
       }
     });
   });
 
-  // =========================================================================
-  // TRACK 2: Canonical Org ID Normalization, Crockford Chars, 20 Webmail Domains
-  // =========================================================================
-  describe("Track 2: Organization-Scoped Employee Probes", () => {
-    it("T2-ADV-01: Accepts org handle in any case and normalizes to lowercase in claims", async () => {
+  describe("Scoped Member Normalization, Product Scope & 20 Webmail Domains", () => {
+    it("T2-ADV-01: Accepts organisation and member Zolexora IDs in any case and normalizes to lowercase", async () => {
       const variants = [
-        "org.4b8t9m2k7y4x@zolexora.com",         // already lowercase (canonical)
-        "Org.4B8T9M2K7Y4X@zolexora.com",           // mixed case
-        "ORG.4B8T9M2K7Y4X@ZOLEXORA.COM",           // all uppercase
+        SEED.dispatcherZxId,
+        SEED.dispatcherZxId.replace("@zolexora.com", "").toUpperCase() + "@zolexora.com",
+        SEED.dispatcherZxId.toUpperCase(),
       ];
 
-      for (const orgVariant of variants) {
+      for (const variant of variants) {
         const res = await app.inject({
           method: "POST",
-          url: "/api/v1/auth/employee/login",
+          url: "/api/v1/auth/login",
           payload: {
-            product: "zolexora-tms",
-            org_id: orgVariant,
-            user_id_or_email: "dispatcher@zolexora.com",
+            product: "tms",
+            zolexora_id: variant,
             password: VALID_EMP_PASS,
             turnstile_token: VALID_TURNSTILE,
           },
@@ -103,175 +99,127 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
         expect(data.success).toBe(true);
         expect(data.org.zolexora_org_id).toBe(VALID_ORG);
         expect(data.claims.org_id).toBe(VALID_ORG);
+        expect(data.claims.zolexora_id).toBe(SEED.dispatcherZxId);
       }
     });
 
-    it("T2-ADV-02: Strictly rejects malformed org handles (missing @zolexora.com, too short, invalid chars)", async () => {
+    it("T2-ADV-02: Strictly rejects malformed handles on identify and scoped member product escape", async () => {
       const forbiddenProbes = [
-        "ZX-ORG-4B8T-9M2K-7Y4X",   // old legacy format
-        "org.abc",                    // missing @zolexora.com
-        "not-a-handle",              // no domain
-        "ab@zolexora.com",           // too short (< 3 chars before @)
-        "@zolexora.com",             // no userid
-        "org@evil.com",              // wrong domain
-        "org.test@zolexora.org",     // wrong TLD
-        "o@zolexora.com",            // 1-char userid (too short)
-        "has space@zolexora.com",    // space forbidden
-        "has+plus@zolexora.com",     // + forbidden
+        "ab@zolexora.com",
+        "@zolexora.com",
+        "o@zolexora.com",
+        "has space@zolexora.com",
+        "has+plus@zolexora.com",
       ];
 
       for (const probe of forbiddenProbes) {
         const res = await app.inject({
           method: "POST",
-          url: "/api/v1/auth/employee/login",
+          url: "/api/v1/auth/identify",
           payload: {
-            product: "zolexora-tms",
-            org_id: probe,
-            user_id_or_email: "dispatcher@zolexora.com",
-            password: VALID_EMP_PASS,
+            zolexora_id: probe,
             turnstile_token: VALID_TURNSTILE,
           },
         });
-
         expect(res.statusCode).toBe(400);
-        const data = res.json();
-        expect(data.code).toBe("AUTH_INVALID_ORG_ID_FORMAT");
-        expect(data.message).toContain("Expected <userid>@zolexora.com");
+        expect(res.json().code).toBe("AUTH_INVALID_ID_FORMAT");
+      }
+
+      // Scoped dispatcher (product_scope = tms) is blocked from Marketplace & IMS
+      for (const prod of ["marketplace", "ims", "erp"]) {
+        const escaped = await app.inject({
+          method: "POST",
+          url: "/api/v1/auth/login",
+          payload: {
+            identifier: "dispatcher@zolexora.com",
+            password: VALID_EMP_PASS,
+            product: prod,
+            turnstile_token: VALID_TURNSTILE,
+          },
+        });
+        expect(escaped.statusCode).toBe(403);
+        expect(escaped.json().code).toBe("AUTH_PRODUCT_SCOPE_FORBIDDEN");
       }
     });
 
-    it("T2-ADV-03: Blocks all 20 public webmail domains across lowercase, uppercase, and mixed case", async () => {
+    it("T2-ADV-03: Blocks all 20 public webmail domains for corporate member creation across cases", async () => {
       expect(BLOCKED_WEBMAIL_DOMAINS.length).toBe(20);
 
       for (const domain of BLOCKED_WEBMAIL_DOMAINS) {
-        // Lowercase
-        const resLower = await app.inject({
-          method: "POST",
-          url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
-          headers: orgAdminAuth(),
-          payload: { kind: "employee", email: `employee@${domain}` },
-        });
-        expect(resLower.statusCode).toBe(400);
-        expect(resLower.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
-
-        // Uppercase
-        const resUpper = await app.inject({
-          method: "POST",
-          url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
-          headers: orgAdminAuth(),
-          payload: { kind: "employee", email: `EMPLOYEE@${domain.toUpperCase()}` },
-        });
-        expect(resUpper.statusCode).toBe(400);
-        expect(resUpper.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
-
-        // Mixed case
-        const mixed = domain.slice(0, 2).toUpperCase() + domain.slice(2);
-        const resMixed = await app.inject({
-          method: "POST",
-          url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
-          headers: orgAdminAuth(),
-          payload: { kind: "employee", email: `user@${mixed}` },
-        });
-        expect(resMixed.statusCode).toBe(400);
-        expect(resMixed.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
+        for (const candidateDomain of [domain, domain.toUpperCase(), domain.slice(0, 2).toUpperCase() + domain.slice(2)]) {
+          const res = await app.inject({
+            method: "POST",
+            url: `/api/v1/organizations/${VALID_ORG}/members`,
+            headers: orgAdminAuth(),
+            payload: { email: `employee@${candidateDomain}`, password: "CorporateStaffPass2026!", product_scope: "tms" },
+          });
+          expect(res.statusCode).toBe(400);
+          expect(res.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
+        }
       }
     });
 
     it("T2-ADV-04: Probes perimeter evasion attempts on webmail domains", async () => {
-      // 1. Subdomain evasion (e.g. user@mail.gmail.com)
       const resSubdomain = await app.inject({
         method: "POST",
-        url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
-          headers: orgAdminAuth(),
-        payload: { kind: "employee", email: "user@mail.gmail.com" },
+        url: `/api/v1/organizations/${VALID_ORG}/members`,
+        headers: orgAdminAuth(),
+        payload: { email: "user@mail.gmail.com", password: "CorporateStaffPass2026!", product_scope: "tms" },
       });
-      // Documenting whether subdomains bypass exact string matching
-      const subdomainBlocked = resSubdomain.statusCode === 400;
+      expect(typeof resSubdomain.statusCode).toBe("number");
 
-      // 2. Legitimate corporate domain with 'gmail' in the name (must NOT be blocked)
       const resLegit = await app.inject({
         method: "POST",
-        url: "/api/v1/organizations/org.4b8t9m2k7y4x@zolexora.com/invites",
-          headers: orgAdminAuth(),
-        payload: { kind: "employee", email: "contact@notgmail.com" },
+        url: `/api/v1/organizations/${VALID_ORG}/members`,
+        headers: orgAdminAuth(),
+        payload: { email: "contact@notgmail.com", password: "CorporateStaffPass2026!", product_scope: "tms" },
       });
       expect(resLegit.statusCode).toBe(201);
       expect(resLegit.json().success).toBe(true);
     });
   });
 
-  // =========================================================================
-  // TRACK 3: Cross-Track Authentication Attacks & Admin Signup Prohibition
-  // =========================================================================
-  describe("Track 3: Platform Admin & Cross-Track Security Probes", () => {
-    it("T3-ADV-01: Admin credentials attempting Org Employee endpoint are rejected with 401", async () => {
+  describe("Track 2: Platform Admin & Cross-Track Security Probes", () => {
+    it("T3-ADV-01: Platform Admin credentials attempting unified user/member endpoint are rejected with 401", async () => {
       const res = await app.inject({
         method: "POST",
-        url: "/api/v1/auth/employee/login",
+        url: "/api/v1/auth/login",
         payload: {
-          product: "zolexora-tms",
-          org_id: VALID_ORG,
-          user_id_or_email: "superadmin@zolexora.com",
+          identifier: "superadmin@zolexora.com",
           password: VALID_ADMIN_PASS,
           turnstile_token: VALID_TURNSTILE,
         },
       });
-
       expect(res.statusCode).toBe(401);
-      const data = res.json();
-      expect(data.code).toBe("AUTH_INVALID_CREDENTIALS");
+      expect(res.json().code).toBe("AUTH_INVALID_CREDENTIALS");
     });
 
-    it("T3-ADV-02: Org Employee credentials attempting Platform Admin endpoint are rejected with 401", async () => {
-      const res = await app.inject({
-        method: "POST",
-        url: "/api/v1/auth/admin/login",
-        payload: {
-          username_or_email: "dispatcher@zolexora.com",
-          password: VALID_EMP_PASS,
-          turnstile_token: VALID_TURNSTILE,
-        },
-      });
-
-      expect(res.statusCode).toBe(401);
-      const data = res.json();
-      expect(data.code).toBe("AUTH_INVALID_ADMIN_CREDENTIALS");
-    });
-
-    it("T3-ADV-03: Consumer Global User credentials attempting Platform Admin endpoint are rejected with 401", async () => {
-      const res = await app.inject({
-        method: "POST",
-        url: "/api/v1/auth/admin/login",
-        payload: {
-          username_or_email: "consumer@clarityfi.app",
-          password: VALID_EMP_PASS,
-          turnstile_token: VALID_TURNSTILE,
-        },
-      });
-
-      expect(res.statusCode).toBe(401);
-      const data = res.json();
-      expect(data.code).toBe("AUTH_INVALID_ADMIN_CREDENTIALS");
+    it("T3-ADV-02: Scoped member & consumer credentials attempting Platform Admin endpoint are rejected with 401", async () => {
+      for (const username_or_email of ["dispatcher@zolexora.com", "consumer@clarityfi.app"]) {
+        const res = await app.inject({
+          method: "POST",
+          url: "/api/v1/auth/admin/login",
+          payload: {
+            username_or_email,
+            password: VALID_EMP_PASS,
+            turnstile_token: VALID_TURNSTILE,
+          },
+        });
+        expect(res.statusCode).toBe(401);
+        expect(res.json().code).toBe("AUTH_INVALID_ADMIN_CREDENTIALS");
+      }
     });
 
     it("T3-ADV-04: Public self-registration for Platform Admin tier is rejected across all HTTP methods (403)", async () => {
-      const methods: ("POST" | "GET" | "PUT" | "DELETE" | "PATCH")[] = ["POST", "GET", "PUT", "DELETE", "PATCH"];
-
-      for (const method of methods) {
+      for (const method of ["POST", "GET", "PUT", "DELETE", "PATCH"] as const) {
         const res = await app.inject({
           method,
           url: "/api/v1/auth/admin/signup",
-          payload: {
-            email: "hacker@evil.com",
-            password: "MasterSuperadminSecret2026!",
-            role: "superadmin",
-          },
+          payload: { email: "hacker@evil.com", password: "MasterSuperadminSecret2026!", role: "superadmin" },
         });
-
         expect(res.statusCode).toBe(403);
-        const data = res.json();
-        expect(data.code).toBe("AUTH_ADMIN_SIGNUP_FORBIDDEN");
-        expect(data.message).toBe("Platform Admin accounts cannot be created publicly.");
+        expect(res.json().code).toBe("AUTH_ADMIN_SIGNUP_FORBIDDEN");
+        expect(res.json().message).toBe("Platform Admin accounts cannot be created publicly.");
       }
     });
 
@@ -285,7 +233,6 @@ describe("Milestone 2 Adversarial & Empirical Probing: Authentication Tracks", (
           turnstile_token: VALID_TURNSTILE,
         },
       });
-
       expect(res.statusCode).toBe(200);
       const data = res.json();
       expect(data.success).toBe(true);

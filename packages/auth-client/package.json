@@ -49,6 +49,12 @@
       "require": "./dist/business-session.cjs",
       "default": "./dist/business-session.js"
     },
+    "./oauth": {
+      "types": "./dist/oauth.d.ts",
+      "import": "./dist/oauth.js",
+      "require": "./dist/oauth.cjs",
+      "default": "./dist/oauth.js"
+    },
     "./package.json": "./package.json"
   },
   "typesVersions": {

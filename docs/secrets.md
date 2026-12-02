@@ -31,7 +31,7 @@ Names only. Add any missing key to the product's Infisical folder (project `c4ac
 - **only when a provider uses them**: `UIDAI_OFFLINE_EKYC_CERT`, `DIGIO_BASE_URL`, `DIGIO_CLIENT_ID`, `DIGIO_CLIENT_SECRET`, `DIGIO_IDENTITY_TEMPLATE`, `DIGIO_PAN_TEMPLATE`, `DIGIO_REVERSE_PENNY_DROP_TEMPLATE`, `DIGIO_PENNY_DROP_TEMPLATE`, `CASHFREE_VERIFICATION_BASE_URL`, `CASHFREE_VERIFICATION_CLIENT_ID`, `CASHFREE_VERIFICATION_CLIENT_SECRET`, `GST_CLEARTAX_BASE_URL`, `GST_CLEARTAX_AUTH_TOKEN`, `GST_CLEARTAX_TAXABLE_ENTITY_ID`
 - Generate keys locally and paste them into Infisical: `openssl rand -base64 32` and `openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256`. Never commit or print them.
 
-### zolexora-clarityfi — `/Zolexora_ClearityFi`
+### zolexora-clarityfi — `/ClarityFi`
 
 - **product root**: `NODE_ENV`, `PORT`, `CLARITYFI_PORT`
 
@@ -44,7 +44,7 @@ Names only. Add any missing key to the product's Infisical folder (project `c4ac
 - **user-backend**: `ENVIRONMENT`, `HOST`, `PORT`, `LOG_LEVEL`, `CORS_ALLOWED_ORIGINS`, `DEFAULT_CURRENCY`, `AUTH_SERVICE_URL`, `IMS_PRODUCT_KEY` (same value as the `ims` entry in the auth service's `CATALOG_PRODUCT_KEYS`). The database is a SQLite file at `DATABASE_PATH` (`/data/ims.db`, set by the image; not a secret), backed up continuously by Litestream: `IMS_BACKUP_S3_BUCKET`, `IMS_BACKUP_S3_PATH`, `IMS_BACKUP_S3_ENDPOINT`, `IMS_BACKUP_S3_REGION`, `IMS_BACKUP_S3_ACCESS_KEY_ID`, `IMS_BACKUP_S3_SECRET_ACCESS_KEY` (required), or `IMS_REPLICATION=off` (local dev only). Gateway connections (only once Zolexora is an approved Razorpay/Cashfree partner): `IMS_PUBLIC_URL`, `IMS_ENCRYPTION_KEY`, `IMS_RAZORPAY_CLIENT_ID`, `IMS_RAZORPAY_CLIENT_SECRET`, `IMS_RAZORPAY_WEBHOOK_SECRET`, `IMS_RAZORPAY_MODE`, `IMS_CASHFREE_PARTNER_API_KEY`, `IMS_CASHFREE_CLIENT_ID`, `IMS_CASHFREE_ENV`.
 - **user-frontend**: `AUTH_SERVICE_PUBLIC_URL`, `TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_IMS_CLIENT_FIREBASE_API_KEY`, `NEXT_PUBLIC_IMS_CLIENT_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_IMS_CLIENT_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`
 
-### zolexora-shop — `/Zolexora_Marketplace`
+### zolexora-shop — `/Zolexora_Shop`
 
 - **admin-frontend-generic**: `NEXT_PUBLIC_API_URL`
 - **admin-web**: `NEXT_PUBLIC_API_URL`
@@ -56,24 +56,24 @@ Names only. Add any missing key to the product's Infisical folder (project `c4ac
 - **zolexora-shop-mobile**: `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_STOREFRONT_KEY`, `EXPO_PUBLIC_GOOGLE_CLIENT_ID`
 - **zolexora-shop-web**: `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_GOOGLE_CLIENT_ID`, `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`, `NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`, `NEXT_PUBLIC_RAZORPAY_KEY`
 
-### zolexora-maunkavach — `/Zolexora_MaunKavach`
+### zolexora-maunkavach — `/MaunKavach`
 
 - **backend**: `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`, `JWT_SECRET`, `PORT`
 
-### zolexora-platform-admin — `/Zolexora_Platform_Admin`
+### zolexora-platform-admin — `/Platform_Admin`
 
 - **product root**: `AUTH_SERVICE_URL`, `AUTH_SERVICE_PUBLIC_URL`, `TURNSTILE_SITE_KEY`, `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET` (Universal Auth machine identity, project role **Viewer**: read-only), optional `CORS_ORIGINS`
 - **provider values** (any names, here or in subfolders): e.g. `SUPABASE_CORE_URL`, `SUPABASE_CORE_ANON_KEY`, `MONGO_URI`, `RESEND_API_KEY`. They are not passed as env; register them in the panel (Connections → Add connection) by key name.
 - The panel never writes to Infisical. Its connection records (key names only, no values) are kept in the `platform_admin_data` volume as `connections.json`.
 
-### zolexora-rentoeasy — `/Zolexora_RentoEasy`
+### zolexora-rentoeasy — `/RentoEasy`
 
 - **api**: `PORT`, `NODE_ENV`, `DATABASE_URL`, `DIRECT_URL`, `REDIS_URL`, `REDIS_HOST`, `REDIS_PORT`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, `JWT_ACCESS_EXPIRES`, `JWT_REFRESH_EXPIRES`, `TENANT_WEB_URL`, `OWNER_WEB_URL`, `ADMIN_WEB_URL`, `MSG91_AUTH_KEY`, `MSG91_SENDER_ID`, `MSG91_OTP_TEMPLATE_ID`, `MSG91_WHATSAPP_TEMPLATE`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PLATFORM_FEE_PERCENT`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_S3_BUCKET`, `AWS_CLOUDFRONT_URL`, `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`, `GOOGLE_MAPS_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`, `SENDGRID_API_KEY`, `SENDGRID_FROM_EMAIL`, `ADMIN_SEED_EMAIL`, `ADMIN_SEED_PASSWORD`, `ADMIN_SEED_PHONE`
 - **web-admin**: `VITE_API_URL`
 - **web-owner**: `VITE_API_URL`, `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`
 - **web-tenant**: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_API_URL`, `VITE_GOOGLE_MAPS_KEY`, `VITE_RAZORPAY_KEY`
 
-### zolexora-textile-care — `/Zolexora_Textile_Care`
+### zolexora-textile-care — `/The_Textile_Care`
 
 - **textile-care**: `APP_ENV`, `APP_NAME`, `APP_PORT`, `APP_BASE_URL`, `API_BASE_URL`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `DATABASE_HOST`, `DATABASE_PORT`, `REDIS_HOST`, `REDIS_PORT`, `REDIS_URL`, `AUTH_SECRET`, `AUTH_URL`, `AUTH_PROVIDER`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_ZONE_ID`, `R2_BUCKET`, `R2_PUBLIC_URL`, `STORAGE_PROVIDER`, `STORAGE_BUCKET`, `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `PAYMENTS_PROVIDER`, `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `NOTIFICATIONS_PROVIDER`, `MAILER_PROVIDER`, `EXPO_PUBLIC_API_BASE_URL`, `EXPO_PUBLIC_APP_ENV`, `EXPO_PUBLIC_APP_NAME`
 

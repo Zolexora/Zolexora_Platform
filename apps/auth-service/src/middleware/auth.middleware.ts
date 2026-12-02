@@ -1,6 +1,6 @@
 import { FastifyRequest, FastifyReply } from "fastify";
 import { IAuthRepository } from "../repositories/types.js";
-import { TokenService, TokenPayload, NON_ACCESS_TYPES } from "../services/token.service.js";
+import { TokenService, TokenPayload, NON_ACCESS_TYPES, AccountTypeClaim } from "../services/token.service.js";
 import { AppError } from "../plugins/error-handler.js";
 
 declare module "fastify" {
@@ -9,15 +9,15 @@ declare module "fastify" {
       uid: string;
       email?: string;
       zolexora_id?: string;
+      display_name?: string;
+      account_type?: AccountTypeClaim;
       role?: string;
       org_id?: string;
+      org_uuid?: string;
       permissions?: string[];
       is_platform_admin?: boolean;
-      // Business-session tokens (type "member")
-      member_id?: string;
-      user_id?: string;
-      employee_id?: string;
       product?: string;
+      product_scope?: string;
       session_id?: string;
       mfa?: boolean;
     };
@@ -40,10 +40,12 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
 
     const p = result.payload;
     if (p.type && NON_ACCESS_TYPES.includes(p.type)) throw unauthorized("AUTH_UNAUTHORIZED", "Not an access token");
-    if (await opts.repo.isTokenRevoked(p.uid, p.jti, p.iat, p.iat_ms, p.type)) {
-      throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
-    }
-    if (p.type === "member" && (!p.sid || !p.member_id || !(await opts.repo.isSessionActive(p.sid)))) {
+
+    if (p.type === "account") {
+      if (!p.sid || !(await opts.repo.isSessionActive(p.sid))) {
+        throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
+      }
+    } else if (await opts.repo.isTokenRevoked(p.uid, p.jti, p.iat, p.iat_ms, p.type)) {
       throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
     }
 
@@ -52,14 +54,15 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
       uid: p.uid,
       email: p.email,
       zolexora_id: p.zolexora_id,
+      display_name: p.display_name,
+      account_type: p.account_type,
       role: p.role,
       org_id: p.org_id,
+      org_uuid: p.org_uuid,
       permissions: p.permissions,
-      is_platform_admin: p.type !== "member" && p.is_platform_admin === true,
-      member_id: p.member_id,
-      user_id: p.user_id,
-      employee_id: p.employee_id,
+      is_platform_admin: p.type === "platform_admin" && p.is_platform_admin === true,
       product: p.product,
+      product_scope: p.product_scope,
       session_id: p.sid,
       mfa: p.mfa === true,
     };

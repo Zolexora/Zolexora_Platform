@@ -5,7 +5,6 @@ import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
 import {
   BUSINESS_SESSION_EXPIRED_EVENT,
   loadBusinessSession,
-  openBusinessSession,
   signOutBusiness,
   type BusinessSession,
 } from '@zolexora/auth-client/business-session';
@@ -37,8 +36,8 @@ function useAuthState() {
   const {
     user: personalUser,
     loading: isPersonalLoading,
-    getToken: getPersonalTokenFn,
     signOut: signOutPersonal,
+    startOAuthSignIn,
   } = useZolexoraAuth();
 
   const [businessSession, setBusinessSession] = useState<BusinessSession | null>(() => loadBusinessSession());
@@ -67,7 +66,7 @@ function useAuthState() {
 
   const hasBusinessSession = !!businessSession;
   const activeSubjectKey = businessSession
-    ? `biz:${businessSession.session_id}:${businessSession.org.zolexora_org_id}`
+    ? `biz:${businessSession.session_id}:${businessSession.org?.zolexora_org_id ?? businessSession.account?.zolexora_id ?? 'account'}`
     : null;
   const sessionToken = hasBusinessSession ? getSessionToken() : null;
   const activeOrgStorage = getActiveOrgId();
@@ -110,21 +109,10 @@ function useAuthState() {
   }, [authMe?.organisation_id, isBootstrapLoading, authMe, bootstrap, sessionToken, activeOrgStorage, hasBusinessSession]);
 
   const enterBusiness = useCallback(
-    async (zxOrgId: string, mfaCode?: string) => {
-      const personalToken = await getPersonalTokenFn();
-      if (!personalToken) throw new Error('Your Zolexora sign-in expired. Please sign in again.');
-      await queryClient.cancelQueries();
-      clearBootstrapCache();
-      setActiveOrgId(null);
-      await openBusinessSession(AUTH_SERVICE_PUBLIC_URL(), personalToken, {
-        orgId: zxOrgId,
-        product: 'zolexora-tms',
-        mfaCode,
-      });
-      notifyBusinessSessionChanged();
-      await queryClient.invalidateQueries({ queryKey: ['auth-bootstrap'] });
+    async (_zxOrgId: string, _mfaCode?: string) => {
+      await startOAuthSignIn?.({ product: 'tms', returnTo: window.location.origin });
     },
-    [getPersonalTokenFn, queryClient],
+    [startOAuthSignIn],
   );
 
   const adoptBusinessSession = useCallback(async () => {
@@ -214,7 +202,7 @@ function useAuthState() {
   const zolexoraOrgId =
     authMe?.zolexora_org_id ??
     organisation?.zolexora_org_id ??
-    businessSession?.org.zolexora_org_id ??
+    businessSession?.org?.zolexora_org_id ??
     null;
 
   const activeUser = useMemo(() => {

@@ -148,3 +148,36 @@ def test_catalog_registration_skips_without_key(monkeypatch):
     monkeypatch.setenv("AUTH_SERVICE_URL", "http://auth.test")
     monkeypatch.delenv("IMS_PRODUCT_KEY", raising=False)
     asyncio.run(catalog.register_catalog())  # logs a warning, never raises
+
+
+def test_v2_organisation_and_product_scope_isolation(auth_service, monkeypatch):
+    from db import db
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setattr(db, "query", AsyncMock(return_value=[]))
+    auth_service.response = (
+        200,
+        {
+            "authenticated": True,
+            "user": {"uid": "org_1", "account_type": "organisation", "zolexora_id": "acme@zolexora.com", "email": "ops@acme.io"},
+            "org": {"zolexora_org_id": ORG, "name": "Acme", "status": "active"},
+            "role": "owner",
+            "product": "ims",
+            "permissions": ["ims:items:view"],
+        },
+    )
+    assert get_items("org-tok").status_code == 200
+
+    auth_service.response = (
+        200,
+        {
+            "authenticated": True,
+            "user": {"uid": "mem_2", "account_type": "member", "product_scope": "tms", "zolexora_id": "driver@zolexora.com"},
+            "org": {"zolexora_org_id": ORG, "name": "Acme", "status": "active"},
+            "role": "member",
+            "product": "ims",
+            "permissions": ["ims:items:view"],
+        },
+    )
+    assert get_items("scoped-tok").status_code == 401
+

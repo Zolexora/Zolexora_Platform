@@ -9,12 +9,14 @@ import { ServicesPage } from "./pages/services/ServicesPage.js";
 import { SchedulePage } from "./pages/schedule/SchedulePage.js";
 import { SettingsPage } from "./pages/settings/SettingsPage.js";
 import { LoginPage } from "./pages/auth/LoginPage.js";
+import { OAuthCallbackPage } from "./pages/auth/OAuthCallbackPage.js";
 
 export function App() {
   return (
     <Routes>
       {/* Public */}
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/auth/callback" element={<OAuthCallbackPage />} />
 
       {/* Protected — requires business session */}
       <Route element={<BusinessSessionGate />}>

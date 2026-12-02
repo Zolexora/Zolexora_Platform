@@ -3,7 +3,7 @@
 Date: 2026-11-05 (decisions recorded 2026-11-06)
 
 ## Status
-Accepted (2026-11-06).
+Accepted (2026-11-06). Updated by [ADR 0006](0006-v2-unified-accounts-central-sso.md) (`zolexora_accounts` unified table, custom `@zolexora.com` handles, removal of Track 2 `/org-session`, optional post-login KYC/KYB, and `myaccount.zolexora.com` SSO).
 
 ## Context
 

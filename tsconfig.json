@@ -18,6 +18,6 @@
     { "path": "./apps/platform-core/zolexora-tms/apps/tms-admin" },
     { "path": "./apps/platform-apps/clarityfi" },
     { "path": "./apps/platform-core/zolexora-engage" },
-    { "path": "./apps/platform-apps/textile-care" }
+    { "path": "./apps/platform-apps/the-textile-care" }
   ]
 }

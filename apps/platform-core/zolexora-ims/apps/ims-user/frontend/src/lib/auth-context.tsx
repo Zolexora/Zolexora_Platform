@@ -4,20 +4,18 @@ import {
   BUSINESS_SESSION_EXPIRED_EVENT,
   getBusinessAccessToken,
   loadBusinessSession,
-  openBusinessSession,
   refreshBusinessSession,
   signOutBusiness,
 } from '@zolexora/auth-client/business-session';
-import { AUTH_SERVICE_PUBLIC_URL, IMS_PRODUCT } from './runtime';
+import { AUTH_SERVICE_PUBLIC_URL } from './runtime';
 
 /**
- * IMS session = a Zolexora business session for product "zolexora-ims" (ADR 0004/0005).
- * Owners sign in with their Zolexora account and pick a business; employees sign in straight into one.
- * Who they are, the business, the role and the ims:* permissions come from the auth service.
+ * IMS session = an ES256 Zolexora session scoped to "ims" issued via myaccount.zolexora.com OAuth PKCE.
  */
 export interface ImsUser {
   member_id: string;
-  kind: 'person' | 'employee';
+  account_type?: 'user' | 'organisation' | 'member';
+  kind?: 'person' | 'employee';
   zolexora_id: string | null;
   email: string | null;
   phone_number: string | null;
@@ -61,7 +59,11 @@ async function fetchMe(token: string): Promise<Me | null> {
   const u = data.user;
   return {
     ...data,
-    user: { ...u, name: u.display_name || u.email?.split('@')[0] || u.phone_number || 'Staff' },
+    user: {
+      ...u,
+      member_id: u.member_id || u.uid,
+      name: u.legal_name || u.display_name || u.email?.split('@')[0] || u.phone_number || 'Staff',
+    },
     permissions: data.permissions ?? [],
   };
 }
@@ -93,14 +95,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   }, [load]);
 
   const enterBusiness = useCallback(
-    async (orgId: string, mfaCode?: string) => {
-      const personal = await zx.getToken();
-      if (!personal) throw new Error('Sign in again.');
-      await openBusinessSession(authUrl, personal, { orgId, product: IMS_PRODUCT, mfaCode });
-      setLoading(true);
-      await load();
+    async (_orgId: string, _mfaCode?: string) => {
+      await zx.startOAuthSignIn?.({ product: 'ims', returnTo: window.location.origin });
     },
-    [authUrl, zx, load],
+    [zx],
   );
 
   const adoptSession = useCallback(async () => {

@@ -80,6 +80,7 @@ describe("Milestone 4: Storage KYC Unit Tests (Upload, MIME, RBAC, Signed URLs)"
       role: "superadmin",
       is_platform_admin: true,
       permissions: ["*"],
+      type: "platform_admin",
     });
 
     app = await buildTestApp(repo);

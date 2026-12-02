@@ -29,16 +29,23 @@ export class AppointmentService {
     return { data: rows, page: query.page, limit: query.limit };
   }
 
-  async create(orgId: string, createdBy: string, data: Partial<typeof appointments.$inferInsert>) {
+  async create(
+    orgId: string,
+    createdBy: string,
+    data: Omit<Partial<typeof appointments.$inferInsert>, "startAt" | "endAt"> & {
+      startAt?: Date | string;
+      endAt?: Date | string;
+    },
+  ) {
     const [appointment] = await db
       .insert(appointments)
       .values({
+        ...data,
         orgId,
         createdBy,
         serviceId: data.serviceId!,
-        startAt: new Date(data.startAt as unknown as string),
-        endAt: new Date(data.endAt as unknown as string),
-        ...data,
+        startAt: new Date(data.startAt!),
+        endAt: new Date(data.endAt!),
       })
       .returning();
     return appointment;

@@ -17,10 +17,11 @@ Source of truth: the `ports:` entries in each `compose.yaml` (verified 2026-10-3
 | Zolexora IMS | `3072` | — | — | — | `apps/platform-core/zolexora-ims/compose.yaml` |
 | Rento Easy | `3076` | — | — | — | `apps/platform-apps/rentoeasy/compose.yaml` |
 | Zolexora Engage | `3077` | — | — | — | `apps/platform-core/zolexora-engage/compose.yaml` |
-| Zolexora Shop | `3079` | — | — | — | `apps/platform-apps/marketplace/compose.yaml` |
-| Zolexora Shop (API tests) | — | — | `5434` (`MARKETPLACE_TEST_POSTGRES_PORT`, 127.0.0.1, throwaway) | — | `apps/platform-apps/marketplace/services/marketplace-api/tests/postgres-test.compose.yml` |
-| The Textile Care | `3080` | — | — | — | `apps/platform-apps/textile-care/compose.yaml` |
+| Zolexora Shop | `3079` | — | — | — | `apps/platform-core/zolexora-shop/compose.yaml` |
+| Zolexora Shop (API tests) | — | — | `5434` (`MARKETPLACE_TEST_POSTGRES_PORT`, 127.0.0.1, throwaway) | — | `apps/platform-core/zolexora-shop/services/marketplace-api/tests/postgres-test.compose.yml` |
+| The Textile Care | `3080` | — | — | — | `apps/platform-apps/the-textile-care/compose.yaml` |
 | Auth Service | — | `3081` (`AUTH_SERVICE_PORT`) | — (Supabase) | — | `apps/auth-service/compose.yaml` |
+| Zolexora MyAccount | `3082` (`MYACCOUNT_PORT`) | — | — | — | `apps/myaccount/compose.yaml` |
 | Zolexora TMS | `3090` (`TMS_PORT`) | `4031` (`TMS_BACKEND_PORT`) | — | — | `apps/platform-core/zolexora-tms/compose.yaml` |
 | Zolexora AI | `3091` | `4090` | — | — | `apps/platform-core/zolexora-ai/compose.yaml` |
 | Platform Admin | `3095` (`PLATFORM_ADMIN_GATEWAY_PORT`; `pnpm dev:admin` uses it too), frontend `3092` (localhost only) | `4041` (localhost only) | — (Supabase) | — | `apps/platform-admin/compose.yaml` |
@@ -37,4 +38,4 @@ Gateways not listed expose no other host ports; their APIs and databases are rea
 
 ## Free gateway ports
 
-`3082`–`3089`, `3093`, `3094`, `3096`–`3099`. Postgres `5433`, `5435`–`5449` and `5451` are free.
+`3083`–`3089`, `3093`, `3094`, `3096`–`3099`. Postgres `5433`, `5435`–`5449` and `5451` are free.

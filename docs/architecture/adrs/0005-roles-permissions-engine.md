@@ -3,7 +3,7 @@
 Date: 2026-11-06
 
 ## Status
-Accepted (2026-11-06). Extends [ADR 0004](0004-shared-identity-org-profile-kyc.md) §3 (team).
+Accepted (2026-11-06). Extends [ADR 0004](0004-shared-identity-org-profile-kyc.md) §3 (team). §5–§6 Track 2 / `/org-session` sign-in flows are superseded by unified Track 1 + OAuth2 PKCE and scoped `member` isolation in [ADR 0006](0006-v2-unified-accounts-central-sso.md).
 
 ## Context
 

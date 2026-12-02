@@ -77,16 +77,27 @@ async def get_current_user(credentials: Optional[HTTPAuthorizationCredentials] =
     except AuthServiceUnavailable as e:
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Sign-in service unavailable") from e
 
-    # Only business sessions opened for IMS: personal tokens and other products' sessions are refused.
+    # Only sessions opened for IMS: personal user tokens and other products' sessions are refused.
     user, org = (me or {}).get("user") or {}, (me or {}).get("org") or {}
-    if not me or not user.get("member_id") or not org.get("zolexora_org_id") or me.get("product") != PRODUCT:
+    member_or_uid = user.get("member_id") or (
+        user.get("uid") if user.get("account_type") in ("organisation", "member") else None
+    )
+    product = (me or {}).get("product")
+    product_scope = user.get("product_scope")
+    if (
+        not me
+        or not member_or_uid
+        or not org.get("zolexora_org_id")
+        or product not in (PRODUCT, "zolexora-ims")
+        or (product_scope is not None and product_scope not in ("org", PRODUCT, "zolexora-ims"))
+    ):
         raise _unauthorized("Invalid session")
     if org.get("status") not in (None, "active"):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This business is not active")
 
     email = user.get("email")
     return UserProfile(
-        id=user["member_id"],
+        id=str(member_or_uid),
         org_id=org["zolexora_org_id"],
         org_name=org.get("name") or "",
         email=email or "",

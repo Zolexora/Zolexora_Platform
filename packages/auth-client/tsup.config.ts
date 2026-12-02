@@ -34,6 +34,7 @@ export default defineConfig((options: Options) => {
         index: "src/index.ts",
         client: "src/client/index.ts",
         "business-session": "src/business-session/index.ts",
+        oauth: "src/oauth/index.ts",
       },
     },
     // 2. React Client Components & Hooks (React & Turnstile)

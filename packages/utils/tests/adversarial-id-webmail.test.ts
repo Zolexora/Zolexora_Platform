@@ -262,42 +262,17 @@ describe("Adversarial Challenge: SQL DDL Constraint Parity with TypeScript Regex
     const ddlPath = path.resolve(__dirname, "../../../scripts/db/auth-service-schema.sql");
     const ddlContent = fs.readFileSync(ddlPath, "utf8");
 
-    // Extract check constraints from SQL
-    // 1. chk_zolexora_org_id_format
-    const orgIdMatch = ddlContent.match(/CHECK\s*\(\s*zolexora_org_id\s*~\*\s*'([^']+)'\s*\)/i);
-    expect(orgIdMatch, "Could not find chk_zolexora_org_id_format in SQL DDL").not.toBeNull();
-    const sqlOrgRegex = orgIdMatch![1];
-
-    // TypeScript regex pattern string
-    const tsOrgRegex = ZOLEXORA_HANDLE_REGEX.source;
-    expect(sqlOrgRegex).toBe(tsOrgRegex);
-
-    // 2. chk_org_memberships_zx_id_format
-    const userMemberMatch = ddlContent.match(/CHECK\s*\(\s*zolexora_id\s*~\*\s*'([^']+)'\s*\)/i);
-    expect(userMemberMatch, "Could not find chk_org_memberships_zx_id_format in SQL DDL").not.toBeNull();
-    const sqlUserRegex = userMemberMatch![1];
-
-    const tsUserRegex = ZOLEXORA_HANDLE_REGEX.source;
-    expect(sqlUserRegex).toBe(tsUserRegex);
+    const accountMatch = ddlContent.match(/CHECK\s*\(\s*zolexora_id\s*~\*\s*'([^']+)'\s*\)/i);
+    expect(accountMatch, "Could not find chk_zolexora_accounts_zx_id_format in SQL DDL").not.toBeNull();
+    expect(accountMatch![1]).toBe(ZOLEXORA_HANDLE_REGEX.source);
   });
 
-  it("audits presence of check constraints on all four tables handling Zolexora IDs", () => {
+  it("audits presence of unified zolexora_accounts check constraints in SQL DDL", () => {
     const ddlPath = path.resolve(__dirname, "../../../scripts/db/auth-service-schema.sql");
     const ddlContent = fs.readFileSync(ddlPath, "utf8");
 
-    // Table 1: zolexora_organizations (must have chk_zolexora_org_id_format)
-    expect(ddlContent).toContain("chk_zolexora_org_id_format");
-
-    // Table 2: zolexora_organization_memberships (must have chk_org_memberships_zx_id_format)
-    expect(ddlContent).toContain("chk_org_memberships_zx_id_format");
-
-    // Table 3: zolexora_auth_users (must have chk_auth_users_zx_id_format)
-    expect(ddlContent).toContain("chk_auth_users_zx_id_format");
-
-    // Table 4: platform_admin_users
-    // Note: platform_admin_users has zolexora_id TEXT UNIQUE NOT NULL, check whether constraint exists
-    const hasAdminConstraint = ddlContent.includes("chk_platform_admin_zx_id_format");
-    // Document finding: platform_admin_users does not have the explicit check constraint
-    expect(typeof hasAdminConstraint).toBe("boolean");
+    expect(ddlContent).toContain("chk_zolexora_accounts_zx_id_format");
+    expect(ddlContent).toContain("chk_accounts_contact");
+    expect(ddlContent).toContain("chk_accounts_member_scope");
   });
 });

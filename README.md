@@ -6,8 +6,8 @@ Monorepo for every Zolexora product plus the shared identity, admin and library 
 
 | Product | Path | What it is | Stack | Local gateway |
 | --- | --- | --- | --- | --- |
-| Zolexora Shop | `apps/platform-apps/marketplace` | Multi-storefront e-commerce (Zolexora Shop, Mahila Madel) + seller and admin portals | FastAPI, Next.js, Expo | :3079 |
-| The Textile Care | `apps/platform-apps/textile-care` | Multi-tenant white-label laundry platform (customer, seller, driver, admin apps) | FastAPI, Next.js, Expo | :3080 |
+| Zolexora Shop | `apps/platform-core/zolexora-shop` | Multi-storefront e-commerce (Zolexora Shop, Mahila Madel) + seller and admin portals | FastAPI, Next.js, Expo | :3079 |
+| The Textile Care | `apps/platform-apps/the-textile-care` | Multi-tenant white-label laundry platform (customer, seller, driver, admin apps) | FastAPI, Next.js, Expo | :3080 |
 | Zolexora TMS | `apps/platform-core/zolexora-tms` | Transport management (web, admin, mobile) | FastAPI, Vite, Expo | :3090 |
 | Zolexora IMS | `apps/platform-core/zolexora-ims` | Multi-tenant inventory management | FastAPI, SQLite, Vite | :3072 |
 | Zolexora ERP | `apps/platform-core/zolexora-erp` | ERP on Frappe/ERPNext (submodules) + Zolexora Frappe apps | Frappe, MariaDB | :8080 |
@@ -37,7 +37,7 @@ Per-product commands are in root `package.json`, e.g.:
 ```bash
 pnpm docker:tms:start      # start|stop|restart|build|pull|logs|status
 # same for: suite (AppSuite), admin (Platform Admin), ai, clarityfi, engage, erp, ims,
-#           ironclub, marketplace, maunkavach, rentoeasy, ttc (The Textile Care)
+#           ironclub, shop, maunkavach, rentoeasy, ttc (The Textile Care)
 pnpm dev:tms               # dev server without Docker
 pnpm docker:clean          # safe cleanup; pnpm docker:prune for deep cleanup (keeps devcontainer)
 ```

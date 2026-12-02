@@ -52,13 +52,13 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
       const loginData = await loginRes.json();
       expect(loginData.code).toBe("AUTH_TURNSTILE_REQUIRED");
 
-      // 3. Employee Login
-      const empRes = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+      // 3. Unified Member/Account Login
+      const empRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          org_id: FIXTURES.ids.validOrg,
-          user_id_or_email: "dispatcher@zolexora.com",
+          product: "tms",
+          identifier: FIXTURES.ids.dispatcher,
           password: FIXTURES.passwords.standard,
         }),
       });
@@ -443,7 +443,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
   // ===========================================================================
   describe("5. Token Revocation & Immediate Invalidation", () => {
     it("T5.5.01: Revocation immediately invalidates subsequent /api/v1/auth/me calls", async () => {
-      const targetUid = "emp_target_revocation_e2e";
+      const targetUid = FIXTURES.uids.dispatcher;
       const token = harness.service.token({ uid: targetUid });
 
       // 1. Token works before revocation
@@ -458,7 +458,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
       // 2. Revoke the token
       const revokeRes = await fetch(`${harness.baseUrl}/api/v1/auth/tokens/revoke`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", ...harness.bearer({ uid: "adm_101", is_platform_admin: true, role: "superadmin", permissions: ["*"] }) },
+        headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
         body: JSON.stringify({ uid: targetUid, reason: "Security violation" }),
       });
       expect(revokeRes.status).toBe(200);
@@ -477,7 +477,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
       expect(afterData.code).toBe("AUTH_TOKEN_REVOKED");
 
       // 4. Token for another, unrevoked user remains valid
-      const otherToken = harness.service.token({ uid: "innocent_user_102" });
+      const otherToken = harness.service.token({ uid: FIXTURES.uids.consumer });
       const otherRes = await fetch(`${harness.baseUrl}/api/v1/auth/me`, {
         method: "GET",
         headers: { Authorization: `Bearer ${otherToken}` },
@@ -542,8 +542,8 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
 
   describe("7. RBAC Bypass & Tenant Boundary Isolation Suite", () => {
     it("T5.7.01: Cross-tenant KYC signed URL generation is strictly blocked with HTTP 403 AUTH_FORBIDDEN", async () => {
-      const orgA = "ZX-ORG-4B8T-9M2K-7Y4X";
-      const orgB = "ZX-ORG-9Z8Y-7X6W-5V4U";
+      const orgA = FIXTURES.ids.validOrg;
+      const orgB = FIXTURES.ids.secondOrg;
 
       // 1. Upload KYC doc for Org A
       const uploadRes = await fetch(`${harness.baseUrl}/api/v1/storage/kyc/upload`, {
@@ -552,7 +552,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
           "Content-Type": "application/json",
           ...harness.userAuth(),
           "X-Organisation-ID": orgA,
-          "X-Zolexora-ID": "ZX-8K9M-4P2W-7Y3X",
+          "X-Zolexora-ID": FIXTURES.ids.validUser,
         },
         body: JSON.stringify({ document_type: "tax_return", file: pdfDataUrl(2048) }),
       });
@@ -560,17 +560,16 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
       const uploadData = await uploadRes.json();
       const docId = uploadData.document_id;
 
-      // 2. Mint employee token for Org B (cross-tenant intruder)
-      const intruderToken = tokenService.mintEmployeeCustomToken(
-        "emp_intruder_99",
-        {
-          zolexora_id: "ZX-2B3C-4D5F-6G7H",
-          org_id: orgB,
-          role: "admin",
-          product: "zolexora-tms",
-          permissions: ["trips:read", "kyc:read"],
-        }
-      );
+      // 2. Mint token for Org B (cross-tenant intruder)
+      const intruderToken = harness.service.token({
+        uid: FIXTURES.uids.secondOrg,
+        account_type: "organisation",
+        zolexora_id: orgB,
+        org_id: orgB,
+        role: "owner",
+        product: "tms",
+        permissions: ["tms:trips:read", "kyc:read"],
+      });
 
       // 3. Intruder attempts to generate signed URL for Org A's document
       const signRes = await fetch(`${harness.baseUrl}/api/v1/storage/kyc/signed-url`, {
@@ -587,18 +586,17 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
       expect(signData.code).toBe("AUTH_FORBIDDEN");
     });
 
-    it("T5.7.02: Employee with viewer role attempting to upload organization logo is rejected with HTTP 403 AUTH_FORBIDDEN", async () => {
+    it("T5.7.02: Member with viewer role attempting to upload organization logo is rejected with HTTP 403 AUTH_FORBIDDEN", async () => {
       const orgId = FIXTURES.ids.validOrg;
-      const viewerToken = tokenService.mintEmployeeCustomToken(
-        "emp_viewer_10",
-        {
-          zolexora_id: "ZX-2B3C-4D5F-6G7H",
-          org_id: orgId,
-          role: "viewer",
-          product: "zolexora-tms",
-          permissions: ["trips:read"],
-        }
-      );
+      const viewerToken = harness.service.token({
+        uid: FIXTURES.uids.dispatcher,
+        account_type: "member",
+        zolexora_id: FIXTURES.ids.dispatcher,
+        org_id: orgId,
+        role: "viewer",
+        product: "tms",
+        permissions: ["tms:trips:read"],
+      });
 
       const res = await fetch(`${harness.baseUrl}/api/v1/storage/logos/upload`, {
         method: "POST",
@@ -619,20 +617,19 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
 
     it("T5.7.03: Cross-tenant organization logo upload is strictly blocked with HTTP 403 AUTH_FORBIDDEN", async () => {
       const orgA = FIXTURES.ids.validOrg;
-      const orgB = "ZX-ORG-9Z8Y-7X6W-5V4U";
+      const orgB = FIXTURES.ids.secondOrg;
 
-      const tokenOrgA = tokenService.mintEmployeeCustomToken(
-        "emp_admin_org_a",
-        {
-          zolexora_id: "ZX-8K9M-4P2W-7Y3X",
-          org_id: orgA,
-          role: "admin",
-          product: "zolexora-tms",
-          permissions: ["org:admin", "logos:write"],
-        }
-      );
+      const tokenOrgA = harness.service.token({
+        uid: FIXTURES.uids.defaultOrg,
+        account_type: "organisation",
+        zolexora_id: orgA,
+        org_id: orgA,
+        role: "owner",
+        product: "tms",
+        permissions: ["*"],
+      });
 
-      // Admin from Org A tries to upload logo for Org B
+      // Owner of Org A tries to upload logo for Org B
       const res = await fetch(`${harness.baseUrl}/api/v1/storage/logos/upload`, {
         method: "POST",
         headers: {
@@ -651,18 +648,14 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
     });
 
     it("T5.7.04: Non-owner user attempting to upload avatar for another user ID is rejected with HTTP 403 AUTH_FORBIDDEN", async () => {
-      const userAId = "ZX-8K9M-4P2W-7Y3X";
-      const userBId = "ZX-2B3C-4D5F-6G7H";
+      const userBId = "bob.other@zolexora.com";
 
-      const tokenUserA = tokenService.mintUserCustomToken("usr_alice", userAId);
-
-      // Alice tries to upload avatar for Bob
       const res = await fetch(`${harness.baseUrl}/api/v1/storage/avatars/upload`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "X-Zolexora-ID": userBId,
-          Authorization: `Bearer ${tokenUserA}`,
+          ...harness.userAuth(),
         },
         body: JSON.stringify({
           file: "data:image/jpeg;base64,/9j/4AAQSkZJRg==",
@@ -676,30 +669,27 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
   });
 
   // ===========================================================================
-  // 8. CROSS-TENANT CREDENTIAL INJECTION SUITE
+  // 8. CROSS-TENANT & CROSS-TRACK ISOLATION SUITE
   // ===========================================================================
   describe("8. Cross-Tenant Credential Injection Suite", () => {
-    it("T5.8.01: Valid employee credentials belonging to Org A injected into Org B login payload returns HTTP 401 AUTH_INVALID_CREDENTIALS", async () => {
-      const otherOrg = "ZX-ORG-9Z8Y-7X6W-5V4U";
-
-      const res = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+    it("T5.8.01: TMS-scoped member attempting to open Marketplace session is rejected with HTTP 403 AUTH_PRODUCT_SCOPE_FORBIDDEN", async () => {
+      const res = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          product: "zolexora-tms",
-          org_id: otherOrg, // Wrong Org!
-          user_id_or_email: "dispatcher@zolexora.com", // Belongs to validOrg
+          product: "marketplace",
+          identifier: FIXTURES.ids.dispatcher,
           password: FIXTURES.passwords.standard,
           turnstile_token: FIXTURES.turnstile.valid,
         }),
       });
 
-      expect(res.status).toBe(401);
+      expect(res.status).toBe(403);
       const data = await res.json();
-      expect(data.code).toBe("AUTH_INVALID_CREDENTIALS");
+      expect(data.code).toBe("AUTH_PRODUCT_SCOPE_FORBIDDEN");
     });
 
-    it("T5.8.02: Org employee credentials injected into Platform Admin login endpoint returns HTTP 401 AUTH_INVALID_ADMIN_CREDENTIALS", async () => {
+    it("T5.8.02: Org member credentials injected into Platform Admin login endpoint return HTTP 401 AUTH_INVALID_ADMIN_CREDENTIALS", async () => {
       const res = await fetch(`${harness.baseUrl}/api/v1/auth/admin/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -715,14 +705,13 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
       expect(data.code).toBe("AUTH_INVALID_ADMIN_CREDENTIALS");
     });
 
-    it("T5.8.03: Platform Admin credentials injected into Org Employee Track 2 endpoint returns HTTP 401 AUTH_INVALID_CREDENTIALS", async () => {
-      const res = await fetch(`${harness.baseUrl}/api/v1/auth/employee/login`, {
+    it("T5.8.03: Platform Admin credentials injected into unified Track 1 endpoint return HTTP 401 AUTH_INVALID_CREDENTIALS", async () => {
+      const res = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          product: "zolexora-tms",
-          org_id: FIXTURES.ids.validOrg,
-          user_id_or_email: FIXTURES.emails.adminUser,
+          product: "tms",
+          identifier: FIXTURES.emails.adminUser,
           password: FIXTURES.passwords.admin,
           turnstile_token: FIXTURES.turnstile.valid,
         }),
@@ -739,7 +728,10 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
   // ===========================================================================
   describe("9. Admin Privilege Escalation via Manipulated Custom Claims", () => {
     it("T5.9.01: Forged JWT with escalated claim role='superadmin' and mismatched signature returns HTTP 401 AUTH_UNAUTHORIZED", async () => {
-      const validToken = tokenService.mintUserCustomToken("usr_victim", "ZX-8K9M-4P2W-7Y3X");
+      const validToken = harness.service.token({
+        uid: FIXTURES.uids.consumer,
+        zolexora_id: FIXTURES.ids.validUser,
+      });
       const [header, payload, sig] = validToken.split(".");
 
       const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));

@@ -1,0 +1,64 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import {
+  buildOAuthAuthorizeUrl,
+  completeOAuthSignIn,
+  sha256Base64Url,
+} from "../src/oauth/index.js";
+
+describe("OAuth2 PKCE helpers", () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it("builds a PKCE S256 authorize URL and completes the token exchange", async () => {
+    const built = await buildOAuthAuthorizeUrl({
+      myAccountUrl: "https://myaccount.zolexora.com",
+      product: "tms",
+      redirectUri: "https://tms.zolexora.com/auth/callback",
+      returnTo: "https://tms.zolexora.com/",
+    });
+
+    const parsed = new URL(built.url);
+    expect(parsed.origin + parsed.pathname).toBe("https://myaccount.zolexora.com/signin");
+    expect(parsed.searchParams.get("product")).toBe("tms");
+    expect(parsed.searchParams.get("redirect_uri")).toBe("https://tms.zolexora.com/auth/callback");
+    expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(parsed.searchParams.get("state")).toBe(built.state);
+
+    const stored = JSON.parse(sessionStorage.getItem("zolexora_oauth_pkce_v2")!);
+    expect(await sha256Base64Url(stored.verifier)).toBe(parsed.searchParams.get("code_challenge"));
+
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ success: true, access_token: "es256.jwt", refresh_token: "ref_1" }), { status: 200 }),
+    );
+    const exchanged = await completeOAuthSignIn({
+      authUrl: "https://auth.zolexora.com",
+      code: "code_123",
+      state: built.state,
+    });
+    expect(exchanged.access_token).toBe("es256.jwt");
+    expect(sessionStorage.getItem("zolexora_oauth_pkce_v2")).toBeNull();
+    expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({
+      grant_type: "authorization_code",
+      code: "code_123",
+      code_verifier: stored.verifier,
+      redirect_uri: "https://tms.zolexora.com/auth/callback",
+    });
+  });
+
+  it("rejects mismatched OAuth state", async () => {
+    await buildOAuthAuthorizeUrl({
+      myAccountUrl: "https://myaccount.zolexora.com",
+      product: "tms",
+      redirectUri: "https://tms.zolexora.com/auth/callback",
+    });
+    await expect(
+      completeOAuthSignIn({
+        authUrl: "https://auth.zolexora.com",
+        code: "code_123",
+        state: "tampered_state",
+      }),
+    ).rejects.toThrow("state mismatch");
+  });
+});

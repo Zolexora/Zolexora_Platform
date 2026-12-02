@@ -45,14 +45,14 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       expect(resLogin.statusCode).toBe(400);
       expect(resLogin.json().code).toBe("AUTH_TURNSTILE_REQUIRED");
 
-      // 1.1c Employee Login
+      // 1.1c Unified Login (identifier / member login)
       const resEmployee = await app.inject({
         method: "POST",
-        url: "/api/v1/auth/employee/login",
+        url: "/api/v1/auth/login",
         payload: {
-          org_id: "org.4b8t9m2k7y4x@zolexora.com",
-          user_id_or_email: "dispatcher@zolexora.com",
+          identifier: "dispatcher@zolexora.com",
           password: "CorporateSecurePass123!",
+          product: "tms",
         },
       });
       expect(resEmployee.statusCode).toBe(400);
@@ -432,7 +432,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
       });
       expect(resBSuccess.statusCode).toBe(200);
       expect(resBSuccess.json().success).toBe(true);
-      expect(resBSuccess.json().customToken).toBeDefined();
+      expect(resBSuccess.json().access_token).toBeDefined();
 
       // 5. IP A remains locked out with HTTP 429 even after IP B authenticated successfully
       const lockedResAAfter = await app.inject({

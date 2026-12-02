@@ -4,7 +4,7 @@ Closes #
 
 ## App(s)
 
-<!-- e.g. apps/platform-apps/marketplace/apps/web/zolexora-shop -->
+<!-- e.g. apps/platform-core/zolexora-shop/apps/web/zolexora-shop -->
 
 ## Screenshots
 
