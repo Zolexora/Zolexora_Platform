@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDown,
   ArrowUp,
+  Calculator,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
@@ -16,6 +17,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { CalculationEngineModal, type FormulaFieldOption } from './CalculationEngineModal';
 import { FormModal } from './FormModal';
 import {
   findRuleOverlap,
@@ -23,6 +25,7 @@ import {
   parseCommaValues,
   upsertMasterSheet,
   validateSchemaDraft,
+  type CalculationFormula,
   type CustomFieldDefinition,
   type CustomFieldMode,
   type CustomFieldType,
@@ -30,6 +33,7 @@ import {
   type MasterSheetColumn,
   type MasterSheetJsonField,
   type MasterSheetMergedColumn,
+  type RateCardRole,
 } from '../features/booking-field-schemas/api';
 
 interface JsonFieldDraft {
@@ -46,6 +50,8 @@ interface JsonFieldDraft {
   notAllowedRaw: string;
   is_array_item: boolean;
   system_managed: boolean;
+  rate_card_role: RateCardRole;
+  calculation_formula: CalculationFormula | null;
 }
 
 interface DbColDraft {
@@ -57,6 +63,8 @@ interface DbColDraft {
   allowedRaw: string;
   notAllowedRaw: string;
   system_managed: boolean;
+  rate_card_role: RateCardRole;
+  calculation_formula: CalculationFormula | null;
   json_fields: JsonFieldDraft[];
 }
 
@@ -270,6 +278,8 @@ function toJsonFieldDraft(jf: MasterSheetJsonField): JsonFieldDraft {
     notAllowedRaw: jf.not_allowed.join(', '),
     is_array_item: jf.is_array_item,
     system_managed: jf.system_managed,
+    rate_card_role: jf.rate_card_role ?? 'NONE',
+    calculation_formula: jf.calculation_formula ?? null,
   };
 }
 
@@ -283,17 +293,23 @@ function toDbDraft(col: MasterSheetColumn): DbColDraft {
     allowedRaw: col.allowed.join(', '),
     notAllowedRaw: col.not_allowed.join(', '),
     system_managed: col.system_managed,
+    rate_card_role: col.rate_card_role ?? 'NONE',
+    calculation_formula: col.calculation_formula ?? null,
     json_fields: (col.json_fields ?? []).map(toJsonFieldDraft),
   };
 }
 
 function toCustomDraft(col: MasterSheetColumn): CustomColDraft {
+  const role: RateCardRole =
+    col.rate_card_role ?? (col.field_mode === 'CALCULATED' ? 'VALUE_STORING' : 'NONE');
   return {
     key: col.key,
     label: col.label,
     type: col.field_type,
     required: col.field_mode === 'REQUIRED',
     field_mode: col.field_mode,
+    rate_card_role: role,
+    calculation_formula: col.calculation_formula ?? null,
     use_in_export: col.use_in_export,
     allowed: col.allowed,
     not_allowed: col.not_allowed,
@@ -330,11 +346,17 @@ export function MasterSheetModal({
   } | null>(null);
   const [armedDrag, setArmedDrag] = useState<{ section: 'db' | 'custom'; index: number } | null>(null);
   const [draggingRow, setDraggingRow] = useState<{ section: 'db' | 'custom'; index: number } | null>(null);
+  const [calcTarget, setCalcTarget] = useState<
+    | { section: 'json'; colIdx: number; jfIdx: number }
+    | { section: 'custom'; colIdx: number }
+    | null
+  >(null);
 
   useEffect(() => {
     if (isOpen) {
       setActiveCategory(initialCategory);
       setMergeDraft(null);
+      setCalcTarget(null);
     }
   }, [isOpen, initialCategory]);
 
@@ -400,15 +422,60 @@ export function MasterSheetModal({
     });
   };
 
+  const availableFormulaFields: FormulaFieldOption[] = [
+    ...customCols
+      .filter((cf) => cf.key.trim())
+      .map((cf) => ({
+        key: cf.key.trim(),
+        label: cf.label || cf.key,
+        group:
+          cf.rate_card_role === 'VALUE_STORING'
+            ? 'Ratecard Value Storing'
+            : cf.rate_card_role === 'CALCULATE_VALUE'
+              ? 'Calculated Value'
+              : 'Additional Column',
+        fieldType: cf.type,
+      })),
+    ...dbCols.flatMap((col) => {
+      if (col.key === 'custom_fields') return [];
+      if (col.db_type === 'JSONB' || col.json_fields.length > 0) {
+        return col.json_fields
+          .filter((jf) => !jf.is_array_item)
+          .map((jf) => ({
+            key: jf.path,
+            label: jf.label || jf.key,
+            group: col.label,
+            fieldType: jf.field_type,
+          }));
+      }
+      if (col.system_managed) return [];
+      return [
+        {
+          key: col.key,
+          label: col.label || col.key,
+          group: 'Bookings Column',
+          fieldType: col.db_type.toLowerCase(),
+        },
+      ];
+    }),
+  ];
+
   const saveMutation = useMutation({
     mutationFn: (opts?: { keepOpen?: boolean; nextMerged?: MasterSheetMergedColumn[] }) => {
-      const cleanedCustom = customCols.map(({ allowedRaw, notAllowedRaw, isSaved: _s, ...rest }) => ({
-        ...rest,
-        field_mode: 'OPTIONAL' as CustomFieldMode,
-        required: false,
-        allowed: rest.type === 'boolean' ? [] : parseCommaValues(allowedRaw),
-        not_allowed: rest.type === 'boolean' ? [] : parseCommaValues(notAllowedRaw),
-      }));
+      const cleanedCustom = customCols.map(({ allowedRaw, notAllowedRaw, isSaved: _s, ...rest }) => {
+        const role: RateCardRole = rest.rate_card_role ?? 'NONE';
+        const fieldMode: CustomFieldMode = role === 'VALUE_STORING' ? 'CALCULATED' : 'OPTIONAL';
+        const supportsAllowed = rest.type !== 'boolean' && role !== 'VALUE_STORING' && role !== 'CALCULATE_VALUE';
+        return {
+          ...rest,
+          field_mode: fieldMode,
+          rate_card_role: role,
+          calculation_formula: role === 'CALCULATE_VALUE' ? (rest.calculation_formula ?? null) : null,
+          required: false,
+          allowed: supportsAllowed ? parseCommaValues(allowedRaw) : [],
+          not_allowed: supportsAllowed ? parseCommaValues(notAllowedRaw) : [],
+        };
+      });
       return upsertMasterSheet({
         service_category: activeCategory,
         database_columns: dbCols.map((col) => ({
@@ -417,6 +484,8 @@ export function MasterSheetModal({
           use_in_export: col.use_in_export,
           allowed: col.supports_allowed_rules ? parseCommaValues(col.allowedRaw) : [],
           not_allowed: col.supports_allowed_rules ? parseCommaValues(col.notAllowedRaw) : [],
+          rate_card_role: col.system_managed ? 'NONE' : (col.rate_card_role ?? 'NONE'),
+          calculation_formula: col.rate_card_role === 'CALCULATE_VALUE' ? (col.calculation_formula ?? null) : null,
           json_fields: col.key === 'custom_fields'
             ? []
             : col.json_fields.map((jf) => ({
@@ -425,6 +494,8 @@ export function MasterSheetModal({
                 use_in_export: jf.use_in_export,
                 allowed: jf.supports_allowed_rules ? parseCommaValues(jf.allowedRaw) : [],
                 not_allowed: jf.supports_allowed_rules ? parseCommaValues(jf.notAllowedRaw) : [],
+                rate_card_role: jf.system_managed ? 'NONE' : (jf.rate_card_role ?? 'NONE'),
+                calculation_formula: jf.rate_card_role === 'CALCULATE_VALUE' ? (jf.calculation_formula ?? null) : null,
               })),
         })),
         custom_columns: cleanedCustom,
@@ -509,13 +580,19 @@ export function MasterSheetModal({
         }
       }
     }
-    const normalizedCustom = customCols.map(({ allowedRaw, notAllowedRaw, isSaved: _s, ...rest }) => ({
-      ...rest,
-      field_mode: 'OPTIONAL' as CustomFieldMode,
-      required: false,
-      allowed: rest.type === 'boolean' ? [] : parseCommaValues(allowedRaw),
-      not_allowed: rest.type === 'boolean' ? [] : parseCommaValues(notAllowedRaw),
-    }));
+    const normalizedCustom = customCols.map(({ allowedRaw, notAllowedRaw, isSaved: _s, ...rest }) => {
+      const role: RateCardRole = rest.rate_card_role ?? 'NONE';
+      const supportsAllowed = rest.type !== 'boolean' && role !== 'VALUE_STORING' && role !== 'CALCULATE_VALUE';
+      return {
+        ...rest,
+        field_mode: (role === 'VALUE_STORING' ? 'CALCULATED' : 'OPTIONAL') as CustomFieldMode,
+        rate_card_role: role,
+        calculation_formula: role === 'CALCULATE_VALUE' ? (rest.calculation_formula ?? null) : null,
+        required: false,
+        allowed: supportsAllowed ? parseCommaValues(allowedRaw) : [],
+        not_allowed: supportsAllowed ? parseCommaValues(notAllowedRaw) : [],
+      };
+    });
     const customErr = validateSchemaDraft('master_sheet', normalizedCustom);
     if (customErr) {
       setError(customErr);
@@ -542,6 +619,8 @@ export function MasterSheetModal({
           type: 'text' as CustomFieldType,
           required: false,
           field_mode: 'OPTIONAL' as CustomFieldMode,
+          rate_card_role: 'NONE' as RateCardRole,
+          calculation_formula: null,
           use_in_export: true,
           allowed: [],
           not_allowed: [],
@@ -682,15 +761,16 @@ export function MasterSheetModal({
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
-              <table className="w-full min-w-[1228px] table-fixed text-left text-xs text-slate-300">
+              <table className="w-full min-w-[1440px] table-fixed text-left text-xs text-slate-300">
                 <colgroup>
-                  <col className="w-[260px]" />
                   <col className="w-[240px]" />
-                  <col className="w-[125px]" />
-                  <col className="w-[155px]" />
-                  <col className="w-[166px]" />
-                  <col className="w-[166px]" />
-                  <col className="w-[116px]" />
+                  <col className="w-[220px]" />
+                  <col className="w-[120px]" />
+                  <col className="w-[150px]" />
+                  <col className="w-[160px]" />
+                  <col className="w-[160px]" />
+                  <col className="w-[270px]" />
+                  <col className="w-[120px]" />
                 </colgroup>
                 <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400">
                   <tr>
@@ -700,6 +780,7 @@ export function MasterSheetModal({
                     <th className="px-3 py-2.5">Use in Export Sheet</th>
                     <th className="px-3 py-2.5">Allowed Values (Software)</th>
                     <th className="px-3 py-2.5">Not Allowed Values (Software)</th>
+                    <th className="px-3 py-2.5">Ratecard / Calculation Action</th>
                     <th className="px-2 py-2.5 text-right" aria-label="Actions" />
                   </tr>
                 </thead>
@@ -721,6 +802,8 @@ export function MasterSheetModal({
                           notAllowedRaw: cf.notAllowedRaw,
                           is_array_item: false,
                           system_managed: false,
+                          rate_card_role: cf.rate_card_role ?? 'NONE',
+                          calculation_formula: cf.calculation_formula ?? null,
                         }))
                       : col.json_fields;
                     const isJsonb = col.db_type === 'JSONB';
@@ -854,6 +937,30 @@ export function MasterSheetModal({
                               <span className="text-[11px] text-slate-600">—</span>
                             )}
                           </td>
+                          <td className="px-3 py-2">
+                            {col.system_managed || isCustomFieldsCol ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                                <Lock className="h-3 w-3" /> {isCustomFieldsCol ? 'Per column below' : 'System'}
+                              </span>
+                            ) : (
+                              <select
+                                aria-label={`${col.label || col.key} Master Sheet Action`}
+                                value={col.rate_card_role}
+                                onChange={(e) => {
+                                  const nextRole = e.target.value as RateCardRole;
+                                  setDbCols((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, rate_card_role: nextRole } : row,
+                                    ),
+                                  );
+                                }}
+                                className={inputCls}
+                              >
+                                <option value="NONE">None</option>
+                                <option value="DECIDING_FACTOR">Ratecard Deciding Factor</option>
+                              </select>
+                            )}
+                          </td>
                           <td className="px-2 py-2 text-right whitespace-nowrap">
                             <RowMoveControls
                               label={col.label || col.key}
@@ -868,7 +975,7 @@ export function MasterSheetModal({
                         </tr>
                         {isExpanded && subRows.length === 0 && isCustomFieldsCol && (
                           <tr className="bg-slate-900/30">
-                            <td colSpan={7} className="px-8 py-2 text-[11px] text-slate-500">
+                            <td colSpan={8} className="px-8 py-2 text-[11px] text-slate-500">
                               ↳ No extra columns inside <code className="font-mono text-cyan-300">custom_fields</code> yet — add them in Additional Master Sheet Columns below.
                             </td>
                           </tr>
@@ -1032,6 +1139,60 @@ export function MasterSheetModal({
                                 <span className="text-[11px] text-slate-600">—</span>
                               )}
                             </td>
+                            <td className="px-3 py-1.5">
+                              {isCustomFieldsCol ? (
+                                <span className="text-[11px] text-slate-400">
+                                  {jf.group}
+                                </span>
+                              ) : jf.system_managed ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                                  <Lock className="h-3 w-3" /> System
+                                </span>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    aria-label={`${jf.path} Master Sheet Action`}
+                                    value={jf.rate_card_role}
+                                    onChange={(e) => {
+                                      const nextRole = e.target.value as RateCardRole;
+                                      setDbCols((prev) =>
+                                        prev.map((row, i) =>
+                                          i === idx
+                                            ? {
+                                                ...row,
+                                                json_fields: row.json_fields.map((sub, si) =>
+                                                  si === jfIdx ? { ...sub, rate_card_role: nextRole } : sub,
+                                                ),
+                                              }
+                                            : row,
+                                        ),
+                                      );
+                                      if (nextRole === 'CALCULATE_VALUE') {
+                                        setCalcTarget({ section: 'json', colIdx: idx, jfIdx });
+                                      }
+                                    }}
+                                    className={inputCls}
+                                  >
+                                    <option value="NONE">None</option>
+                                    <option value="DECIDING_FACTOR">Ratecard Deciding Factor</option>
+                                    {!jf.is_array_item && (
+                                      <option value="CALCULATE_VALUE">Calculate Value</option>
+                                    )}
+                                  </select>
+                                  {jf.rate_card_role === 'CALCULATE_VALUE' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setCalcTarget({ section: 'json', colIdx: idx, jfIdx })}
+                                      title={jf.calculation_formula?.expression || 'Open Calculation Engine'}
+                                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/20"
+                                    >
+                                      <Calculator className="h-3 w-3" />
+                                      {jf.calculation_formula?.expression ? 'Formula' : 'Set'}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </td>
                             <td className="px-2 py-1.5" />
                           </tr>
                         ))}
@@ -1129,15 +1290,16 @@ export function MasterSheetModal({
               </p>
             ) : (
               <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
-                <table className="w-full min-w-[1228px] table-fixed text-left text-xs text-slate-300">
+                <table className="w-full min-w-[1440px] table-fixed text-left text-xs text-slate-300">
                   <colgroup>
-                    <col className="w-[260px]" />
                     <col className="w-[240px]" />
-                    <col className="w-[125px]" />
-                    <col className="w-[155px]" />
-                    <col className="w-[166px]" />
-                    <col className="w-[166px]" />
-                    <col className="w-[116px]" />
+                    <col className="w-[220px]" />
+                    <col className="w-[120px]" />
+                    <col className="w-[150px]" />
+                    <col className="w-[160px]" />
+                    <col className="w-[160px]" />
+                    <col className="w-[270px]" />
+                    <col className="w-[120px]" />
                   </colgroup>
                   <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400">
                     <tr>
@@ -1147,12 +1309,15 @@ export function MasterSheetModal({
                       <th className="px-3 py-2.5">Use in Export Sheet</th>
                       <th className="px-3 py-2.5">Allowed Values (Software)</th>
                       <th className="px-3 py-2.5">Not Allowed Values (Software)</th>
+                      <th className="px-3 py-2.5">Ratecard / Calculation Action</th>
                       <th className="px-2 py-2.5 text-right" aria-label="Actions" />
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
                     {customCols.map((col, idx) => {
-                      const canConfigureAllowed = col.type !== 'boolean';
+                      const role: RateCardRole = col.rate_card_role ?? 'NONE';
+                      const canConfigureAllowed =
+                        col.type !== 'boolean' && role !== 'VALUE_STORING' && role !== 'CALCULATE_VALUE';
                       return (
                         <tr
                           key={idx}
@@ -1295,6 +1460,59 @@ export function MasterSheetModal({
                             ) : (
                               <span className="text-[11px] text-slate-600">—</span>
                             )}
+                          </td>
+                          <td className="px-3 py-2">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5">
+                                <select
+                                  aria-label={`${col.label || col.key || `Row ${idx + 1}`} Master Sheet Action`}
+                                  value={role}
+                                  onChange={(e) => {
+                                    const nextRole = e.target.value as RateCardRole;
+                                    setCustomCols((prev) =>
+                                      prev.map((row, i) => {
+                                        if (i !== idx) return row;
+                                        const forceNumber = nextRole === 'VALUE_STORING' || nextRole === 'CALCULATE_VALUE';
+                                        return {
+                                          ...row,
+                                          rate_card_role: nextRole,
+                                          type: forceNumber && row.type !== 'number' ? 'number' : row.type,
+                                          field_mode: nextRole === 'VALUE_STORING' ? 'CALCULATED' : 'OPTIONAL',
+                                        };
+                                      }),
+                                    );
+                                    if (nextRole === 'CALCULATE_VALUE') {
+                                      setCalcTarget({ section: 'custom', colIdx: idx });
+                                    }
+                                  }}
+                                  className={inputCls}
+                                >
+                                  <option value="NONE">None</option>
+                                  <option value="DECIDING_FACTOR">Ratecard Deciding Factor</option>
+                                  <option value="VALUE_STORING">Ratecard Value Storing</option>
+                                  <option value="CALCULATE_VALUE">Calculate Value</option>
+                                </select>
+                                {role === 'CALCULATE_VALUE' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCalcTarget({ section: 'custom', colIdx: idx })}
+                                    title={col.calculation_formula?.expression || 'Open Calculation Engine'}
+                                    className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1.5 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/20"
+                                  >
+                                    <Calculator className="h-3 w-3" />
+                                    {col.calculation_formula?.expression ? 'Edit' : 'Set'}
+                                  </button>
+                                )}
+                              </div>
+                              {role === 'CALCULATE_VALUE' && col.calculation_formula?.expression && (
+                                <div
+                                  className="truncate font-mono text-[10px] text-indigo-300"
+                                  title={col.calculation_formula.expression}
+                                >
+                                  = {col.calculation_formula.expression}
+                                </div>
+                              )}
+                            </div>
                           </td>
                           <td className="px-2 py-2 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-0.5">
@@ -1489,6 +1707,56 @@ export function MasterSheetModal({
           </div>
         </div>
       </div>
+    )}
+    {calcTarget && (
+      <CalculationEngineModal
+        isOpen={Boolean(calcTarget)}
+        targetLabel={
+          calcTarget.section === 'custom'
+            ? (customCols[calcTarget.colIdx]?.label || customCols[calcTarget.colIdx]?.key || 'Custom Column')
+            : (dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.label || 'Field')
+        }
+        targetKey={
+          calcTarget.section === 'custom'
+            ? (customCols[calcTarget.colIdx]?.key || '')
+            : (dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.path || '')
+        }
+        initialFormula={
+          calcTarget.section === 'custom'
+            ? customCols[calcTarget.colIdx]?.calculation_formula
+            : dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.calculation_formula
+        }
+        availableFields={availableFormulaFields}
+        onClose={() => setCalcTarget(null)}
+        onSave={(formula) => {
+          if (calcTarget.section === 'custom') {
+            setCustomCols((prev) =>
+              prev.map((row, i) =>
+                i === calcTarget.colIdx
+                  ? { ...row, rate_card_role: 'CALCULATE_VALUE', calculation_formula: formula }
+                  : row,
+              ),
+            );
+          } else {
+            setDbCols((prev) =>
+              prev.map((row, i) =>
+                i === calcTarget.colIdx
+                  ? {
+                      ...row,
+                      json_fields: row.json_fields.map((sub, si) =>
+                        si === calcTarget.jfIdx
+                          ? { ...sub, rate_card_role: 'CALCULATE_VALUE', calculation_formula: formula }
+                          : sub,
+                      ),
+                    }
+                  : row,
+              ),
+            );
+          }
+          setCalcTarget(null);
+          toast.success('Calculation formula configured');
+        }}
+      />
     )}
     </>
   );

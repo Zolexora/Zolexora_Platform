@@ -617,10 +617,12 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                             "field_type": custom["type"],
                             "source": "CUSTOM",
                             "use_in_export": bool(custom.get("use_in_export", True)),
-                            "supports_allowed_rules": custom["type"] != "boolean" and custom.get("field_mode") != "CALCULATED",
+                            "supports_allowed_rules": custom["type"] != "boolean" and custom.get("field_mode") != "CALCULATED" and custom.get("rate_card_role") not in ("VALUE_STORING", "CALCULATE_VALUE"),
                             "allowed": custom.get("allowed", []),
                             "not_allowed": custom.get("not_allowed", []),
                             "field_mode": custom.get("field_mode") or "OPTIONAL",
+                            "rate_card_role": custom.get("rate_card_role") or "NONE",
+                            "calculation_formula": custom.get("calculation_formula"),
                             "service_configurable": True,
                             "service_field_key": custom["key"],
                             "system_managed": False,
@@ -677,6 +679,71 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 for item in state["services"]:
                     if item["id"] in qs:
                         svc = item
+                custom_ms = [c for c in state["master_sheet"]["columns"] if c["source"] == "CUSTOM"]
+                svc_custom = svc["custom_fields"] if svc else []
+                is_legacy_2way = bool(svc and svc.get("id") == "svc-2way")
+                deciding = (
+                    [
+                        {
+                            "key": f["key"],
+                            "label": f["label"],
+                            "type": f["type"],
+                            "source": "CUSTOM",
+                            "allowed": f.get("allowed", []),
+                            "not_allowed": f.get("not_allowed", []),
+                            "rate_card_role": "DECIDING_FACTOR",
+                        }
+                        for f in svc_custom
+                        if f.get("field_mode") != "CALCULATED"
+                    ]
+                    if is_legacy_2way
+                    else [
+                        {
+                            "key": c["key"],
+                            "label": c["label"],
+                            "type": c["field_type"],
+                            "source": "CUSTOM",
+                            "allowed": c.get("allowed", []),
+                            "not_allowed": c.get("not_allowed", []),
+                            "rate_card_role": "DECIDING_FACTOR",
+                        }
+                        for c in custom_ms
+                        if c.get("rate_card_role") == "DECIDING_FACTOR"
+                    ]
+                )
+                value_storing = (
+                    [f for f in svc_custom if f.get("field_mode") == "CALCULATED"]
+                    if is_legacy_2way
+                    else [
+                        {
+                            "key": c["key"],
+                            "label": c["label"],
+                            "type": c["field_type"],
+                            "required": False,
+                            "field_mode": "CALCULATED",
+                            "rate_card_role": "VALUE_STORING",
+                            "allowed": [],
+                            "not_allowed": [],
+                        }
+                        for c in custom_ms
+                        if c.get("rate_card_role") == "VALUE_STORING"
+                    ]
+                )
+                calculated = [
+                    {
+                        "key": c["key"],
+                        "label": c["label"],
+                        "type": c["field_type"],
+                        "required": False,
+                        "field_mode": "OPTIONAL",
+                        "rate_card_role": "CALCULATE_VALUE",
+                        "calculation_formula": c.get("calculation_formula"),
+                        "allowed": [],
+                        "not_allowed": [],
+                    }
+                    for c in custom_ms
+                    if c.get("rate_card_role") == "CALCULATE_VALUE"
+                ]
                 return ok({
                     "schema_name": svc["code"] if svc else None,
                     "client_schema_name": None,
@@ -684,6 +751,9 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                     "is_connected_client": False,
                     "standard_fields": svc["standard_fields"] if svc else {},
                     "custom_fields": svc["custom_fields"] if svc else [],
+                    "deciding_factor_fields": deciding,
+                    "value_storing_fields": value_storing,
+                    "calculated_fields": calculated,
                 })
             if path == "/operations/operating-units":
                 return ok(state["operating_units"])
@@ -894,13 +964,13 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.get_by_role("button", name="Passenger Service Master Sheet").click()
             page.wait_for_selector("text=route_info.passengers[].pickup_address", timeout=10000)
 
-            # Add Cost Center + Client Sell Amount + Vendor Cost Amount in 1-row Additional Columns table (auto-generated non-editable keys) + 1 column via CSV
+            # Add Cost Center (DECIDING_FACTOR), Client Sell Amount & Vendor Cost Amount (VALUE_STORING), Service Tax (CALCULATE_VALUE) + Project Code via CSV
             self.assertEqual(page.locator("text=Quick add:").count(), 0)
             self.assertEqual(page.locator("text=Role / Rate Mode").count(), 0)
-            for col_label, expected_key, col_type, col_allowed in (
-                ("Cost Center", "cost_center", "select", "IT, OPS, FINANCE"),
-                ("Client Sell Amount", "client_sell_amount", "number", ""),
-                ("Vendor Cost Amount", "vendor_cost_amount", "number", ""),
+            for col_label, expected_key, col_type, col_allowed, col_role in (
+                ("Cost Center", "cost_center", "select", "IT, OPS, FINANCE", "DECIDING_FACTOR"),
+                ("Client Sell Amount", "client_sell_amount", "number", "", "VALUE_STORING"),
+                ("Vendor Cost Amount", "vendor_cost_amount", "number", "", "VALUE_STORING"),
             ):
                 page.get_by_role("button", name="Add Column").click()
                 row = page.locator("tr", has=page.locator('input[placeholder="e.g. Cost Center"]')).last
@@ -911,6 +981,19 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 row.locator("select").nth(0).select_option(col_type)
                 if col_allowed:
                     row.locator('input[placeholder="Comma-separated (optional)"]').first.fill(col_allowed)
+                row.locator(f'select[aria-label="{col_label} Master Sheet Action"]').select_option(col_role)
+
+            # Add a Calculate Value column and configure 2.4% formula via Calculation Engine modal
+            page.get_by_role("button", name="Add Column").click()
+            tax_row = page.locator("tr", has=page.locator('input[placeholder="e.g. Cost Center"]')).last
+            tax_row.locator('input[placeholder="e.g. Cost Center"]').fill("Service Tax")
+            tax_row.locator('select[aria-label="Service Tax Master Sheet Action"]').select_option("CALCULATE_VALUE")
+            page.wait_for_selector("text=Calculation Engine — Service Tax", timeout=10000)
+            page.locator('textarea[aria-label="Formula expression"]').fill("PCT(client_sell_amount, 2.4)")
+            page.get_by_role("button", name="Save Formula").click()
+            page.wait_for_selector("text=Calculation Engine — Service Tax", state="detached", timeout=10000)
+            page.wait_for_selector("text== PCT(client_sell_amount, 2.4)", timeout=10000)
+
             page.locator('input[aria-label="Import additional columns CSV"]').set_input_files({
                 "name": "columns.csv",
                 "mimeType": "text/csv",
@@ -919,7 +1002,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.wait_for_function(
                 """() => {
                     const els = document.querySelectorAll('input[placeholder="e.g. Cost Center"]');
-                    return els.length === 4 && els[3].value === 'Project Code';
+                    return els.length === 5 && els[4].value === 'Project Code';
                 }""",
                 timeout=10000,
             )
@@ -930,13 +1013,15 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             self.assertGreater(csv_row.locator('button[aria-label="Drag Project Code row"]').count(), 0)
             csv_row.locator('button[aria-label="Move Project Code up"]').click()
             extra_inputs = page.locator('input[placeholder="e.g. Cost Center"]')
-            self.assertEqual(extra_inputs.nth(2).input_value(), "Project Code")
-            self.assertEqual(extra_inputs.nth(3).input_value(), "Vendor Cost Amount")
+            self.assertEqual(extra_inputs.nth(3).input_value(), "Project Code")
+            self.assertEqual(extra_inputs.nth(4).input_value(), "Service Tax")
             # Verify Additional Master Sheet Columns table columns align with Database Columns table
             tables = page.locator("form table")
             self.assertGreaterEqual(tables.count(), 2)
-            db_ths = [tables.nth(0).locator("thead th").nth(i).bounding_box() for i in range(6)]
-            extra_ths = [tables.nth(1).locator("thead th").nth(i).bounding_box() for i in range(6)]
+            tables.nth(0).evaluate("el => { if (el.parentElement) el.parentElement.scrollLeft = 0; }")
+            tables.nth(1).evaluate("el => { if (el.parentElement) el.parentElement.scrollLeft = 0; }")
+            db_ths = [tables.nth(0).locator("thead th").nth(i).bounding_box() for i in range(7)]
+            extra_ths = [tables.nth(1).locator("thead th").nth(i).bounding_box() for i in range(7)]
             for db_b, ex_b in zip(db_ths, extra_ths):
                 self.assertIsNotNone(db_b)
                 self.assertIsNotNone(ex_b)
@@ -987,14 +1072,13 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             route_row = page.locator("tr", has_text="Route & Passenger / Cargo")
             route_row.locator("select").last.select_option("REQUIRED")
 
-            # Include Cost Center, Client Sell Amount, and Vendor Cost Amount from Master Sheet extra columns & pick Role/Rate Mode per service
+            # Include Cost Center, Client Sell Amount, and Vendor Cost Amount in Service booking form (no Role / Rate Mode picker here)
+            self.assertEqual(page.locator("text=Role / Rate Mode").count(), 0)
             page.locator("tr", has_text="Cost Center").locator('input[type="checkbox"]').check()
-            client_sell_row = page.locator("tr", has_text="Client Sell Amount")
+            client_sell_row = page.locator("tr", has_text="Client Sell Amount").last
             client_sell_row.locator('input[type="checkbox"]').check()
-            client_sell_row.locator("select").select_option("CALCULATED")
-            vendor_cost_row = page.locator("tr", has_text="Vendor Cost Amount")
+            vendor_cost_row = page.locator("tr", has_text="Vendor Cost Amount").last
             vendor_cost_row.locator('input[type="checkbox"]').check()
-            vendor_cost_row.locator("select").select_option("CALCULATED")
 
             page.locator('button[type="submit"]:has-text("Add Service")').click()
             page.wait_for_selector("text=Corporate Shuttle", timeout=10000)

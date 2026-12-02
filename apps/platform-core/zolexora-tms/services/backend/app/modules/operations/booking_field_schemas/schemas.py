@@ -10,8 +10,28 @@ PresetType = Literal["PASSENGER_STANDARD", "CARGO_STANDARD", "CUSTOM"]
 StandardFieldRule = Literal["REQUIRED", "OPTIONAL", "HIDDEN"]
 CustomFieldType = Literal["text", "number", "select", "date", "time", "boolean"]
 CustomFieldMode = Literal["CALCULATED", "REQUIRED", "OPTIONAL"]
+RateCardRole = Literal["NONE", "DECIDING_FACTOR", "VALUE_STORING", "CALCULATE_VALUE"]
 
 _KEY_RE = re.compile(r"^[a-z][a-z0-9_]{1,63}$")
+
+
+class CalculationFormula(BaseModel):
+    expression: str = Field(..., min_length=1, max_length=1000)
+    decimal_places: int = Field(default=2, ge=0, le=6)
+    builder_mode: Literal["VISUAL", "FORMULA"] = "VISUAL"
+    steps: List[Dict[str, Any]] = Field(default_factory=list)
+
+    @field_validator("expression")
+    @classmethod
+    def validate_expression(cls, v: str) -> str:
+        from app.modules.operations.booking_field_schemas.formula_engine import FormulaError, validate_formula_expression
+
+        cleaned = v.strip()
+        try:
+            validate_formula_expression(cleaned)
+        except FormulaError as exc:
+            raise ValueError(str(exc)) from exc
+        return cleaned
 
 
 def _clean_rule_values(values: List[str]) -> List[str]:
@@ -34,6 +54,8 @@ class CustomFieldDefinition(BaseModel):
     type: CustomFieldType = "text"
     required: bool = False
     field_mode: Optional[CustomFieldMode] = None
+    rate_card_role: RateCardRole = "NONE"
+    calculation_formula: Optional[CalculationFormula] = None
     use_in_export: bool = True
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
@@ -65,9 +87,22 @@ class CustomFieldDefinition(BaseModel):
         # Existing JSON field definitions used `required`; retain them as a safe default.
         if self.field_mode is None:
             self.field_mode = "REQUIRED" if self.required else "OPTIONAL"
-        self.required = self.field_mode == "REQUIRED"
-        if self.field_mode == "CALCULATED" and self.type != "number":
+        if self.rate_card_role == "NONE" and self.field_mode == "CALCULATED":
+            self.rate_card_role = "VALUE_STORING"
+        if self.rate_card_role == "VALUE_STORING":
+            if self.type != "number":
+                raise ValueError(f"Ratecard Value Storing field '{self.label}' must use number type")
+            self.field_mode = "CALCULATED"
+        elif self.rate_card_role == "CALCULATE_VALUE":
+            if self.type not in ("number", "text", "boolean"):
+                raise ValueError(f"Calculated field '{self.label}' must use number, text, or boolean type")
+            if self.calculation_formula is None or not self.calculation_formula.expression.strip():
+                raise ValueError(f"Calculated field '{self.label}' requires a calculation formula")
+            if self.field_mode == "CALCULATED":
+                self.field_mode = "OPTIONAL"
+        elif self.field_mode == "CALCULATED" and self.type != "number":
             raise ValueError(f"Calculated field '{self.label}' must use number type")
+        self.required = self.field_mode == "REQUIRED" and self.rate_card_role not in ("VALUE_STORING", "CALCULATE_VALUE")
         allowed_ci = {v.lower(): v for v in self.allowed}
         for blocked in self.not_allowed:
             if blocked.lower() in allowed_ci:
@@ -122,6 +157,16 @@ class BookingFieldSchemaResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class RateCardFactorField(BaseModel):
+    key: str
+    label: str
+    type: CustomFieldType = "text"
+    source: Literal["DATABASE", "JSONB", "CUSTOM"] = "CUSTOM"
+    allowed: List[str] = Field(default_factory=list)
+    not_allowed: List[str] = Field(default_factory=list)
+    rate_card_role: RateCardRole = "DECIDING_FACTOR"
+
+
 class ResolvedBookingFieldSchemaResponse(BaseModel):
     schema_name: Optional[str] = None
     client_schema_name: Optional[str] = None
@@ -129,6 +174,9 @@ class ResolvedBookingFieldSchemaResponse(BaseModel):
     is_connected_client: bool = False
     standard_fields: Dict[str, StandardFieldRule] = Field(default_factory=dict)
     custom_fields: List[CustomFieldDefinition] = Field(default_factory=list)
+    deciding_factor_fields: List[RateCardFactorField] = Field(default_factory=list)
+    value_storing_fields: List[CustomFieldDefinition] = Field(default_factory=list)
+    calculated_fields: List[CustomFieldDefinition] = Field(default_factory=list)
 
 
 class MasterSheetJsonFieldResponse(BaseModel):
@@ -145,6 +193,8 @@ class MasterSheetJsonFieldResponse(BaseModel):
     not_allowed: List[str] = Field(default_factory=list)
     is_array_item: bool = False
     system_managed: bool = False
+    rate_card_role: RateCardRole = "NONE"
+    calculation_formula: Optional[CalculationFormula] = None
 
 
 class MasterSheetJsonFieldUpdate(BaseModel):
@@ -153,6 +203,8 @@ class MasterSheetJsonFieldUpdate(BaseModel):
     use_in_export: bool = True
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
+    rate_card_role: RateCardRole = "NONE"
+    calculation_formula: Optional[CalculationFormula] = None
 
 
 class MasterSheetColumnResponse(BaseModel):
@@ -166,6 +218,8 @@ class MasterSheetColumnResponse(BaseModel):
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
     field_mode: CustomFieldMode = "OPTIONAL"
+    rate_card_role: RateCardRole = "NONE"
+    calculation_formula: Optional[CalculationFormula] = None
     service_configurable: bool = False
     service_field_key: Optional[str] = None
     system_managed: bool = False
@@ -178,6 +232,8 @@ class MasterSheetDbColumnUpdate(BaseModel):
     use_in_export: bool = True
     allowed: List[str] = Field(default_factory=list)
     not_allowed: List[str] = Field(default_factory=list)
+    rate_card_role: RateCardRole = "NONE"
+    calculation_formula: Optional[CalculationFormula] = None
     json_fields: List[MasterSheetJsonFieldUpdate] = Field(default_factory=list)
 
 

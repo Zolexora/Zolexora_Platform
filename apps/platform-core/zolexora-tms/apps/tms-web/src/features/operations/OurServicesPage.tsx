@@ -762,7 +762,7 @@ export function OurServicesPage() {
                 Additional Master Sheet Columns (<span className="font-mono text-xs text-cyan-300">bookings.custom_fields</span>)
               </h4>
               <p className="text-[11px] text-slate-400">
-                Select which additional Master Sheet columns apply to this service and set each column&apos;s Role / Rate Mode.
+                Select which additional Master Sheet columns appear on this service&apos;s booking form. Ratecard deciding factors, value storing, and formulas are configured in Master Sheet.
               </p>
             </div>
             {masterCustomCols.length === 0 ? (
@@ -789,16 +789,17 @@ export function OurServicesPage() {
                       <th className="px-3 py-2.5">Use in Export Sheet</th>
                       <th className="px-3 py-2.5">Allowed Values (Software)</th>
                       <th className="px-3 py-2.5">Not Allowed Values (Software)</th>
-                      <th className="px-3 py-2.5 text-right">Role / Rate Mode</th>
+                      <th className="px-3 py-2.5 text-right">Booking Form</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
                     {masterCustomCols.map((col) => {
                       const existing = ((form.custom_fields || []) as CustomFieldDefinition[]).find((f) => f.key === col.key);
                       const selected = Boolean(existing);
-                      const currentMode = existing?.field_mode ?? (existing?.required ? 'REQUIRED' : col.field_mode || 'OPTIONAL');
-                      const canBeCalculated = col.field_type === 'number';
-                      const supportsAllowed = col.field_type !== 'boolean' && currentMode !== 'CALCULATED';
+                      const masterRole = col.rate_card_role ?? (col.field_mode === 'CALCULATED' ? 'VALUE_STORING' : 'NONE');
+                      const isAutoField = masterRole === 'VALUE_STORING' || masterRole === 'CALCULATE_VALUE';
+                      const currentMode = existing?.field_mode ?? (existing?.required ? 'REQUIRED' : 'OPTIONAL');
+                      const supportsAllowed = col.field_type !== 'boolean' && !isAutoField;
                       return (
                         <tr key={col.key} className="hover:bg-slate-900/40">
                           <td className="px-3 py-2 font-medium text-white">
@@ -814,7 +815,9 @@ export function OurServicesPage() {
                                       label: col.label,
                                       type: col.field_type,
                                       required: false,
-                                      field_mode: 'OPTIONAL',
+                                      field_mode: masterRole === 'VALUE_STORING' ? 'CALCULATED' : 'OPTIONAL',
+                                      rate_card_role: masterRole,
+                                      calculation_formula: col.calculation_formula ?? null,
                                       use_in_export: col.use_in_export,
                                       allowed: col.allowed,
                                       not_allowed: col.not_allowed,
@@ -856,7 +859,11 @@ export function OurServicesPage() {
                             ) : (
                               <span className="inline-flex items-center gap-1 text-slate-500">
                                 <Lock className="h-3 w-3 shrink-0" />
-                                {col.field_type === 'boolean' ? 'Not used for Yes/No' : 'Calculated'}
+                                {col.field_type === 'boolean'
+                                  ? 'Not used for Yes/No'
+                                  : masterRole === 'VALUE_STORING'
+                                    ? 'Ratecard Value'
+                                    : 'Auto-Calculated'}
                               </span>
                             )}
                           </td>
@@ -871,19 +878,17 @@ export function OurServicesPage() {
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             {!selected ? (
-                              <span className="text-slate-500">Not included</span>
+                              <span className="text-slate-500">Hidden</span>
+                            ) : isAutoField ? (
+                              <span className="inline-flex items-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300">
+                                {masterRole === 'VALUE_STORING' ? 'Auto (Ratecard)' : 'Auto (Formula)'}
+                              </span>
                             ) : (
                               <select
-                                aria-label={`${col.label} Role / Rate Mode`}
-                                value={
-                                  currentMode === 'CALCULATED' && canBeCalculated
-                                    ? 'CALCULATED'
-                                    : currentMode === 'REQUIRED'
-                                      ? 'REQUIRED'
-                                      : 'OPTIONAL'
-                                }
+                                aria-label={`${col.label} Booking Form`}
+                                value={currentMode === 'REQUIRED' ? 'REQUIRED' : 'OPTIONAL'}
                                 onChange={(e) => {
-                                  const mode = e.target.value as 'OPTIONAL' | 'REQUIRED' | 'CALCULATED';
+                                  const mode = e.target.value as 'OPTIONAL' | 'REQUIRED';
                                   const current = (form.custom_fields || []) as CustomFieldDefinition[];
                                   setForm({
                                     ...form,
@@ -894,11 +899,8 @@ export function OurServicesPage() {
                                 }}
                                 className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
                               >
-                                <option value="OPTIONAL">Booking Column (Optional)</option>
-                                <option value="REQUIRED">Booking Column (Required)</option>
-                                {canBeCalculated && (
-                                  <option value="CALCULATED">Calculated (Rate Card)</option>
-                                )}
+                                <option value="OPTIONAL">Optional</option>
+                                <option value="REQUIRED">Required</option>
                               </select>
                             )}
                           </td>

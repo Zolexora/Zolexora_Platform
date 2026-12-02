@@ -183,6 +183,8 @@ export function VendorRateCardForm({
         rules={vendorRules}
         onChange={setVendorRules}
         pricingFields={pricingSchema?.custom_fields ?? []}
+        decidingFactorFields={pricingSchema?.deciding_factor_fields}
+        valueStoringFields={pricingSchema?.value_storing_fields}
         unavailableOutputFieldKeys={reservedOutputFields}
       />
     </FormModal>

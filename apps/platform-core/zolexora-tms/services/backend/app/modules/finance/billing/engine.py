@@ -47,6 +47,7 @@ class FinancialEngine:
             "cargo_weight_kg": Decimal("0"),
             "stop_count": Decimal("0"),
             "custom_fields": {},
+            "booking_record": {},
             "cancelled": False,
         }
 
@@ -73,6 +74,21 @@ class FinancialEngine:
             facts["cargo_weight_kg"] = Decimal(str(cargo_weight))
             facts["stop_count"] = Decimal(str(len(booking.stops or [])))
             facts["custom_fields"] = booking.custom_fields if isinstance(booking.custom_fields, dict) else {}
+            facts["booking_record"] = {
+                "customer_id": str(booking.customer_id) if booking.customer_id else None,
+                "booking_type": facts["booking_type"],
+                "service_type": facts["service_type"],
+                "duty_start_time": booking.duty_start_time.isoformat() if booking.duty_start_time else None,
+                "duty_end_time": booking.duty_end_time.isoformat() if booking.duty_end_time else None,
+                "route_info": ri,
+                "vehicle_requirements": requirements,
+                "driver_requirements": booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+                "operational_instructions": booking.operational_instructions,
+                "eway_bill_number": booking.eway_bill_number,
+                "escort_required": booking.escort_required,
+                "source": booking.source,
+                "custom_fields": facts["custom_fields"],
+            }
         
         if trip:
             if trip.total_distance_km is not None:
@@ -266,13 +282,20 @@ class FinancialEngine:
         if custom_conditions:
             if not isinstance(custom_conditions, dict):
                 return False
+            from app.modules.operations.booking_field_schemas.formula_engine import _resolve_path
             custom_values = facts.get("custom_fields") if isinstance(facts.get("custom_fields"), dict) else {}
+            record_values = facts.get("booking_record") if isinstance(facts.get("booking_record"), dict) else {}
             for field_key, expected in custom_conditions.items():
                 actual = custom_values.get(field_key)
-                if isinstance(expected, list):
-                    if not any(str(actual).casefold() == str(option).casefold() for option in expected):
-                        return False
-                elif str(actual).casefold() != str(expected).casefold():
+                if actual is None and record_values:
+                    actual = _resolve_path(record_values, field_key)
+                expected_opts = expected if isinstance(expected, list) else [expected]
+                actual_items = actual if isinstance(actual, list) else [actual]
+                if not any(
+                    str(item).casefold() == str(opt).casefold()
+                    for item in actual_items if item is not None
+                    for opt in expected_opts
+                ):
                     return False
         time_from = conditions.get("time_from")
         time_to = conditions.get("time_to")
@@ -477,6 +500,19 @@ class FinancialEngine:
                     **(booking.custom_fields if isinstance(booking.custom_fields, dict) else {}),
                     **{field_key: float(amount) for field_key, amount in calculated_fields.items()},
                 }
+            from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
+            calc_payload = {
+                "duty_start_time": booking.duty_start_time,
+                "duty_end_time": booking.duty_end_time,
+                "route_info": booking.route_info if isinstance(booking.route_info, dict) else {},
+                "vehicle_requirements": booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+                "driver_requirements": booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+                "custom_fields": booking.custom_fields if isinstance(booking.custom_fields, dict) else {},
+            }
+            service_cat = booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type or "PASSENGER")
+            booking.custom_fields = await apply_master_sheet_calculations(
+                db, duty.organisation_id, service_cat, calc_payload
+            )
         
         db.add(snapshot)
         await db.flush()

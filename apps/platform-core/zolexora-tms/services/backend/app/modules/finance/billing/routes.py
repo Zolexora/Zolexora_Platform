@@ -62,46 +62,68 @@ async def _validate_custom_field_conditions(
         service_code=service_code,
     )
     fields = {field.key: field for field in resolved.custom_fields}
+    value_storing_map = {
+        field.key: field
+        for field in (resolved.value_storing_fields or [])
+    }
+    for field in resolved.custom_fields:
+        if field.field_mode == "CALCULATED" or getattr(field, "rate_card_role", "NONE") == "VALUE_STORING":
+            value_storing_map.setdefault(field.key, field)
+    deciding_map = {
+        field.key: field
+        for field in (resolved.deciding_factor_fields or [])
+    }
+    for field in resolved.custom_fields:
+        if (
+            field.key not in value_storing_map
+            and field.field_mode != "CALCULATED"
+            and getattr(field, "rate_card_role", "NONE") != "CALCULATE_VALUE"
+        ):
+            deciding_map.setdefault(field.key, field)
+
     for rule in rules:
         conditions = rule.conditions if isinstance(rule.conditions, dict) else {}
         selected = conditions.get("custom_fields")
         output_field_key = conditions.get("output_field_key")
         if output_field_key:
-            if output_field_key not in fields:
-                raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Calculated amount column '{output_field_key}' is not available for this service",
-                )
-            if fields[output_field_key].field_mode != "CALCULATED" or fields[output_field_key].type != "number":
+            if output_field_key not in value_storing_map:
+                if output_field_key not in fields:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail=f"Ratecard value storing column '{output_field_key}' is not available for this service",
+                    )
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=f"Calculated amount column '{fields[output_field_key].label}' must be a calculated number field",
+                    detail=f"Ratecard value storing column '{fields[output_field_key].label}' must be marked as Ratecard Value Storing (number) in Master Sheet",
                 )
             if isinstance(selected, dict) and output_field_key in selected:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail="A calculated amount column cannot also be a rate-deciding condition",
+                    detail="A Ratecard Value Storing column cannot also be a rate-deciding condition",
                 )
         if not selected:
             continue
-        unknown = set(selected) - set(fields)
+        unknown = set(selected) - set(deciding_map)
         if unknown:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Unknown pricing field(s): {', '.join(sorted(unknown))}",
-            )
-        for field_key, expected in selected.items():
-            if fields[field_key].field_mode == "CALCULATED":
+            bad_calc = [k for k in unknown if k in value_storing_map or (k in fields and getattr(fields[k], "rate_card_role", "NONE") == "CALCULATE_VALUE")]
+            if bad_calc:
+                label = fields[bad_calc[0]].label if bad_calc[0] in fields else bad_calc[0]
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=f"Calculated field '{fields[field_key].label}' cannot decide a rate",
+                    detail=f"Calculated field '{label}' cannot decide a rate",
                 )
-            allowed = fields[field_key].allowed
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Unknown pricing deciding factor field(s): {', '.join(sorted(unknown))}",
+            )
+        for field_key, expected in selected.items():
+            factor = deciding_map[field_key]
+            allowed = factor.allowed
             values = expected if isinstance(expected, list) else [expected]
             if allowed and any(str(value).casefold() not in {item.casefold() for item in allowed} for value in values):
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                    detail=f"Rate condition for '{fields[field_key].label}' must use one of: {', '.join(allowed)}",
+                    detail=f"Rate condition for '{factor.label}' must use one of: {', '.join(allowed)}",
                 )
 
 
@@ -790,23 +812,31 @@ async def import_rate_card_csv(
         customer_id=customer_id,
         service_code=service.code,
     )
-    pricing_fields = {field.key.lower(): field.key for field in pricing_schema.custom_fields}
+    deciding_source = pricing_schema.deciding_factor_fields or [
+        f for f in pricing_schema.custom_fields
+        if f.field_mode != "CALCULATED" and getattr(f, "rate_card_role", "NONE") not in ("VALUE_STORING", "CALCULATE_VALUE")
+    ]
+    value_storing_source = pricing_schema.value_storing_fields or [
+        f for f in pricing_schema.custom_fields
+        if f.field_mode == "CALCULATED" and f.type == "number"
+    ]
+    pricing_fields = {field.key.lower(): field.key for field in deciding_source}
     output_key_lookup = {
         field.key.lower(): field.key
-        for field in pricing_schema.custom_fields
-        if field.field_mode == "CALCULATED" and field.type == "number"
+        for field in value_storing_source
+        if field.type == "number"
     }
     output_label_counts: dict[str, int] = {}
-    for field in pricing_schema.custom_fields:
-        if field.field_mode == "CALCULATED" and field.type == "number":
+    for field in value_storing_source:
+        if field.type == "number":
             label_key = field.label.strip().lower()
             output_label_counts[label_key] = output_label_counts.get(label_key, 0) + 1
-    for field in pricing_schema.custom_fields:
-        if field.field_mode == "CALCULATED" and field.type == "number":
+    for field in value_storing_source:
+        if field.type == "number":
             label_key = field.label.strip().lower()
             if output_label_counts.get(label_key) == 1:
                 output_key_lookup.setdefault(label_key, field.key)
-    accepted_columns = _CSV_REQUIRED_COLUMNS | {"currency", "vendor_name"} | set(pricing_fields)
+    accepted_columns = _CSV_REQUIRED_COLUMNS | {"currency", "vendor_name"} | set(pricing_fields) | {field.key.lower() for field in value_storing_source}
     for side, source_rows in (("Customer", client_rows), ("Vendor", vendor_rows)):
         if not source_rows:
             continue

@@ -118,7 +118,21 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
   const selectedService = services.find((service) => service.id === serviceId);
   const selectedVendor = vendors.find((vendor) => vendor.id === vendorId);
   const pricingFields = pricingSchema?.custom_fields ?? [];
-  const bookingFields = pricingFields.filter((field) => field.field_mode !== 'CALCULATED');
+  const bookingFields = pricingSchema?.deciding_factor_fields?.length
+    ? pricingSchema.deciding_factor_fields.map((f) => ({
+        key: f.key,
+        label: f.label,
+        type: f.type,
+        required: false,
+        allowed: f.allowed,
+        not_allowed: f.not_allowed,
+      }))
+    : pricingFields.filter(
+        (field) =>
+          field.field_mode !== 'CALCULATED' &&
+          field.rate_card_role !== 'VALUE_STORING' &&
+          field.rate_card_role !== 'CALCULATE_VALUE',
+      );
   const selectedPricingFields = bookingFields.filter((field) => templateColumnKeys.includes(field.key));
   const reservedOutputKeys = mode === 'VENDOR' && selectedCard
     ? new Set([
@@ -126,8 +140,11 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
         ...selectedCard.vendor_schedules.flatMap((schedule) => outputFieldKeys(schedule.rules)),
       ])
     : new Set<string>();
-  const outputFields = pricingFields.filter(
-    (field) => field.field_mode === 'CALCULATED' && field.type === 'number' && !reservedOutputKeys.has(field.key),
+  const outputSource = pricingSchema?.value_storing_fields?.length
+    ? pricingSchema.value_storing_fields
+    : pricingFields.filter((field) => field.field_mode === 'CALCULATED' || field.rate_card_role === 'VALUE_STORING');
+  const outputFields = outputSource.filter(
+    (field) => field.type === 'number' && !reservedOutputKeys.has(field.key),
   );
 
   const schemaScopeKey = `${mode}:${activeClientId}:${activeServiceId}:${linkedRateCardId}`;

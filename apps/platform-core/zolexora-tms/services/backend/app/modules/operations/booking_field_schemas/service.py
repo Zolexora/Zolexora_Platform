@@ -15,6 +15,7 @@ from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.schemas import (
     BookingFieldSchemaUpsert,
     CustomFieldDefinition,
+    RateCardFactorField,
     ResolvedBookingFieldSchemaResponse,
     StandardFieldRule,
 )
@@ -301,11 +302,47 @@ async def _merge_service_fields(
         field for field in _parse_custom_fields(service.custom_fields, locked=False)
         if field.key not in present_keys
     )
+
+    from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet_rate_card_config
+    ms_deciding, ms_value_storing, ms_calculated = await get_master_sheet_rate_card_config(
+        db, org_id, category=getattr(service, "service_category", "PASSENGER") or "PASSENGER"
+    )
+    field_map = {field.key: field for field in fields}
+    for extra in (*ms_value_storing, *ms_calculated):
+        if extra.key not in field_map:
+            fields.append(extra)
+            field_map[extra.key] = extra
+
+    if ms_deciding:
+        deciding_factor_fields = ms_deciding
+    else:
+        deciding_factor_fields = [
+            RateCardFactorField(
+                key=f.key,
+                label=f.label,
+                type=f.type,
+                source="CUSTOM",
+                allowed=f.allowed,
+                not_allowed=f.not_allowed,
+                rate_card_role="DECIDING_FACTOR",
+            )
+            for f in fields
+            if f.field_mode != "CALCULATED" and f.rate_card_role not in ("VALUE_STORING", "CALCULATE_VALUE")
+        ]
+
+    value_storing_by_key = {f.key: f for f in ms_value_storing}
+    for f in fields:
+        if (f.field_mode == "CALCULATED" or f.rate_card_role == "VALUE_STORING") and f.key not in value_storing_by_key:
+            value_storing_by_key[f.key] = f
+
     names = [resolved.schema_name, service.name]
     return resolved.model_copy(update={
         "schema_name": " + ".join(name for name in names if name) or None,
         "standard_fields": standard_fields,
         "custom_fields": fields,
+        "deciding_factor_fields": deciding_factor_fields,
+        "value_storing_fields": list(value_storing_by_key.values()),
+        "calculated_fields": ms_calculated,
     })
 
 
@@ -316,7 +353,7 @@ def validate_booking_custom_fields(
     """Enforces required, allowed, and not_allowed rules on custom_fields values."""
     submitted = dict(values or {})
     for field in resolved.custom_fields:
-        if field.field_mode == "CALCULATED":
+        if field.field_mode == "CALCULATED" or field.rate_card_role in ("VALUE_STORING", "CALCULATE_VALUE"):
             submitted.pop(field.key, None)
             continue
         raw_val = submitted.get(field.key)

@@ -218,15 +218,17 @@ async def _resolve_service_custom_fields(
     for f in fields:
         master_def = master_columns[f.key]
         requested_mode = f.field_mode or ("REQUIRED" if f.required else "OPTIONAL")
-        if master_def.field_mode == "CALCULATED" or requested_mode == "CALCULATED":
+        if master_def.rate_card_role == "VALUE_STORING" or master_def.field_mode == "CALCULATED" or requested_mode == "CALCULATED":
             if master_def.type != "number":
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=f"Calculated column '{master_def.label}' must be numeric in Master Sheet.",
                 )
-            mode = "CALCULATED" if master_def.field_mode == "CALCULATED" else requested_mode
+            mode = "CALCULATED" if (master_def.rate_card_role == "VALUE_STORING" or master_def.field_mode == "CALCULATED") else requested_mode
+        elif master_def.rate_card_role == "CALCULATE_VALUE":
+            mode = "OPTIONAL"
         else:
-            mode = requested_mode
+            mode = "REQUIRED" if requested_mode == "REQUIRED" else "OPTIONAL"
         merged = master_def.model_copy(update={
             "field_mode": mode,
             "required": mode == "REQUIRED",

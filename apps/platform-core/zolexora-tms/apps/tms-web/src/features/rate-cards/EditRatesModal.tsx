@@ -89,7 +89,15 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
           <label className="block max-w-xs text-sm text-slate-400">New version effective from
             <input required type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
-          <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} unavailableOutputFieldKeys={clientReservedOutputFields} />
+          <RateRulesEditor
+            title="Client sell rates"
+            rules={customerRules}
+            onChange={setCustomerRules}
+            pricingFields={pricingSchema?.custom_fields ?? []}
+            decidingFactorFields={pricingSchema?.deciding_factor_fields}
+            valueStoringFields={pricingSchema?.value_storing_fields}
+            unavailableOutputFieldKeys={clientReservedOutputFields}
+          />
     </FormModal>
   );
 }

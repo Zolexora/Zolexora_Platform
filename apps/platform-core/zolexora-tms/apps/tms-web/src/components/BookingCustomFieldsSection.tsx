@@ -1,18 +1,38 @@
-import { Lock } from 'lucide-react';
-import { getFieldMode, type ResolvedBookingFieldSchema } from '../features/booking-field-schemas/api';
+import { Calculator, Lock } from 'lucide-react';
+import {
+  getFieldMode,
+  isAutoComputedField,
+  type ResolvedBookingFieldSchema,
+} from '../features/booking-field-schemas/api';
+import { evaluateFormulaSpecs } from '../features/booking-field-schemas/formulaEngine';
 
 interface Props {
   schema?: ResolvedBookingFieldSchema;
   values: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
+  bookingContext?: Record<string, unknown>;
 }
 
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
 
-export function BookingCustomFieldsSection({ schema, values, onChange }: Props) {
-  const bookingFields = schema?.custom_fields.filter((field) => getFieldMode(field) !== 'CALCULATED') ?? [];
-  if (!schema || bookingFields.length === 0) return null;
+export function BookingCustomFieldsSection({ schema, values, onChange, bookingContext }: Props) {
+  const bookingFields = schema?.custom_fields.filter((field) => !isAutoComputedField(field)) ?? [];
+  const calculatedFields = schema?.calculated_fields ?? [];
+  const liveComputed = calculatedFields.length
+    ? evaluateFormulaSpecs(
+        calculatedFields
+          .filter((f) => f.calculation_formula?.expression)
+          .map((f) => ({
+            key: f.key,
+            expression: f.calculation_formula!.expression,
+            decimalPlaces: f.calculation_formula!.decimal_places ?? 2,
+            returnType: f.type === 'text' || f.type === 'boolean' ? f.type : 'number',
+          })),
+        { ...(bookingContext ?? {}), custom_fields: values },
+      )
+    : {};
+  if (!schema || (bookingFields.length === 0 && calculatedFields.length === 0)) return null;
 
   return (
     <div className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-3.5">
@@ -88,6 +108,34 @@ export function BookingCustomFieldsSection({ schema, values, onChange }: Props) 
           );
         })}
       </div>
+
+      {calculatedFields.length > 0 && (
+        <div className="border-t border-slate-800 pt-2.5 space-y-2">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-indigo-300">
+            <Calculator className="h-3.5 w-3.5" /> Auto-Calculated Columns (Live Preview)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {calculatedFields.map((field) => (
+              <div
+                key={field.key}
+                className="flex items-center justify-between gap-2 rounded-lg border border-indigo-500/25 bg-slate-950/80 px-3 py-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-medium text-slate-200 truncate">{field.label}</div>
+                  {field.calculation_formula?.expression && (
+                    <div className="font-mono text-[10px] text-slate-500 truncate">
+                      = {field.calculation_formula.expression}
+                    </div>
+                  )}
+                </div>
+                <span className="shrink-0 font-mono text-sm font-semibold text-indigo-300">
+                  {liveComputed[field.key] !== undefined ? String(liveComputed[field.key]) : '—'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

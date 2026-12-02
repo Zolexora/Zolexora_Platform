@@ -7,6 +7,7 @@ export interface PricingField {
   type: string;
   allowed: string[];
   field_mode?: 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
+  rate_card_role?: 'NONE' | 'DECIDING_FACTOR' | 'VALUE_STORING' | 'CALCULATE_VALUE';
 }
 
 export interface RateRuleDraft {
@@ -71,12 +72,16 @@ export function RateRulesEditor({
   rules,
   onChange,
   pricingFields = [],
+  decidingFactorFields,
+  valueStoringFields,
   unavailableOutputFieldKeys = [],
 }: {
   title: string;
   rules: RateRuleDraft[];
   onChange: (rules: RateRuleDraft[]) => void;
   pricingFields?: PricingField[];
+  decidingFactorFields?: PricingField[];
+  valueStoringFields?: PricingField[];
   unavailableOutputFieldKeys?: string[];
 }) {
   const [combinationError, setCombinationError] = useState('');
@@ -97,8 +102,21 @@ export function RateRulesEditor({
     return typeof value === 'string' ? value : '';
   };
 
-  const conditionFields = pricingFields.filter((field) => field.field_mode !== 'CALCULATED');
-  const outputFields = pricingFields.filter((field) => field.field_mode === 'CALCULATED' && field.type === 'number');
+  const conditionFields = decidingFactorFields?.length
+    ? decidingFactorFields
+    : pricingFields.filter(
+        (field) =>
+          field.field_mode !== 'CALCULATED' &&
+          field.rate_card_role !== 'VALUE_STORING' &&
+          field.rate_card_role !== 'CALCULATE_VALUE',
+      );
+  const outputFields = valueStoringFields?.length
+    ? valueStoringFields.filter((field) => field.type === 'number')
+    : pricingFields.filter(
+        (field) =>
+          (field.field_mode === 'CALCULATED' || field.rate_card_role === 'VALUE_STORING') &&
+          field.type === 'number',
+      );
 
   const updateCustomConditions = (
     index: number,

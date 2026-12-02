@@ -7,7 +7,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.operations.booking_field_schemas.models import BookingFieldSchema
+from app.modules.operations.booking_field_schemas.formula_engine import (
+    FormulaError,
+    evaluate_formula_map,
+    topological_sort_formulas,
+)
 from app.modules.operations.booking_field_schemas.schemas import (
+    CalculationFormula,
     CustomFieldDefinition,
     CustomFieldType,
     MasterSheetCategory,
@@ -16,6 +22,8 @@ from app.modules.operations.booking_field_schemas.schemas import (
     MasterSheetMergedColumn,
     MasterSheetResponse,
     MasterSheetUpsert,
+    RateCardFactorField,
+    RateCardRole,
 )
 from app.modules.operations.bookings.models import Booking
 
@@ -611,9 +619,24 @@ def _describe_db_column(col: Any) -> tuple[str, CustomFieldType, bool]:
 def _custom_supports_allowed_rules(field: CustomFieldDefinition) -> bool:
     if field.type == "boolean":
         return False
+    if field.rate_card_role in ("VALUE_STORING", "CALCULATE_VALUE"):
+        return False
     if (field.field_mode or ("REQUIRED" if field.required else "OPTIONAL")) == "CALCULATED":
         return False
     return True
+
+
+def _parse_role(raw: Any) -> RateCardRole:
+    return raw if raw in ("NONE", "DECIDING_FACTOR", "VALUE_STORING", "CALCULATE_VALUE") else "NONE"
+
+
+def _parse_formula(raw: Any) -> Optional[CalculationFormula]:
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return CalculationFormula.model_validate(raw)
+    except Exception:
+        return None
 
 
 def _clean_values(values: List[str]) -> List[str]:
@@ -747,7 +770,19 @@ async def get_master_sheet(
                     label=cf.label,
                     data_type=f"CUSTOM ({cf.type.upper()})",
                     field_type=cf.type,
-                    group="Calculated (Rate Card)" if (cf.field_mode or "") == "CALCULATED" else "Custom Booking Field",
+                    group=(
+                        "Ratecard Value Storing"
+                        if cf.rate_card_role == "VALUE_STORING" or (cf.field_mode or "") == "CALCULATED"
+                        else (
+                            "Calculated Value"
+                            if cf.rate_card_role == "CALCULATE_VALUE"
+                            else (
+                                "Ratecard Deciding Factor"
+                                if cf.rate_card_role == "DECIDING_FACTOR"
+                                else "Custom Booking Field"
+                            )
+                        )
+                    ),
                     description="Custom column configured in Additional Master Sheet Columns below.",
                     use_in_export=bool(cf.use_in_export),
                     supports_allowed_rules=_custom_supports_allowed_rules(cf),
@@ -755,6 +790,8 @@ async def get_master_sheet(
                     not_allowed=cf.not_allowed if _custom_supports_allowed_rules(cf) else [],
                     is_array_item=False,
                     system_managed=False,
+                    rate_card_role=cf.rate_card_role,
+                    calculation_formula=cf.calculation_formula,
                 )
                 for cf in saved_custom
             ]
@@ -763,6 +800,9 @@ async def get_master_sheet(
             for sub in spec.get("json_fields", []):
                 sub_saved = saved_jf.get(sub["key"]) if isinstance(saved_jf.get(sub["key"]), dict) else {}
                 sub_supports = bool(sub["supports_allowed"])
+                sub_sys = bool(sub["system"])
+                sub_role: RateCardRole = "NONE" if sub_sys else _parse_role(sub_saved.get("rate_card_role"))
+                sub_formula = _parse_formula(sub_saved.get("calculation_formula")) if sub_role == "CALCULATE_VALUE" else None
                 jf_items.append(
                     MasterSheetJsonFieldResponse(
                         key=sub["key"],
@@ -777,9 +817,13 @@ async def get_master_sheet(
                         allowed=_clean_values(sub_saved.get("allowed", [])) if sub_supports else [],
                         not_allowed=_clean_values(sub_saved.get("not_allowed", [])) if sub_supports else [],
                         is_array_item=bool(sub["is_array_item"]),
-                        system_managed=bool(sub["system"]),
+                        system_managed=sub_sys,
+                        rate_card_role=sub_role,
+                        calculation_formula=sub_formula,
                     )
                 )
+        col_role: RateCardRole = "NONE" if spec["system_managed"] else _parse_role(saved.get("rate_card_role"))
+        col_formula = _parse_formula(saved.get("calculation_formula")) if col_role == "CALCULATE_VALUE" else None
         columns.append(
             MasterSheetColumnResponse(
                 key=spec["key"],
@@ -792,6 +836,8 @@ async def get_master_sheet(
                 allowed=_clean_values(saved.get("allowed", [])) if supports_allowed else [],
                 not_allowed=_clean_values(saved.get("not_allowed", [])) if supports_allowed else [],
                 field_mode="OPTIONAL",
+                rate_card_role=col_role,
+                calculation_formula=col_formula,
                 service_configurable=spec["service_configurable"],
                 service_field_key=spec["service_field_key"],
                 system_managed=spec["system_managed"],
@@ -814,6 +860,8 @@ async def get_master_sheet(
                 allowed=cf.allowed if supports_allowed else [],
                 not_allowed=cf.not_allowed if supports_allowed else [],
                 field_mode=mode,
+                rate_card_role=cf.rate_card_role,
+                calculation_formula=cf.calculation_formula,
                 service_configurable=True,
                 service_field_key=cf.key,
                 system_managed=False,
@@ -838,6 +886,7 @@ async def upsert_master_sheet(
     norm = _normalize_category(payload.service_category)
     specs = {spec["key"]: spec for spec in _db_column_specs(norm)}
     db_config_map: Dict[str, Dict[str, Any]] = {}
+    formula_exprs: Dict[str, str] = {}
     for col_upd in payload.database_columns:
         spec = specs.get(col_upd.key)
         if spec is None:
@@ -858,6 +907,27 @@ async def upsert_master_sheet(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"'{col_upd.key}' has overlapping allowed and not_allowed values",
             )
+        col_role: RateCardRole = "NONE" if spec["system_managed"] else col_upd.rate_card_role
+        if col_role == "VALUE_STORING":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Ratecard Value Storing is only supported on numeric Additional Master Sheet columns (not '{col_upd.key}').",
+            )
+        col_formula_dump: Optional[Dict[str, Any]] = None
+        if col_role == "CALCULATE_VALUE":
+            if spec["db_type"] == "JSONB":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Configure Calculate Value on individual sub-fields inside '{col_upd.key}' rather than the JSONB container.",
+                )
+            if col_upd.calculation_formula is None or not col_upd.calculation_formula.expression.strip():
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Calculated field '{col_upd.key}' requires a calculation formula.",
+                )
+            col_formula_dump = col_upd.calculation_formula.model_dump()
+            formula_exprs[col_upd.key] = col_upd.calculation_formula.expression
+
         jf_specs = {sub["key"]: sub for sub in spec.get("json_fields", [])}
         jf_map: Dict[str, Dict[str, Any]] = {}
         for jf_upd in col_upd.json_fields:
@@ -880,17 +950,42 @@ async def upsert_master_sheet(
                     status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                     detail=f"'{col_upd.key}.{jf_upd.key}' has overlapping allowed and not_allowed values",
                 )
+            sub_role: RateCardRole = "NONE" if sub_spec.get("system") else jf_upd.rate_card_role
+            if sub_role == "VALUE_STORING":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=f"Ratecard Value Storing is only supported on numeric Additional Master Sheet columns (not '{col_upd.key}.{jf_upd.key}').",
+                )
+            sub_formula_dump: Optional[Dict[str, Any]] = None
+            sub_path = _jsonb_path(col_upd.key, jf_upd.key, is_array_item=bool(sub_spec.get("is_array_item")))
+            if sub_role == "CALCULATE_VALUE":
+                if sub_spec.get("is_array_item"):
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=f"Array item sub-field '{sub_path}' cannot store a single top-level formula.",
+                    )
+                if jf_upd.calculation_formula is None or not jf_upd.calculation_formula.expression.strip():
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        detail=f"Calculated sub-field '{sub_path}' requires a calculation formula.",
+                    )
+                sub_formula_dump = jf_upd.calculation_formula.model_dump()
+                formula_exprs[sub_path] = jf_upd.calculation_formula.expression
             jf_map[jf_upd.key] = {
                 "label": (jf_upd.label or sub_spec["label"]).strip(),
                 "use_in_export": bool(jf_upd.use_in_export),
                 "allowed": jf_allowed,
                 "not_allowed": jf_not_allowed,
+                "rate_card_role": sub_role,
+                **({"calculation_formula": sub_formula_dump} if sub_formula_dump else {}),
             }
         db_config_map[col_upd.key] = {
             "label": (col_upd.label or spec["label"]).strip(),
             "use_in_export": bool(col_upd.use_in_export),
             "allowed": allowed,
             "not_allowed": not_allowed,
+            "rate_card_role": col_role,
+            **({"calculation_formula": col_formula_dump} if col_formula_dump else {}),
             **({"json_fields": jf_map} if jf_map else {}),
         }
 
@@ -913,12 +1008,20 @@ async def upsert_master_sheet(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Allowed/Not Allowed values are not supported for '{cf.label}' ({cf.type})",
             )
+        if cf.rate_card_role == "CALCULATE_VALUE" and cf.calculation_formula is not None:
+            formula_exprs[cf.key] = cf.calculation_formula.expression
         dumped = cf.model_dump(exclude={"locked"})
         if not supports_allowed:
             dumped["allowed"] = []
             dumped["not_allowed"] = []
         custom_by_key[cf.key] = dumped
         clean_custom.append(dumped)
+
+    if formula_exprs:
+        try:
+            topological_sort_formulas(formula_exprs)
+        except FormulaError as exc:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
 
     valid_merge_paths: set[str] = set()
     for spec in specs.values():
@@ -998,9 +1101,15 @@ async def upsert_master_sheet(
             key = existing.get("key")
             if key in custom_by_key:
                 master_def = custom_by_key[key]
-                mode = existing.get("field_mode") or master_def.get("field_mode") or "OPTIONAL"
-                if mode == "CALCULATED" and master_def.get("type") != "number":
+                master_role = _parse_role(master_def.get("rate_card_role"))
+                if master_role == "VALUE_STORING":
+                    mode = "CALCULATED"
+                elif master_role == "CALCULATE_VALUE":
                     mode = "OPTIONAL"
+                else:
+                    mode = existing.get("field_mode") or master_def.get("field_mode") or "OPTIONAL"
+                    if mode == "CALCULATED" and master_def.get("type") != "number":
+                        mode = "OPTIONAL"
                 synced_fields.append({
                     **master_def,
                     "field_mode": mode,
@@ -1094,3 +1203,126 @@ async def validate_master_db_column_rules(
                 sub_label = str(sub_rule.get("label") or f"{db_key}.{sub_key}")
                 for item_val in _iter_json_path_values(raw_val, sub_key):
                     _enforce_value_rule(item_val, sub_label, sub_rule)
+
+
+async def get_master_sheet_rate_card_config(
+    db: AsyncSession,
+    organisation_id: uuid.UUID,
+    category: str = "PASSENGER",
+) -> tuple[List[RateCardFactorField], List[CustomFieldDefinition], List[CustomFieldDefinition]]:
+    """Return (deciding_factor_fields, value_storing_fields, calculated_fields) configured on Master Sheet."""
+    ms = await get_master_sheet(db, organisation_id, category=category)
+    deciding: List[RateCardFactorField] = []
+    value_storing: List[CustomFieldDefinition] = []
+    calculated: List[CustomFieldDefinition] = []
+    for col in ms.columns:
+        if col.source == "DATABASE":
+            if not col.system_managed and col.rate_card_role == "DECIDING_FACTOR":
+                deciding.append(
+                    RateCardFactorField(
+                        key=col.key,
+                        label=col.label,
+                        type=col.field_type,
+                        source="DATABASE",
+                        allowed=col.allowed,
+                        not_allowed=col.not_allowed,
+                        rate_card_role="DECIDING_FACTOR",
+                    )
+                )
+            for jf in col.json_fields:
+                if col.key == "custom_fields" or jf.system_managed:
+                    continue
+                if jf.rate_card_role == "DECIDING_FACTOR":
+                    deciding.append(
+                        RateCardFactorField(
+                            key=jf.path,
+                            label=jf.label,
+                            type=jf.field_type,
+                            source="JSONB",
+                            allowed=jf.allowed,
+                            not_allowed=jf.not_allowed,
+                            rate_card_role="DECIDING_FACTOR",
+                        )
+                    )
+        else:
+            cf = CustomFieldDefinition(
+                key=col.key,
+                label=col.label,
+                type=col.field_type,
+                required=col.field_mode == "REQUIRED",
+                field_mode=col.field_mode,
+                rate_card_role=col.rate_card_role,
+                calculation_formula=col.calculation_formula,
+                use_in_export=col.use_in_export,
+                allowed=col.allowed,
+                not_allowed=col.not_allowed,
+            )
+            if col.rate_card_role == "DECIDING_FACTOR":
+                deciding.append(
+                    RateCardFactorField(
+                        key=cf.key,
+                        label=cf.label,
+                        type=cf.type,
+                        source="CUSTOM",
+                        allowed=cf.allowed,
+                        not_allowed=cf.not_allowed,
+                        rate_card_role="DECIDING_FACTOR",
+                    )
+                )
+            elif col.rate_card_role == "VALUE_STORING":
+                value_storing.append(cf)
+            elif col.rate_card_role == "CALCULATE_VALUE" and col.calculation_formula is not None:
+                calculated.append(cf)
+    return deciding, value_storing, calculated
+
+
+async def apply_master_sheet_calculations(
+    db: AsyncSession,
+    organisation_id: uuid.UUID,
+    category: str,
+    booking_data: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Evaluate all CALCULATE_VALUE Master Sheet formulas against booking data and return updated custom_fields."""
+    ms = await get_master_sheet(db, organisation_id, category=category)
+    formula_specs: List[tuple[str, str, int, str]] = []
+    jsonb_targets: Dict[str, tuple[str, str]] = {}
+
+    for col in ms.columns:
+        if col.source == "CUSTOM" and col.rate_card_role == "CALCULATE_VALUE" and col.calculation_formula is not None:
+            formula_specs.append((
+                col.key,
+                col.calculation_formula.expression,
+                col.calculation_formula.decimal_places,
+                col.field_type,
+            ))
+        elif col.source == "DATABASE" and col.key != "custom_fields":
+            for jf in col.json_fields:
+                if (
+                    not jf.system_managed
+                    and not jf.is_array_item
+                    and jf.rate_card_role == "CALCULATE_VALUE"
+                    and jf.calculation_formula is not None
+                ):
+                    formula_specs.append((
+                        jf.path,
+                        jf.calculation_formula.expression,
+                        jf.calculation_formula.decimal_places,
+                        jf.field_type,
+                    ))
+                    jsonb_targets[jf.path] = (col.key, jf.key)
+
+    current_custom = dict(booking_data.get("custom_fields") or {})
+    if not formula_specs:
+        return current_custom
+
+    computed = evaluate_formula_map(formula_specs, booking_data)
+    for target_key, computed_val in computed.items():
+        if target_key in jsonb_targets:
+            parent_col, sub_key = jsonb_targets[target_key]
+            parent_dict = booking_data.get(parent_col)
+            if isinstance(parent_dict, dict):
+                parent_dict[sub_key] = computed_val
+        else:
+            current_custom[target_key] = computed_val
+    booking_data["custom_fields"] = current_custom
+    return current_custom

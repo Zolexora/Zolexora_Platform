@@ -111,7 +111,14 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
         </label>
       </div>
 
-      <RateRulesEditor title="Client sell rates" rules={customerRules} onChange={setCustomerRules} pricingFields={pricingSchema?.custom_fields ?? []} />
+      <RateRulesEditor
+        title="Client sell rates"
+        rules={customerRules}
+        onChange={setCustomerRules}
+        pricingFields={pricingSchema?.custom_fields ?? []}
+        decidingFactorFields={pricingSchema?.deciding_factor_fields}
+        valueStoringFields={pricingSchema?.value_storing_fields}
+      />
     </FormModal>
   );
 }

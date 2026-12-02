@@ -446,6 +446,10 @@ async def create_booking(
     data["route_info"] = ri
     data["schema_name"] = req.schema_name or resolved_schema.schema_name
     data["custom_fields"] = validated_custom
+    from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
+    data["custom_fields"] = await apply_master_sheet_calculations(
+        ctx.db, ctx.organisation_id, req.service_type.value, data
+    )
 
     booking_number = await next_booking_number(ctx.db, ctx.organisation_id)
     booking = Booking(
@@ -543,6 +547,18 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
         data["route_info"] = _normalize_route_info(booking.service_type.value, data["route_info"])
     for k, v in data.items():
         setattr(booking, k, v)
+    from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
+    booking_calc_payload = {
+        "duty_start_time": booking.duty_start_time,
+        "duty_end_time": booking.duty_end_time,
+        "route_info": booking.route_info if isinstance(booking.route_info, dict) else {},
+        "vehicle_requirements": booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+        "driver_requirements": booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+        "custom_fields": booking.custom_fields if isinstance(booking.custom_fields, dict) else {},
+    }
+    booking.custom_fields = await apply_master_sheet_calculations(
+        ctx.db, ctx.organisation_id, booking.service_type.value, booking_calc_payload
+    )
     append_booking_audit(booking, "UPDATED", ctx.user_id)
     record_audit(
         ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_UPDATED", "booking", booking.id,
@@ -708,6 +724,10 @@ async def bulk_create_bookings(
             continue
 
         data = req.model_dump(exclude={"status", "rate_card_version_id"})
+        from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
+        data["custom_fields"] = await apply_master_sheet_calculations(
+            ctx.db, ctx.organisation_id, req.service_type.value, data
+        )
         pin, escort = passenger_safety_defaults(
             req.service_type.value,
             req.duty_start_time,

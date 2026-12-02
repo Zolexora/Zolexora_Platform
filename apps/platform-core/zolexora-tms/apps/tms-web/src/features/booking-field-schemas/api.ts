@@ -5,6 +5,20 @@ export type PresetType = 'PASSENGER_STANDARD' | 'CARGO_STANDARD' | 'CUSTOM';
 export type StandardFieldRule = 'REQUIRED' | 'OPTIONAL' | 'HIDDEN';
 export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'time' | 'boolean';
 export type CustomFieldMode = 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
+export type RateCardRole = 'NONE' | 'DECIDING_FACTOR' | 'VALUE_STORING' | 'CALCULATE_VALUE';
+
+export interface FormulaStep {
+  op: 'ADD' | 'SUBTRACT' | 'MULTIPLY' | 'DIVIDE' | 'PERCENT_OF' | 'ADD_PERCENT';
+  operandType: 'COLUMN' | 'CONSTANT';
+  value: string;
+}
+
+export interface CalculationFormula {
+  expression: string;
+  decimal_places: number;
+  builder_mode: 'VISUAL' | 'FORMULA';
+  steps?: FormulaStep[];
+}
 
 export interface CustomFieldDefinition {
   key: string;
@@ -12,6 +26,8 @@ export interface CustomFieldDefinition {
   type: CustomFieldType;
   required: boolean;
   field_mode?: CustomFieldMode;
+  rate_card_role?: RateCardRole;
+  calculation_formula?: CalculationFormula | null;
   use_in_export?: boolean;
   allowed: string[];
   not_allowed: string[];
@@ -34,6 +50,8 @@ export interface MasterSheetJsonField {
   not_allowed: string[];
   is_array_item: boolean;
   system_managed: boolean;
+  rate_card_role?: RateCardRole;
+  calculation_formula?: CalculationFormula | null;
 }
 
 export interface MasterSheetJsonFieldUpdate {
@@ -42,6 +60,8 @@ export interface MasterSheetJsonFieldUpdate {
   use_in_export: boolean;
   allowed: string[];
   not_allowed: string[];
+  rate_card_role?: RateCardRole;
+  calculation_formula?: CalculationFormula | null;
 }
 
 export interface MasterSheetColumn {
@@ -55,6 +75,8 @@ export interface MasterSheetColumn {
   allowed: string[];
   not_allowed: string[];
   field_mode: CustomFieldMode;
+  rate_card_role?: RateCardRole;
+  calculation_formula?: CalculationFormula | null;
   service_configurable: boolean;
   service_field_key?: string | null;
   system_managed: boolean;
@@ -84,6 +106,8 @@ export interface MasterSheetDbColumnUpdate {
   use_in_export: boolean;
   allowed: string[];
   not_allowed: string[];
+  rate_card_role?: RateCardRole;
+  calculation_formula?: CalculationFormula | null;
   json_fields?: MasterSheetJsonFieldUpdate[];
 }
 
@@ -92,6 +116,16 @@ export interface MasterSheetUpsert {
   database_columns: MasterSheetDbColumnUpdate[];
   custom_columns: Omit<CustomFieldDefinition, 'locked'>[];
   merged_columns?: MasterSheetMergedColumn[];
+}
+
+export interface RateCardFactorField {
+  key: string;
+  label: string;
+  type: CustomFieldType;
+  source: 'DATABASE' | 'JSONB' | 'CUSTOM';
+  allowed: string[];
+  not_allowed: string[];
+  rate_card_role: RateCardRole;
 }
 
 export interface BookingFieldSchema {
@@ -125,6 +159,9 @@ export interface ResolvedBookingFieldSchema {
   is_connected_client: boolean;
   standard_fields: Record<string, StandardFieldRule>;
   custom_fields: CustomFieldDefinition[];
+  deciding_factor_fields?: RateCardFactorField[];
+  value_storing_fields?: CustomFieldDefinition[];
+  calculated_fields?: CustomFieldDefinition[];
 }
 
 export const PRESET_DEFAULTS: Record<PresetType, Record<string, StandardFieldRule>> = {
@@ -229,6 +266,14 @@ export function getFieldMode(field: CustomFieldDefinition): CustomFieldMode {
   return field.field_mode ?? (field.required ? 'REQUIRED' : 'OPTIONAL');
 }
 
+export function isAutoComputedField(field: CustomFieldDefinition): boolean {
+  return (
+    getFieldMode(field) === 'CALCULATED' ||
+    field.rate_card_role === 'VALUE_STORING' ||
+    field.rate_card_role === 'CALCULATE_VALUE'
+  );
+}
+
 export function validateSchemaDraft(
   schemaName: string,
   fields: CustomFieldDefinition[]
@@ -244,8 +289,11 @@ export function validateSchemaDraft(
     if (!f.label.trim()) {
       return `Field label is required for "${f.key}".`;
     }
-    if (getFieldMode(f) === 'CALCULATED' && f.type !== 'number') {
-      return `Calculated field "${f.label}" must use Number type.`;
+    if ((getFieldMode(f) === 'CALCULATED' || f.rate_card_role === 'VALUE_STORING') && f.type !== 'number') {
+      return `Ratecard Value Storing field "${f.label}" must use Number type.`;
+    }
+    if (f.rate_card_role === 'CALCULATE_VALUE' && !f.calculation_formula?.expression?.trim()) {
+      return `Calculated field "${f.label}" requires a calculation formula.`;
     }
     if (seenKeys.has(f.key)) {
       return `Duplicate custom field key "${f.key}".`;
@@ -264,7 +312,7 @@ export function validateCustomFieldValues(
   values: Record<string, string>
 ): string | null {
   for (const f of fields) {
-    if (getFieldMode(f) === 'CALCULATED') continue;
+    if (isAutoComputedField(f)) continue;
     const raw = (values[f.key] ?? '').trim();
     if (getFieldMode(f) === 'REQUIRED' && !raw) {
       return `"${f.label}" is required.`;
