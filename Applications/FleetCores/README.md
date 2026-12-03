@@ -36,7 +36,7 @@ Fleetcores has no auth of its own: every app signs in through `Applications/Auth
 
 | App | Login | Vault keys |
 |---|---|---|
-| fleet-webapp | Owners: Track 1 (Continue with Google / email / phone, password reset). Staff: Track 2 employee login with the ZX-ORG id | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` |
+| fleet-webapp | `/authentication` opens the shared MyAccount OAuth2 PKCE page for personal users, organisation owners, and Fleetcores members; `/auth/callback` returns to Fleetcores | `TMS_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL`, `VITE_API_BASE_URL` |
 | fleet-admin | Track 3 platform-admin login | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY` |
 | fleet-corporate | Corporate app (`Zolexora Fleetcores Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
 | yatraago-user | User app (`YatraaGo`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |

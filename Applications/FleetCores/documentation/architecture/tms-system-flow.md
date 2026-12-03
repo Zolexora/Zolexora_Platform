@@ -45,8 +45,9 @@ sequenceDiagram
     participant B as TMS FastAPI Backend
     participant PG as PostgreSQL (RLS)
 
-    C->>A: Sign in (Turnstile + credentials / Firebase phone/Google)
-    A-->>C: Access Token (JWT)
+    C->>A: Open shared MyAccount authentication page (OAuth2 PKCE)
+    A-->>C: Authorization code to the Fleetcores callback
+    C->>A: Exchange code for a Fleetcores session
     C->>B: HTTP Request (Authorization: Bearer token, X-Org-Id)
     B->>A: Verify token & resolve user + platform admin status
     B->>PG: Set tenant session context (org_id)
@@ -120,6 +121,7 @@ flowchart TD
 
 ### `fleet-webapp` (`applications/fleet-webapp/src/App.tsx`)
 - **Public:** `/`, `/our-services`, `/solutions`, `/pricing`, `/about`, `/contact`, `/authentication`, `/invite`, `/invites/accept`, `/t/:token`
+  - `/authentication` is the Fleetcores entry route only: it immediately starts OAuth2 PKCE and opens the shared MyAccount page at `MYACCOUNT_PUBLIC_URL` (local default `http://localhost:3082/authentication`) for personal users, organisation owners, and members. `/auth/callback` exchanges the code and returns to Fleetcores.
 - **Service Provider (`/sp/*`):**
   - Operations: `/sp/dashboard`, `/sp/bookings`, `/sp/duties`, `/sp/dispatch`, `/sp/rosters`, `/sp/settings/operating-units`
   - Compliance & Master Data: `/sp/compliance`, `/sp/compliance/vehicles`, `/sp/compliance/drivers`, `/sp/compliance/customers`, `/sp/compliance/vendors`

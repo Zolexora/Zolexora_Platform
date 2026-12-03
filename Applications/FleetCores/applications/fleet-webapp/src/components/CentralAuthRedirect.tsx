@@ -1,17 +1,21 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
+import { useAuth } from '../features/auth/useAuth';
+import { WorkspaceSetup } from './workspace';
 
 /** Sends every Fleetcores sign-in flow to the shared MyAccount authentication page. */
 export function CentralAuthRedirect() {
+  const navigate = useNavigate();
   const { startOAuthSignIn, myAccountUrl } = useZolexoraAuth();
+  const { businessSession, authMe, isLoading } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const started = useRef(false);
 
   useEffect(() => {
-    if (started.current || !startOAuthSignIn) return;
+    if (isLoading || started.current || !startOAuthSignIn || (businessSession && authMe)) return;
     started.current = true;
 
     startOAuthSignIn({
@@ -23,7 +27,25 @@ export function CentralAuthRedirect() {
       started.current = false;
       setError(err instanceof Error ? err.message : 'Unable to open MyAccount authentication.');
     });
-  }, [attempt, startOAuthSignIn]);
+  }, [attempt, authMe, businessSession, isLoading, startOAuthSignIn]);
+
+  useEffect(() => {
+    if (!isLoading && businessSession && authMe?.organisation_id) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [authMe?.organisation_id, businessSession, isLoading, navigate]);
+
+  if (isLoading) {
+    return <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />;
+  }
+
+  if (businessSession && authMe && !authMe.organisation_id) {
+    return <WorkspaceSetup />;
+  }
+
+  if (businessSession && authMe?.organisation_id) {
+    return <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />;
+  }
 
   if (error) {
     return (

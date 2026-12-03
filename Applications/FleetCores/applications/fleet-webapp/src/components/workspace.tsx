@@ -1,8 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
-import { Building2, ShieldAlert, Loader2, Truck, ArrowRight } from 'lucide-react';
+import { Building2, ShieldAlert, Loader2, Truck } from 'lucide-react';
 import type { WorkspaceType } from '../types';
 import { useAuth } from '../features/auth/useAuth';
 import { apiClient } from '../lib/api';
@@ -12,8 +11,6 @@ const inputClass =
   'w-full rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-sm text-white placeholder-slate-600 focus:border-cyan-500 focus:outline-none focus:ring-1 focus:ring-cyan-500';
 const buttonClass =
   'w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 py-2.5 px-4 text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
-const secondaryButtonClass =
-  'w-full flex items-center justify-center gap-2 rounded-xl border border-slate-800 bg-slate-900/60 hover:border-cyan-500 py-2.5 px-4 text-sm font-medium text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 const linkClass = 'text-xs text-cyan-400 hover:text-cyan-300 cursor-pointer';
 
 function mapBusinessKindToTmsType(kind?: string | null): string {
@@ -65,8 +62,8 @@ function Card({ title, subtitle, children }: { title: string; subtitle: string; 
   );
 }
 
-/** First-time Fleetcores workspace setup once a Zolexora session returns without a Fleetcores organisation. */
-function WorkspaceSetup() {
+/** Fleetcores-specific setup shown after MyAccount returns for a new organisation. */
+export function WorkspaceSetup() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const { businessSession, authMe, signOut } = useAuth();
@@ -182,92 +179,5 @@ function WorkspaceSetup() {
         </div>
       </form>
     </Card>
-  );
-}
-
-/**
- * Zolexora Fleetcores v2 authentication screen styled in the classic dark card theme:
- * - Launches OAuth2 PKCE login / signup on myaccount.zolexora.com
- * - Handles post-callback Fleetcores workspace initialization when needed
- */
-export function AuthenticationForm() {
-  const navigate = useNavigate();
-  const { startOAuthSignIn, myAccountUrl } = useZolexoraAuth();
-  const { businessSession, authMe, isLoading } = useAuth();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!isLoading && businessSession && authMe?.organisation_id) {
-      navigate('/dashboard', { replace: true });
-    }
-  }, [businessSession, authMe, isLoading, navigate]);
-
-  if (isLoading) {
-    return <Loader2 className="h-8 w-8 animate-spin text-slate-400" />;
-  }
-
-  if (businessSession && authMe && !authMe.organisation_id) {
-    return (
-      <div className="w-full max-w-md mx-auto">
-        <WorkspaceSetup />
-      </div>
-    );
-  }
-
-  const handleLaunch = async (mode: 'login' | 'signup') => {
-    setError(null);
-    if (!startOAuthSignIn) {
-      setError('Authentication client is not initialized.');
-      return;
-    }
-    setBusy(true);
-    try {
-      await startOAuthSignIn({
-        product: 'tms',
-        redirectUri: `${window.location.origin}/auth/callback`,
-        returnTo: window.location.origin,
-        mode,
-      });
-    } catch (err: any) {
-      setError(err?.message || 'Unable to redirect to Zolexora Account.');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="w-full max-w-md mx-auto">
-      <Card title="Sign in or create an account" subtitle="Zolexora Fleetcores · Owners, staff, drivers & clients sign in with one Zolexora Account">
-        <div className="space-y-4">
-          <ErrorBox message={error} />
-
-          <button type="button" className={buttonClass} disabled={busy} onClick={() => void handleLaunch('login')}>
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Continue with Zolexora Account'}
-            {!busy && <ArrowRight className="w-4 h-4" />}
-          </button>
-
-          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-slate-500">
-            <span className="h-px flex-1 bg-slate-800" />
-            or
-            <span className="h-px flex-1 bg-slate-800" />
-          </div>
-
-          <button
-            type="button"
-            className={secondaryButtonClass}
-            disabled={busy}
-            onClick={() => void handleLaunch('signup')}
-          >
-            <Building2 className="w-4 h-4 text-cyan-400" />
-            Create Personal or Business Account
-          </button>
-
-          <p className="text-[11px] text-center text-slate-500 pt-1">
-            Secured via central OAuth2 PKCE SSO
-            {myAccountUrl ? ` · ${myAccountUrl.replace(/^https?:\/\//, '')}` : ''}
-          </p>
-        </div>
-      </Card>
-    </div>
   );
 }
