@@ -89,11 +89,13 @@ export function AuthPage() {
   const [legalName, setLegalName] = useState('');
   const [tradeName, setTradeName] = useState('');
   const [newPassword, setNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
 
   // Reset password state
   const [resetEmail, setResetEmail] = useState('');
   const [resetOtp, setResetOtp] = useState('');
   const [resetPassword, setResetPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
 
   useEffect(() => {
     apiRequest<{ mobile_verification_required: boolean }>('/api/v1/auth/public/config', { auth: false })
@@ -628,10 +630,11 @@ export function AuthPage() {
                     <button
                       type="button"
                       aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      title={showPassword ? 'Hide password' : 'Show password'}
                       onClick={() => setShowPassword((visible) => !visible)}
-                      className="absolute inset-y-0 right-0 px-3 text-slate-500 hover:text-slate-800 cursor-pointer"
+                      className="absolute inset-y-0 right-0 z-10 inline-flex w-11 items-center justify-center rounded-r-xl text-slate-600 hover:bg-slate-100 hover:text-[#0B1F3A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
                     >
-                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      {showPassword ? <EyeOff className="h-5 w-5" strokeWidth={2} /> : <Eye className="h-5 w-5" strokeWidth={2} />}
                     </button>
                   </div>
                 </div>
@@ -874,12 +877,24 @@ export function AuthPage() {
 
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1.5">Password (12+ characters)</label>
-                <input
-                  type="password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm"
-                />
+                <div className="relative">
+                  <input
+                    type={showNewPassword ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    autoComplete="new-password"
+                    className="w-full h-11 px-3.5 pr-11 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showNewPassword ? 'Hide password' : 'Show password'}
+                    title={showNewPassword ? 'Hide password' : 'Show password'}
+                    onClick={() => setShowNewPassword((visible) => !visible)}
+                    className="absolute inset-y-0 right-0 z-10 inline-flex w-11 items-center justify-center rounded-r-xl text-slate-600 hover:bg-slate-100 hover:text-[#0B1F3A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
+                  >
+                    {showNewPassword ? <EyeOff className="h-5 w-5" strokeWidth={2} /> : <Eye className="h-5 w-5" strokeWidth={2} />}
+                  </button>
+                </div>
               </div>
 
               <button
@@ -933,13 +948,25 @@ export function AuthPage() {
                 placeholder="6-digit code"
                 className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-center font-mono"
               />
-              <input
-                type="password"
-                value={resetPassword}
-                onChange={(e) => setResetPassword(e.target.value)}
-                placeholder="New password (12+ chars)"
-                className="w-full h-11 px-3.5 rounded-xl border border-slate-300 text-sm"
-              />
+              <div className="relative">
+                <input
+                  type={showResetPassword ? 'text' : 'password'}
+                  value={resetPassword}
+                  onChange={(e) => setResetPassword(e.target.value)}
+                  placeholder="New password (12+ chars)"
+                  autoComplete="new-password"
+                  className="w-full h-11 px-3.5 pr-11 rounded-xl border border-slate-300 text-sm"
+                />
+                <button
+                  type="button"
+                  aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                  title={showResetPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowResetPassword((visible) => !visible)}
+                  className="absolute inset-y-0 right-0 z-10 inline-flex w-11 items-center justify-center rounded-r-xl text-slate-600 hover:bg-slate-100 hover:text-[#0B1F3A] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"
+                >
+                  {showResetPassword ? <EyeOff className="h-5 w-5" strokeWidth={2} /> : <Eye className="h-5 w-5" strokeWidth={2} />}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={busy}
