@@ -232,6 +232,10 @@ textarea:focus-visible {
   backdrop-filter: blur(18px);
 }
 
+.auth-password-reset {
+  color: var(--accent);
+}
+
 .auth-card input,
 .auth-card select {
   background: rgba(255, 255, 255, 0.82);
