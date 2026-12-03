@@ -5,9 +5,9 @@
   "packageManager": "pnpm@12.23.0",
   "scripts": {
     "local:start": "bash CmdHelper/local-start.sh",
-    "docker:start": "bash CmdHelper/docker-start.sh start",
-    "docker:stop": "bash CmdHelper/docker-start.sh stop",
-    "docker:restart": "bash CmdHelper/docker-start.sh restart",
+    "docker:start": "bash CmdHelper/docker-run.sh start",
+    "docker:stop": "bash CmdHelper/docker-run.sh stop",
+    "docker:restart": "bash CmdHelper/docker-run.sh restart",
     "build:fleetcores": "pnpm --filter @zolexora/fleet-webapp run build",
     "build:admin": "pnpm --filter @zolexora/fleet-admin run build",
     "dev:fleetcores": "pnpm --filter @zolexora/fleet-webapp run dev",
