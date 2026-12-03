@@ -153,16 +153,21 @@ export async function completeOAuthSignIn<T = any>(opts: CompleteOAuthOptions): 
 
   const fetchFn = opts.fetchImpl ?? globalThis.fetch;
   const base = opts.authUrl.replace(/\/+$/, "");
-  const res = await fetchFn(`${base}/api/v1/oauth/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      grant_type: "authorization_code",
-      code: opts.code,
-      code_verifier: verifier,
-      redirect_uri: storedRedirect,
-    }),
-  });
+  let res: Response;
+  try {
+    res = await fetchFn(`${base}/api/v1/oauth/token`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code: opts.code,
+        code_verifier: verifier,
+        redirect_uri: storedRedirect,
+      }),
+    });
+  } catch {
+    throw new Error("Unable to reach Zolexora AuthGuard. Check your connection and try again.");
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.message || data?.error?.message || `OAuth token exchange failed (${res.status})`);

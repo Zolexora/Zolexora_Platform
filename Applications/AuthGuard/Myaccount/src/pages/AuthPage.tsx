@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Building2, CheckCircle2, Home, Loader2, Shield, User, XCircle } from 'lucide-react';
+import { ArrowLeft, Building2, CheckCircle2, Eye, EyeOff, Home, Loader2, Shield, User, XCircle } from 'lucide-react';
 import { TurnstileWidget, type TurnstileWidgetRef } from '@zolexora/auth-client/turnstile';
 import {
   apiRequest,
@@ -16,7 +16,6 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { useTheme } from '../components/ThemeContext';
 
 type Step =
-  | 'identify'
   | 'password'
   | 'mfa'
   | 'verify_email'
@@ -41,10 +40,11 @@ export function AuthPage() {
   const isOAuthFlow = Boolean(redirectUri && codeChallenge);
   const existingSession = readSession();
 
-  const [step, setStep] = useState<Step>('identify');
+  const [step, setStep] = useState<Step>('password');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [useExistingSwitch, setUseExistingSwitch] = useState(false);
+  const [authMethod, setAuthMethod] = useState<'password' | 'google'>('password');
 
   // Config & Turnstile
   const siteKey = getTurnstileSiteKey();
@@ -52,11 +52,11 @@ export function AuthPage() {
   const [turnstileToken, setTurnstileToken] = useState('');
   const [mobileVerificationRequired, setMobileVerificationRequired] = useState(true);
   const turnstileAction =
-    step === 'password'
-      ? 'track1-public-login'
-      : step === 'forgot_request'
-        ? 'track1-public-reset-password'
-        : 'track1-public-continue';
+    step === 'forgot_request'
+      ? 'track1-public-reset-password'
+      : authMethod === 'google'
+        ? 'track1-public-continue'
+        : 'track1-public-login';
 
   useEffect(() => {
     setTurnstileToken('');
@@ -66,6 +66,7 @@ export function AuthPage() {
   // Flow fields
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [mfaCode, setMfaCode] = useState('');
   const [mfaTicket, setMfaTicket] = useState('');
 
@@ -213,46 +214,14 @@ export function AuthPage() {
     }
   };
 
-  const handleIdentify = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-    const idVal = identifier.trim();
-    if (!idVal) return setError('Enter your email, mobile number, or Zolexora ID.');
-    if (siteKey && !turnstileToken) return setError('Complete the security verification check.');
-
-    setBusy(true);
-    try {
-      const res = await apiRequest<{
-        exists: boolean;
-        next: Step;
-        signup_token?: string;
-        account_type?: string;
-      }>('/api/v1/auth/identify', {
-        method: 'POST',
-        auth: false,
-        body: { identifier: idVal, turnstile_token: turnstileToken },
-      });
-
-      if (res.exists && res.next === 'password') {
-        setStep('password');
-      } else if (res.next === 'verify_email') {
-        setEmail(idVal.toLowerCase());
-        setStep('verify_email');
-        toast.info(`Verification code sent to ${idVal}`);
-      } else if (res.next === 'verify_phone') {
-        setPhone(idVal);
-        setStep('verify_phone');
-      }
-    } catch (e: any) {
-      setError(e?.message || 'Could not look up account.');
-      resetTurnstile();
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const handleGoogle = async () => {
     setError(null);
+    if (authMethod !== 'google') {
+      setAuthMethod('google');
+      resetTurnstile();
+      setError('Complete the security check, then choose Google again.');
+      return;
+    }
     if (siteKey && !turnstileToken) return setError('Complete the security verification check first.');
     setBusy(true);
     try {
@@ -284,6 +253,14 @@ export function AuthPage() {
   const handlePasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (authMethod !== 'password') {
+      setAuthMethod('password');
+      resetTurnstile();
+      setError('Complete the security check, then sign in with your password.');
+      return;
+    }
+    const idVal = identifier.trim();
+    if (!idVal) return setError('Enter your email, mobile number, or Zolexora ID.');
     if (!password) return setError('Enter your password.');
     if (siteKey && !turnstileToken) return setError('Complete the security verification check.');
     setBusy(true);
@@ -292,7 +269,7 @@ export function AuthPage() {
         method: 'POST',
         auth: false,
         body: {
-          identifier: identifier.trim(),
+          identifier: idVal,
           password,
           product,
           turnstile_token: turnstileToken,
@@ -482,6 +459,7 @@ export function AuthPage() {
       toast.success('Password updated. Sign in with your new password.');
       setIdentifier(resetEmail.trim());
       setPassword('');
+      setAuthMethod('password');
       setStep('password');
     } catch (e: any) {
       setError(e?.message || 'Reset failed.');
@@ -558,7 +536,7 @@ export function AuthPage() {
           )}
 
           {/* Fast SSO account chooser if user is already signed into myaccount */}
-          {isOAuthFlow && existingSession && !useExistingSwitch && step === 'identify' ? (
+          {isOAuthFlow && existingSession && !useExistingSwitch && step === 'password' ? (
             <div className="space-y-3">
               <button
                 type="button"
@@ -587,9 +565,9 @@ export function AuthPage() {
           ) : null}
 
           {/* Turnstile widget when step needs bot check */}
-          {['identify', 'password', 'forgot_request'].includes(step) &&
+          {['password', 'forgot_request'].includes(step) &&
             siteKey &&
-            (!isOAuthFlow || !existingSession || useExistingSwitch || step !== 'identify') && (
+            (!isOAuthFlow || !existingSession || useExistingSwitch) && (
               <div className="flex justify-center">
                 <TurnstileWidget
                   key={turnstileAction}
@@ -603,7 +581,7 @@ export function AuthPage() {
               </div>
             )}
 
-          {step === 'identify' && (!isOAuthFlow || !existingSession || useExistingSwitch) && (
+          {step === 'password' && (!isOAuthFlow || !existingSession || useExistingSwitch) && (
             <div className="space-y-4">
               {isFirebaseReady() && (
                 <>
@@ -623,7 +601,7 @@ export function AuthPage() {
                 </>
               )}
 
-              <form onSubmit={handleIdentify} className="space-y-4">
+              <form onSubmit={handlePasswordLogin} className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">
                     Email, mobile number, or Zolexora ID
@@ -637,62 +615,46 @@ export function AuthPage() {
                     className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-[#0B1F3A] focus:outline-none text-sm"
                   />
                 </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+                  <div className="relative">
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete="current-password"
+                      className="w-full h-11 px-3.5 pr-11 rounded-xl border border-slate-300 focus:border-[#0B1F3A] focus:outline-none text-sm"
+                    />
+                    <button
+                      type="button"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => setShowPassword((visible) => !visible)}
+                      className="absolute inset-y-0 right-0 px-3 text-slate-500 hover:text-slate-800 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
                 <button
                   type="submit"
                   disabled={busy}
                   className="w-full h-11 rounded-xl bg-[#0B1F3A] hover:bg-[#143056] text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                  Continue
+                  Sign in
                 </button>
-              </form>
-            </div>
-          )}
-
-          {step === 'password' && (
-            <form onSubmit={handlePasswordLogin} className="space-y-4">
-              <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-slate-100 text-sm">
-                <span className="truncate font-medium text-slate-800">{identifier}</span>
                 <button
                   type="button"
                   onClick={() => {
-                    setPassword('');
-                    setStep('identify');
+                    setResetEmail(identifier.includes('@') && !identifier.endsWith('@zolexora.com') ? identifier : '');
+                    setStep('forgot_request');
                   }}
-                  className="text-xs font-medium text-[#0B1F3A] hover:underline ml-2 shrink-0 cursor-pointer"
+                  className="w-full text-center text-sm text-[#0B1F3A] hover:underline py-1 cursor-pointer"
                 >
-                  Change
+                  Forgot password?
                 </button>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoFocus
-                  className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-[#0B1F3A] focus:outline-none text-sm"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={busy}
-                className="w-full h-11 rounded-xl bg-[#0B1F3A] hover:bg-[#143056] text-white font-medium text-sm flex items-center justify-center gap-2 cursor-pointer"
-              >
-                {busy && <Loader2 className="h-4 w-4 animate-spin" />}
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetEmail(identifier.includes('@') && !identifier.endsWith('@zolexora.com') ? identifier : '');
-                  setStep('forgot_request');
-                }}
-                className="w-full text-center text-sm text-[#0B1F3A] hover:underline py-1 cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            </form>
+              </form>
+            </div>
           )}
 
           {step === 'mfa' && (
