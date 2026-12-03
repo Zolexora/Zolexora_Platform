@@ -13,6 +13,7 @@ import { useApplicationRuntime } from '../providers/ApplicationRuntimeProvider';
 import { SidebarBrand, useAutoCollapseSidebar, useSidebarCollapsed } from '../components/SidebarBrand';
 import { TopRightProfileMenu, CLIENT_ADMIN_MENU_ITEMS } from '../components/TopRightProfileMenu';
 import { useTheme } from '../hooks/useTheme';
+import { MYACCOUNT_PUBLIC_URL } from '../lib/runtime';
 
 const clientNavigation = [
   {
@@ -38,7 +39,17 @@ const clientNavigation = [
 
 export function ClientDashboardLayout() {
   const auth = useAuth();
-  const { user, authMe, organisation, zolexoraOrgId, personalSignedIn, isCommander, switchBusiness, signOut } = auth;
+  const {
+    user,
+    authMe,
+    organisation,
+    businessSession,
+    zolexoraOrgId,
+    personalSignedIn,
+    switchBusiness,
+    signOut,
+    signOutAll,
+  } = auth;
   const visibleAdminItems = CLIENT_ADMIN_MENU_ITEMS.filter((item) => !item.allow || item.allow(auth));
   const runtime = useApplicationRuntime();
   const navigate = useNavigate();
@@ -51,10 +62,18 @@ export function ClientDashboardLayout() {
     navigate('/authentication');
   };
 
-  const handleSwitchBusiness = async () => {
+  const handleAddAccount = async () => {
     await switchBusiness();
     navigate('/authentication');
   };
+
+  const handleSignOutAll = async () => {
+    await signOutAll();
+    navigate('/authentication');
+  };
+
+  const accountName = businessSession?.account?.legal_name || businessSession?.org?.name || organisation?.name || 'Zolexora Fleetcores';
+  const accountId = businessSession?.account?.zolexora_id || authMe?.zolexora_id || zolexoraOrgId;
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-slate-100 antialiased">
@@ -143,17 +162,15 @@ export function ClientDashboardLayout() {
 
             <TopRightProfileMenu
               displayName={authMe?.full_name || user?.email || 'Authenticated User'}
-              subtitle={authMe?.zolexora_id || user?.email || 'Manage Account'}
               organisationName={organisation?.name || 'Client Workspace'}
-              organisationType={organisation?.organisation_type || 'Client Organisation'}
-              zolexoraOrgId={zolexoraOrgId}
-              roleLabel={isCommander ? 'Commander' : (authMe?.role_code || 'Client')}
-              isCommander={isCommander}
+              legalName={accountName}
+              zolexoraId={accountId}
               personalSignedIn={personalSignedIn}
-              profileHref="/userprofile"
+              manageAccountHref={`${MYACCOUNT_PUBLIC_URL()}/profile`}
               adminItems={visibleAdminItems}
-              onSwitchBusiness={handleSwitchBusiness}
+              onAddAccount={handleAddAccount}
               onSignOut={handleSignOut}
+              onSignOutAll={handleSignOutAll}
               accent="cyan"
             />
           </div>

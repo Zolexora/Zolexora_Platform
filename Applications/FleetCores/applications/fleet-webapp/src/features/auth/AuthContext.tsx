@@ -10,6 +10,7 @@ import {
 } from '@zolexora/auth-client/business-session';
 import { apiClient } from '../../lib/api';
 import { AUTH_SERVICE_PUBLIC_URL } from '../../lib/runtime';
+import { revokeOtherSessions } from '../../lib/authServiceApi';
 import {
   clearBootstrapCache,
   getActiveOrgId,
@@ -142,6 +143,18 @@ function useAuthState() {
     queryClient.clear();
   }, [signOutPersonal, queryClient]);
 
+  const signOutAll = useCallback(async () => {
+    await queryClient.cancelQueries();
+    clearBootstrapCache();
+    setActiveOrgId(null);
+    // Revoke every other active business session before ending this one.
+    await revokeOtherSessions().catch(() => {});
+    await signOutBusiness(AUTH_SERVICE_PUBLIC_URL());
+    notifyBusinessSessionChanged();
+    await signOutPersonal();
+    queryClient.clear();
+  }, [signOutPersonal, queryClient]);
+
   // Revalidate active session on focus / tab return so superseded logins log out cleanly
   useEffect(() => {
     if (!hasBusinessSession) return;
@@ -246,6 +259,7 @@ function useAuthState() {
     adoptBusinessSession,
     switchBusiness,
     signOut,
+    signOutAll,
   };
 }
 
