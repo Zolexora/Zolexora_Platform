@@ -33,12 +33,10 @@ const DutiesPage = lazyNamed(() => import('./features/duties/DutiesPage'), 'Duti
 const DispatchPage = lazyNamed(() => import('./features/dispatch/DispatchPage'), 'DispatchPage');
 const LiveTrackingPage = lazyNamed(() => import('./features/tracking/LiveTrackingPage'), 'LiveTrackingPage');
 const GpsDevicesPage = lazyNamed(() => import('./features/tracking/GpsDevicesPage'), 'GpsDevicesPage');
-const CreateServicesPage = lazyNamed(() => import('./features/operations/OurServicesPage'), 'OurServicesPage');
 const VehiclesPage = lazyNamed(() => import('./features/fleet/VehiclesPage'), 'VehiclesPage');
 const DriversPage = lazyNamed(() => import('./features/fleet/DriversPage'), 'DriversPage');
 const CustomersPage = lazyNamed(() => import('./features/fleet/CustomersPage'), 'CustomersPage');
 const VendorsPage = lazyNamed(() => import('./features/fleet/VendorsPage'), 'VendorsPage');
-const RateCardsPage = lazyNamed(() => import('./features/rate-cards/RateCardsPage'), 'RateCardsPage');
 const BillingPage = lazyNamed(() => import('./features/billing/BillingPage'), 'BillingPage');
 const InvoicesPage = lazyNamed(() => import('./features/invoices/InvoicesPage'), 'InvoicesPage');
 const PaymentsPage = lazyNamed(() => import('./features/billing/PaymentsPage'), 'PaymentsPage');
@@ -182,7 +180,7 @@ export function App() {
                     <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
                     <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'duties', 'view']])}><LiveTrackingPage /></PermissionRoute>} />
                     <Route path="/tracking/devices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'tracking', 'view'], ['fleet', 'vehicles', 'view']])}><GpsDevicesPage /></PermissionRoute>} />
-                    <Route path="/create-services" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'services', 'view'], ['operations', 'services', 'create'], ['operations', 'bookings', 'view']])}><CreateServicesPage /></PermissionRoute>} />
+                    <Route path="/create-services" element={<Navigate to="/settings/general?section=services" replace />} />
 
                     {/* Org Profile & Operating Units under Org */}
                     <Route path="/orgprofile" element={<Navigate to="/settings/general?section=organisation" replace />} />
@@ -204,7 +202,7 @@ export function App() {
                     <Route path="/settings/vendors" element={<Navigate to="/compliance/vendors" replace />} />
 
                     {/* Finance & Reports */}
-                    <Route path="/rate-cards" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'rate_cards', 'view'], ['finance', 'billing', 'view']])}><RateCardsPage /></PermissionRoute>} />
+                    <Route path="/rate-cards" element={<Navigate to="/settings/general?section=rate-cards" replace />} />
                     <Route path="/rate-cards/customers" element={<Navigate to="/rate-cards" replace />} />
                     <Route path="/rate-cards/vendors" element={<Navigate to="/rate-cards" replace />} />
                     <Route path="/billing" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><BillingPage /></PermissionRoute>} />

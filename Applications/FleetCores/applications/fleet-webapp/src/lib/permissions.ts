@@ -44,8 +44,25 @@ export function canViewGeneralSettings(auth: AuthCheckContext): boolean {
     canViewOrgProfile(auth) ||
     canViewOperatingUnits(auth) ||
     canManageRoles(auth) ||
-    canManageMembers(auth)
+    canManageMembers(auth) ||
+    canViewBookingServiceSettings(auth) ||
+    canViewRateCardSettings(auth)
   );
+}
+
+export function canViewBookingServiceSettings(auth: AuthCheckContext): boolean {
+  return hasAnyPermission(auth, [
+    ['operations', 'services', 'view'],
+    ['operations', 'services', 'create'],
+    ['operations', 'bookings', 'view'],
+  ]);
+}
+
+export function canViewRateCardSettings(auth: AuthCheckContext): boolean {
+  return hasAnyPermission(auth, [
+    ['finance', 'rate_cards', 'view'],
+    ['finance', 'billing', 'view'],
+  ]);
 }
 
 export function canViewComplianceDashboard(auth: AuthCheckContext): boolean {

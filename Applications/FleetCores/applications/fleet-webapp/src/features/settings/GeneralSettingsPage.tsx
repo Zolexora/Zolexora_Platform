@@ -1,15 +1,26 @@
 import { useMemo } from 'react';
-import { Building2, ChevronRight, ExternalLink, Settings, Shield, Users } from 'lucide-react';
+import { Briefcase, Building2, ChevronRight, ClipboardList, ExternalLink, FileText, Settings, Shield, Users } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
-import { canManageMembers, canManageRoles, canViewGeneralSettings, canViewOperatingUnits, canViewOrgProfile } from '../../lib/permissions';
+import {
+  canManageMembers,
+  canManageRoles,
+  canViewBookingServiceSettings,
+  canViewGeneralSettings,
+  canViewOperatingUnits,
+  canViewOrgProfile,
+  canViewRateCardSettings,
+} from '../../lib/permissions';
 import { MYACCOUNT_PUBLIC_URL } from '../../lib/runtime';
 import { WorkspaceSettingsPage } from '../organization/WorkspaceSettingsPage';
 import { RolesPage } from '../organization/RolesPage';
 import { MembersPage } from '../organization/MembersPage';
 import { OperatingUnitsPage } from '../operations/OperatingUnitsPage';
+import { OurServicesPage } from '../operations/OurServicesPage';
+import { RateCardsPage } from '../rate-cards/RateCardsPage';
+import { MasterSheetSettingsPage } from './MasterSheetSettingsPage';
 
-type SettingsSection = 'organisation' | 'operating-units' | 'members' | 'roles';
+type SettingsSection = 'organisation' | 'operating-units' | 'services' | 'master-sheet' | 'rate-cards' | 'members' | 'roles';
 
 interface SettingsSectionDefinition {
   key: SettingsSection;
@@ -44,6 +55,30 @@ const SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
     icon: Users,
     allow: canManageMembers,
     group: 'Access',
+  },
+  {
+    key: 'services',
+    label: 'Booking services',
+    description: 'Create and configure the services available for bookings.',
+    icon: Briefcase,
+    allow: canViewBookingServiceSettings,
+    group: 'Workspace',
+  },
+  {
+    key: 'master-sheet',
+    label: 'Master Sheet',
+    description: 'Configure shared booking columns and calculated fields.',
+    icon: ClipboardList,
+    allow: canViewBookingServiceSettings,
+    group: 'Workspace',
+  },
+  {
+    key: 'rate-cards',
+    label: 'Rate Cards',
+    description: 'Manage client pricing and linked vendor rate cards.',
+    icon: FileText,
+    allow: canViewRateCardSettings,
+    group: 'Workspace',
   },
   {
     key: 'roles',
@@ -167,6 +202,9 @@ export function GeneralSettingsPage() {
 
           {activeSection.key === 'organisation' && <WorkspaceSettingsPage />}
           {activeSection.key === 'operating-units' && <OperatingUnitsPage />}
+          {activeSection.key === 'services' && <OurServicesPage />}
+          {activeSection.key === 'master-sheet' && <MasterSheetSettingsPage />}
+          {activeSection.key === 'rate-cards' && <RateCardsPage />}
           {activeSection.key === 'members' && <MembersPage />}
           {activeSection.key === 'roles' && <RolesPage />}
         </section>

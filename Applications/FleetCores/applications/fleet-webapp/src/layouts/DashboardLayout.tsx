@@ -11,7 +11,6 @@ import {
   Receipt,
   Shield,
   ChevronRight,
-  Briefcase,
   Moon,
   Sun,
   Users,
@@ -53,13 +52,6 @@ const navigation: NavGroup[] = [
   {
     section: 'Operations',
     items: [
-      {
-        name: 'Create Services',
-        href: '/create-services',
-        icon: Briefcase,
-        visible: (c) => c.service_provider || c.client,
-        allow: (a) => hasAnyPermission(a, [['operations', 'services', 'view'], ['operations', 'services', 'create'], ['operations', 'bookings', 'view']]),
-      },
       {
         name: 'Bookings',
         href: '/bookings',
@@ -136,7 +128,6 @@ const navigation: NavGroup[] = [
   {
     section: 'Finance',
     items: [
-      { name: 'Rate Cards', href: '/rate-cards', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['finance', 'rate_cards', 'view'], ['finance', 'billing', 'view']]) },
       { name: 'Billing', href: '/billing', icon: FileText, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
       { name: 'Invoices', href: '/invoices', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
       { name: 'Payments', href: '/payments', icon: CreditCard, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
