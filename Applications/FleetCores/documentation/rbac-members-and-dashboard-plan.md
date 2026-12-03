@@ -149,4 +149,4 @@
   - Add a live DB API test in `Applications/FleetCores/fleet-services/backend/tests/api/test_gap_features.py` (or `test_phase7_core.py`) exercising separate `POST /api/v1/rate-cards` + `POST /api/v1/rate-cards/{rate_card_id}/vendor-schedules` + `POST /api/v1/rate-cards/import-csv` (with `rate_card_id`) + booking confirmation and margin calculation against PostgreSQL.
   - Run `tests/e2e/tms/run_all.py`.
 - **Production GHCR Stack Smoke Test**:
-  - Run `pnpm docker:tms:start` to pull newly built GHCR images and smoke-test the full Nginx-proxied stack.
+  - Run `pnpm docker:fleetcores:start` to pull newly built GHCR images and smoke-test the full Nginx-proxied stack.

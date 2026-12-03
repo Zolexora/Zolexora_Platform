@@ -405,7 +405,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 "permissions": eff_perms,
             },
             "runtime": {
-                "branding": {"application_name": "Zolexora TMS"},
+                "branding": {"application_name": "Zolexora FleetCores"},
                 "modules": {
                     "operations": {"enabled": True, "pages": {"bookings": {"enabled": True}, "duties": {"enabled": True}, "dispatch": {"enabled": True}}},
                     "finance": {"enabled": True, "pages": {"billing": {"enabled": True}}},

@@ -41,7 +41,7 @@ async def complete_onboarding(
     zolexora_org_id: str | None = None,
 ) -> OnboardingResponse:
     # A public (Track 1) user may own several organisations: every call creates a new one.
-    # For centralised ADR 0004/0005 business sessions, one TMS workspace links 1:1 to an org handle (e.g. org@zolexora.com).
+    # For centralised ADR 0004/0005 business sessions, one FleetCores workspace links 1:1 to an org handle (e.g. org@zolexora.com).
     target_zx_org = zolexora_org_id or req.zolexora_org_id
     if target_zx_org:
         existing = (
@@ -50,7 +50,7 @@ async def complete_onboarding(
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="This Zolexora business already has a TMS workspace.",
+                detail="This Zolexora business already has a FleetCores workspace.",
             )
 
     org_id = uuid.uuid4()
@@ -166,7 +166,7 @@ async def complete_onboarding(
         id=uuid.uuid4(),
         organisation_id=org_id,
         application_type=ApplicationType.STANDARD,
-        application_name=f"{req.name.strip()} TMS",
+        application_name=f"{req.name.strip()} FleetCores",
         application_version="1.0.0",
         status=ApplicationStatus.ACTIVE
     )

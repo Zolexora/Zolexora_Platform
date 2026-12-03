@@ -26,7 +26,7 @@ import urllib.error
 import urllib.request
 from typing import Dict, Optional, Tuple
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
@@ -279,14 +279,14 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
         self.assertIn("<title>Zolexora TMS — Transport Management System</title>", body)
 
     def test_adv_14_virtual_host_api_routing(self):
-        """Verify Nginx routes Host: api.localhost to tms-backend service directly."""
+        """Verify Nginx routes Host: api.localhost to fleetcores-backend service directly."""
         status, body, headers = http_request(
             "http://localhost:3090/health",
             headers={"Host": "api.localhost"},
         )
         self.assertEqual(status, 200)
         data = json.loads(body)
-        self.assertEqual(data.get("service"), "zolexora-tms-api")
+        self.assertEqual(data.get("service"), "zolexora-fleetcores-api")
 
     def test_adv_15_spa_fallback_routing(self):
         """Verify deep client routes fall back to index.html for SPA routing on fleetcores-webapp."""
@@ -470,7 +470,7 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
     def test_adv_31_all_live_containers_enforce_512m_ram(self):
         """Verify all live containers enforce strict memory limits of 512MB."""
         expected_bytes = "536870912"
-        containers = [c for c in ["tms-backend", "fleetcores-webapp", "fleetcores-admin", "tms-nginx"] if is_container_running(c)]
+        containers = [c for c in ["fleetcores-backend", "fleetcores-webapp", "fleetcores-admin", "fleetcores-nginx"] if is_container_running(c)]
         for c in containers:
             rc, out, _ = run_cmd(["docker", "inspect", "-f", "{{.HostConfig.Memory}}", c])
             self.assertEqual(rc, 0)
@@ -479,7 +479,7 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
     def test_adv_32_all_live_containers_enforce_1_cpu(self):
         """Verify all live containers enforce strict CPU quota limits of 1 CPU."""
         expected_nanocpus = "1000000000"
-        containers = [c for c in ["tms-backend", "fleetcores-webapp", "fleetcores-admin", "tms-nginx"] if is_container_running(c)]
+        containers = [c for c in ["fleetcores-backend", "fleetcores-webapp", "fleetcores-admin", "fleetcores-nginx"] if is_container_running(c)]
         for c in containers:
             rc, out, _ = run_cmd(["docker", "inspect", "-f", "{{.HostConfig.NanoCpus}}", c])
             self.assertEqual(rc, 0)
@@ -554,7 +554,7 @@ class TestTier5Domain7OperationalHardening(unittest.TestCase):
         script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
         rc, stdout, stderr = run_cmd([str(script), "status"], cwd=Path("/tmp"), timeout=10.0)
         self.assertEqual(rc, 0)
-        self.assertIn("tms-backend", stdout)
+        self.assertIn("fleetcores-backend", stdout)
 
 
 if __name__ == "__main__":

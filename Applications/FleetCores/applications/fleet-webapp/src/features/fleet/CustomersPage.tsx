@@ -9,7 +9,7 @@ import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
-import { ZolexoraTmsUserToggle } from '../../components/ZolexoraTmsUserToggle';
+import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
 import {
   BookingFieldSchemaEditor,
@@ -209,7 +209,7 @@ function CustomerFormFields({
 }) {
   return (
     <>
-      <ZolexoraTmsUserToggle
+      <FleetCoresUserToggle
         entityLabel="Client"
         isZolexoraUser={Boolean(value.is_zolexora_user)}
         zolexoraOrgId={value.zolexora_org_id}

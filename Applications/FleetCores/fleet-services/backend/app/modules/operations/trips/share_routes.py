@@ -1,4 +1,4 @@
-"""Share-link endpoints for Zolexora TMS trips.
+"""Share-link endpoints for Zolexora FleetCores trips.
 
 POST /api/v1/trips/{trip_id}/share-link
   — Generates a signed share token (valid 72h or until trip completes +24h)

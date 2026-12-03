@@ -1,6 +1,6 @@
 import { config } from './config';
 import { storage } from './storage';
-import type { BusinessSession } from '../types/tms';
+import type { BusinessSession } from '../types/fleetcores';
 
 export class AuthApiError extends Error {
   constructor(message: string, public code: string, public status: number) {

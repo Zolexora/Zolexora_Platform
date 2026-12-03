@@ -9,8 +9,8 @@ echo " FLEETCORES - Local Development"
 echo "======================================"
 
 # Re-run this script once under Infisical so every service inherits the secrets
-if [ -z "$TMS_SECRETS_LOADED" ]; then
-    export TMS_SECRETS_LOADED=1
+if [ -z "$FLEETCORES_SECRETS_LOADED" ]; then
+    export FLEETCORES_SECRETS_LOADED=1
     exec bash CmdHelper/setup/with-infisical.sh Applications/FleetCores bash Applications/FleetCores/CmdHelper/local-start.sh "$@"
 fi
 
@@ -19,7 +19,7 @@ fi
 # for an environment whose database is not production.
 : "${TMS_BACKEND_PORT:?TMS_BACKEND_PORT is not set in Infisical (/FleetCores)}"
 # Vite dev servers proxy /api to the backend started by this script
-export TMS_DEV_API_PROXY_TARGET="http://127.0.0.1:$TMS_BACKEND_PORT"
+export FLEETCORES_DEV_API_PROXY_TARGET="http://127.0.0.1:$TMS_BACKEND_PORT"
 
 echo "Which services would you like to start locally?"
 echo "1) All Services (Default)"
@@ -36,12 +36,12 @@ OPTION=${OPTION:-1}
 
 SERVICES=""
 case $OPTION in
-    1) SERVICES="backend tms admin" ;;
+    1) SERVICES="backend webapp admin" ;;
     2) SERVICES="backend" ;;
-    3) SERVICES="tms" ;;
+    3) SERVICES="webapp" ;;
     4) SERVICES="admin" ;;
     5) 
-        read -p "Enter service names (e.g. backend tms): " SERVICES
+        read -p "Enter service names (e.g. backend webapp admin): " SERVICES
         ;;
     0) 
         echo "Cancelled."
@@ -97,7 +97,7 @@ if [[ "$SERVICES" == *"backend"* ]]; then
     PIDS="$PIDS $!"
 fi
 
-if [[ "$SERVICES" == *"tms"* ]]; then
+if [[ "$SERVICES" == *"webapp"* ]]; then
     echo "Starting Fleet Webapp..."
     pnpm --filter @zolexora/fleet-webapp run dev &
     PIDS="$PIDS $!"
@@ -112,7 +112,7 @@ fi
 echo "======================================"
 echo "Services are starting! (Press Ctrl+C to stop all)"
 
-if [[ "$SERVICES" == *"tms"* ]]; then
+if [[ "$SERVICES" == *"webapp"* ]]; then
     echo "- Fleet Webapp: http://localhost:3031"
 fi
 if [[ "$SERVICES" == *"admin"* ]]; then

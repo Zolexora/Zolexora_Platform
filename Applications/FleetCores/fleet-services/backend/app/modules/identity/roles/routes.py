@@ -54,7 +54,7 @@ router = APIRouter(prefix="/api/v1", tags=["Roles & Permissions"])
 async def get_capability_registry(
     _: AuthenticatedUser = Depends(get_current_active_organisation),
 ):
-    """Returns the canonical TMS capability registry (module→page→action)."""
+    """Returns the canonical FleetCores capability registry (module→page→action)."""
     return TMS_CAPABILITY_REGISTRY
 
 

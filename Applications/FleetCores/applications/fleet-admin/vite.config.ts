@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
 // Dev-only proxy target for /api, e.g. http://127.0.0.1:4031 (set via Infisical or shell)
-const apiProxyTarget = process.env.TMS_DEV_API_PROXY_TARGET
+const apiProxyTarget = process.env.FLEETCORES_DEV_API_PROXY_TARGET
 
 export default defineConfig({
   // Values come from Infisical (CmdHelper/setup/with-infisical.sh); same keys as window.__ENV__ in Docker

@@ -20,7 +20,7 @@ import sys
 import time
 import unittest
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
@@ -286,7 +286,7 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
         content = routes_file.read_text(encoding="utf-8")
         self.assertIn('@router.get("/health"', content)
         self.assertIn('"status": "ok"', content)
-        self.assertIn('"service": "zolexora-tms-api"', content)
+        self.assertIn('"service": "zolexora-fleetcores-api"', content)
 
     def test_f6_03_backend_readiness_route_contract(self):
         """Verify backend /ready route implementation verifies database connectivity."""
@@ -317,12 +317,12 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
 
     def test_f6_05_backend_health_http_endpoint(self):
         """Verify HTTP 200 on /health when backend is running, or verify route registration."""
-        if is_container_running("tms-backend") and is_port_open(4030):
+        if is_container_running("fleetcores-backend") and is_port_open(4030):
             status, body, headers = http_get("http://localhost:4030/health")
             self.assertEqual(status, 200, f"Backend health endpoint failed with status {status}")
             data = json.loads(body)
             self.assertEqual(data.get("status"), "ok")
-            self.assertEqual(data.get("service"), "zolexora-tms-api")
+            self.assertEqual(data.get("service"), "zolexora-fleetcores-api")
             self.assertIn("X-Response-Time", headers)
         else:
             # Verify route registration in FastAPI app/main.py
@@ -345,12 +345,12 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
         )
 
     def test_f7_02_nginx_api_reverse_proxy_config(self):
-        """Verify Nginx default.conf routes /api/ to tms-backend:4030."""
+        """Verify Nginx default.conf routes /api/ to fleetcores-backend:4030."""
         conf_path = get_nginx_conf_path()
         self.assertTrue(conf_path.is_file(), f"Missing Nginx config: {conf_path}")
         content = conf_path.read_text(encoding="utf-8")
         self.assertIn("location /api/", content)
-        self.assertIn("proxy_pass http://tms-backend:4030;", content)
+        self.assertIn("proxy_pass http://fleetcores-backend:4030;", content)
 
     def test_f7_03_nginx_web_reverse_proxy_config(self):
         """Verify Nginx default.conf routes / to fleetcores-webapp:80."""
@@ -368,7 +368,7 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
 
     def test_f7_05_nginx_gateway_http_endpoint(self):
         """Verify HTTP 200 on gateway when Nginx is running, or verify configuration syntax."""
-        if is_container_running("tms-nginx") and is_port_open(3084):
+        if is_container_running("fleetcores-nginx") and is_port_open(3084):
             status, _, _ = http_get("http://localhost:3084/")
             self.assertEqual(status, 200, f"Nginx gateway returned unexpected status: {status}")
         else:
@@ -377,7 +377,7 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
             rc, stdout, stderr = run_cmd(
                 [
                     "docker", "run", "--rm",
-                    "--add-host=tms-backend:127.0.0.1",
+                    "--add-host=fleetcores-backend:127.0.0.1",
                     "--add-host=fleetcores-webapp:127.0.0.1",
                     "--add-host=fleetcores-admin:127.0.0.1",
                     "-v", f"{conf_dir}:/etc/nginx/conf.d:ro",

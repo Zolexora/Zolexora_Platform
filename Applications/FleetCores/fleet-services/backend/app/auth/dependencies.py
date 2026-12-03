@@ -290,7 +290,7 @@ async def get_current_active_organisation(
     row = await resolve_membership(db, identity, requested_org(request))
     if not row:
         if identity.zolexora_org_id:
-            detail = "Your Zolexora organisation is not linked to a TMS workspace, or your access is suspended."
+            detail = "Your Zolexora organisation is not linked to a FleetCores workspace, or your access is suspended."
         else:
             detail = "Access denied: no active membership in the requested organisation. Onboarding required."
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)

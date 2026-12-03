@@ -23,7 +23,7 @@ import { Card } from '../../src/components/Card';
 import { Button } from '../../src/components/Button';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { MilestoneTracker } from '../../src/components/MilestoneTracker';
-import { DutyStatus } from '../../src/types/tms';
+import { DutyStatus } from '../../src/types/fleetcores';
 
 type MilestoneAction = 'arrived-pickup' | 'in-transit' | 'arrived-drop' | 'complete';
 

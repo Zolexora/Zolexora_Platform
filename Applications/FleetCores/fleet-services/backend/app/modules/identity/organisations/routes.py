@@ -83,7 +83,7 @@ async def create_organisation_and_commander(
         if user.auth_role != "owner" and "org:profile:edit" not in user.auth_permissions:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only a business owner or admin can initialize the TMS workspace.",
+                detail="Only a business owner or admin can initialize the FleetCores workspace.",
             )
     await ensure_profile(user)
     ip_addr = request.client.host if request.client else None
@@ -105,7 +105,7 @@ async def link_my_zolexora_org(
     user: AuthenticatedUser = Depends(require_commander),
     db: AsyncSession = Depends(get_db),
 ):
-    """Links an existing TMS workspace to its centralised auth-service business (verified via caller token)."""
+    """Links an existing FleetCores workspace to its centralised auth-service business (verified via caller token)."""
     zx_org_id = body.zolexora_org_id.strip().upper()
     org_name = body.name.strip() if body.name else None
 
@@ -141,7 +141,7 @@ async def link_my_zolexora_org(
             )
         ).scalars().first()
         if clash:
-            raise HTTPException(status_code=409, detail="That Zolexora business is already linked to another TMS workspace.")
+            raise HTTPException(status_code=409, detail="That Zolexora business is already linked to another FleetCores workspace.")
         org = (
             await db.execute(select(Organisation).where(Organisation.id == user.organisation_id))
         ).scalars().first()

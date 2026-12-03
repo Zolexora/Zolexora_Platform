@@ -18,7 +18,7 @@ import re
 import sys
 import unittest
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
@@ -79,7 +79,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
     def test_c2_nginx_reverse_proxy_to_backend_api_routing(self):
         """Pair 2: Nginx Reverse Proxy + Backend /api/ Routing & Headers.
 
-        Validates Nginx location /api/ routes to tms-backend:4030,
+        Validates Nginx location /api/ routes to fleetcores-backend:4030,
         passing X-Forwarded-For, X-Forwarded-Proto, and Host headers.
         """
         conf_path = get_nginx_conf_path()
@@ -90,14 +90,14 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         self.assertIsNotNone(api_block, "Nginx config missing location /api/ block")
         block_content = api_block.group(1)
 
-        self.assertIn("proxy_pass http://tms-backend:4030;", block_content)
+        self.assertIn("proxy_pass http://fleetcores-backend:4030;", block_content)
         self.assertIn("proxy_set_header Host $host;", block_content)
         self.assertIn("proxy_set_header X-Real-IP $remote_addr;", block_content)
         self.assertIn("proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;", block_content)
         self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", block_content)
 
         # If live containers are up, probe the route through gateway
-        if is_container_running("tms-nginx") and is_container_running("tms-backend") and is_port_open(3084):
+        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-backend") and is_port_open(3084):
             status, body, headers = http_get("http://localhost:3084/api/health")
             # /api/health should route to backend
             self.assertEqual(status, 200)
@@ -116,7 +116,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         web_match = re.search(r"location\s+/\s*\{[^}]*proxy_pass\s+http://fleetcores-webapp:80;", content)
         self.assertIsNotNone(web_match, "Nginx missing location / proxying to fleetcores-webapp:80")
 
-        if is_container_running("tms-nginx") and is_container_running("fleetcores-webapp") and is_port_open(3084):
+        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-webapp") and is_port_open(3084):
             status, _, headers = http_get("http://localhost:3084/")
             self.assertEqual(status, 200)
 
@@ -131,7 +131,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         self.assertIn("server_name admin.localhost;", content)
         self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
-        if is_container_running("tms-nginx") and is_container_running("fleetcores-admin") and is_port_open(3084):
+        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-admin") and is_port_open(3084):
             status, _, _ = http_get("http://localhost:3084/", headers={"Host": "admin.localhost"})
             self.assertEqual(status, 200)
 
@@ -149,7 +149,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         self.assertIn("DATABASE_ZOLEXORA_TMS_PASSWORD", compose_content)
 
         # If stack is running, probe /ready
-        if is_container_running("tms-backend") and is_port_open(4030):
+        if is_container_running("fleetcores-backend") and is_port_open(4030):
             status, body, _ = http_get("http://localhost:4030/ready")
             if status == 200:
                 data = json.loads(body)

@@ -9,7 +9,7 @@ import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
-import { ZolexoraTmsUserToggle } from '../../components/ZolexoraTmsUserToggle';
+import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
@@ -202,7 +202,7 @@ function VendorFormFields({
 }) {
   return (
     <>
-      <ZolexoraTmsUserToggle
+      <FleetCoresUserToggle
         entityLabel="Service Provider"
         isZolexoraUser={Boolean(value.is_zolexora_user)}
         zolexoraOrgId={value.zolexora_org_id}

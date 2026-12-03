@@ -33,7 +33,7 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
 class UserMeResponse(BaseModel):
-    """The caller, plus their active TMS membership if any (null organisation = onboarding needed).
+    """The caller, plus their active FleetCores membership if any (null organisation = onboarding needed).
     Full effective permissions: /api/v1/organisations/me/effective-permissions."""
     id: uuid.UUID
     user_id: uuid.UUID  # alias used by the frontends
@@ -275,7 +275,7 @@ async def get_dashboard_summary(
     user: AuthenticatedUser = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    """Single-query KPI summary + recent operational items for the TMS Dashboard."""
+    """Single-query KPI summary + recent operational items for the FleetCores Dashboard."""
     org_id = user.organisation_id
     row = (
         await db.execute(

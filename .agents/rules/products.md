@@ -1,6 +1,6 @@
 # Zolexora Platform — Product Descriptions
 
-Always use these canonical names, descriptions and paths. Never use the old folder names (`ZolexoraMarketplace`, `TheTextileCare`, `Zolexora_TMS`, `apps/platform-core/...`): every product lives at `Applications/<Product>/`.
+Always use these canonical names, descriptions and paths. FleetCores is the canonical name for the former TMS product; never introduce `TMS` or `Zolexora_TMS` in new user-facing names. Never use the old folder names (`ZolexoraMarketplace`, `TheTextileCare`, `apps/platform-core/...`): every product lives at `Applications/<Product>/`.
 
 ## Product Reference Table
 

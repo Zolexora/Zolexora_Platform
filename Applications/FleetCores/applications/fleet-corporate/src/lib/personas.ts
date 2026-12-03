@@ -1,5 +1,5 @@
 import { theme } from './theme';
-import type { MobileBootstrapResponse, MobilePersona } from '../types/tms';
+import type { MobileBootstrapResponse, MobilePersona } from '../types/fleetcores';
 
 export interface PersonaMeta {
   key: MobilePersona;

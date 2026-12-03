@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { LogOut, Menu, UserCircle2 } from 'lucide-react';
 
-const SIDEBAR_STORAGE_KEY = 'tms-sidebar-collapsed';
+const SIDEBAR_STORAGE_KEY = 'fleetcores-sidebar-collapsed';
 
 /** Persists desktop sidebar collapsed state across page loads. */
 export function useSidebarCollapsed() {

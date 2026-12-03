@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
-import type { BusinessSession, MobilePersona } from '../types/tms';
+import type { BusinessSession, MobilePersona } from '../types/fleetcores';
 
 const BUSINESS_SESSION_KEY = 'zolexora_tms_business_session';
 const PERSONAL_TOKEN_KEY = 'zolexora_tms_personal_token';

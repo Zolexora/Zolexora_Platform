@@ -21,10 +21,10 @@ class AppDef(BaseModel):
     modules: List[ModuleDef]
 
 # The Canonical Capability Registry
-# This is the authoritative source of truth for all TMS capabilities.
+# This is the authoritative source of truth for all FleetCores capabilities.
 TMS_CAPABILITY_REGISTRY = AppDef(
     code="tms",
-    name="Zolexora TMS",
+    name="Zolexora FleetCores",
     modules=[
         ModuleDef(
             code="operations",
@@ -118,7 +118,7 @@ TMS_CAPABILITY_REGISTRY = AppDef(
         ),
         ModuleDef(
             code="crm",
-            name="Organizational TMS Data",
+            name="Organizational FleetCores Data",
             pages=[
                 PageDef(
                     code="operating_units",

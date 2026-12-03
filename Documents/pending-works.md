@@ -12,9 +12,9 @@ Tracked follow-up items deferred during active platform & TMS development.
 - **Status:** Done (2026-12-02 — see ADR 0006)
 - **Goal:** Removed Track 2 employee login (`/api/v1/auth/employee/login`, `/org-session`) in favor of unified `zolexora_accounts` (`user`, `organisation`, scoped `member`) + Platform Admin login, streamlined signup (`user`/`organisation` + custom `@zolexora.com` handle + optional post-login KYC/KYB), and unified web/mobile login across TMS, IMS, Orbit, and Marketplace.
 
-## 3. Bring `TestRunner/e2e/tms/run_all.py` to 81/81 (Maintenance)
+## 3. Bring `TestRunner/e2e/fleetcores/run_all.py` to 81/81 (Maintenance)
 - **Status:** Pending
-- **Scope:** Update the pre-existing stale assertions in `TestRunner/e2e/tms/`:
+- **Scope:** Update the pre-existing stale assertions in `TestRunner/e2e/fleetcores/`:
   - `docker-start.sh` checks after the `CmdHelper/docker/product-stack.sh` refactor
   - Newer `infisical --help` subcommands
   - Ignoring `.venv/` CA PEMs in secret/cert scans

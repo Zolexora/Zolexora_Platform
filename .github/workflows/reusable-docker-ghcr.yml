@@ -6,7 +6,7 @@ on:
   workflow_call:
     inputs:
       product:
-        description: Product slug without the zolexora- prefix, e.g. tms
+        description: Product slug without the zolexora- prefix, e.g. fleetcores
         required: true
         type: string
       services:

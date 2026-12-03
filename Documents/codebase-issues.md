@@ -120,14 +120,14 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: Creates/cleans `scripts/.venv` symlink inside a deleted `scripts/` directory (creating a stray `scripts/` folder at repo root if run).
 - **Fix**: Remove the `scripts/.venv` legacy symlink block or point to `CmdHelper/.venv` only if needed.
 
-### 2.4 `TestRunner/e2e/tms/` Contains Stale Pre-Rename Assertions (`High`)
+### 2.4 `TestRunner/e2e/fleetcores/` Contains Stale Pre-Rename Assertions (`High`)
 - **Locations**:
-  - `TestRunner/e2e/tms/helpers.py:38`
-  - `TestRunner/e2e/tms/test_tier1_features.py:150,157,166`
-  - `TestRunner/e2e/tms/test_tier2_boundaries.py:40,56,65,79,156,168,198,205,215,227,240`
-  - `TestRunner/e2e/tms/test_tier3_combinations.py:176,197` (also asserts removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY`)
-  - `TestRunner/e2e/tms/test_tier4_workloads.py:47,145,160`
-  - `TestRunner/e2e/tms/test_tier5_adversarial.py:490,554`
+  - `TestRunner/e2e/fleetcores/helpers.py:38`
+  - `TestRunner/e2e/fleetcores/test_tier1_features.py:150,157,166`
+  - `TestRunner/e2e/fleetcores/test_tier2_boundaries.py:40,56,65,79,156,168,198,205,215,227,240`
+  - `TestRunner/e2e/fleetcores/test_tier3_combinations.py:176,197` (also asserts removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY`)
+  - `TestRunner/e2e/fleetcores/test_tier4_workloads.py:47,145,160`
+  - `TestRunner/e2e/fleetcores/test_tier5_adversarial.py:490,554`
 - **Issue**: All reference `apps/platform-core/zolexora-tms/scripts/docker-start.sh` instead of `Applications/FleetCores/CmdHelper/docker-run.sh` (also noted in `Documents/pending-works.md:15-21`).
 - **Fix**: Update paths to `Applications/FleetCores/CmdHelper/docker-run.sh`, update `product-stack.sh` / `infisical --help` checks, exclude `.venv/` PEMs, and remove `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` assertion.
 
@@ -451,7 +451,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ### 10.1 17+ Files Copy-Pasted 3× Across TMS Mobile Apps (`Medium`)
 - **Locations**: `Applications/FleetCores/applications/{fleet-corporate,yatraago-capt,yatraago-user}/src/`
-- **Issue**: Identical copies exist across all 3 Expo apps for `src/types/tms.ts`, `src/services/dutiesService.ts`, `src/lib/{useOpsWebSocket,theme,storage,config,authApi,api}.ts`, `src/components/{TurnstileWebView,StatusBadge,OpsToastBanner,OfflineBanner,MilestoneTracker,Input,ErrorBoundary,Card,Button}.tsx`, and `metro.config.js` (violates `Documents/architecture.md` shared-package rule).
+- **Issue**: Identical copies exist across all 3 Expo apps for `src/types/fleetcores.ts`, `src/services/dutiesService.ts`, `src/lib/{useOpsWebSocket,theme,storage,config,authApi,api}.ts`, `src/components/{TurnstileWebView,StatusBadge,OpsToastBanner,OfflineBanner,MilestoneTracker,Input,ErrorBoundary,Card,Button}.tsx`, and `metro.config.js` (violates `Documents/architecture.md` shared-package rule).
 - **Fix**: Extract shared TMS mobile code into `Applications/FleetCores/packages/`.
 
 ### 10.2 Duplicated `metro.config.js` & `app.config.js` Across ShopCraft & MoneyCore (`Low`)

@@ -68,6 +68,8 @@ Zolexora_Platform/
 │   │   ├── clarityfi-docker.yml
 │   │   ├── clarityfi-release.yml
 │   │   ├── codeql.yml
+│   │   ├── fleetcores-docker.yml
+│   │   ├── fleetcores-eas.yml
 │   │   ├── ironclub-docker.yml
 │   │   ├── labeler.yml
 │   │   ├── labels.yml
@@ -100,9 +102,7 @@ Zolexora_Platform/
 │   │   ├── zolexora-platform-admin-docker.yml
 │   │   ├── zolexora-shop-ci.yml
 │   │   ├── zolexora-shop-docker.yml
-│   │   ├── zolexora-shop-release.yml
-│   │   ├── zolexora-tms-docker.yml
-│   │   └── zolexora-tms-eas.yml
+│   │   └── zolexora-shop-release.yml
 │   ├── CODE_OF_CONDUCT.md
 │   ├── CODEOWNERS
 │   ├── CONTRIBUTING.md
@@ -666,7 +666,7 @@ Zolexora_Platform/
 │       │   ├── README.md
 │       │   ├── run_all.sh
 │       │   └── vitest.config.ts
-│       └── tms/
+│       └── fleetcores/
 │           ├── __init__.py
 │           ├── conftest.py
 │           ├── helpers.py

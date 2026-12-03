@@ -22,7 +22,7 @@ Source of truth: the `ports:` entries in each `compose.yaml` (verified 2026-10-3
 | The Textile Care | `3080` | — | — | — | `Applications/CleanWave/compose.yaml` |
 | Auth Service | — | `3081` (`AUTH_SERVICE_PORT`) | — (Supabase) | — | `Applications/AuthGuard/compose.yaml` |
 | Zolexora MyAccount | `3082` (`MYACCOUNT_PORT`) | — | — | — | `Applications/AuthGuard/compose.yaml` |
-| Zolexora TMS | `3090` (`TMS_PORT`) | `4031` (`TMS_BACKEND_PORT`) | — | — | `Applications/FleetCores/compose.yaml` |
+| FleetCores | `3090` (`TMS_PORT`) | `4031` (`TMS_BACKEND_PORT`) | — | — | `Applications/FleetCores/compose.yaml` |
 | Zolexora AI | `3091` | `4090` | — | — | `Applications/Shreemati/compose.yaml` |
 | Platform Admin | `3095` (`PLATFORM_ADMIN_GATEWAY_PORT`; `pnpm dev:admin` uses it too), frontend `3092` (localhost only) | `4041` (localhost only) | — (Supabase) | — | `Applications/Admincore/compose.yaml` |
 | ClarityFi | `3110` (`CLARITYFI_PORT`) | — | — | — | `Applications/MoneyCore/compose.yaml` |

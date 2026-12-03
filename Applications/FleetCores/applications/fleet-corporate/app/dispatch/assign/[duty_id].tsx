@@ -19,7 +19,7 @@ import { theme } from '../../../src/lib/theme';
 import { Card } from '../../../src/components/Card';
 import { Button } from '../../../src/components/Button';
 import { StatusBadge } from '../../../src/components/StatusBadge';
-import type { DriverProfile, VehicleDetails } from '../../../src/types/tms';
+import type { DriverProfile, VehicleDetails } from '../../../src/types/fleetcores';
 
 export default function AssignDutyScreen() {
   const { duty_id: dutyId } = useLocalSearchParams<{ duty_id: string }>();

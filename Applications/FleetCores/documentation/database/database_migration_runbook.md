@@ -84,7 +84,7 @@ INFISICAL_ENV=dev bash CmdHelper/setup/with-infisical.sh Applications/FleetCores
 
 ### Step 5: Restart Services & Check `/ready`
 
-1. Restart local dev (`Ctrl+C` then `pnpm start:fleetcores`) or Docker (`pnpm docker:tms:restart`).
+1. Restart local dev (`Ctrl+C` then `pnpm start:fleetcores`) or Docker (`pnpm docker:fleetcores:restart`).
 2. Verify backend DB readiness:
    ```bash
    curl -i http://127.0.0.1:4031/ready

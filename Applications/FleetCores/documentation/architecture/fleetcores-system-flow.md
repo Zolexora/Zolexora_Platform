@@ -144,5 +144,5 @@ flowchart TD
 ## 6. Database & CI/CD Summary
 
 - **Migrations (`fleet-services/backend/alembic/versions/`):** Managed strictly via Alembic (`alembic upgrade head`), current head: `p10000000012` (`p10000000012_rls_shift_rosters_and_fastag.py`).
-- **Docker Images (CI-only via GHCR):** Built by `.github/workflows/zolexora-tms-docker.yml` (`reusable-docker-ghcr.yml`), pulled and run locally via `Applications/FleetCores/CmdHelper/docker-run.sh`.
-- **Mobile Builds (EAS):** Managed by `.github/workflows/zolexora-tms-eas.yml` (Node 22, Infisical `/FleetCores` secrets including `TMS_EXPO_TOKEN`, `lfs: true` for PNG assets).
+- **Docker Images (CI-only via GHCR):** Built by `.github/workflows/fleetcores-docker.yml` (`reusable-docker-ghcr.yml`), pulled and run locally via `Applications/FleetCores/CmdHelper/docker-run.sh`.
+- **Mobile Builds (EAS):** Managed by `.github/workflows/fleetcores-eas.yml` (Node 22, Infisical `/FleetCores` secrets including `TMS_EXPO_TOKEN`, `lfs: true` for PNG assets).

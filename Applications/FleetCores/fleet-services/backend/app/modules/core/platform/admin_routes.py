@@ -200,7 +200,7 @@ async def link_zolexora_org(
     db: AsyncSession = Depends(get_db),
     admin: AuthenticatedIdentity = Depends(require_platform_admin),
 ):
-    """Employees of the given auth-service organisation sign in to this TMS workspace."""
+    """Employees of the given auth-service organisation sign in to this FleetCores workspace."""
     async with rls_bypass(db):
         org = (await db.execute(select(Organisation).where(Organisation.id == organisation_id))).scalar_one_or_none()
         if not org:

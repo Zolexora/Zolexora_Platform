@@ -1,16 +1,16 @@
-interface ZolexoraTmsUserToggleProps {
+interface FleetCoresUserToggleProps {
   entityLabel: 'Client' | 'Service Provider';
   isZolexoraUser: boolean;
   zolexoraOrgId?: string;
   onChange: (isZolexoraUser: boolean, zolexoraOrgId?: string) => void;
 }
 
-export function ZolexoraTmsUserToggle({
+export function FleetCoresUserToggle({
   entityLabel,
   isZolexoraUser,
   zolexoraOrgId,
   onChange,
-}: ZolexoraTmsUserToggleProps) {
+}: FleetCoresUserToggleProps) {
   return (
     <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5 space-y-3">
       <div className="text-xs font-semibold text-slate-300">

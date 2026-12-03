@@ -37,7 +37,7 @@ async def test_runtime_isolation():
         run_a = await client.get("/api/v1/application/runtime", headers={"Authorization": f"Bearer {token_a}"})
         assert run_a.status_code == 200
         data_a = run_a.json()
-        assert data_a["application"]["name"] == "Org A TMS"
+        assert data_a["application"]["name"] == "Org A FleetCores"
         assert data_a["application"]["type"] == "STANDARD"
         assert data_a["modules"]["operations"]["enabled"] is True # Safe default
         assert data_a["modules"]["operations"]["pages"]["bookings"]["enabled"] is True
@@ -46,7 +46,7 @@ async def test_runtime_isolation():
         run_b = await client.get("/api/v1/application/runtime", headers={"Authorization": f"Bearer {token_b}"})
         assert run_b.status_code == 200
         data_b = run_b.json()
-        assert data_b["application"]["name"] == "Org B TMS"
+        assert data_b["application"]["name"] == "Org B FleetCores"
         
         # Verify isolation: Token A gets A, Token B gets B
         assert data_a["application"]["id"] != data_b["application"]["id"]

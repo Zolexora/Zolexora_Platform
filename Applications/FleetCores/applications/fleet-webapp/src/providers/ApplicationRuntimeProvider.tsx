@@ -6,7 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { useAuth } from '../features/auth/useAuth';
 
 const defaultRuntimeConfig: RuntimeConfiguration = {
-  application: { id: 'zolexora-tms', name: 'Zolexora Fleetcores', type: 'STANDARD', version: '1.0.0', status: 'ACTIVE' },
+  application: { id: 'fleetcores', name: 'Zolexora FleetCores', type: 'STANDARD', version: '1.0.0', status: 'ACTIVE' },
   branding: { application_name: 'Zolexora Fleetcores', logo_url: null, theme: {} },
   modules: {
     operations: {

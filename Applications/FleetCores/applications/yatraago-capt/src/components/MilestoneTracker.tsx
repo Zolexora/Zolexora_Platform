@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { theme } from '../lib/theme';
-import { DutyStatus } from '../types/tms';
+import { DutyStatus } from '../types/fleetcores';
 
 interface MilestoneTrackerProps {
   currentStatus: DutyStatus;

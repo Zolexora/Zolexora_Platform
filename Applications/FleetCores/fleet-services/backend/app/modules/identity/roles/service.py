@@ -517,7 +517,7 @@ async def resolve_effective_permissions(
     Resolves the complete effective permission set for a user in an org.
 
     1. Use caller-supplied membership flags if present (avoids re-querying OrganisationMember).
-    2. If Commander: return precomputed full TMS capability set in O(1).
+    2. If Commander: return precomputed full FleetCores capability set in O(1).
     3. Else: get active role assignment → role version → permissions, then apply GRANT/RESTRICT overrides.
     """
     if member_id is None or is_commander is None:

@@ -38,7 +38,7 @@ The backend is organized into identity, CRM, fleet, operations, finance, core, a
 ## D. Frontend and deployment shape
 
 - `fleet-webapp` and `fleet-admin` are separate SPAs. Nginx routes the default host to the TMS web app, `admin.localhost` to the admin app, API traffic to FastAPI, and `api.localhost` directly to FastAPI.
-- The Compose stack uses GHCR images and `pull_policy: missing`; images are built by `.github/workflows/zolexora-tms-docker.yml` through the reusable root-context workflow. The local stack exposes the gateway on port 3090 and backend on port 4031 by default.
+- The Compose stack uses GHCR images and `pull_policy: missing`; images are built by `.github/workflows/fleetcores-docker.yml` through the reusable root-context workflow. The local stack exposes the gateway on port 3090 and backend on port 4031 by default.
 - Browser-safe runtime values are written into `env-config.js` by `entrypoint-env.sh`. Secret values should remain server-side and are injected through the repository's Infisical wrapper.
 - The mobile app is built through Expo/EAS. It stores native session credentials with SecureStore; its web target uses browser local storage.
 
@@ -60,4 +60,4 @@ These are areas to verify against product requirements and runtime behavior, rat
 - Database session and RLS helpers: `fleet-services/backend/app/db/session.py`
 - Runtime customization: `fleet-services/backend/app/modules/core/customization/`
 - Docker services and exposed ports: `compose.yaml`, `nginx-conf.d/default.conf`
-- CI image workflow: `.github/workflows/zolexora-tms-docker.yml`
+- CI image workflow: `.github/workflows/fleetcores-docker.yml`

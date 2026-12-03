@@ -1,4 +1,4 @@
-import type { VehicleDetails } from '../types/tms';
+import type { VehicleDetails } from '../types/fleetcores';
 
 export type ExpiryColor = 'success' | 'warning' | 'danger' | 'muted';
 

@@ -1,6 +1,6 @@
-name: Zolexora TMS — Docker images
+name: FleetCores — Docker images
 
-# Builds every image in Applications/FleetCores/compose.yaml and pushes ghcr.io/zolexora/zolexora-tms-<service>:{latest,<sha>}.
+# Builds every image in Applications/FleetCores/compose.yaml and pushes FleetCores GHCR images.
 on:
   push:
     branches: [main]
@@ -9,7 +9,7 @@ on:
       - 'WorkSpace/**'
       - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
-      - '.github/workflows/zolexora-tms-docker.yml'
+      - '.github/workflows/fleetcores-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
       - '.github/actions/docker-login/**'
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
   images:
     uses: ./.github/workflows/reusable-docker-ghcr.yml
     with:
-      product: tms
+      product: fleetcores
       services: |
         [
           {
@@ -54,6 +54,6 @@ jobs:
     needs: images
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    environment: Zolexora_TMS-Staging
+    environment: FleetCores-Staging
     steps:
-      - run: echo "TMS images deployed to GHCR ✓"
+      - run: echo "FleetCores images deployed to GHCR ✓"

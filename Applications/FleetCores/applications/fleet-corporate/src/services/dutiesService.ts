@@ -1,5 +1,5 @@
 import { apiClient } from '../lib/api';
-import { Duty, DutyStatus } from '../types/tms';
+import { Duty, DutyStatus } from '../types/fleetcores';
 
 export interface TripRecord {
   id: string;

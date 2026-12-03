@@ -12,7 +12,7 @@ async def test_health_endpoint():
         assert response.status_code == 200
         data = response.json()
         assert data["status"] == "ok"
-        assert data["service"] == "zolexora-tms-api"
+        assert data["service"] == "zolexora-fleetcores-api"
         assert "version" in data
 
 
@@ -36,7 +36,7 @@ async def test_readiness_hides_database_exception():
     assert response.status_code == 503
     assert response.json() == {
         "status": "degraded",
-        "service": "zolexora-tms-api",
+        "service": "zolexora-fleetcores-api",
         "database": "unhealthy",
     }
     assert "database connection details" not in response.text

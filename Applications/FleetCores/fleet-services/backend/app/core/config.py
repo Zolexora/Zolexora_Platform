@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     # Core Application
-    PROJECT_NAME: str = "Zolexora TMS API"
+    PROJECT_NAME: str = "Zolexora FleetCores API"
     # Fail closed: anything other than development/test is treated as production.
     ENVIRONMENT: str = Field(default="production", validation_alias="NODE_ENV")
     PORT: int = 4030

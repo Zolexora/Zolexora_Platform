@@ -164,7 +164,7 @@ async def update_service_config(
         app_def = OrganisationApplication(
             organisation_id=user.organisation_id,
             application_type=ApplicationType.STANDARD,
-            application_name="Zolexora TMS",
+            application_name="Zolexora FleetCores",
             application_version="1.0.0",
             status=ApplicationStatus.ACTIVE,
         )

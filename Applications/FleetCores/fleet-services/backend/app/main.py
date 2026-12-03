@@ -25,7 +25,7 @@ if settings.SENTRY_DSN:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Starting Zolexora TMS API service...")
+    logger.info("Starting Zolexora FleetCores API service...")
     try:
         from app.modules.identity.roles.seed_platform_templates import seed as seed_role_templates
         # The schema (including RLS policies) is managed only by Alembic: `alembic upgrade head`.
@@ -37,11 +37,11 @@ async def lifespan(app: FastAPI):
         from app.auth.catalog import register_catalog
         await register_catalog()
     except Exception as e:
-        logger.warning(f"TMS permission catalog registration failed: {e}")
+        logger.warning(f"FleetCores permission catalog registration failed: {e}")
     yield
     from app.auth.zolexora import close_client as close_auth_client
     await close_auth_client()
-    logger.info("Shutting down Zolexora TMS API service...")
+    logger.info("Shutting down Zolexora FleetCores API service...")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

@@ -26,7 +26,7 @@ It injects every secret under one Infisical folder tree, recursively (env from `
 |---|---|---|
 | Zolexora_Platform (`c4ac7d07-…`) | `/FleetCores` | `Cache_And_Async/Redis`, `Database/Postgres_Database`, `Object_Storage`, `Media_CDN/Cloudinary`, `Core_Application`, `Payment_Gateway`, `Cloudflare`, `Docker_Images` |
 
-The backend reads the vault's own key names (`DATABASE_ZOLEXORA_TMS_*`, `REDIS_HOST`/`REDIS_PORT`/…, `STORAGE_*`) as well as the canonical names listed in `fleet-services/backend/app/core/config.py`.
+The backend reads the existing vault database key names (`DATABASE_ZOLEXORA_TMS_*`, `REDIS_HOST`/`REDIS_PORT`/…, `STORAGE_*`) as well as the canonical names listed in `fleet-services/backend/app/core/config.py`. The database key prefix is retained as an external compatibility contract; product branding and commands use FleetCores.
 
 If Infisical isn't installed or authenticated, the wrapper exits with an error. There is no fallback and no `.env` file.
 
@@ -44,7 +44,7 @@ Fleetcores has no auth of its own: every app signs in through `Applications/Auth
 | backend | Checks every bearer token with the auth service's `/api/v1/auth/me` (30 s cache) | `TMS_AUTH_SERVICE_URL` |
 
 - Platform admins are the auth service's `is_platform_admin` users.
-- Employees (tokens with a ZX-ORG id) work in the TMS workspace a platform admin linked to that ZX-ORG (`PUT /api/v1/admin/organisations/{id}/zolexora-org`); their membership is created on first sign-in.
+- Employees (tokens with a ZX-ORG id) work in the FleetCores workspace a platform admin linked to that ZX-ORG (`PUT /api/v1/admin/organisations/{id}/zolexora-org`); their membership is created on first sign-in.
 - Drivers on mobile are matched to their driver record by email (`GET /api/v1/drivers/me`).
 - The operations WebSocket takes the token in its first message (`{"type":"auth","token":...}`), never in the URL.
 - The auth service must list the TMS origins in `CORS_ORIGIN` and their hostnames in `TURNSTILE_EXPECTED_HOSTNAMES`.
@@ -53,11 +53,11 @@ Fleetcores has no auth of its own: every app signs in through `Applications/Auth
 
 ```bash
 pnpm start:fleetcores       # local dev (backend + web + admin) via CmdHelper/local-start.sh
-pnpm docker:tms:start       # Docker stack via CmdHelper/docker-start.sh
-pnpm dev:tms:api:infisical  # backend only
-pnpm dev:tms:mobile:c      # Corporate mobile app
-pnpm dev:tms:mobile:u      # User mobile app
-pnpm dev:tms:mobile:r      # Rider mobile app
+pnpm docker:fleetcores:start       # Docker stack via CmdHelper/docker-start.sh
+pnpm dev:fleetcores:api:infisical  # backend only
+pnpm dev:fleetcores:mobile:c      # Corporate mobile app
+pnpm dev:fleetcores:mobile:u      # User mobile app
+pnpm dev:fleetcores:mobile:r      # Rider mobile app
 ```
 
 `NODE_ENV` controls backend strictness: `development` / `test` enable `/docs`; anything else (including unset) runs in production mode.

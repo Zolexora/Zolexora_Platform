@@ -8,7 +8,7 @@ Monorepo for every Zolexora product plus the shared identity, admin and library 
 | --- | --- | --- | --- | --- |
 | Zolexora Shop | `Applications/ShopCraft` | Multi-storefront e-commerce (Zolexora Shop, Mahila Madel) + seller and admin portals | FastAPI, Next.js, Expo | :3079 |
 | The Textile Care | `Applications/CleanWave` | Multi-tenant white-label laundry platform (customer, seller, driver, admin apps) | FastAPI, Next.js, Expo | :3080 |
-| Zolexora TMS | `Applications/FleetCores` | Transport management (web, admin, mobile) | FastAPI, Vite, Expo | :3090 |
+| FleetCores | `Applications/FleetCores` | Transport management (web, admin, mobile) | FastAPI, Vite, Expo | :3090 |
 | Zolexora IMS | `Applications/POSLedger` | Multi-tenant inventory management | FastAPI, SQLite, Vite | :3072 |
 | Zolexora ERP | `Applications/ERPengine` | ERP on Frappe/ERPNext (submodules) + Zolexora Frappe apps | Frappe, MariaDB | :8080 |
 | Zolexora IronClub | `Applications/CoreOrbit` | Gym & health-club management (admin, manager, marketing, member apps) | FastAPI, Vite, Expo | :8085 |
@@ -35,10 +35,10 @@ infisical login                           # required: Infisical is the only secr
 Per-product commands are in root `package.json`, e.g.:
 
 ```bash
-pnpm docker:tms:start      # start|stop|restart|build|pull|logs|status
+pnpm docker:fleetcores:start      # start|stop|restart|build|pull|logs|status
 # same for: suite (AppSuite), admin (Platform Admin), ai, clarityfi, engage, erp, ims,
 #           ironclub, shop, maunkavach, rentoeasy, ttc (The Textile Care)
-pnpm dev:tms               # dev server without Docker
+pnpm dev:fleetcores               # dev server without Docker
 pnpm docker:clean          # safe cleanup; pnpm docker:prune for deep cleanup (keeps devcontainer)
 ```
 
@@ -53,7 +53,7 @@ Infisical is the only secret source: no `.env` files, no templates, no fallback 
 ```bash
 pnpm test                     # vitest for the shared runtime packages (api-shield, auth-functions, user-auth-*)
 pnpm test:auth:service        # auth-service E2E (TestRunner/e2e/auth-service/README.md)
-bash TestRunner/e2e/tms/run_all.sh # TMS E2E
+bash TestRunner/e2e/fleetcores/run_all.sh # TMS E2E
 ```
 
 Product backends have their own `pytest` suites under each product.

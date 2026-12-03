@@ -17,7 +17,7 @@ import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { Button } from '../../src/components/Button';
 import { StatusBadge } from '../../src/components/StatusBadge';
-import { DutyStatus } from '../../src/types/tms';
+import { DutyStatus } from '../../src/types/fleetcores';
 
 interface BookingSummary {
   id: string;

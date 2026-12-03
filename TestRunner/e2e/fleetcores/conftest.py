@@ -4,7 +4,7 @@ import pytest
 from pathlib import Path
 import sys
 
-# Ensure TestRunner/e2e/tms is on PYTHONPATH
+# Ensure TestRunner/e2e/fleetcores is on PYTHONPATH
 CURRENT_DIR = Path(__file__).resolve().parent
 if str(CURRENT_DIR) not in sys.path:
     sys.path.insert(0, str(CURRENT_DIR))

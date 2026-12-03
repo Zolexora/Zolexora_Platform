@@ -1,11 +1,10 @@
-name: Zolexora TMS — EAS Mobile Build
+name: FleetCores — EAS Mobile Build
 
 on:
   push:
     tags:
       - 'fleet-corporate-v*'
       - 'fleetcores-corporate-v*' # legacy tag compatibility
-      - 'tms-mobile-v*'
   workflow_dispatch:
     inputs:
       platform:

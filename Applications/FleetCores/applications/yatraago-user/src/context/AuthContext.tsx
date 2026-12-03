@@ -10,7 +10,7 @@ import {
   TenantContext,
   UserMe,
   VendorProfile,
-} from '../types/tms';
+} from '../types/fleetcores';
 import { storage } from '../lib/storage';
 import { authApi, UnifiedLoginResult } from '../lib/authApi';
 import { apiClient, setUnauthorizedHandler } from '../lib/api';

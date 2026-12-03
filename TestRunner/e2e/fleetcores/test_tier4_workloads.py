@@ -16,7 +16,7 @@ import sys
 import time
 import unittest
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
@@ -53,7 +53,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
         if is_stack_running():
             # If stack is active, verify all core containers
-            for container in ["tms-backend", "fleetcores-webapp", "fleetcores-admin", "tms-nginx"]:
+            for container in ["fleetcores-backend", "fleetcores-webapp", "fleetcores-admin", "fleetcores-nginx"]:
                 self.assertTrue(
                     is_container_running(container),
                     f"Expected container {container} to be running",
@@ -84,10 +84,10 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
         # Verify upstream routing rules
         self.assertIn("proxy_pass http://fleetcores-webapp:80;", content)
-        self.assertIn("proxy_pass http://tms-backend:4030;", content)
+        self.assertIn("proxy_pass http://fleetcores-backend:4030;", content)
         self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
-        if is_container_running("tms-nginx") and is_port_open(3084):
+        if is_container_running("fleetcores-nginx") and is_port_open(3084):
             # 1. Test Web Frontend Routing
             status, _, _ = http_get("http://localhost:3084/", timeout=5.0)
             self.assertEqual(status, 200, "Frontend web route failed")
@@ -101,7 +101,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             self.assertEqual(admin_status, 200, "Admin dashboard route failed")
 
             # 3. Test Backend API Routing
-            if is_container_running("tms-backend"):
+            if is_container_running("fleetcores-backend"):
                 api_status, api_body, _ = http_get("http://localhost:3084/api/health", timeout=5.0)
                 self.assertEqual(api_status, 200, "API proxy route failed")
                 data = json.loads(api_body)

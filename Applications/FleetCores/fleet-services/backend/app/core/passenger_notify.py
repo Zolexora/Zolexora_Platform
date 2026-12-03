@@ -124,7 +124,7 @@ async def _dispatch_external(
             logger.warning("Passenger notify webhook error: %s", exc)
 
     if settings.RESEND_API_KEY:
-        from_addr = settings.RESEND_FROM_EMAIL or os.getenv("RESEND_FROM_EMAIL") or "Zolexora TMS <onboarding@resend.dev>"
+        from_addr = settings.RESEND_FROM_EMAIL or os.getenv("RESEND_FROM_EMAIL") or "Zolexora FleetCores <onboarding@resend.dev>"
         email_recipients = [r for r in recipients if r.get("email")]
         if email_recipients:
             async with httpx.AsyncClient(timeout=8) as client:

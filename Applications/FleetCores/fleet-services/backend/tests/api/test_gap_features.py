@@ -1,4 +1,4 @@
-"""End-to-end API tests for new Zolexora TMS gap features:
+"""End-to-end API tests for new Zolexora FleetCores gap features:
 - Shareable public live tracking link + unauthenticated public tracking lookup
 - GST e-Way Bill validation & expiry alert scan
 - Multi-stop LTL manifest stop progression + TripEvent audit

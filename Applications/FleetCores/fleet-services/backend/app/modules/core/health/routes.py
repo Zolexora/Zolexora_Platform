@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 async def health_check():
     return {
         "status": "ok",
-        "service": "zolexora-tms-api",
+        "service": "zolexora-fleetcores-api",
         "version": "0.1.0",
     }
 
@@ -34,13 +34,13 @@ async def readiness_check(request: Request, db: AsyncSession = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={
                 "status": "degraded",
-                "service": "zolexora-tms-api",
+                "service": "zolexora-fleetcores-api",
                 "database": "unhealthy",
             },
         )
 
     return {
         "status": "ready",
-        "service": "zolexora-tms-api",
+        "service": "zolexora-fleetcores-api",
         "database": db_status,
     }

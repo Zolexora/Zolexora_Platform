@@ -16,7 +16,7 @@ import { dutiesService } from '../../src/services/dutiesService';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { StatusBadge } from '../../src/components/StatusBadge';
-import { Duty, DutyStatus } from '../../src/types/tms';
+import { Duty, DutyStatus } from '../../src/types/fleetcores';
 
 const FILTER_OPTIONS: Array<{ label: string; value: DutyStatus | 'ALL' }> = [
   { label: 'All', value: 'ALL' },

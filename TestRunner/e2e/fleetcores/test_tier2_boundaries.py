@@ -17,7 +17,7 @@ import tempfile
 import time
 import unittest
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))

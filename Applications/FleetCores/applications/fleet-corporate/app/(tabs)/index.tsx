@@ -17,7 +17,7 @@ import { PERSONA_META } from '../../src/lib/personas';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { StatusBadge } from '../../src/components/StatusBadge';
-import { DutyStatus } from '../../src/types/tms';
+import { DutyStatus } from '../../src/types/fleetcores';
 
 export default function DashboardScreen() {
   const router = useRouter();

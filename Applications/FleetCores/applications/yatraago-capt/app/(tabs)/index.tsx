@@ -18,7 +18,7 @@ import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { CaptainMarketSection } from '../../src/components/CaptainMarketSection';
 import { StatusBadge } from '../../src/components/StatusBadge';
-import { DutyStatus } from '../../src/types/tms';
+import { DutyStatus } from '../../src/types/fleetcores';
 
 export default function DashboardScreen() {
   const router = useRouter();

@@ -24,7 +24,7 @@ import unittest
 import urllib.error
 import urllib.request
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
@@ -95,8 +95,8 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("tms-nginx") and is_port_open(3084)):
-            raise unittest.SkipTest("tms-nginx is not running on port 3084")
+        if not (is_container_running("fleetcores-nginx") and is_port_open(3084)):
+            raise unittest.SkipTest("fleetcores-nginx is not running on port 3084")
 
     def test_s1_01_host_localhost_routes_to_web(self):
         """Validates that 'Host: localhost' routes to fleetcores-webapp default server."""
@@ -116,7 +116,7 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(data.get("status"), "ok")
-        self.assertEqual(data.get("service"), "zolexora-tms-api")
+        self.assertEqual(data.get("service"), "zolexora-fleetcores-api")
 
     def test_s1_04_host_evil_com_fallback_safe(self):
         """Adversarial Host injection ('Host: evil.com') falls through safely.
@@ -140,7 +140,7 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
 
         status_api, body_api, _ = http_get("http://localhost:3084/health", headers={"Host": "api.localhost:3084"})
         self.assertEqual(status_api, 200)
-        self.assertIn("zolexora-tms-api", body_api)
+        self.assertIn("zolexora-fleetcores-api", body_api)
 
     def test_s1_06_malformed_host_header_rejection(self):
         """Validates that malformed Host headers (whitespace or null byte) are rejected with 400."""
@@ -160,8 +160,8 @@ class TestTier5UnsupportedHTTPMethods(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("tms-backend") and is_port_open(4030)):
-            raise unittest.SkipTest("tms-backend is not running on port 4030")
+        if not (is_container_running("fleetcores-backend") and is_port_open(4030)):
+            raise unittest.SkipTest("fleetcores-backend is not running on port 4030")
 
     def _probe_method(self, host: str, port: int, method: str, path: str, body: bytes = None) -> int:
         conn = http.client.HTTPConnection(host, port, timeout=3.0)
@@ -230,8 +230,8 @@ class TestTier5URIPathTraversal(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("tms-nginx") and is_port_open(3084)):
-            raise unittest.SkipTest("tms-nginx is not running on port 3084")
+        if not (is_container_running("fleetcores-nginx") and is_port_open(3084)):
+            raise unittest.SkipTest("fleetcores-nginx is not running on port 3084")
 
     def test_s3_01_raw_path_traversal_nginx_rejected(self):
         """Validates that raw directory traversal attempts are rejected with 400 Bad Request."""
@@ -322,8 +322,8 @@ class TestTier5PayloadHandlingAndSmuggling(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("tms-nginx") and is_port_open(3084)):
-            raise unittest.SkipTest("tms-nginx is not running on port 3084")
+        if not (is_container_running("fleetcores-nginx") and is_port_open(3084)):
+            raise unittest.SkipTest("fleetcores-nginx is not running on port 3084")
 
     def test_s4_01_oversized_payload_rejected_by_nginx_413(self):
         """Validates that request body exceeding 1MB is rejected by Nginx with 413 Payload Too Large."""
@@ -410,8 +410,8 @@ class TestTier5ConnectionPoolAndConcurrency(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("tms-backend") and is_port_open(4030)):
-            raise unittest.SkipTest("tms-backend is not running on port 4030")
+        if not (is_container_running("fleetcores-backend") and is_port_open(4030)):
+            raise unittest.SkipTest("fleetcores-backend is not running on port 4030")
 
     def _fetch_url(self, url: str) -> tuple[int, float]:
         import time

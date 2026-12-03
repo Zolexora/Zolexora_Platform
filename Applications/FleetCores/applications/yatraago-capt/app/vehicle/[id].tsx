@@ -10,7 +10,7 @@ import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { StatusBadge } from '../../src/components/StatusBadge';
 import { ComplianceBadge } from '../../src/components/ComplianceBadge';
-import type { VehicleDetails, Duty } from '../../src/types/tms';
+import type { VehicleDetails, Duty } from '../../src/types/fleetcores';
 
 interface ComplianceRequirement {
   id: string;

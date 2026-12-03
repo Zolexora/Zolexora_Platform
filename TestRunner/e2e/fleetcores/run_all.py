@@ -8,7 +8,7 @@ Executes tests across all 4 tiers with structured reporting:
   - Tier 4: Real-World Scenarios (5 workload scenarios)
 
 Usage:
-  python3 TestRunner/e2e/tms/run_all.py [--tier 1|2|3|4] [-v] [--json]
+  python3 TestRunner/e2e/fleetcores/run_all.py [--tier 1|2|3|4] [-v] [--json]
 """
 
 import argparse
@@ -19,7 +19,7 @@ import sys
 import time
 import unittest
 
-# Ensure TestRunner/e2e/tms is on sys.path
+# Ensure TestRunner/e2e/fleetcores is on sys.path
 TEST_DIR = Path(__file__).resolve().parent
 if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))

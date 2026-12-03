@@ -10,11 +10,11 @@ This repository is a Turborepo/pnpm monorepo housing the Zolexora ecosystem prod
 - **`Applications/`**: Everything deployable. Fleetcores uses the product-specific layout `applications/`, `documentation/`, `fleet-services/`, and `CmdHelper/`; other products retain their documented layouts.
   - **Cross-product apps**: `Applications/AuthGuard` (`Authservice/` + `Myaccount/`), `Applications/Admincore`.
   - **Products**: Independent vertical products under `Applications/<Product>/` (`FleetCores`, `POSLedger`, `ShopCraft`, `ERPengine`, `CoreOrbit`, `CleanWave`, `LaunchPad`, `Shreemati`, `Engagehub`, `MoneyCore`, `Maunguard`, `RentoEasy`, `Postcread`). Most use `apps/`, `services/`, `packages/`, `scripts/`, and `docs/`; FleetCores uses `applications/`, `fleet-services/`, `documentation/`, and `CmdHelper/` — see [Documents/architecture.md](Documents/architecture.md#product-layout).
-- **`.github/`**: Workflows are named `<product-folder>-<purpose>.yml` (e.g. `zolexora-tms-docker.yml`, `textile-care-ci.yml`); image builds call `reusable-docker-ghcr.yml`; shared steps live in `.github/actions/` (`setup-node`, `setup-python`, `docker-login`, `infisical`, `notify`).
+- **`.github/`**: Workflows are named `<product-folder>-<purpose>.yml` (e.g. `fleetcores-docker.yml`, `textile-care-ci.yml`); image builds call `reusable-docker-ghcr.yml`; shared steps live in `.github/actions/` (`setup-node`, `setup-python`, `docker-login`, `infisical`, `notify`).
 - **Naming**: npm packages `@zolexora/<product>-<app>`; GHCR images `ghcr.io/zolexora/zolexora-<product>-<service>`. For user-named files/folders, keep names short (**8–12 letters**; never rename tool-mandated files like `.infisical.json`) — see [.agents/rules/naming-convention.md](file:///.agents/rules/naming-convention.md).
 - **`CmdHelper/`**: Monorepo orchestration scripts (`CmdHelper/dev/`, `CmdHelper/setup/`, `CmdHelper/docker/`).
 - **`SystemOps/`**: Shared Dockerfiles, nginx gateway image, database schemas/migrations, Supabase config.
-- **`TestRunner/e2e/`**: Cross-product E2E suites (`auth-service`, `tms`).
+- **`TestRunner/e2e/`**: Cross-product E2E suites (`auth-service`, `fleetcores`).
 - **`.agents/`**: Customization system containing rules (`.agents/rules/`), skills (`.agents/skills/`), and MCP server configs (`.agents/mcp.json`).
 - **Full file map**: [Documents/project-tree.md](Documents/project-tree.md) (regenerate with `python3 CmdHelper/dev/project-tree.py` after moving folders).
 - **Tooling**: one pnpm workspace + one root `turbo.json` and `pnpm-lock.yaml`; no nested lockfiles. Product `tsconfig.base.json` extends `@zolexora/tsconfig/base.json`. Dependency rules: [Documents/architecture.md](Documents/architecture.md#dependency-rules).

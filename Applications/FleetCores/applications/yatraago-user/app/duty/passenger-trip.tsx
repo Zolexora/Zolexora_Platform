@@ -18,7 +18,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { dutiesService, TripRecord } from '../../src/services/dutiesService';
-import { Duty, DutyStatus } from '../../src/types/tms';
+import { Duty, DutyStatus } from '../../src/types/fleetcores';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { Button } from '../../src/components/Button';

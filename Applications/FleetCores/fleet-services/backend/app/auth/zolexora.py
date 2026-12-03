@@ -1,7 +1,7 @@
 """Identity via the Zolexora auth service (same model as platform-admin).
 
 Every bearer token is checked by the auth service's /api/v1/auth/me, which verifies the
-signature, expiry and revocation. TMS never verifies tokens itself. Results are cached
+signature, expiry and revocation. FleetCores never verifies tokens itself. Results are cached
 for a short time so a page load doesn't call the auth service once per request; a
 revoked session stops working within CACHE_TTL_SECONDS.
 """
@@ -105,9 +105,9 @@ async def introspect(token: str) -> Dict[str, Any]:
         product = data.get("product")
         product_scope = user.get("product_scope")
         if product and product not in ("tms", "zolexora-tms"):
-            raise InvalidToken("Token not issued for Zolexora TMS")
+            raise InvalidToken("Token not issued for Zolexora FleetCores")
         if product_scope and product_scope not in ("org", "tms", "zolexora-tms"):
-            raise InvalidToken("Member is not scoped to Zolexora TMS")
+            raise InvalidToken("Member is not scoped to Zolexora FleetCores")
         if org.get("status") not in (None, "active"):
             raise InvalidToken("Business is not active")
         identity: Dict[str, Any] = {

@@ -33,7 +33,7 @@ class OrganisationApplication(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organisation_id = Column(UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)
     application_type = Column(Enum(ApplicationType), nullable=False, default=ApplicationType.STANDARD)
-    application_name = Column(String, nullable=False, default="Zolexora TMS")
+    application_name = Column(String, nullable=False, default="Zolexora FleetCores")
     application_version = Column(String, nullable=False, default="1.0.0")
     status = Column(Enum(ApplicationStatus), nullable=False, default=ApplicationStatus.ACTIVE)
     

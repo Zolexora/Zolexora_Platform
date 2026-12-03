@@ -21,15 +21,15 @@ This skill provides procedures for navigating, building, running, and modifying 
 
 All secret-dependent commands inject Infisical (`/FleetCores`) via `CmdHelper/setup/with-infisical.sh`:
 - **Start local dev**: `pnpm start:fleetcores` (starts backend on `4031`, `fleet-webapp` on `3031`, `fleet-admin` on `3032`)
-- **Start mobile dev**: `pnpm dev:tms:mobile:c|u|r` (User/Rider currently share the Corporate workflow starter)
-- **Start Docker stack**: `pnpm docker:tms:start` (Nginx gateway on `http://localhost:3090`)
+- **Start mobile dev**: `pnpm dev:fleetcores:mobile:c|u|r` (User/Rider currently share the Corporate workflow starter)
+- **Start Docker stack**: `pnpm docker:fleetcores:start` (Nginx gateway on `http://localhost:3090`)
 - **Build frontends**:
   - `pnpm --filter "@zolexora/fleet-webapp..." build`
   - `pnpm --filter "@zolexora/fleet-admin..." build`
   - `pnpm --filter @zolexora/fleet-corporate run typecheck`
   - `pnpm --filter @zolexora/yatraago-user run typecheck`
   - `pnpm --filter @zolexora/yatraago-capt run typecheck`
-- **Backend tests**: `pnpm --filter @zolexora/tms run test:backend` (runs pytest via Infisical)
+- **Backend tests**: `pnpm --filter @zolexora/fleetcores run test:backend` (runs pytest via Infisical)
 
 ## Bookings Schema (post-refactor — migrations `f10000000028` & `g10000000029`)
 

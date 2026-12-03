@@ -5,7 +5,7 @@ import {
   loadBusinessSession,
 } from '@zolexora/auth-client/business-session';
 
-const BOOTSTRAP_CACHE_KEY = 'zolexora_tms_bootstrap_cache';
+const BOOTSTRAP_CACHE_KEY = 'zolexora_fleetcores_bootstrap_cache';
 export const ACTIVE_ORG_STORAGE_KEY = 'zolexora_active_org_id';
 
 /** Removes legacy localStorage auth keys so sessions always stay scoped to the active browser tab. */

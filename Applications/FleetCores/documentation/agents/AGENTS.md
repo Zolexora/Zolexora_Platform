@@ -60,9 +60,9 @@ agy mcp add <name> <commandOrUrl> [args...]
   - `fleet-services/backend`: FastAPI API (port 4030 in Docker, host `4031`).
   - `compose.yaml` + `nginx-conf.d/`: Docker stack, gateway on host `3090`.
 - **Development Scripts** (run from the repo root):
-  - `pnpm dev:tms:infisical` / `pnpm dev:tms:admin:infisical` / `pnpm dev:tms:api:infisical`: dev servers with Infisical secrets.
-  - `pnpm dev:tms:mobile:c|u|r`: Expo dev servers for Corporate, User, and Rider apps.
-  - `pnpm docker:tms:start|stop|restart|build|pull|logs|status`: Docker stack (GHCR images, `pull_policy: missing`).
+  - `pnpm dev:fleetcores:infisical` / `pnpm dev:fleetcores:admin:infisical` / `pnpm dev:fleetcores:api:infisical`: dev servers with Infisical secrets.
+  - `pnpm dev:fleetcores:mobile:c|u|r`: Expo dev servers for Corporate, User, and Rider apps.
+  - `pnpm docker:fleetcores:start|stop|restart|build|pull|logs|status`: Docker stack (GHCR images, `pull_policy: missing`).
   - `pnpm turbo run lint typecheck build --filter='./Applications/FleetCores/**'`: checks Fleetcores packages.
 - **Secrets**: Infisical only (`/FleetCores`); never create `.env` files.
 - **Code Cleanliness**: Preserve all existing comments and docstrings. Verify TypeScript builds before completing tasks.
