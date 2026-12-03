@@ -27,25 +27,24 @@ concurrency:
 jobs:
   backend:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: postgres
-        ports:
-          - 54322:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
     defaults:
       run:
         working-directory: Applications/CleanWave/services/backend
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /The_Textile_Care
+      - name: Verify Infisical keys
+        run: |
+          missing=0
+          for key in DATABASE_URL AUTH_SECRET; do
+            [ -n "${!key:-}" ] || { echo "::error title=Missing Infisical key::$key (/The_Textile_Care)"; missing=1; }
+          done
+          exit "$missing"
       - uses: ./.github/actions/setup-python
         with:
           packages: -e Applications/CleanWave/services/backend[dev]

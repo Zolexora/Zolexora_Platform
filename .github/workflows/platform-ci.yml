@@ -24,19 +24,7 @@ jobs:
         run: |
           for f in Applications/*/compose.yaml; do
             echo "::group::$f"
-            # Supply non-secret values only for Compose's required-variable checks.
-            while IFS= read -r variable; do
-              case "$variable" in
-                PORT|*_PORT) value=1 ;;
-                *) value=ci-validation-placeholder ;;
-              esac
-              export "$variable=$value"
-            done < <(
-              grep -oE '\$\{[A-Za-z_][A-Za-z0-9_]*:\?' "$f" |
-                sed -E 's/^\$\{//; s/:\?$//' |
-                sort -u
-            )
-            docker compose -f "$f" config -q
+            docker compose -f "$f" config --no-interpolate -q
             echo "::endgroup::"
           done
       - name: Compose only pulls CI-built GHCR images (no local builds)

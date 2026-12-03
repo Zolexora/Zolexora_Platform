@@ -52,8 +52,9 @@ When creating, updating, or debugging Docker infrastructure for any product:
 
 ## 3. Secret Management (Infisical only)
 
-- **Infisical is the only secret source.** No `.env` files, no `.env.example` templates, no fallback to local env, no secret defaults in code or Compose. See [ADR 0003](Documents/architecture/adrs/0003-secrets-management-infisical.md) and [Documents/secrets.md](Documents/secrets.md).
-- **One entry point:** run anything that needs secrets via `bash CmdHelper/setup/with-infisical.sh <product-dir> <command>`. It fails fast (never hangs) if Infisical is unavailable; report that to the developer instead of working around it.
+- **Infisical is the ONLY source of truth — even for CI and tests.** Strictly **no placeholders, no fallbacks (`${VAR:-default}`, `os.environ.setdefault`), no hardcoded test env vars or stub credentials, and no `.env` / `.env.example` files** anywhere in code, tests, Compose, or workflows. See [.agents/rules/infisical-only.md](file:///.agents/rules/infisical-only.md), [ADR 0003](Documents/architecture/adrs/0003-secrets-management-infisical.md), and [Documents/secrets.md](Documents/secrets.md).
+- **One entry point:** locally run anything needing env/secrets via `bash CmdHelper/setup/with-infisical.sh <product-dir> <command>`; in GitHub Actions load them strictly via `./.github/actions/infisical`.
+- **Fail fast and report:** if an Infisical folder, key, or GitHub Actions secret is missing, stop and tell the developer what needs to be added in Infisical or GitHub instead of working around it.
 - **No Plaintext Leaks**: Never commit decrypted secrets or print secret values into chat or console logs (key names are fine).
 
 ---

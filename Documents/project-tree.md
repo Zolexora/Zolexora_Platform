@@ -25,6 +25,8 @@ Zolexora_Platform/
 │   │   ├── antigravity.md
 │   │   ├── cloudflare.md
 │   │   ├── docker-product-standards.md
+│   │   ├── infisical-only.md
+│   │   ├── naming-convention.md
 │   │   ├── ponytail.md
 │   │   ├── products.md
 │   │   ├── universal-design-system.md
@@ -310,13 +312,16 @@ Zolexora_Platform/
 │   │   ├── compose.yaml
 │   │   └── README.md
 │   ├── FleetCores/
-│   │   ├── apps/
-│   │   │   ├── tms-admin/  (19 files)
-│   │   │   ├── tms-mobile-c/  (55 files)
-│   │   │   ├── tms-mobile-r/  (52 files)
-│   │   │   ├── tms-mobile-u/  (44 files)
-│   │   │   └── tms-web/  (111 files)
-│   │   ├── docs/
+│   │   ├── applications/
+│   │   │   ├── fleet-admin/  (19 files)
+│   │   │   ├── fleet-corporate/  (55 files)
+│   │   │   ├── fleet-webapp/  (112 files)
+│   │   │   ├── yatraago-capt/  (52 files)
+│   │   │   └── yatraago-user/  (44 files)
+│   │   ├── CmdHelper/
+│   │   │   ├── docker-run.sh
+│   │   │   └── local-start.sh
+│   │   ├── documentation/
 │   │   │   ├── agents/  (2 files)
 │   │   │   ├── architecture/  (26 files)
 │   │   │   ├── authentication/  (2 files)
@@ -330,19 +335,16 @@ Zolexora_Platform/
 │   │   │   ├── customizable-booking-fields-db-design.md
 │   │   │   ├── database-schema-reference.md
 │   │   │   └── rbac-members-and-dashboard-plan.md
+│   │   ├── fleet-services/
+│   │   │   └── backend/  (253 files)
 │   │   ├── nginx-conf.d/
 │   │   │   └── default.conf
-│   │   ├── scripts/
-│   │   │   ├── docker-start.sh
-│   │   │   └── local-start.sh
-│   │   ├── services/
-│   │   │   └── backend/  (253 files)
 │   │   ├── .gitignore
 │   │   ├── .infisical.json
 │   │   ├── compose.yaml
-│   │   ├── docker-entrypoint-env.sh
 │   │   ├── Dockerfile.nginx
 │   │   ├── Dockerfile.web
+│   │   ├── entrypoint-env.sh
 │   │   ├── nginx-web.conf
 │   │   ├── package.json
 │   │   └── README.md
