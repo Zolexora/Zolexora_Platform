@@ -2,6 +2,7 @@
   "name": "Zolexora Platform Devcontainer",
   "image": "mcr.microsoft.com/devcontainers/python:3.12-bookworm",
   "remoteUser": "vscode",
+  "postCreateCommand": "sudo chown vscode:vscode /home/vscode/.cache && python3 -m venv .venv",
   "features": {
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {
       "moby": true,

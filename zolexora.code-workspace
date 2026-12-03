@@ -13,6 +13,7 @@
     { "name": "RootFiles", "path": "." }
   ],
   "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder:RootFiles}/.venv/bin/python",
     "terminal.integrated.cwd": "${workspaceFolder:RootFiles}",
     "files.exclude": {
       "**/.mypy_cache": true,
