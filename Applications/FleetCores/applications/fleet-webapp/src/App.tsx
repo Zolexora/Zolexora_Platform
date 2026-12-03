@@ -55,7 +55,6 @@ const SolutionsPage = lazyNamed(() => import('./pages/SolutionsPage'), 'Solution
 const PricingPage = lazyNamed(() => import('./pages/PricingPage'), 'PricingPage');
 const AboutPage = lazyNamed(() => import('./pages/AboutPage'), 'AboutPage');
 const ContactPage = lazyNamed(() => import('./pages/ContactPage'), 'ContactPage');
-const ClientBookingsPage = lazyNamed(() => import('./features/client-bookings/ClientBookingsPage'), 'ClientBookingsPage');
 const ClientDutiesPage = lazyNamed(() => import('./features/client-duties/ClientDutiesPage'), 'ClientDutiesPage');
 const ClientInvoicesPage = lazyNamed(() => import('./features/client-invoices/ClientInvoicesPage'), 'ClientInvoicesPage');
 const ClientPaymentsPage = lazyNamed(() => import('./features/client-payments/ClientPaymentsPage'), 'ClientPaymentsPage');
@@ -222,7 +221,6 @@ export function App() {
                     <Route path="/profile" element={<Navigate to="/userprofile" replace />} />
 
                     {/* Client Portal Views */}
-                    <Route path="/client-bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']])}><ClientBookingsPage /></PermissionRoute>} />
                     <Route path="/client-duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'tracking', 'view'], ['operations', 'bookings', 'view']])}><ClientDutiesPage /></PermissionRoute>} />
                     <Route path="/client-invoices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']])}><ClientInvoicesPage /></PermissionRoute>} />
                     <Route path="/client-payments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']])}><ClientPaymentsPage /></PermissionRoute>} />

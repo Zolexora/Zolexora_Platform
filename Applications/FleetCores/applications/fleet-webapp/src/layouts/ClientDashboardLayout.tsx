@@ -1,7 +1,6 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
-  CalendarCheck,
   MapPin,
   Receipt,
   CreditCard,
@@ -25,7 +24,6 @@ const clientNavigation = [
   {
     section: 'Transport',
     items: [
-      { name: 'Book Transport', href: '/client-bookings', icon: CalendarCheck },
       { name: 'Trip Tracking', href: '/client-duties', icon: MapPin },
     ],
   },

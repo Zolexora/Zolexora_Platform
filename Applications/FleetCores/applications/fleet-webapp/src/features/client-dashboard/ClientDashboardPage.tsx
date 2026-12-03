@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { CalendarCheck, MapPin, FileText, TrendingUp, ArrowRight, Plus, CreditCard } from 'lucide-react';
+import { CalendarCheck, MapPin, FileText, TrendingUp, ArrowRight, CreditCard } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
@@ -53,13 +53,12 @@ function formatInr(amount: number): string {
 
 export function ClientDashboardPage() {
   const auth = useAuth();
-  const { organisation, isCommander } = auth;
+  const { organisation } = auth;
 
   const canBookings = hasAnyPermission(auth, [
     ['operations', 'bookings', 'view'],
     ['operations', 'bookings', 'create'],
   ]);
-  const canCreateBooking = hasAnyPermission(auth, [['operations', 'bookings', 'create']]);
   const canDuties = hasAnyPermission(auth, [
     ['operations', 'duties', 'view'],
     ['operations', 'tracking', 'view'],
@@ -130,15 +129,6 @@ export function ClientDashboardPage() {
           </div>
 
           <div className="flex flex-wrap gap-2.5">
-            {(canCreateBooking || isCommander) && (
-              <Link
-                to="/client-bookings"
-                className="inline-flex items-center gap-2 rounded-xl bg-cyan-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-cyan-500 transition"
-              >
-                <Plus className="h-4 w-4" />
-                Book Transport
-              </Link>
-            )}
             {canDuties && (
               <Link
                 to="/client-duties"
@@ -198,13 +188,10 @@ export function ClientDashboardPage() {
           <div className="rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden">
             <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
               <h2 className="text-sm font-semibold text-white">Recent Booking Requests</h2>
-              <Link to="/client-bookings" className="text-xs font-medium text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1">
-                View all <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
             </div>
             {bookings.length === 0 ? (
               <div className="p-8 text-center text-sm text-slate-500">
-                No transport bookings yet. Click &ldquo;Book Transport&rdquo; to create your first request.
+                No transport bookings yet.
               </div>
             ) : (
               <div className="divide-y divide-slate-800/70">
@@ -263,14 +250,6 @@ export function ClientDashboardPage() {
       <div className="rounded-2xl border border-slate-800 bg-slate-900/60 p-6">
         <h2 className="text-sm font-semibold text-slate-300 mb-4">Quick Actions</h2>
         <div className="flex flex-wrap gap-3">
-          {canBookings && (
-            <Link
-              to="/client-bookings"
-              className="rounded-xl border border-cyan-700/40 bg-cyan-900/20 px-4 py-2 text-sm font-medium text-cyan-400 hover:bg-cyan-900/40 transition"
-            >
-              + Book Transport
-            </Link>
-          )}
           {canBilling && (
             <>
               <Link

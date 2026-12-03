@@ -60,13 +60,6 @@ const navigation: NavGroup[] = [
         allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]),
       },
       {
-        name: 'Book Transport',
-        href: '/client-bookings',
-        icon: CalendarCheck,
-        visible: (c) => c.client,
-        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]),
-      },
-      {
         name: 'Duties',
         href: '/duties',
         icon: ClipboardList,
