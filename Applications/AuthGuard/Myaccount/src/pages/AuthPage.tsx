@@ -563,6 +563,17 @@ export function AuthPage() {
               >
                 Use another Zolexora account
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResetEmail(existingSession.account.email || '');
+                  setUseExistingSwitch(true);
+                  setStep('forgot_request');
+                }}
+                className="w-full text-center text-sm font-medium text-[#0B1F3A] hover:underline py-1 cursor-pointer"
+              >
+                Forgot password?
+              </button>
             </div>
           ) : null}
 
