@@ -25,9 +25,9 @@ export function ProtectedRoute() {
     return <Navigate to="/authentication" replace />;
   }
 
-  // If business session is authenticated but has no Fleetcores workspace initialized yet, redirect to setup
+  // Keep workspace setup separate from the authentication route.
   if (!authMe || !authMe.organisation_id) {
-    return <Navigate to="/authentication" replace />;
+    return <Navigate to="/onboarding" replace />;
   }
 
   return <Outlet />;

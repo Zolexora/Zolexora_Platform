@@ -7,7 +7,7 @@ import { setBusinessSessionStorageMode } from '@zolexora/auth-client/business-se
 import { AUTH_SERVICE_PUBLIC_URL, MYACCOUNT_PUBLIC_URL } from './lib/runtime';
 import { purgeLegacyLocalSessions } from './lib/session';
 import { PermissionRoute } from './components/PermissionRoute';
-import { AuthProvider } from './features/auth/useAuth';
+import { AuthProvider, useAuth } from './features/auth/useAuth';
 import {
   canManageMembers,
   canManageRoles,
@@ -21,6 +21,7 @@ import { DashboardLayout } from './layouts/DashboardLayout';
 import { ApplicationRuntimeProvider } from './providers/ApplicationRuntimeProvider';
 import { PublicLayout } from './layouts/PublicLayout';
 import { CentralAuthRedirect } from './components/CentralAuthRedirect';
+import { WorkspaceSetup } from './components/workspace';
 
 function lazyNamed<T extends Record<string, any>>(
   loader: () => Promise<T>,
@@ -110,6 +111,32 @@ function AuthPageWrapper({ children, showBack = false }: { children: React.React
   );
 }
 
+function FleetcoresOnboardingRoute() {
+  const { businessSession, authMe, isLoading } = useAuth();
+
+  if (isLoading) {
+    return (
+      <AuthPageWrapper>
+        <RouteLoader />
+      </AuthPageWrapper>
+    );
+  }
+
+  if (!businessSession || !authMe) {
+    return <Navigate to="/authentication" replace />;
+  }
+
+  if (authMe.organisation_id) {
+    return <Navigate to="/dashboard" replace />;
+  }
+
+  return (
+    <AuthPageWrapper showBack>
+      <WorkspaceSetup />
+    </AuthPageWrapper>
+  );
+}
+
 export function App() {
   const authUrl = AUTH_SERVICE_PUBLIC_URL();
   const myAccountUrl = MYACCOUNT_PUBLIC_URL();
@@ -148,7 +175,7 @@ export function App() {
                 <Route path="/invites/accept" element={<Navigate to="/authentication" replace />} />
                 <Route path="/t/:token" element={<PublicTrackingPage />} />
                 <Route path="/login" element={<Navigate to="/authentication" replace />} />
-                <Route path="/onboarding" element={<Navigate to="/authentication" replace />} />
+                <Route path="/onboarding" element={<FleetcoresOnboardingRoute />} />
                 <Route path="/auth" element={<Navigate to="/authentication" replace />} />
 
                 {/* Unified Workspace */}

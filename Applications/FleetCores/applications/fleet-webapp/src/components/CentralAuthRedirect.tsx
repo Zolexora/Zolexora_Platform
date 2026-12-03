@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
 import { useAuth } from '../features/auth/useAuth';
-import { WorkspaceSetup } from './workspace';
 
 /** Sends every Fleetcores sign-in flow to the shared MyAccount authentication page. */
 export function CentralAuthRedirect() {
@@ -35,15 +34,21 @@ export function CentralAuthRedirect() {
     }
   }, [authMe?.organisation_id, businessSession, isLoading, navigate]);
 
+  useEffect(() => {
+    if (!isLoading && businessSession && authMe && !authMe.organisation_id) {
+      navigate('/onboarding', { replace: true });
+    }
+  }, [authMe, businessSession, isLoading, navigate]);
+
   if (isLoading) {
     return <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />;
   }
 
-  if (businessSession && authMe && !authMe.organisation_id) {
-    return <WorkspaceSetup />;
+  if (businessSession && authMe?.organisation_id) {
+    return <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />;
   }
 
-  if (businessSession && authMe?.organisation_id) {
+  if (businessSession && authMe) {
     return <Loader2 className="h-8 w-8 animate-spin text-cyan-400" />;
   }
 
