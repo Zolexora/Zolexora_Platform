@@ -19,7 +19,7 @@ updates:
       - /Applications/CoreOrbit/services/backend
       - /Applications/ShopCraft/services/marketplace-api
       - /Applications/CleanWave/services/backend
-      - /Applications/FleetCores/services/backend
+      - /Applications/FleetCores/fleet-services/backend
     schedule:
       interval: weekly
     open-pull-requests-limit: 10

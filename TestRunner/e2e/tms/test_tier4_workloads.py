@@ -53,7 +53,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
         if is_stack_running():
             # If stack is active, verify all core containers
-            for container in ["tms-backend", "tms-web", "tms-admin", "tms-nginx"]:
+            for container in ["tms-backend", "fleetcores-webapp", "fleetcores-admin", "tms-nginx"]:
                 self.assertTrue(
                     is_container_running(container),
                     f"Expected container {container} to be running",
@@ -68,7 +68,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
             services = set(stdout.strip().splitlines())
             self.assertEqual(
                 services,
-                {"backend", "tms-web", "tms-admin", "nginx"},
+                {"backend", "fleetcores-webapp", "fleetcores-admin", "nginx"},
             )
 
     def test_s2_gateway_end_to_end_traffic_routing(self):
@@ -83,9 +83,9 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         content = conf_path.read_text(encoding="utf-8")
 
         # Verify upstream routing rules
-        self.assertIn("proxy_pass http://tms-web:80;", content)
+        self.assertIn("proxy_pass http://fleetcores-webapp:80;", content)
         self.assertIn("proxy_pass http://tms-backend:4030;", content)
-        self.assertIn("proxy_pass http://tms-admin:80;", content)
+        self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
         if is_container_running("tms-nginx") and is_port_open(3084):
             # 1. Test Web Frontend Routing

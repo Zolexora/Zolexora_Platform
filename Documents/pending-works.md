@@ -23,12 +23,12 @@ Tracked follow-up items deferred during active platform & TMS development.
 ## 4. Mobile Metro Bundler & Live Track 1 Mobile Verification
 - **Status:** Pending
 - **Scope:**
-  - Configure `metro.config.js` in `tms-mobile-u` and `tms-mobile-r` to exclude `.venv` and unrelated monorepo directories so `expo export` / `expo start` bundles fast.
+  - Configure `metro.config.js` in `yatraago-user` and `yatraago-capt` to exclude `.venv` and unrelated monorepo directories so `expo export` / `expo start` bundles fast.
   - Run an end-to-end login + YatraaGo / Captain ride walkthrough against live `auth-service` + `http://localhost:3090`.
 
 ## 5. Rider Receipts, Captain Earnings & Settlement Flow
 - **Status:** Pending
 - **Scope:**
-  - Add an **Earnings / Payouts** view in `tms-mobile-r` (Captain app) reading Captain payables (`CAP-*`).
+  - Add an **Earnings / Payouts** view in `yatraago-capt` (Captain app) reading Captain payables (`CAP-*`).
   - Wire Corporate settlement recording (`POST /api/v1/payables/{id}/settle`).
   - Add optional rider fare receipt / invoice generation.

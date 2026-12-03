@@ -107,31 +107,31 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
     def test_c3_nginx_reverse_proxy_to_frontend_web_routing(self):
         """Pair 3: Nginx Reverse Proxy + Frontend Web Routing.
 
-        Validates Nginx default server block proxies / to tms-web:80.
+        Validates Nginx default server block proxies / to fleetcores-webapp:80.
         """
         conf_path = get_nginx_conf_path()
         content = conf_path.read_text(encoding="utf-8")
 
-        # Verify default server block proxies / to tms-web:80
-        web_match = re.search(r"location\s+/\s*\{[^}]*proxy_pass\s+http://tms-web:80;", content)
-        self.assertIsNotNone(web_match, "Nginx missing location / proxying to tms-web:80")
+        # Verify default server block proxies / to fleetcores-webapp:80
+        web_match = re.search(r"location\s+/\s*\{[^}]*proxy_pass\s+http://fleetcores-webapp:80;", content)
+        self.assertIsNotNone(web_match, "Nginx missing location / proxying to fleetcores-webapp:80")
 
-        if is_container_running("tms-nginx") and is_container_running("tms-web") and is_port_open(3084):
+        if is_container_running("tms-nginx") and is_container_running("fleetcores-webapp") and is_port_open(3084):
             status, _, headers = http_get("http://localhost:3084/")
             self.assertEqual(status, 200)
 
     def test_c4_nginx_reverse_proxy_to_admin_dashboard_routing(self):
         """Pair 4: Nginx Reverse Proxy + Admin Dashboard Routing.
 
-        Validates Nginx admin.localhost virtual host proxies / to tms-admin:80.
+        Validates Nginx admin.localhost virtual host proxies / to fleetcores-admin:80.
         """
         conf_path = get_nginx_conf_path()
         content = conf_path.read_text(encoding="utf-8")
 
         self.assertIn("server_name admin.localhost;", content)
-        self.assertIn("proxy_pass http://tms-admin:80;", content)
+        self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
-        if is_container_running("tms-nginx") and is_container_running("tms-admin") and is_port_open(3084):
+        if is_container_running("tms-nginx") and is_container_running("fleetcores-admin") and is_port_open(3084):
             status, _, _ = http_get("http://localhost:3084/", headers={"Host": "admin.localhost"})
             self.assertEqual(status, 200)
 
@@ -158,26 +158,26 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
     def test_c6_environment_passthrough_to_frontend_containers(self):
         """Pair 6: Environment Variable Pass-Through & window.__ENV__ Generator.
 
-        Validates docker-entrypoint-env.sh dynamic generation logic matches
+        Validates entrypoint-env.sh dynamic generation logic matches
         the NEXT_PUBLIC_ variables declared in compose.yaml for frontend services.
         """
         compose_content = get_tms_compose_path().read_text(encoding="utf-8")
-        entrypoint_script = get_repo_root() / "Applications" / "FleetCores" / "docker-entrypoint-env.sh"
-        self.assertTrue(entrypoint_script.is_file(), "Missing docker-entrypoint-env.sh")
+        entrypoint_script = get_repo_root() / "Applications" / "FleetCores" / "entrypoint-env.sh"
+        self.assertTrue(entrypoint_script.is_file(), "Missing entrypoint-env.sh")
 
         entrypoint_content = entrypoint_script.read_text(encoding="utf-8")
         self.assertIn("window.__ENV__", entrypoint_content)
         self.assertIn("NEXT_PUBLIC", entrypoint_content)
 
-        # Verify tms-web and tms-admin are configured in compose
-        self.assertIn("container_name: tms-web", compose_content)
+        # Verify fleetcores-webapp and fleetcores-admin are configured in compose
+        self.assertIn("container_name: fleetcores-webapp", compose_content)
         self.assertIn("NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY", compose_content)
-        self.assertIn("container_name: tms-admin", compose_content)
+        self.assertIn("container_name: fleetcores-admin", compose_content)
 
     def test_c7_multi_service_dependency_and_ordering(self):
         """Pair 7: Multi-Service Startup Ordering & Healthcheck Dependencies.
 
-        Validates that Nginx reverse proxy depends on backend, tms-web, and tms-admin
+        Validates that Nginx reverse proxy depends on backend, fleetcores-webapp, and fleetcores-admin
         being healthy, ensuring complete service readiness before routing traffic.
         """
         compose_content = get_tms_compose_path().read_text(encoding="utf-8")

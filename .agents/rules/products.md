@@ -8,7 +8,7 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 | --- | --- | --- |
 | Zolexora Shop | Ecom marketplace app | `Applications/ShopCraft/` |
 | The Textile Care | Laundry app | `Applications/CleanWave/` |
-| Zolexora TMS | Transport management | `Applications/FleetCores/` |
+| Zolexora Fleetcores | Transport management | `Applications/FleetCores/` |
 | Zolexora IMS | Inventory management | `Applications/POSLedger/` |
 | Zolexora ERP | ERP on Frappe/ERPNext | `Applications/ERPengine/` |
 | Zolexora IronClub | Gym management | `Applications/CoreOrbit/` |

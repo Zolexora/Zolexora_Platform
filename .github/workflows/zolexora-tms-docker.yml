@@ -31,7 +31,7 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "Applications/FleetCores/services/backend/Dockerfile"
+            "file": "Applications/FleetCores/fleet-services/backend/Dockerfile"
           },
           {
             "service": "nginx",
@@ -40,12 +40,12 @@ jobs:
           {
             "service": "admin",
             "file": "Applications/FleetCores/Dockerfile.web",
-            "build-args": "APP_PATH=apps/tms-admin"
+            "build-args": "APP_PATH=applications/fleet-admin"
           },
           {
             "service": "web",
             "file": "Applications/FleetCores/Dockerfile.web",
-            "build-args": "APP_PATH=apps/tms-web"
+            "build-args": "APP_PATH=applications/fleet-webapp"
           }
         ]
 

@@ -1,8 +1,8 @@
 const fs = require('fs');
 
 const updates = [
-  { file: 'Applications/FleetCores/apps/tms-web/package.json', search: 'vite --port 3000', replace: 'vite --port 3031' },
-  { file: 'Applications/FleetCores/apps/tms-admin/package.json', search: 'vite --port 3001', replace: 'vite --port 3032' },
+  { file: 'Applications/FleetCores/applications/fleet-webapp/package.json', search: 'vite --port 3000', replace: 'vite --port 3031' },
+  { file: 'Applications/FleetCores/applications/fleet-admin/package.json', search: 'vite --port 3001', replace: 'vite --port 3032' },
   { file: 'Applications/Engagehub/apps/web/package.json', search: '--host 0.0.0.0"', replace: '--host 0.0.0.0 --port 3041"' },
   { file: 'Applications/POSLedger/apps/ims-user/frontend/package.json', search: '"vite"', replace: '"vite --port 3052"' },
   { file: 'Applications/ERPengine/services/frappe/erpnext/banking/package.json', search: '"vite"', replace: '"vite --port 3061"' },

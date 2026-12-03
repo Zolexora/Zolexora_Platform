@@ -65,7 +65,7 @@ infrastructure:
 documentation:
   - changed-files:
       - any-glob-to-any-file:
-          - 'docs/**'
+          - 'Documents/**'
           - '**/*.md'
 dependencies:
   - changed-files:

@@ -15,8 +15,8 @@
     { "path": "./WorkSpace/user-auth-firebase" },
     { "path": "./WorkSpace/auth-functions" },
     { "path": "./Applications/Admincore/frontend" },
-    { "path": "./Applications/FleetCores/apps/tms-web" },
-    { "path": "./Applications/FleetCores/apps/tms-admin" },
+    { "path": "./Applications/FleetCores/applications/fleet-webapp" },
+    { "path": "./Applications/FleetCores/applications/fleet-admin" },
     { "path": "./Applications/MoneyCore" },
     { "path": "./Applications/Engagehub" },
     { "path": "./Applications/CleanWave" }

@@ -1,4 +1,4 @@
-# Zolexora TMS
+# Zolexora Fleetcores
 
 ## Getting Started
 
@@ -16,30 +16,31 @@ infisical login          # one-time; secrets come only from Infisical
 Every command that needs secrets runs through one wrapper:
 
 ```bash
-bash scripts/setup/with-infisical.sh apps/platform-core/zolexora-tms <command>
+# Run from the repository root.
+bash CmdHelper/setup/with-infisical.sh Applications/FleetCores <command>
 ```
 
 It injects every secret under one Infisical folder tree, recursively (env from `INFISICAL_ENV`, default `dev`):
 
 | Project | Path | Sub-folders |
 |---|---|---|
-| Zolexora_Platform (`c4ac7d07-…`) | `/Zolexora_TMS` | `Cache_And_Async/Redis`, `Database/Postgres_Database`, `Object_Storage`, `Media_CDN/Cloudinary`, `Core_Application`, `Payment_Gateway`, `Cloudflare`, `Docker_Images` |
+| Zolexora_Platform (`c4ac7d07-…`) | `/FleetCores` | `Cache_And_Async/Redis`, `Database/Postgres_Database`, `Object_Storage`, `Media_CDN/Cloudinary`, `Core_Application`, `Payment_Gateway`, `Cloudflare`, `Docker_Images` |
 
-The backend reads the vault's own key names (`DATABASE_ZOLEXORA_TMS_*`, `REDIS_HOST`/`REDIS_PORT`/…, `STORAGE_*`) as well as the canonical names listed in `services/backend/app/core/config.py`.
+The backend reads the vault's own key names (`DATABASE_ZOLEXORA_TMS_*`, `REDIS_HOST`/`REDIS_PORT`/…, `STORAGE_*`) as well as the canonical names listed in `fleet-services/backend/app/core/config.py`.
 
 If Infisical isn't installed or authenticated, the wrapper exits with an error. There is no fallback and no `.env` file.
 
 ### Authentication (Zolexora auth service)
 
-TMS has no auth of its own: every app signs in through `apps/auth-service`, like platform-admin.
+Fleetcores has no auth of its own: every app signs in through `Applications/AuthGuard/Authservice`, like platform-admin.
 
 | App | Login | Vault keys |
 |---|---|---|
-| tms-web | Owners: Track 1 (Continue with Google / email / phone, password reset). Staff: Track 2 employee login with the ZX-ORG id | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` |
-| tms-admin | Track 3 platform-admin login | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY` |
-| tms-mobile-c | Corporate app (`Zolexora TMS Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
-| tms-mobile-u | User app (`YatraaGo`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
-| tms-mobile-r | Rider app (`YatraaGo Captain`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| fleet-webapp | Owners: Track 1 (Continue with Google / email / phone, password reset). Staff: Track 2 employee login with the ZX-ORG id | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` |
+| fleet-admin | Track 3 platform-admin login | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY` |
+| fleet-corporate | Corporate app (`Zolexora Fleetcores Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| yatraago-user | User app (`YatraaGo`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| yatraago-capt | Rider app (`YatraaGo Captain`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
 | backend | Checks every bearer token with the auth service's `/api/v1/auth/me` (30 s cache) | `TMS_AUTH_SERVICE_URL` |
 
 - Platform admins are the auth service's `is_platform_admin` users.
@@ -51,8 +52,8 @@ TMS has no auth of its own: every app signs in through `apps/auth-service`, like
 ### Running
 
 ```bash
-pnpm start:tms              # local dev (backend + web + admin) via scripts/local-start.sh
-pnpm docker:tms:start       # Docker stack via scripts/docker-start.sh
+pnpm start:fleetcores       # local dev (backend + web + admin) via CmdHelper/local-start.sh
+pnpm docker:tms:start       # Docker stack via CmdHelper/docker-start.sh
 pnpm dev:tms:api:infisical  # backend only
 pnpm dev:tms:mobile:c      # Corporate mobile app
 pnpm dev:tms:mobile:u      # User mobile app

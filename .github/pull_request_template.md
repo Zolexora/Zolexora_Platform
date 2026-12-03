@@ -18,6 +18,6 @@ Closes #
 - [ ] No secrets, `.env` files or secret defaults; new keys added to Infisical and listed in `Documents/secrets.md`
 - [ ] Ports changed? `Documents/ports.md` updated
 - [ ] Shared code changed? Every consumer still builds
-- [ ] Docs updated (product README / `docs/`)
+- [ ] Docs updated (product README / `Documents/`)
 
 <!-- Specialised templates: append ?template=backend.md | frontend.md | infrastructure.md | release.md to the PR URL. -->

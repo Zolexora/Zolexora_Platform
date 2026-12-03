@@ -128,8 +128,8 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `TestRunner/e2e/tms/test_tier3_combinations.py:176,197` (also asserts removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY`)
   - `TestRunner/e2e/tms/test_tier4_workloads.py:47,145,160`
   - `TestRunner/e2e/tms/test_tier5_adversarial.py:490,554`
-- **Issue**: All reference `apps/platform-core/zolexora-tms/scripts/docker-start.sh` instead of `Applications/FleetCores/scripts/docker-start.sh` (also noted in `Documents/pending-works.md:15-21`).
-- **Fix**: Update paths to `Applications/FleetCores/scripts/docker-start.sh`, update `product-stack.sh` / `infisical --help` checks, exclude `.venv/` PEMs, and remove `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` assertion.
+- **Issue**: All reference `apps/platform-core/zolexora-tms/scripts/docker-start.sh` instead of `Applications/FleetCores/CmdHelper/docker-run.sh` (also noted in `Documents/pending-works.md:15-21`).
+- **Fix**: Update paths to `Applications/FleetCores/CmdHelper/docker-run.sh`, update `product-stack.sh` / `infisical --help` checks, exclude `.venv/` PEMs, and remove `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` assertion.
 
 ### 2.5 `CoreOrbit/Dockerfile.vite-app` Has Stale Relative `COPY` & `npm install` (`High`)
 - **Location**: `Applications/CoreOrbit/Dockerfile.vite-app:12,23`
@@ -226,7 +226,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: Root `node_modules/.bin` does not exist yet and `.venv/bin` only contains `pip`/`python`, so `pnpm test`, `pnpm typecheck`, and `pytest` cannot execute until `pnpm install` and Python venv setups are run.
 
 ### 3.10 `Applications/FleetCores` Mobile Metro Bundlers Need Monorepo Exclusion (`Low`)
-- **Location**: `Applications/FleetCores/apps/tms-mobile-u/metro.config.js`, `tms-mobile-r/metro.config.js` (also tracked in `Documents/pending-works.md:23-27`)
+- **Location**: `Applications/FleetCores/applications/yatraago-user/metro.config.js`, `yatraago-capt/metro.config.js` (also tracked in `Documents/pending-works.md:23-27`)
 - **Issue**: Metro bundler scans `.venv` and unrelated monorepo folders, slowing `expo start`/`expo export`.
 
 ---
@@ -273,7 +273,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `WorkSpace/auth-functions/package.json` (no `typecheck` or `test` script)
 
 ### 4.8 Root `package.json` `dev:*` Python Scripts Point to Uncreated Local `.venv` Paths (`Info`)
-- **Locations**: `package.json:32-33,109,123-124,128` (`Applications/FleetCores/services/backend/.venv/bin/python`, `Applications/CoreOrbit/services/backend/.venv/bin/python`, `Applications/Admincore/backend/.venv/bin/uvicorn`).
+- **Locations**: `package.json:32-33,109,123-124,128` (`Applications/FleetCores/fleet-services/backend/.venv/bin/python`, `Applications/CoreOrbit/services/backend/.venv/bin/python`, `Applications/Admincore/backend/.venv/bin/uvicorn`).
 - **Issue**: Only `Admincore` has `setup:admin:api` in root `package.json`; TMS and IronClub lack root `setup:*:api` scripts to create those venvs.
 
 ---
@@ -324,11 +324,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 ### 6.2 31 Python `except ...: pass` Silent Exception Handlers (`Medium`)
 - **Locations** (sample verified):
   - `Applications/POSLedger/services/user-api/{main.py:419, backup_lock.py:104}`
-  - `Applications/FleetCores/services/backend/app/cli/data_reset.py:56`
-  - `Applications/FleetCores/services/backend/app/modules/fleet/vehicles/service.py:264`
-  - `Applications/FleetCores/services/backend/app/modules/operations/trips/service.py:489`
-  - `Applications/FleetCores/services/backend/app/modules/operations/booking_field_schemas/master_sheet.py:748`
-  - `Applications/FleetCores/services/backend/app/modules/operations/bookings/service.py:652,661,969`
+  - `Applications/FleetCores/fleet-services/backend/app/cli/data_reset.py:56`
+  - `Applications/FleetCores/fleet-services/backend/app/modules/fleet/vehicles/service.py:264`
+  - `Applications/FleetCores/fleet-services/backend/app/modules/operations/trips/service.py:489`
+  - `Applications/FleetCores/fleet-services/backend/app/modules/operations/booking_field_schemas/master_sheet.py:748`
+  - `Applications/FleetCores/fleet-services/backend/app/modules/operations/bookings/service.py:652,661,969`
   - `Applications/Admincore/backend/app/{connections.py:195, services/telemetry.py:204, services/email.py:94,161}`
   - `Applications/CleanWave/services/backend/app/services/{pickup.py:315, priority_engine.py:221, driver_assignment.py:106}`
   - `Applications/Shreemati/services/api/backend/{celery_app.py:163, memory/session_store.py:84, memory/compressor.py:258, project_history/store.py:65}`
@@ -384,7 +384,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ### 7.2 Unverified Pending TMS Product Features (`Tracking`)
 - **Location**: `Documents/pending-works.md:29-34`
-- **Issue**: Rider receipts, Captain (`tms-mobile-r`) Earnings/Payouts view, and Corporate settlement wiring (`POST /api/v1/payables/{id}/settle`) remain pending.
+- **Issue**: Rider receipts, Captain (`yatraago-capt`) Earnings/Payouts view, and Corporate settlement wiring (`POST /api/v1/payables/{id}/settle`) remain pending.
 
 ---
 
@@ -411,7 +411,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `CoreOrbit` (`/IronClub`)
   - `Engagehub` (`/Zolexora_Engage`)
   - `Myaccount` (shares `188824cd /` with `Authguard`)
-  - Also line 8 still references `scripts/setup/with-infisical.sh`.
+  - Also line 8 still references `CmdHelper/setup/with-infisical.sh`.
 
 ### 8.4 `CmdHelper/README.md` Mixed Old/New Path References (`Low`)
 - **Location**: `CmdHelper/README.md:10,42,55`
@@ -450,7 +450,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 ## 10. Dead Code, Duplication & Orphan Files (Pass 2)
 
 ### 10.1 17+ Files Copy-Pasted 3× Across TMS Mobile Apps (`Medium`)
-- **Locations**: `Applications/FleetCores/apps/tms-mobile-{c,r,u}/src/`
+- **Locations**: `Applications/FleetCores/applications/{fleet-corporate,yatraago-capt,yatraago-user}/src/`
 - **Issue**: Identical copies exist across all 3 Expo apps for `src/types/tms.ts`, `src/services/dutiesService.ts`, `src/lib/{useOpsWebSocket,theme,storage,config,authApi,api}.ts`, `src/components/{TurnstileWebView,StatusBadge,OpsToastBanner,OfflineBanner,MilestoneTracker,Input,ErrorBoundary,Card,Button}.tsx`, and `metro.config.js` (violates `Documents/architecture.md` shared-package rule).
 - **Fix**: Extract shared TMS mobile code into `Applications/FleetCores/packages/`.
 
@@ -494,7 +494,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Fix**: Replace with structured loggers (`Logger` in NestJS, `pino`/structured logger in Node).
 
 ### 12.2 `print()` Used in Python Backend Services (`Low`)
-- **Locations**: `Applications/FleetCores/services/backend/app/` (11 occurrences), `Applications/CleanWave/services/backend/app/` (2), `Applications/POSLedger/services/user-api/` (1), `Applications/Shreemati/services/api/backend/` (1).
+- **Locations**: `Applications/FleetCores/fleet-services/backend/app/` (11 occurrences), `Applications/CleanWave/services/backend/app/` (2), `Applications/POSLedger/services/user-api/` (1), `Applications/Shreemati/services/api/backend/` (1).
 - **Fix**: Replace with `logging.getLogger(...)`.
 
 ### 12.3 `eslint-disable` Suppressions (`Low`)
@@ -683,13 +683,13 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 ## 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora TMS)
 
 ### 18.1 Unvalidated HTTP Fallback in `download_document_bytes()` (SSRF Surface) (`Medium`)
-- **Location**: `Applications/FleetCores/services/backend/app/core/storage.py:101-125`
+- **Location**: `Applications/FleetCores/fleet-services/backend/app/core/storage.py:101-125`
 - **Issue**: If `url` does not match `R2_PUBLIC_BASE_URL` (or R2 `get_object` raises), `download_document_bytes()` falls back to `httpx.AsyncClient(timeout=20.0, follow_redirects=True).get(url)` without allowlisting schemes/hosts or blocking private/metadata IP ranges.
 - **Fix**: Restrict HTTP fallback to explicit allowlisted public CDN/storage hosts (and `https://` only) or disable `follow_redirects`.
 
-### 18.2 `tms-admin` `getSessionToken()` Lacks `typeof window` Guard & Differs from `tms-web` Tab-Scoped Storage (`Low`)
-- **Location**: `Applications/FleetCores/apps/tms-admin/src/lib/session.ts:4-10` vs `Applications/FleetCores/apps/tms-web/src/lib/session.ts:47-61`
-- **Issue**: `tms-admin` reads `localStorage` directly without a `typeof window !== 'undefined'` guard (while `tms-web` uses tab-scoped `sessionStorage` and purges `localStorage`).
+### 18.2 `fleet-admin` `getSessionToken()` Lacks `typeof window` Guard & Differs from `fleet-webapp` Tab-Scoped Storage (`Low`)
+- **Location**: `Applications/FleetCores/applications/fleet-admin/src/lib/session.ts:4-10` vs `Applications/FleetCores/applications/fleet-webapp/src/lib/session.ts:47-61`
+- **Issue**: `fleet-admin` reads `localStorage` directly without a `typeof window !== 'undefined'` guard (while `fleet-webapp` uses tab-scoped `sessionStorage` and purges `localStorage`).
 
 ---
 

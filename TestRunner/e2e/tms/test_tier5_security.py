@@ -99,13 +99,13 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
             raise unittest.SkipTest("tms-nginx is not running on port 3084")
 
     def test_s1_01_host_localhost_routes_to_web(self):
-        """Validates that 'Host: localhost' routes to tms-web default server."""
+        """Validates that 'Host: localhost' routes to fleetcores-webapp default server."""
         status, body, headers = http_get("http://localhost:3084/", headers={"Host": "localhost"})
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("content-type", ""))
 
     def test_s1_02_host_admin_localhost_routes_to_admin(self):
-        """Validates that 'Host: admin.localhost' routes to tms-admin virtual host."""
+        """Validates that 'Host: admin.localhost' routes to fleetcores-admin virtual host."""
         status, body, headers = http_get("http://localhost:3084/", headers={"Host": "admin.localhost"})
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("content-type", ""))
@@ -121,7 +121,7 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
     def test_s1_04_host_evil_com_fallback_safe(self):
         """Adversarial Host injection ('Host: evil.com') falls through safely.
 
-        Verifies that unrecognized host headers route to the default server (tms-web)
+        Verifies that unrecognized host headers route to the default server (fleetcores-webapp)
         without exposing administrative panels, backend secrets, or reflection in redirects.
         """
         status, body, headers = http_get("http://localhost:3084/", headers={"Host": "evil.com"})

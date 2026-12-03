@@ -19,6 +19,7 @@ Zolexora_Platform/
 │   ├── .codex/
 │   │   └── config.toml
 │   ├── memory/
+│   │   ├── design-system.md
 │   │   └── ponytail-audit.md
 │   ├── rules/
 │   │   ├── antigravity.md
@@ -26,6 +27,7 @@ Zolexora_Platform/
 │   │   ├── docker-product-standards.md
 │   │   ├── ponytail.md
 │   │   ├── products.md
+│   │   ├── universal-design-system.md
 │   │   └── workers.md
 │   ├── skills/  (766 files, vendored agent skills)
 │   ├── mcp.json
@@ -141,45 +143,28 @@ Zolexora_Platform/
 │   │   ├── .infisical.json
 │   │   ├── compose.yaml
 │   │   └── Dockerfile.nginx
-│   ├── Authguard/
+│   ├── AuthGuard/
+│   │   ├── Authservice/
+│   │   │   ├── src/  (50 files)
+│   │   │   ├── test/  (19 files)
+│   │   │   ├── Dockerfile
+│   │   │   ├── package.json
+│   │   │   ├── tsconfig.json
+│   │   │   └── vitest.config.ts
+│   │   ├── Myaccount/
+│   │   │   ├── src/  (15 files)
+│   │   │   ├── docker-entrypoint-env.sh
+│   │   │   ├── Dockerfile
+│   │   │   ├── index.html
+│   │   │   ├── nginx.conf
+│   │   │   ├── package.json
+│   │   │   ├── tsconfig.json
+│   │   │   └── vite.config.ts
 │   │   ├── scripts/
-│   │   │   └── docker-start.sh
-│   │   ├── src/
-│   │   │   ├── business/  (1 files)
-│   │   │   ├── config/  (3 files)
-│   │   │   ├── middleware/  (1 files)
-│   │   │   ├── plugins/  (2 files)
-│   │   │   ├── rbac/  (2 files)
-│   │   │   ├── repositories/  (3 files)
-│   │   │   ├── routes/  (15 files)
-│   │   │   ├── services/  (14 files)
-│   │   │   ├── stores/  (3 files)
-│   │   │   ├── verification/  (3 files)
-│   │   │   ├── app.ts
-│   │   │   ├── db.ts
-│   │   │   └── index.ts
-│   │   ├── test/
-│   │   │   ├── helpers/  (5 files)
-│   │   │   ├── adversarial-auth-tracks.test.ts
-│   │   │   ├── adversarial.test.ts
-│   │   │   ├── app.test.ts
-│   │   │   ├── business-team.test.ts
-│   │   │   ├── infisical-secrets.test.ts
-│   │   │   ├── mail.test.ts
-│   │   │   ├── security-regressions.test.ts
-│   │   │   ├── setup.ts
-│   │   │   ├── storage-kyc.test.ts
-│   │   │   ├── storage-media.test.ts
-│   │   │   ├── token.test.ts
-│   │   │   ├── track1-firebase.test.ts
-│   │   │   ├── turnstile.test.ts
-│   │   │   └── verification.test.ts
+│   │   │   ├── docker-start.sh
+│   │   │   └── local-start.sh
 │   │   ├── .infisical.json
-│   │   ├── compose.yaml
-│   │   ├── Dockerfile
-│   │   ├── package.json
-│   │   ├── tsconfig.json
-│   │   └── vitest.config.ts
+│   │   └── compose.yaml
 │   ├── CleanWave/
 │   │   ├── apps/
 │   │   │   ├── admin-web/  (34 files)
@@ -442,25 +427,6 @@ Zolexora_Platform/
 │   │   ├── tsconfig.base.json
 │   │   ├── tsconfig.json
 │   │   └── vercel.json
-│   ├── Myaccount/
-│   │   ├── scripts/
-│   │   │   └── docker-start.sh
-│   │   ├── src/
-│   │   │   ├── components/  (1 files)
-│   │   │   ├── lib/  (3 files)
-│   │   │   ├── pages/  (5 files)
-│   │   │   ├── App.tsx
-│   │   │   ├── index.css
-│   │   │   └── main.tsx
-│   │   ├── .infisical.json
-│   │   ├── compose.yaml
-│   │   ├── docker-entrypoint-env.sh
-│   │   ├── Dockerfile
-│   │   ├── index.html
-│   │   ├── nginx.conf
-│   │   ├── package.json
-│   │   ├── tsconfig.json
-│   │   └── vite.config.ts
 │   ├── POSLedger/
 │   │   ├── apps/
 │   │   │   └── ims-user/  (59 files)
@@ -590,7 +556,6 @@ Zolexora_Platform/
 │   │   ├── auth-service-schema.sql
 │   │   ├── auth-service-upgrade-identity.sql
 │   │   ├── auth-service-upgrade-track1-firebase.sql
-│   │   ├── auth-service-upgrade-users.ARCHIVED.sql
 │   │   ├── migrate-schemas.sql
 │   │   └── stress_test_render_postgres.py
 │   ├── dev/
@@ -638,6 +603,7 @@ Zolexora_Platform/
 │   │   │   └── CREDENTIAL_STORAGE_PLAN.md
 │   │   └── unified-firebase-auth-guide.md
 │   ├── architecture.md
+│   ├── codebase-issues.md
 │   ├── pending-works.md
 │   ├── ports.md
 │   ├── project-tree.md
@@ -714,6 +680,7 @@ Zolexora_Platform/
 ├── WorkSpace/
 │   ├── api-contracts/
 │   │   ├── src/  (2 files)
+│   │   ├── test/  (1 files)
 │   │   ├── openapi.yaml
 │   │   ├── package.json
 │   │   └── tsconfig.json
@@ -734,9 +701,14 @@ Zolexora_Platform/
 │   │   └── vitest.config.ts
 │   ├── auth-functions/
 │   │   ├── src/  (2 files)
+│   │   ├── test/  (1 files)
 │   │   ├── .gitignore
 │   │   ├── package.json
 │   │   └── tsconfig.json
+│   ├── design-system/
+│   │   ├── src/  (1 files)
+│   │   ├── package.json
+│   │   └── README.md
 │   ├── eslint-config/
 │   │   ├── index.js
 │   │   └── package.json
@@ -753,6 +725,7 @@ Zolexora_Platform/
 │   │   └── tsconfig.json
 │   ├── user-auth-zolexora/
 │   │   ├── src/  (10 files)
+│   │   ├── test/  (1 files)
 │   │   ├── package.json
 │   │   ├── README.md
 │   │   ├── schema.sql

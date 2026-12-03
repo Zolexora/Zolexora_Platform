@@ -10,7 +10,7 @@ on:
         required: true
         type: string
       services:
-        description: 'JSON array: [{"service":"backend","file":"Applications/FleetCores/services/backend/Dockerfile","build-args":"A=1","target":"","context":"."}]'
+        description: 'JSON array: [{"service":"backend","file":"Applications/FleetCores/fleet-services/backend/Dockerfile","build-args":"A=1","target":"","context":"."}]'
         required: true
         type: string
 

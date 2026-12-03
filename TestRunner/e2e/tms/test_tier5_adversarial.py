@@ -261,7 +261,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
             raise unittest.SkipTest("TMS container stack is not currently running.")
 
     def test_adv_12_virtual_host_admin_routing(self):
-        """Verify Nginx routes Host: admin.localhost to tms-admin service."""
+        """Verify Nginx routes Host: admin.localhost to fleetcores-admin service."""
         status, body, headers = http_request(
             "http://localhost:3090/",
             headers={"Host": "admin.localhost"},
@@ -270,7 +270,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
         self.assertIn("<title>Zolexora TMS — Admin Panel</title>", body)
 
     def test_adv_13_virtual_host_app_web_routing(self):
-        """Verify Nginx routes Host: app.localhost to tms-web service."""
+        """Verify Nginx routes Host: app.localhost to fleetcores-webapp service."""
         status, body, headers = http_request(
             "http://localhost:3090/",
             headers={"Host": "app.localhost"},
@@ -289,7 +289,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
         self.assertEqual(data.get("service"), "zolexora-tms-api")
 
     def test_adv_15_spa_fallback_routing(self):
-        """Verify deep client routes fall back to index.html for SPA routing on tms-web."""
+        """Verify deep client routes fall back to index.html for SPA routing on fleetcores-webapp."""
         status, body, headers = http_request("http://localhost:3090/operations/trips/live")
         self.assertEqual(status, 200)
         self.assertIn('<div id="root"></div>', body)
@@ -451,14 +451,14 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
             raise unittest.SkipTest("TMS container stack is not currently running.")
 
     def test_adv_29_runtime_env_config_js_web(self):
-        """Verify tms-web serves /env-config.js declaring window.__ENV__."""
+        """Verify fleetcores-webapp serves /env-config.js declaring window.__ENV__."""
         status, body, headers = http_request("http://localhost:3090/env-config.js")
         self.assertEqual(status, 200)
         self.assertTrue(headers.get("content-type", "").startswith("application/javascript"))
         self.assertIn("window.__ENV__", body)
 
     def test_adv_30_runtime_env_config_js_admin(self):
-        """Verify tms-admin serves /env-config.js declaring window.__ENV__."""
+        """Verify fleetcores-admin serves /env-config.js declaring window.__ENV__."""
         status, body, headers = http_request(
             "http://localhost:3090/env-config.js",
             headers={"Host": "admin.localhost"},
@@ -470,7 +470,7 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
     def test_adv_31_all_live_containers_enforce_512m_ram(self):
         """Verify all live containers enforce strict memory limits of 512MB."""
         expected_bytes = "536870912"
-        containers = [c for c in ["tms-backend", "tms-web", "tms-admin", "tms-nginx"] if is_container_running(c)]
+        containers = [c for c in ["tms-backend", "fleetcores-webapp", "fleetcores-admin", "tms-nginx"] if is_container_running(c)]
         for c in containers:
             rc, out, _ = run_cmd(["docker", "inspect", "-f", "{{.HostConfig.Memory}}", c])
             self.assertEqual(rc, 0)
@@ -479,7 +479,7 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
     def test_adv_32_all_live_containers_enforce_1_cpu(self):
         """Verify all live containers enforce strict CPU quota limits of 1 CPU."""
         expected_nanocpus = "1000000000"
-        containers = [c for c in ["tms-backend", "tms-web", "tms-admin", "tms-nginx"] if is_container_running(c)]
+        containers = [c for c in ["tms-backend", "fleetcores-webapp", "fleetcores-admin", "tms-nginx"] if is_container_running(c)]
         for c in containers:
             rc, out, _ = run_cmd(["docker", "inspect", "-f", "{{.HostConfig.NanoCpus}}", c])
             self.assertEqual(rc, 0)
@@ -491,7 +491,7 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
         rc, stdout, stderr = run_cmd([str(script), "ps", "--services"], timeout=10.0)
         self.assertEqual(rc, 0)
         services = set(stdout.strip().split())
-        self.assertTrue({"backend", "nginx", "tms-admin", "tms-web"}.issubset(services))
+        self.assertTrue({"backend", "nginx", "fleetcores-admin", "fleetcores-webapp"}.issubset(services))
 
     def test_adv_34_concurrent_burst_stress_all_200(self):
         """Verify 20 concurrent requests across health endpoints all succeed under burst."""

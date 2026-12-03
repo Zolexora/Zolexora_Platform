@@ -6,7 +6,7 @@ One pnpm workspace (root `pnpm-workspace.yaml`) orchestrated by Turborepo. Produ
 
 | Path | Holds |
 | --- | --- |
-| `Applications/<Product>/` | One deployable product each (`FleetCores`, `POSLedger`, `ShopCraft`, `ERPengine`, `CoreOrbit`, `CleanWave`, `LaunchPad`, `Shreemati`, `Engagehub`, `MoneyCore`, `Maunguard`, `RentoEasy`, `Postcread`): its apps, services, product-local packages, `compose.yaml`, Dockerfiles, scripts, docs. |
+| `Applications/<Product>/` | One deployable product each (`FleetCores`, `POSLedger`, `ShopCraft`, `ERPengine`, `CoreOrbit`, `CleanWave`, `LaunchPad`, `Shreemati`, `Engagehub`, `MoneyCore`, `Maunguard`, `RentoEasy`, `Postcread`): its applications, services, product-local packages, `compose.yaml`, Dockerfiles, scripts, docs. Fleetcores specifically uses `applications/`, `documentation/`, `fleet-services/`, and `CmdHelper/`. |
 | `Applications/` | Cross-product apps: `Applications/AuthGuard` (`Authservice/` on :3081 + `Myaccount/` on :3082) and `Applications/Admincore` (FastAPI `backend/` + `frontend/`). |
 | `WorkSpace/` | All shared code, one folder per npm package (`@zolexora/<folder>`): `design-system` (web theme tokens), `api-contracts`, `auth-client`, `utils`, `tsconfig`, `eslint-config`, `api-shield` (Cloudflare Worker), `user-auth-firebase` (Firebase login SDK), `user-auth-zolexora` (Postgres + Resend email/password auth, used by AppSuite), `auth-functions` (Firebase Cloud Functions). |
 | `SystemOps/` | Shared Dockerfiles (`containers/docker`), the shared nginx gateway image (`containers/compose`), database schemas/migrations (`database`, used by `supabase/`), cloud specs (`cloud`). |
@@ -29,11 +29,14 @@ apps/<category>/<product>/
   compose.yaml, Dockerfile.*, nginx.conf, nginx-conf.d/, other container files, .infisical.json, README.md
 ```
 
+FleetCores is the documented exception: it uses `applications/`, `fleet-services/`,
+`documentation/`, and `CmdHelper/` for the equivalent directories.
+
 Build tooling is root-only: one `turbo.json` (products run `turbo run <task> --filter='./**'`), and product `tsconfig.base.json` files extend `@zolexora/tsconfig/base.json`, keeping only product-specific options and `paths`.
 
 Product notes: ERP's Frappe apps (including the `frappe`/`erpnext`/`payments` submodules) live in `services/frappe/`; IMS shares Python helpers via `services/shared/`; AppSuite's SQL schemas are in `services/backend/sql/`; Zolexora AI's Python package is `services/api/backend/`; Maun Kavach's Android app is `apps/android/` (Gradle wrapper stays at the product root).
 
-npm packages are named `@zolexora/<product>-<app>` (e.g. `@zolexora/tms-web`, `@zolexora/textile-care-admin-web`); product root packages are `@zolexora/<product>`. GHCR images are `ghcr.io/zolexora/zolexora-<product>-<service>`, built by `.github/workflows/zolexora-<product>-docker.yml`.
+npm packages are named `@zolexora/<product>-<app>` (e.g. `@zolexora/fleet-webapp`, `@zolexora/textile-care-admin-web`); product root packages are `@zolexora/<product>`. GHCR images are `ghcr.io/zolexora/zolexora-<product>-<service>`, built by `.github/workflows/zolexora-<product>-docker.yml`.
 
 All Docker builds use the repo root as context (`context: ../../../`, `dockerfile: apps/<category>/<p>/Dockerfile.<svc>`); see `.agents/rules/docker-product-standards.md`.
 

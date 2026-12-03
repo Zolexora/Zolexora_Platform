@@ -53,7 +53,7 @@ Product-specific deployment, lifecycle, and testing scripts are located in their
 | **Zolexora IronClub** | [`Applications/CoreOrbit/scripts/`](../Applications/CoreOrbit/scripts/) | `dev.sh`, `test.sh` |
 | **Zolexora Shop** | [`Applications/ShopCraft/scripts/`](../Applications/ShopCraft/scripts/) | `check-openapi-drift.sh`, `generate-openapi.py`, `validate-doc-links.py`, `verify-workspace.mjs` |
 | **Every product** | `Applications/<Product>/scripts/` | `docker-start.sh` (start, stop, restart, pull, status, logs) |
-| **Zolexora TMS** | [`Applications/FleetCores/scripts/`](../Applications/FleetCores/scripts/) | `docker-start.sh`, `local-start.sh` |
+| **Zolexora Fleetcores** | [`Applications/FleetCores/CmdHelper/`](../Applications/FleetCores/CmdHelper/) | `docker-start.sh`, `local-start.sh` |
 
 ---
 

@@ -195,7 +195,7 @@ class TestTier1Feature4ComposeValidity(unittest.TestCase):
         )
         self.assertEqual(rc, 0)
         services = set(stdout.strip().splitlines())
-        expected_services = {"backend", "tms-web", "tms-admin", "nginx"}
+        expected_services = {"backend", "fleetcores-webapp", "fleetcores-admin", "nginx"}
         self.assertTrue(
             expected_services.issubset(services),
             f"Missing required services. Expected {expected_services}, found {services}",
@@ -353,18 +353,18 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
         self.assertIn("proxy_pass http://tms-backend:4030;", content)
 
     def test_f7_03_nginx_web_reverse_proxy_config(self):
-        """Verify Nginx default.conf routes / to tms-web:80."""
+        """Verify Nginx default.conf routes / to fleetcores-webapp:80."""
         conf_path = get_nginx_conf_path()
         content = conf_path.read_text(encoding="utf-8")
         self.assertIn("location /", content)
-        self.assertIn("proxy_pass http://tms-web:80;", content)
+        self.assertIn("proxy_pass http://fleetcores-webapp:80;", content)
 
     def test_f7_04_nginx_admin_virtual_host_config(self):
         """Verify Nginx default.conf configures admin.localhost virtual host."""
         conf_path = get_nginx_conf_path()
         content = conf_path.read_text(encoding="utf-8")
         self.assertIn("server_name admin.localhost;", content)
-        self.assertIn("proxy_pass http://tms-admin:80;", content)
+        self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
     def test_f7_05_nginx_gateway_http_endpoint(self):
         """Verify HTTP 200 on gateway when Nginx is running, or verify configuration syntax."""
@@ -378,8 +378,8 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
                 [
                     "docker", "run", "--rm",
                     "--add-host=tms-backend:127.0.0.1",
-                    "--add-host=tms-web:127.0.0.1",
-                    "--add-host=tms-admin:127.0.0.1",
+                    "--add-host=fleetcores-webapp:127.0.0.1",
+                    "--add-host=fleetcores-admin:127.0.0.1",
                     "-v", f"{conf_dir}:/etc/nginx/conf.d:ro",
                     "nginx:alpine",
                     "nginx", "-t",

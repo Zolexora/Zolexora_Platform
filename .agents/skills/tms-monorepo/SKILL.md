@@ -1,34 +1,34 @@
 ---
 name: tms-monorepo
-description: Runbooks and architecture guidelines for Zolexora TMS (Applications/FleetCores), covering Vite + React 19 frontends, Expo mobile, FastAPI + SQLAlchemy + Alembic backend, PostgreSQL RLS, Infisical secrets, and GHCR Docker Compose.
+description: Runbooks and architecture guidelines for Zolexora Fleetcores (Applications/FleetCores), covering Vite + React 19 frontends, Expo mobile, FastAPI + SQLAlchemy + Alembic backend, PostgreSQL RLS, Infisical secrets, and GHCR Docker Compose.
 ---
 
-# Zolexora TMS Guide
+# Zolexora Fleetcores Guide
 
-This skill provides procedures for navigating, building, running, and modifying **Zolexora TMS** at [Applications/FleetCores](file:///workspaces/Zolexora_Platform/Applications/FleetCores).
+This skill provides procedures for navigating, building, running, and modifying **Zolexora Fleetcores** at [Applications/FleetCores](file:///workspaces/Zolexora_Platform/Applications/FleetCores).
 
 ## Architecture
 
-- **`apps/tms-web`**: Core TMS & Client Portal SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3031`.
-- **`apps/tms-admin`**: Platform Admin SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3032`.
-- **`apps/tms-mobile-c`**: Corporate mobile app (Expo SDK 54, React Native 0.81, Expo Router); retains the existing EAS project and native identifiers.
-- **`apps/tms-mobile-u`**: User mobile app starter with separate Expo and native identifiers.
-- **`apps/tms-mobile-r`**: Rider mobile app starter with separate Expo and native identifiers; store name TBD.
-- **`services/backend`**: FastAPI + SQLAlchemy 2 (asyncpg) + Alembic + Dramatiq/Redis API. Port `4031:4030`.
+- **`applications/fleet-webapp`**: Core TMS & Client Portal SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3031`.
+- **`applications/fleet-admin`**: Platform Admin SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3032`.
+- **`applications/fleet-corporate`**: Corporate mobile app (Expo SDK 54, React Native 0.81, Expo Router); retains the existing EAS project and native identifiers.
+- **`applications/yatraago-user`**: User mobile app starter with separate Expo and native identifiers.
+- **`applications/yatraago-capt`**: Rider mobile app starter with separate Expo and native identifiers; store name TBD.
+- **`fleet-services/backend`**: FastAPI + SQLAlchemy 2 (asyncpg) + Alembic + Dramatiq/Redis API. Port `4031:4030`.
 - **`compose.yaml`** & **`nginx-conf.d/`**: Production GHCR images (`pull_policy: missing`, no `build:` blocks) behind Nginx on port `3090`.
 
 ## Essential Commands (from monorepo root)
 
-All secret-dependent commands inject Infisical (`/Zolexora_TMS`) via `CmdHelper/setup/with-infisical.sh`:
-- **Start local dev**: `pnpm start:tms` (starts backend on `4031`, `tms-web` on `3031`, `tms-admin` on `3032`)
+All secret-dependent commands inject Infisical (`/FleetCores`) via `CmdHelper/setup/with-infisical.sh`:
+- **Start local dev**: `pnpm start:fleetcores` (starts backend on `4031`, `fleet-webapp` on `3031`, `fleet-admin` on `3032`)
 - **Start mobile dev**: `pnpm dev:tms:mobile:c|u|r` (User/Rider currently share the Corporate workflow starter)
 - **Start Docker stack**: `pnpm docker:tms:start` (Nginx gateway on `http://localhost:3090`)
 - **Build frontends**:
-  - `pnpm --filter "@zolexora/tms-web..." build`
-  - `pnpm --filter "@zolexora/tms-admin..." build`
-  - `pnpm --filter @zolexora/tms-mobile-c run typecheck`
-  - `pnpm --filter @zolexora/tms-mobile-u run typecheck`
-  - `pnpm --filter @zolexora/tms-mobile-r run typecheck`
+  - `pnpm --filter "@zolexora/fleet-webapp..." build`
+  - `pnpm --filter "@zolexora/fleet-admin..." build`
+  - `pnpm --filter @zolexora/fleet-corporate run typecheck`
+  - `pnpm --filter @zolexora/yatraago-user run typecheck`
+  - `pnpm --filter @zolexora/yatraago-capt run typecheck`
 - **Backend tests**: `pnpm --filter @zolexora/tms run test:backend` (runs pytest via Infisical)
 
 ## Bookings Schema (post-refactor — migrations `f10000000028` & `g10000000029`)
@@ -62,7 +62,7 @@ DRAFT → REQUESTED → CONFIRMED → (duty lifecycle)
 TEMPLATE (is_template=True roster template; never shown in normal bookings list)
 ```
 
-- `DRAFT` / `REQUESTED` are both surfaced as "pending requests" in `tms-web` (Requests tab + Dashboard widget).
+- `DRAFT` / `REQUESTED` are both surfaced as "pending requests" in `fleet-webapp` (Requests tab + Dashboard widget).
 - `POST /api/v1/bookings/{id}/submit` → `REQUESTED`
 - `POST /api/v1/bookings/{id}/confirm` → `CONFIRMED`
 - `PATCH /api/v1/bookings/{id}` → updates editable fields (e.g. `escort_guard_name`)
@@ -87,9 +87,9 @@ booking.route_info?.cargo_items
 
 ## Verification Checklist
 
-1. Ensure shared packages (`@zolexora/auth-client`, `@zolexora/utils`) are built before running Vite/tsc in `tms-web` or `tms-admin`.
-2. Never commit `.env` files; all secrets and runtime env vars come from Infisical (`/Zolexora_TMS`).
+1. Ensure shared packages (`@zolexora/auth-client`, `@zolexora/utils`) are built before running Vite/tsc in `fleet-webapp` or `fleet-admin`.
+2. Never commit `.env` files; all secrets and runtime env vars come from Infisical (`/FleetCores`).
 3. Ensure `AUTH_SERVICE_PUBLIC_URL` / `TURNSTILE_SITE_KEY` match `CORS_ORIGIN` and `TURNSTILE_EXPECTED_HOSTNAMES` in `Applications/AuthGuard`.
 4. `booking.vendor_id` does **not exist** — vendor is derived from vehicle/driver assignments in invoicing.
 5. `rate_card_version_id` is NOT NULL in DB — always pass a valid one on `BookingCreate`; `service.py` auto-resolves via `select_rate_card_version(service_code=...)` → `resolve_rate_card_version_id()`.
-6. After schema changes, run `alembic upgrade head` inside `services/backend` with Infisical secrets injected.
+6. After schema changes, run `alembic upgrade head` inside `fleet-services/backend` with Infisical secrets injected.

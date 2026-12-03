@@ -252,8 +252,8 @@ class TestTier2Domain5GitignoreRules(unittest.TestCase):
         self.assertEqual(rc, 0, "Root .env must be ignored by git")
 
     def test_b5_02_nested_env_ignored(self):
-        """Verify deeply nested .env inside services/backend is ignored by git."""
-        rc, _, _ = run_cmd(["git", "check-ignore", "-q", "Applications/FleetCores/services/backend/.env"])
+        """Verify deeply nested .env inside fleet-services/backend is ignored by git."""
+        rc, _, _ = run_cmd(["git", "check-ignore", "-q", "Applications/FleetCores/fleet-services/backend/.env"])
         self.assertEqual(rc, 0, "Nested .env must be ignored by git")
 
     def test_b5_03_arbitrary_wildcard_env_ignored(self):

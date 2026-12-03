@@ -1,9 +1,9 @@
-"""Live UI & API End-to-End Tests for Zolexora TMS (tms-web, tms-admin, FastAPI backend).
+"""Live UI & API End-to-End Tests for Zolexora TMS (fleetcores-webapp, fleetcores-admin, FastAPI backend).
 
 Exercises the live running dev servers on:
   - Backend API: http://127.0.0.1:4031
-  - tms-web:     http://localhost:3031
-  - tms-admin:   http://localhost:3032
+  - fleetcores-webapp:     http://localhost:3031
+  - fleetcores-admin:   http://localhost:3032
 
 Covers:
   - Master Sheet FormModal (wide) DB column introspection, DB-type locks, export toggles, & add column
@@ -13,7 +13,7 @@ Covers:
   - Compliance-only views vs full Fleet/CRM modals
   - GPS & Tracking pages (Live Tracking, Log GPS Ping FormModal, GPS Devices FormModal, Public /t/:token)
   - Light theme toggle & RGB contrast verification
-  - tms-admin live shell & AdminLayout tabs
+  - fleetcores-admin live shell & AdminLayout tabs
 """
 
 import json

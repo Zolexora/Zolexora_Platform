@@ -3,7 +3,8 @@ name: Zolexora TMS — EAS Mobile Build
 on:
   push:
     tags:
-      - 'tms-mobile-c-v*'
+      - 'fleet-corporate-v*'
+      - 'fleetcores-corporate-v*' # legacy tag compatibility
       - 'tms-mobile-v*'
   workflow_dispatch:
     inputs:
@@ -36,7 +37,7 @@ on:
           - prod
 
 env:
-  WORKING_DIR: Applications/FleetCores/apps/tms-mobile-c
+  WORKING_DIR: Applications/FleetCores/applications/fleet-corporate
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -52,7 +53,7 @@ jobs:
         with:
           node-version: '22'
       - name: Run TypeScript check
-        run: pnpm --filter @zolexora/utils build && pnpm --filter @zolexora/tms-mobile-c run typecheck
+        run: pnpm --filter @zolexora/utils build && pnpm --filter @zolexora/fleet-corporate run typecheck
 
   eas-build:
     name: EAS Build (${{ inputs.platform || 'android' }} / ${{ inputs.profile || 'production' }})
@@ -76,7 +77,7 @@ jobs:
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
-          path: /Zolexora_TMS
+          path: /FleetCores
           environment: ${{ inputs.environment || 'prod' }}
 
       - name: Verify required Infisical keys
@@ -84,10 +85,10 @@ jobs:
           EXPO_TOKEN_RESOLVED: ${{ env.TMS_EXPO_TOKEN || secrets.TMS_EXPO_TOKEN || secrets.EXPO_TOKEN }}
         run: |
           missing=0
-          [ -n "${EXPO_PUBLIC_API_BASE_URL:-}" ] || { echo "::error title=Missing Infisical key::EXPO_PUBLIC_API_BASE_URL (/Zolexora_TMS)"; missing=1; }
-          [ -n "${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:-}}" ] || { echo "::error title=Missing Infisical key::TMS_AUTH_SERVICE_PUBLIC_URL (/Zolexora_TMS)"; missing=1; }
-          [ -n "${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:-}}" ] || { echo "::error title=Missing Infisical key::TMS_TURNSTILE_SITE_KEY (/Zolexora_TMS)"; missing=1; }
-          [ -n "${EXPO_TOKEN_RESOLVED:-}" ] || { echo "::error title=Missing Expo token::Set TMS_EXPO_TOKEN in Infisical (/Zolexora_TMS) or GitHub secrets"; missing=1; }
+          [ -n "${EXPO_PUBLIC_API_BASE_URL:-}" ] || { echo "::error title=Missing Infisical key::EXPO_PUBLIC_API_BASE_URL (/FleetCores)"; missing=1; }
+          [ -n "${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:-}}" ] || { echo "::error title=Missing Infisical key::TMS_AUTH_SERVICE_PUBLIC_URL (/FleetCores)"; missing=1; }
+          [ -n "${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:-}}" ] || { echo "::error title=Missing Infisical key::TMS_TURNSTILE_SITE_KEY (/FleetCores)"; missing=1; }
+          [ -n "${EXPO_TOKEN_RESOLVED:-}" ] || { echo "::error title=Missing Expo token::Set TMS_EXPO_TOKEN in Infisical (/FleetCores) or GitHub secrets"; missing=1; }
           exit "$missing"
 
       - name: Setup Expo + EAS CLI

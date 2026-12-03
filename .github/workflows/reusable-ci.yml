@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       filter:
-        description: pnpm filter, e.g. "@zolexora/tms-web..." (trailing ... includes dependencies)
+        description: pnpm filter, e.g. "@zolexora/fleet-webapp..." (trailing ... includes dependencies)
         required: true
         type: string
       node-version:
