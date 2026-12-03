@@ -27,7 +27,7 @@ replace_in_files('Applications/Shreemati', '8000', '4090')
 print("Patching Zolexora Shop (8000 -> 4100)")
 replace_in_files('Applications/ShopCraft', '8000', '4100')
 
-print("Patching Zolexora TMS (8000 -> 4030)")
+print("Patching FleetCores (8000 -> 4030)")
 replace_in_files('Applications/FleetCores', '8000', '4030')
 
 print("Patching Zolexora IMS User (8000 -> 4050)")

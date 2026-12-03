@@ -16,7 +16,7 @@ zolexora-platform (Infisical Project)
 │   ├── /firebase-pool/                ← Dynamic multi-account Firebase pool
 │   └── /database-pool/                ← Clustered PostgreSQL / Supabase URLs
 ├── /platform-admin/                   ← Superadmin credentials & cluster registry
-├── /zolexora-tms/                      ← TMS-specific production variables
+├── /FleetCores/                        ← FleetCores-specific production variables
 ├── /zolexora-ims/                      ← IMS-specific production variables
 ├── /zolexora-shop/              ← Marketplace-specific production variables
 ├── /zolexora-erp/                      ← ERPNext Frappe credentials

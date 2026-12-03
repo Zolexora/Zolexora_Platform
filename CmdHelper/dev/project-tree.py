@@ -45,7 +45,7 @@ Generated from `git ls-files` by `python3 CmdHelper/dev/project-tree.py`; rerun 
 | `WorkSpace/` | Shared libraries, published as `@zolexora/<folder>` |
 | `SystemOps/` | Shared Dockerfiles, nginx gateway image, database schemas/migrations, Supabase, Render spec |
 | `CmdHelper/` | Repo-wide dev / setup / docker / ports scripts ([README](../CmdHelper/README.md)) |
-| `TestRunner/e2e/` | Cross-product E2E suites (`auth-service`, `tms`) |
+| `TestRunner/e2e/` | Cross-product E2E suites (`auth-service`, `fleetcores`) |
 | `Documents/` | Architecture, ADRs, ports, secrets, this tree |
 | `.agents/` | AI agent rules, skills, MCP config |
 | `.github/` | Workflows (`<product-folder>-<purpose>.yml`), composite actions, templates |

@@ -10,7 +10,7 @@
 *Zero tables were removed.*
 
 - **Table**: None
-- **Reason**: The FastAPI backend's `PostgresTenantProvider` (fallback default) explicitly relies on SQLAlchemy models targeting the Supabase PostgreSQL database for all non-pilot tenants. Deleting these tables would break the `FASTAPI BACKEND` and `TMS FRONTEND` for existing tenants, strictly violating Phase 6.3 safety constraints.
+- **Reason**: The FastAPI backend's `PostgresTenantProvider` (fallback default) explicitly relies on SQLAlchemy models targeting the Supabase PostgreSQL database for all non-pilot tenants. Deleting these tables would break the `FASTAPI BACKEND` and `FleetCores FRONTEND` for existing tenants, strictly violating Phase 6.3 safety constraints.
 - **Replacement**: Cloudflare D1 (Pilot Only).
 - **Migration**: None.
 
@@ -27,7 +27,7 @@
 
 ## VALIDATION
 - **backend tests**: PASS (0 regressions)
-- **frontend TMS build**: PASS (0 regressions)
+- **frontend FleetCores build**: PASS (0 regressions)
 - **Admin Panel build**: PASS (0 regressions)
 - **schema validation**: PASS (Schema intact)
 - **tenant isolation validation**: PASS (Intact)

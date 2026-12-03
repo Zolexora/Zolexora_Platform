@@ -88,7 +88,7 @@ INFISICAL_ENV=dev bash CmdHelper/setup/with-infisical.sh Applications/FleetCores
 2. Verify backend DB readiness:
    ```bash
    curl -i http://127.0.0.1:4031/ready
-   # Expected: {"status":"ready","service":"zolexora-tms-api","database":"ok"}
+   # Expected: {"status":"ready","service":"zolexora-fleetcores-api","database":"ok"}
    ```
 
 ---

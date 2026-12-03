@@ -17,7 +17,7 @@
   - Product Catalog Registration: [`catalog.routes.ts`](file:///workspaces/Zolexora_Platform/apps/auth-service/src/routes/business/catalog.routes.ts) (`PUT /api/v1/catalog/:product` with `X-Product-Key`, `GET /api/v1/catalog`).
   - Auth & Session endpoints: [`business/session.routes.ts`](file:///workspaces/Zolexora_Platform/apps/auth-service/src/routes/business/session.routes.ts) and [`auth/session.routes.ts`](file:///workspaces/Zolexora_Platform/apps/auth-service/src/routes/auth/session.routes.ts).
 
-### 1.2 `zolexora-tms` Backend (`fleet-services/backend`)
+### 1.2 FleetCores Backend (`fleet-services/backend`)
 - **Capability Registry & Permission Mapping**:
   - [`capabilities.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/core/platform/capabilities.py) (`TMS_CAPABILITY_REGISTRY`) does **not** yet declare capabilities for Rate Cards, Expenses, GPS Devices, Services/Master Sheet, or explicit Compliance entries (`compliance.*` currently only appears inside `_EXTRA_LEGACY_TO_AUTH` in [`catalog.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/catalog.py)).
   - [`catalog.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/catalog.py) defines `TMS_PERMISSIONS`, `LEGACY_TO_AUTH`, `AUTH_TO_LEGACY`, `expand_auth_permissions`, and `register_catalog`.
@@ -56,15 +56,15 @@
 
 ## 2. Target Architecture & Requirements
 
-1. **Unified Role & Permission Model (`auth-service` ↔ `zolexora-tms`)**:
-   - Register complete TMS capabilities and permissions in `TMS_CAPABILITY_REGISTRY` and `TMS_PERMISSIONS` / `catalog.py` (including Rate Cards, Expenses, GPS Devices, Services/Master Sheet, Compliance, Fleet, CRM, Bookings, Dispatch, Billing, Settings).
+1. **Unified Role & Permission Model (`auth-service` ↔ FleetCores)**:
+   - Register complete FleetCores capabilities and permissions in `TMS_CAPABILITY_REGISTRY` and `TMS_PERMISSIONS` / `catalog.py` (including Rate Cards, Expenses, GPS Devices, Services/Master Sheet, Compliance, Fleet, CRM, Bookings, Dispatch, Billing, Settings).
    - Enforce permissions consistently on backend routes and frontend routes/menus.
 2. **Org Profile (`/orgprofile`), Operating Units Under Org & User Profile (`/userprofile`)**:
    - **User Profile (`/userprofile`)**: accessible to all logged-in users (personal details, MFA, active sessions). Keep a temporary `<Navigate to="/userprofile" replace />` redirect from `/profile`.
    - **Org Profile (`/orgprofile`)**: visible and accessible **only** to Commander (`isCommander`) or users with explicit org-management/org-profile permissions (`org:profile:edit` / `org:security:manage` — explicitly **not** unlocked by default `org:profile:view`). Also guard `PUT /api/v1/application/service-config`. Keep a redirect from `/settings` -> `/orgprofile`.
    - **Operating Units Under Org**: stays grouped under Org (`/orgprofile/operating-units` and/or an Operating Units tab inside `/orgprofile`), never moved out to Members or Compliance.
 3. **Tab-Scoped Session Persistence (Logout on Tab Close, Survive Hard Refresh)**:
-   - Store Track 1 (`zolexora_session`), Track 2 / Business (`zolexora_business_session`), and active org (`zolexora_active_org_id`) in browser **`sessionStorage`** instead of `localStorage` for TMS web sessions.
+   - Store Track 1 (`zolexora_session`), Track 2 / Business (`zolexora_business_session`), and active org (`zolexora_active_org_id`) in browser **`sessionStorage`** instead of `localStorage` for FleetCores web sessions.
    - Browser `sessionStorage` is bound to the tab: **hard refresh (`F5` / `Ctrl+Shift+R`) preserves the session**, while **closing the tab clears it automatically** (never call `/api/v1/auth/session/logout` inside `beforeunload`/`pagehide`, which also fires on hard refresh and would break reload!).
    - Clear any stale legacy `localStorage` session keys on app startup and sign-out.
 4. **Members & Access = Single Onboarding Hub; Compliance Dashboard = Ongoing Management**:
@@ -106,7 +106,7 @@
 ### Phase 3 — Consolidate Creation in Members & Access + Manage via Compliance Dashboard
 1. **Upgrade `MembersPage.tsx` (`/settings/members`)**:
    - Support tabbed/typed onboarding inside Members & Access for **Employees/Staff**, **Clients**, **Drivers**, and **Vendors** (single creation + bulk/CSV import where present).
-   - Coordinate `auth-service` member/partner creation (`/api/v1/partners/reserve-id`, `/api/v1/organizations/:org/members`, `/api/v1/auth/employee/create`) with TMS CRM/Fleet entity creation so every onboarded party gets clean identity + org membership + portal role in one place.
+   - Coordinate `auth-service` member/partner creation (`/api/v1/partners/reserve-id`, `/api/v1/organizations/:org/members`, `/api/v1/auth/employee/create`) with FleetCores CRM/Fleet entity creation so every onboarded party gets clean identity + org membership + portal role in one place.
 2. **Shift Ongoing Management to Compliance Dashboard**:
    - Route post-creation editing, document uploads, KYC/verification checks, expiry tracking, and party lifecycle management through `CompliancePage.tsx` and `ComplianceDashboard.tsx` (`/compliance/*`).
    - Retire/redirect redundant Client/Driver/Vendor creation menus and `/settings/{clients,drivers,vendors}` links from `TopRightProfileMenu.tsx` (or link management views to Compliance and creation triggers to Members & Access).
@@ -136,7 +136,7 @@
 
 ## 4. Recommended Additional Improvements
 
-1. **Idle Timeout + Shorter Server Session TTL**: `CONSTANTS.BUSINESS.REFRESH_TTL_SECONDS` in [`constants.ts`](file:///workspaces/Zolexora_Platform/apps/auth-service/src/config/constants.ts) is currently 30 days (`30 * 24 * 3600`). Pair tab-scoped `sessionStorage` with an enterprise session cap (e.g. 12–24h refresh TTL for TMS) plus a client-side idle inactivity timer (e.g. auto-logout after 30 minutes of no user activity) so forgotten open tabs don't remain signed in indefinitely.
+1. **Idle Timeout + Shorter Server Session TTL**: `CONSTANTS.BUSINESS.REFRESH_TTL_SECONDS` in [`constants.ts`](file:///workspaces/Zolexora_Platform/apps/auth-service/src/config/constants.ts) is currently 30 days (`30 * 24 * 3600`). Pair tab-scoped `sessionStorage` with an enterprise session cap (e.g. 12–24h refresh TTL for FleetCores) plus a client-side idle inactivity timer (e.g. auto-logout after 30 minutes of no user activity) so forgotten open tabs don't remain signed in indefinitely.
 2. **Configurable Storage Mode in `@zolexora/auth-client`**: Expose `storage="session" | "local"` on `ZolexoraAuthProvider` and `business-session` so changing `fleet-webapp` to `sessionStorage` does not silently alter behavior for other apps using `@zolexora/auth-client` unless desired.
 3. **Separate Sub-Permission for Operating Units vs Org Admin**: Under `/orgprofile`, gate Org legal details/security/closure with `org:profile:edit` / `org:security:manage`, while allowing **Operating Units** (`/orgprofile/operating-units`) to be gated by `operating_units.*` / `operations.manage` so an Ops Lead can manage hubs/branches under Org without gaining org-closure or MFA-policy rights.
 4. **Org-Switch & Logout Cache Isolation**: On `switchBusiness()` or `signOut()`, call `queryClient.cancelQueries()`, `queryClient.clear()`, and `clearBootstrapCache()` before navigating so cached data from Organization A never flashes inside Organization B or after sign-out.
@@ -147,6 +147,6 @@
 ## 5. Deferred Backlog Items (Scheduled After or Alongside Next Iteration)
 - **Live DB Rate Card & Booking E2E Coverage**:
   - Add a live DB API test in `Applications/FleetCores/fleet-services/backend/tests/api/test_gap_features.py` (or `test_phase7_core.py`) exercising separate `POST /api/v1/rate-cards` + `POST /api/v1/rate-cards/{rate_card_id}/vendor-schedules` + `POST /api/v1/rate-cards/import-csv` (with `rate_card_id`) + booking confirmation and margin calculation against PostgreSQL.
-  - Run `tests/e2e/tms/run_all.py`.
+  - Run `TestRunner/e2e/fleetcores/run_all.py`.
 - **Production GHCR Stack Smoke Test**:
   - Run `pnpm docker:fleetcores:start` to pull newly built GHCR images and smoke-test the full Nginx-proxied stack.

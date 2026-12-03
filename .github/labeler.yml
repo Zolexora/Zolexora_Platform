@@ -32,7 +32,7 @@ product:rentoeasy:
 product:textile-care:
   - changed-files:
       - any-glob-to-any-file: 'Applications/CleanWave/**'
-product:tms:
+product:fleetcores:
   - changed-files:
       - any-glob-to-any-file: 'Applications/FleetCores/**'
 area:auth-service:

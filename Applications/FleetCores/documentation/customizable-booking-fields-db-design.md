@@ -4,7 +4,7 @@
 > 1. Every business on **Zolexora Auth Service** (`apps/auth-service`, 3-Track Auth) has one globally unique **Zolexora ID** in the format **`<userid>@zolexora.com`** (e.g. `infosys@zolexora.com`, `denebpollux@zolexora.com`), where `<userid>` is chosen by the user and unique in the Auth database.
 > 2. **Creating a Client or Service Provider via Auth Service:**
 >    - **Connected Zolexora Fleetcores user** (`is_zolexora_user = true`) → verified against Auth Service and stored directly as `<userid>@zolexora.com` in `client_code` / `vendor_code`.
->    - **External / Non-TMS partner** (`is_zolexora_user = false`) → Auth Service reserves a unique ID in the **same `@zolexora.com` format** with prefix `c` (Client) or `v` (Vendor / Service Provider) + random digits, stored in both Auth DB and TMS (`client_code` / `vendor_code`):
+>    - **External / Non-FleetCores partner** (`is_zolexora_user = false`) → Auth Service reserves a unique ID in the **same `@zolexora.com` format** with prefix `c` (Client) or `v` (Vendor / Service Provider) + random digits, stored in both Auth DB and FleetCores (`client_code` / `vendor_code`):
 >      - External Client: **`c<random>@zolexora.com`** (e.g. `c84920173@zolexora.com`)
 >      - External Vendor (Service Provider): **`v<random>@zolexora.com`** (e.g. `v51930482@zolexora.com`)
 > 3. **No `NULL` `partner_id` in `booking_field_schemas`:**
@@ -54,16 +54,16 @@ One shared, Alembic-managed, RLS-protected table:
 ### B1. `clients` (Partner Clients Directory)
 | `id` (`UUID` PK) | `organisation_id` (`UUID` FK → `organisations.id`) | `name` | `is_zolexora_user` | `client_code` (`<userid>@zolexora.com` or `c<random>@zolexora.com`) |
 |---|---|---|---|---|
-| `c1010000-0000-4000-8000-000000000101` | `11111111-aaaa-4000-8000-000000000001` | XYZ Logistics *(Non-TMS)* | `false` | `c84920173@zolexora.com` |
+| `c1010000-0000-4000-8000-000000000101` | `11111111-aaaa-4000-8000-000000000001` | XYZ Logistics *(Non-FleetCores)* | `false` | `c84920173@zolexora.com` |
 | `c1020000-0000-4000-8000-000000000102` | `11111111-aaaa-4000-8000-000000000001` | Infosys Bengaluru *(Connected)* | `true` | `infosys@zolexora.com` |
-| `c1030000-0000-4000-8000-000000000103` | `33333333-cccc-4000-8000-000000000003` | Tata Retail *(Non-TMS)* | `false` | `c31940285@zolexora.com` |
+| `c1030000-0000-4000-8000-000000000103` | `33333333-cccc-4000-8000-000000000003` | Tata Retail *(Non-FleetCores)* | `false` | `c31940285@zolexora.com` |
 
 ### B2. `vendors` (Partner Service Providers Directory)
 | `id` (`UUID` PK) | `organisation_id` (`UUID` FK → `organisations.id`) | `name` | `is_zolexora_user` | `vendor_code` (`<userid>@zolexora.com` or `v<random>@zolexora.com`) |
 |---|---|---|---|---|
 | `v2010000-0000-4000-8000-000000000201` | `22222222-bbbb-4000-8000-000000000002` | Deneb & Pollux *(Connected SP)* | `true` | `denebpollux@zolexora.com` |
-| `v2020000-0000-4000-8000-000000000202` | `22222222-bbbb-4000-8000-000000000002` | Local Cab Partner *(Non-TMS SP)* | `false` | `v51930482@zolexora.com` |
-| `v2030000-0000-4000-8000-000000000203` | `11111111-aaaa-4000-8000-000000000001` | Western Fleet Logistics *(Non-TMS)* | `false` | `v90412763@zolexora.com` |
+| `v2020000-0000-4000-8000-000000000202` | `22222222-bbbb-4000-8000-000000000002` | Local Cab Partner *(Non-FleetCores SP)* | `false` | `v51930482@zolexora.com` |
+| `v2030000-0000-4000-8000-000000000203` | `11111111-aaaa-4000-8000-000000000001` | Western Fleet Logistics *(Non-FleetCores)* | `false` | `v90412763@zolexora.com` |
 
 ### C. `booking_field_schemas` (Non-Null `partner_id` on Every Row)
 | `id` (`UUID` PK) | `organisation_id` (`UUID` FK) | `schema_scope` | `partner_id` (`UUID` NOT NULL) | `schema_name` *(Unique)* | `preset_type` | `standard_fields` (`JSONB`) | `custom_fields` (`JSONB`) |

@@ -61,7 +61,7 @@
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
-        "/workspaces/Zolexora_TMS"
+        "/workspaces/Zolexora_Platform"
       ]
     },
     "sequential-thinking": {

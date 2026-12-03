@@ -26,7 +26,7 @@ Previously, identity and login were fragmented across three tracks (`Track 1` pu
    - KYC/KYB and verification remain available post-login centrally on `myaccount.zolexora.com`.
 
 4. **Strict Scoped Member Isolation**:
-   - Members (`account_type = 'member'`) belong to one `parent_org_id` and carry a strict `product_scope` (for example, drivers/vendors provisioned in Zolexora TMS with `product_scope = 'tms'`).
+   - Members (`account_type = 'member'`) belong to one `parent_org_id` and carry a strict `product_scope` (for example, drivers/vendors provisioned in Zolexora FleetCores with `product_scope = 'tms'`).
    - Authentication and introspection enforce `product_scope`, rejecting cross-product token issuance or usage (`AUTH_PRODUCT_SCOPE_FORBIDDEN`).
 
 5. **Central Account Portal & OAuth2 PKCE SSO (`Applications/AuthGuard/Myaccount`)**:

@@ -95,6 +95,6 @@
 - name: "product:textile-care"
   color: "fbca04"
   description: "Applications/CleanWave"
-- name: "product:tms"
+- name: "product:fleetcores"
   color: "fbca04"
   description: "Applications/FleetCores"

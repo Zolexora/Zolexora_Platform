@@ -1,7 +1,7 @@
 # Zolexora Fleetcores Customization Platform Architecture
 
 ## Overview
-Zolexora Fleetcores has evolved from a fixed multi-tenant TMS to a Multi-Tenant Customizable TMS Platform. This architecture allows each organisation to have a substantially different application experience without forking the entire Zolexora codebase.
+Zolexora Fleetcores has evolved from a fixed multi-tenant FleetCores to a Multi-Tenant Customizable FleetCores Platform. This architecture allows each organisation to have a substantially different application experience without forking the entire Zolexora codebase.
 
 ## Application Definitions
 Configurations that define the application (Phase 6.5) belong in the Supabase control plane (Postgres), NOT the tenant's D1 transactional database. These configurations govern the application experience globally for a given tenant.

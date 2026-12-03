@@ -53,7 +53,7 @@ Infisical is the only secret source: no `.env` files, no templates, no fallback 
 ```bash
 pnpm test                     # vitest for the shared runtime packages (api-shield, auth-functions, user-auth-*)
 pnpm test:auth:service        # auth-service E2E (TestRunner/e2e/auth-service/README.md)
-bash TestRunner/e2e/fleetcores/run_all.sh # TMS E2E
+bash TestRunner/e2e/fleetcores/run_all.sh # FleetCores E2E
 ```
 
 Product backends have their own `pytest` suites under each product.

@@ -1,4 +1,4 @@
-# Phase 1: Platform Core, TMS Core & Application Runtime
+# Phase 1: Platform Core, FleetCores Core & Application Runtime
 
 This report outlines the structural implementation of the three-layer product architecture as requested in Prompt 02. The codebase has been refactored to cleanly separate generic SaaS platform responsibilities from transportation domain logic, powered by a new Canonical Capability Registry.
 
@@ -21,7 +21,7 @@ flowchart TD
         Cust[Organisation Customizations]
     end
 
-    subgraph TC [TMS CORE]
+    subgraph TC [FleetCores CORE]
         OU[Operating Units]
         CRM[Clients & Vendors]
         Fleet[Vehicles & Drivers]
@@ -47,7 +47,7 @@ The backend module structure has been explicitly aligned with the architecture:
 * `core.platform` (Capability Registry, Infrastructure mapping)
 * `core.customization` (Application Overrides, Rules, Branding)
 
-**TMS Core (`app.modules.operations`, `app.modules.crm`, `app.modules.fleet`)**
+**FleetCores Core (`app.modules.operations`, `app.modules.crm`, `app.modules.fleet`)**
 * `operations.operating_units`
 * `crm.clients` (Clients, Client Locations)
 * `crm.vendors` (Vendors)
@@ -60,9 +60,9 @@ The backend module structure has been explicitly aligned with the architecture:
 ## C. Dependency Map
 
 The dependency enforcement rule is now strictly applied:
-1. `APPLICATION RUNTIME` ➔ depends on ➔ `PLATFORM CORE` and `TMS CORE`
-2. `TMS CORE` ➔ depends on ➔ `PLATFORM CORE` (Identity, Tenancy)
-3. `PLATFORM CORE` ➔ **has zero dependencies** on `TMS CORE` or Customer-specific code.
+1. `APPLICATION RUNTIME` ➔ depends on ➔ `PLATFORM CORE` and `FleetCores CORE`
+2. `FleetCores CORE` ➔ depends on ➔ `PLATFORM CORE` (Identity, Tenancy)
+3. `PLATFORM CORE` ➔ **has zero dependencies** on `FleetCores CORE` or Customer-specific code.
 
 ## D. Capability Registry
 
@@ -111,7 +111,7 @@ When the frontend calls `GET /api/v1/application/runtime`:
 
 ## H. Database Changes
 * **Migration 1 (`4add22c81123`)**: Created `application_pages`, `application_actions`. Dropped all `customer_id` tracking columns from customization tables to enforce tenant-level scope.
-* **Migration 2 (`588a89f2fc81`)**: Created TMS Core domain entities: `clients`, `client_locations`, `client_location_ou_history`, and `vendors`.
+* **Migration 2 (`588a89f2fc81`)**: Created FleetCores Core domain entities: `clients`, `client_locations`, `client_location_ou_history`, and `vendors`.
 * **Cleanup**: Dropped deprecated MongoDB references and legacy customer tables.
 
 ## I. Tests

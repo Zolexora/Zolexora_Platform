@@ -7,7 +7,7 @@ Accepted (2026-11-06). Extends [ADR 0004](0004-shared-identity-org-profile-kyc.m
 
 ## Context
 
-Every product needs its own roles and permissions (TMS: trips, drivers, fuel; marketplace: catalog, orders, refunds). A business must manage all of them in one place without ever locking itself out. Employee (Track 2) login also needed an org id and had gaps: an in-memory lockout, no MFA, long single tokens and no login history.
+Every product needs its own roles and permissions (FleetCores: trips, drivers, fuel; marketplace: catalog, orders, refunds). A business must manage all of them in one place without ever locking itself out. Employee (Track 2) login also needed an org id and had gaps: an in-memory lockout, no MFA, long single tokens and no login history.
 
 ## Decision
 
@@ -19,7 +19,7 @@ The auth service is the **only** place where roles, permissions and their assign
 
 ### 2. Permissions
 - **Keys** are `<owner>:<area>:<action>`, unique across the platform:
-  - `tms:trips:create`, owned by TMS only;
+  - `tms:trips:create`, owned by FleetCores only;
   - `marketplace:orders:refund`, owned by the marketplace only;
   - `common:billing:view`: a few shared permissions, **defined in auth-service code** (reviewed in git). Every product may use them in roles, but no product can create, rename or remove them;
   - `org:…`: business-level permissions (profile, team, roles, verification, payouts, security), defined in auth-service code.
@@ -72,7 +72,7 @@ owner  = everything, always
 - **Audit and repair:** every change is audit-logged. **"Explain access"** shows why a person can or cannot do something (role, extra grant, block). Platform admins can view and repair any business's team.
 
 ### 5. How products receive it
-- "Continue as Meena Textiles in TMS" calls `POST /api/v1/auth/org-session {org_id, product}`. The token carries `org_id`, the business role, `product`, and that person's **effective permissions for that product only**.
+- "Continue as Meena Textiles in FleetCores" calls `POST /api/v1/auth/org-session {org_id, product}`. The token carries `org_id`, the business role, `product`, and that person's **effective permissions for that product only**.
 - `/auth/me` returns the same, fresh. A removed person or a changed role takes effect on the next call. Products cache it for about 60 seconds.
 - Products only check `has("tms:trips:create")`.
 

@@ -3,8 +3,8 @@
 The Data Plane holds the actual business data for Zolexora Fleetcores Organisations. It is strictly isolated per tenant using independent database instances and storage prefixes.
 
 ## Core Architecture
-- **Cloudflare D1 (SQLite)**: Primary transactional database. Each tenant is assigned one logical D1 database (e.g., `zolexora-tms-dev-001`).
-- **MongoDB Atlas**: Event and high-volume data plane. Each tenant gets a logical MongoDB database within the unified `Zolexora-tms` cluster.
+- **Cloudflare D1 (SQLite)**: Primary transactional database. Each tenant is assigned one logical D1 database (e.g., `zolexora-tms-dev-001`; legacy cloud resource identifier retained during migration).
+- **MongoDB Atlas**: Event and high-volume data plane. Each tenant gets a logical MongoDB database within the unified `Zolexora-tms` cluster (legacy cloud resource identifier retained during migration).
 - **Cloudflare R2**: Document object storage (RCs, Licences, PDFs). Stored in a single private bucket partitioned by tenant prefixes (`organisations/{id}/`).
 - **Cloudinary**: Visual media storage (Logos, Profile photos, Vehicle photos) partitioned by tenant prefixes.
 

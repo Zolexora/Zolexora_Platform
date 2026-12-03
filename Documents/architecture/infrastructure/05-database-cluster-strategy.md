@@ -145,7 +145,7 @@ CREATE POLICY "ims_isolation" ON ims.products
 
 | Project | Supabase Account | Products Inside | Schemas |
 |---|---|---|---|
-| **zolexora-core** | Account A, Project 1 | IMS, Marketplace, TMS | `ims`, `marketplace`, `tms` |
+| **zolexora-core** | Account A, Project 1 | IMS, Marketplace, FleetCores | `ims`, `marketplace`, `tms` |
 | **zolexora-commerce** | Account A, Project 2 | Textile Care, Rento Easy, Platform Admin | `textile_care`, `rento_easy`, `platform_admin` |
 | **zolexora-business** | Account B, Project 1 | Engage, Clarity FI, Maun Kavach | `engage`, `clarity_fi`, `maun_kavach` |
 | **zolexora-ai-erp** | Account B, Project 2 | Zolexora AI, ERP supplements | `zolexora_ai`, `erp_supplements` |
@@ -300,7 +300,7 @@ Nobody knows which `SUPABASE_URL` belongs to which project. When you rotate a ke
 # ════════════════════════════════════════════════════════
 
 # ── Supabase Project 1: Core ─────────────────────────────
-# Products: IMS, Marketplace, TMS
+# Products: IMS, Marketplace, FleetCores
 # Account: account-a@zolexora.com, Project: zolexora-core
 SUPABASE_CORE_URL=
 SUPABASE_CORE_ANON_KEY=

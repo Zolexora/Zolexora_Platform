@@ -13,9 +13,9 @@ Zolexora Fleetcores runs as 4 Docker services orchestrated by [compose.yaml](../
 | **Gateway (`nginx`)** | `Dockerfile.nginx`, `nginx-conf.d/` | Nginx | Host `${TMS_PORT:-3090}` → `80` | Single entrypoint routing traffic to web, admin, and backend API/WebSockets |
 | **Web Portal (`fleet-webapp`)** | `applications/fleet-webapp` | Vite + React + React Query + React Router | Internal `80` | Public marketing site, Service Provider workspace (`/sp/*`), Client Portal (`/client/*`), Public tracking (`/t/:token`) |
 | **Admin Portal (`fleet-admin`)** | `applications/fleet-admin` | Vite + React + React Query | Internal `80` | Platform-admin tenant & member management (`/`) |
-| **Corporate App (`fleet-corporate` · Zolexora Fleetcores Corporate)** | `applications/fleet-corporate` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Existing EAS project (`com.zolexora.tms`) | Existing driver, dispatcher, operations & passenger/client mobile workflows |
-| **User App (`yatraago-user` · YatraaGo)** | `applications/yatraago-user` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.user`) | Runnable starter; currently shares the existing mobile workflows |
-| **Rider App (`yatraago-capt` · YatraaGo Captain)** | `applications/yatraago-capt` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (`com.zolexora.tms.rider`) | Runnable starter; audience-specific workflows TBD |
+| **Corporate App (`fleet-corporate` · Zolexora FleetCores Corporate)** | `applications/fleet-corporate` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Existing EAS project (native identifier retained) | Existing driver, dispatcher, operations & passenger/client mobile workflows |
+| **User App (`yatraago-user` · YatraaGo)** | `applications/yatraago-user` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (native identifier retained) | Runnable starter; currently shares the existing mobile workflows |
+| **Rider App (`yatraago-capt` · YatraaGo Captain)** | `applications/yatraago-capt` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (native identifier retained) | Runnable starter; audience-specific workflows TBD |
 | **Backend (`backend`)** | `fleet-services/backend` | FastAPI + SQLAlchemy (async) + Alembic + PostgreSQL RLS | Host `${TMS_BACKEND_PORT:-4031}` → `4030` | Multi-tenant REST API, WebSocket ops hub (`/ws/ops/{org_id}`), billing/invoicing engine, push & webhook dispatch |
 
 ```mermaid
@@ -42,7 +42,7 @@ Every protected API request passes through Zolexora's central auth service (`AUT
 sequenceDiagram
     participant C as Client (web / admin / corporate / user / rider mobile apps)
     participant A as Zolexora Auth Service
-    participant B as TMS FastAPI Backend
+    participant B as FleetCores FastAPI Backend
     participant PG as PostgreSQL (RLS)
 
     C->>A: Open shared MyAccount authentication page (OAuth2 PKCE)
@@ -55,7 +55,7 @@ sequenceDiagram
     B-->>C: JSON response (with X-Request-ID & X-Response-Time)
 ```
 
-- **Auth modules:** `fleet-services/backend/app/auth/zolexora.py`, `dependencies.py`, `catalog.py` (registers TMS permission catalog on startup in `app/main.py` `lifespan`).
+- **Auth modules:** `fleet-services/backend/app/auth/zolexora.py`, `dependencies.py`, `catalog.py` (registers FleetCores permission catalog on startup in `app/main.py` `lifespan`).
 - **Two isolated organisation workspaces in `fleet-webapp`:**
   - **Service Provider (`/sp/*`)** guarded by `ProtectedRoute` → `DashboardLayout`
   - **Client Portal (`/client/*`)** guarded by `ClientRoute` → `ClientDashboardLayout`

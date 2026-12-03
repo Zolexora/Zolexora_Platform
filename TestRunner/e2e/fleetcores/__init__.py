@@ -1,1 +1,1 @@
-"""Zolexora TMS E2E Test Suite Package."""
+"""Zolexora FleetCores E2E Test Suite Package."""

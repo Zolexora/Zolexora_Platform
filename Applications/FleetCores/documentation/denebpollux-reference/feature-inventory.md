@@ -14,7 +14,7 @@ bodies, and response bodies are excluded.
 | Dashboard | Command search, alerts, compliance/expiry alerts, operational navigation | Global command/search, alert policy, role-scoped dashboards |
 | Bookings | Status tabs; text and date filters; sortable list; 50-row pagination; create/edit routes | Booking lifecycle, query filters, pagination/cursors, booking form ergonomics |
 | Booking creation | Customer, booker, passengers, route, vehicle group, duty type, timings, dispatch/bill-to, price/extras, notes, labels, attachment, unconfirmed flag | Our configurable service fields, request/draft/confirmed lifecycle, rate-card lock, attachment policy |
-| Duties | Incoming, attention-needed, upcoming, booked, allotted, dispatched, completed, billed, cancelled, all | Map statuses deliberately; do not adopt names without matching the TMS duty lifecycle |
+| Duties | Incoming, attention-needed, upcoming, booked, allotted, dispatched, completed, billed, cancelled, all | Map statuses deliberately; do not adopt names without matching the FleetCores duty lifecycle |
 | Availability | Dedicated availability route | Vehicle/driver availability and conflict checks |
 | Customer master | Customer list, groups, contacts/people, custom fields, profiles | Client organisation, contacts, custom booking fields, data isolation |
 | Supplier master | Supplier list, groups, supplier drivers/vehicles | Vendor entity, vendor fleet/driver linking, vendor cost schedules |
@@ -32,7 +32,7 @@ bodies, and response bodies are excluded.
 | --- | --- |
 | Meteor 2.16 single-page application | Treat client route names as static candidates; backend behavior requires authenticated, controlled observation |
 | SockJS + Meteor DDP WebSocket | Reference application is subscription-driven rather than conventional resource REST for the observed flows |
-| Named subscriptions for lookup/pricing/alert state | Compare TMS read models and realtime events by payload size, authorization scope, cache behavior, and invalidation—not by transport alone |
+| Named subscriptions for lookup/pricing/alert state | Compare FleetCores read models and realtime events by payload size, authorization scope, cache behavior, and invalidation—not by transport alone |
 | CloudFront-hosted bundle and CSS | CDN delivery is independent from database/query performance |
 | Sentry and LaunchDarkly references | Compare observability and controlled feature rollout capability separately from business features |
 
@@ -49,12 +49,12 @@ These cannot be safely inferred from a browser bundle or UI. They need either
 read-only documented API contracts, a disposable controlled tenant, or internal
 source/database access owned by the operator.
 
-## Comparison standard for TMS
+## Comparison standard for FleetCores
 
 For every feature we keep or redesign, record:
 
 1. User outcome and roles that may perform it.
-2. TMS API contract, validation rules, authorization decision, and audit event.
+2. FleetCores API contract, validation rules, authorization decision, and audit event.
 3. Query shape, index/constraint plan, pagination/cursor rule, and expected
    maximum payload.
 4. Async/realtime event only where it changes a user-visible decision.
@@ -62,6 +62,6 @@ For every feature we keep or redesign, record:
    idempotent retry, and a representative query-performance case.
 
 The goal is functional parity only where it has business value. The retained
-TMS design should be simpler where possible, with PostgreSQL constraints and
+FleetCores design should be simpler where possible, with PostgreSQL constraints and
 indexes, explicit FastAPI authorization, immutable finance snapshots, and
 bounded payloads rather than copying the reference implementation.

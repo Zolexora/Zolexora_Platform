@@ -1,4 +1,4 @@
-"""Pytest fixtures and configuration for Zolexora TMS E2E tests."""
+"""Pytest fixtures and configuration for Zolexora FleetCores E2E tests."""
 
 import pytest
 from pathlib import Path

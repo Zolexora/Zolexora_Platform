@@ -33,7 +33,7 @@ The CMS acts as the single pane of glass and control plane for all 39 accounts.
 
 1. **Global Account Registry:**
    - Stores API keys, IAM credentials, and Subscription IDs for all 39 accounts securely in Infisical.
-   - Maps which Zolexora products (e.g., TMS, ERP, HRMS) are currently deployed to which specific AWS/Azure account.
+   - Maps which Zolexora products (e.g., FleetCores, ERP, HRMS) are currently deployed to which specific AWS/Azure account.
 
 2. **Automated Resource Provisioning (Terraform / Pulumi API):**
    - The CMS uses infrastructure-as-code libraries (e.g., `@cdktf/cli` or standard Terraform REST integrations) behind the scenes.

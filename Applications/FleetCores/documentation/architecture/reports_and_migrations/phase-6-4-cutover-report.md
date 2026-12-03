@@ -36,5 +36,5 @@ PRESERVED (Required for the existing 350 organisations until they are safely mig
 Pytest backend suite completely passed (0 regressions).
 
 **Builds:**
-TMS build passed.
+FleetCores build passed.
 Admin Panel build passed.

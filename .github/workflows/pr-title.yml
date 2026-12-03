@@ -1,6 +1,6 @@
 name: Repo — PR title
 
-# Enforces Conventional Commit PR titles (feat:, fix(tms):, chore!: ...), which become squash-merge commit messages.
+# Enforces Conventional Commit PR titles (feat:, fix(fleetcores):, chore!: ...), which become squash-merge commit messages.
 on:
   pull_request_target:
     types: [opened, edited, synchronize, reopened]

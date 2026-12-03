@@ -12,7 +12,7 @@ body:
     id: product
     attributes:
       label: Product(s)
-      placeholder: TMS, Marketplace, all products, ...
+      placeholder: FleetCores, Marketplace, all products, ...
   - type: textarea
     id: context
     attributes:

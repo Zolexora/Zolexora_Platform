@@ -1,4 +1,4 @@
-"""Tier 4: Real-World Application Scenarios for Zolexora TMS.
+"""Tier 4: Real-World Application Scenarios for Zolexora FleetCores.
 
 Validates end-to-end operational workflows:
   - S1: Cold Start Stack Deployment Lifecycle

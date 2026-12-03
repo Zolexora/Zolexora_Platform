@@ -19,7 +19,7 @@ graph TD
     ROUTER["Dynamic Account Router (platform-admin / backends)"]
     MONITOR["Admin Monitoring & Health Watchdog"]
     UI["Platform Admin UI (Fleet Dashboard)"]
-    APPS["Product Backends (TMS, IMS, Marketplace, etc.)"]
+    APPS["Product Backends (FleetCores, IMS, Marketplace, etc.)"]
 
     INFISICAL -->|Live Secret Polling & Webhook Sync| ROUTER
     ROUTER -->|Health Checks & Ping Probes| MONITOR
@@ -70,7 +70,7 @@ Whenever a credential is missing or rejected:
   "target_product": "zolexora-tms",
   "expected_secret": "FIREBASE_PROJECT_ID",
   "infisical_path": "/zolexora-tms/FIREBASE_PROJECT_ID",
-  "message": "Missing live credential for Zolexora TMS. Please set FIREBASE_PROJECT_ID and associated keys in Infisical.",
+  "message": "Missing live credential for Zolexora FleetCores. Please set FIREBASE_PROJECT_ID and associated keys in Infisical.",
   "timestamp": "2026-10-13T11:50:00Z"
 }
 ```

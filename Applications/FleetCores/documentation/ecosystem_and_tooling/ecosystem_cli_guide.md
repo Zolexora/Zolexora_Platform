@@ -103,7 +103,7 @@ cld admin delete_resources <public_id>      # Delete an asset
 
 # Uploads
 cld upload <file_path>                      # Upload asset to root folder
-cld upload <file_path> folder="tms/assets"  # Upload asset to a designated folder
+cld upload <file_path> folder="fleetcores/assets"  # Upload asset to a designated folder
 cld upload <file_path> public_id="custom_name" # Upload with explicit public_id
 
 # URLs & Transformations
@@ -327,8 +327,8 @@ codex doctor                                # Complete system, network, sandbox 
 
 # Interactive & Autonomous Execution
 codex                                       # Start full interactive TUI coding session
-codex "Fix TypeScript errors in apps/tms"   # Launch session with an initial prompt
-codex exec "pnpm run lint:tms"              # Run Codex non-interactively to perform a task
+codex "Fix TypeScript errors in Applications/FleetCores"   # Launch session with an initial prompt
+codex exec "pnpm run lint:fleetcores"                     # Run Codex non-interactively to perform a task
 codex review                                # Run autonomous code review on unstaged changes
 codex apply                                 # Apply latest model diff to working tree as git patch
 

@@ -9,7 +9,7 @@ This skill provides procedures for navigating, building, running, and modifying 
 
 ## Architecture
 
-- **`applications/fleet-webapp`**: Core TMS & Client Portal SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3031`.
+- **`applications/fleet-webapp`**: Core FleetCores & Client Portal SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3031`.
 - **`applications/fleet-admin`**: Platform Admin SPA (Vite 6, React 19, Tailwind CSS v4, `@zolexora/auth-client`). Dev port `3032`.
 - **`applications/fleet-corporate`**: Corporate mobile app (Expo SDK 54, React Native 0.81, Expo Router); retains the existing EAS project and native identifiers.
 - **`applications/yatraago-user`**: User mobile app starter with separate Expo and native identifiers.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Zolexora TMS — 4-Tier Automated E2E Test Suite Runner
+# Zolexora FleetCores — 4-Tier Automated E2E Test Suite Runner
 # Usage: ./TestRunner/e2e/fleetcores/run_all.sh [OPTIONS]
 # Options:
 #   --tier <1|2|3|4>    Execute only tests in the specified tier

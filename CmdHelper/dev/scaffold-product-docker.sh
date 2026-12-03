@@ -126,7 +126,7 @@ fi
 # 1b. Infisical link (the only secret source)
 if [ ! -f "${PRODUCT_DIR}/.infisical.json" ]; then
   printf '{\n  "workspaceId": "c4ac7d07-f26f-4fb8-bd04-6d3e037079f9",\n  "defaultEnvironment": "dev",\n  "secretsPath": "/%s"\n}\n' "$PRODUCT" > "${PRODUCT_DIR}/.infisical.json"
-  echo -e "  ${GREEN}✔ Created ${PRODUCT_DIR}/.infisical.json — set secretsPath to its Infisical folder (e.g. /Zolexora_TMS).${NC}"
+  echo -e "  ${GREEN}✔ Created ${PRODUCT_DIR}/.infisical.json — set secretsPath to its Infisical folder (e.g. /FleetCores).${NC}"
 fi
 
 # 2. docker-start.sh

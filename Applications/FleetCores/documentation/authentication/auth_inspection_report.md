@@ -1,13 +1,13 @@
 # Zolexora Fleetcores — Authentication & Validation Inspection Report
 
 **Date:** 2026-11-27  
-**Scope:** End-to-end authentication, session validation, RBAC/RLS enforcement, configuration, and latency across [zolexora-tms](file:///workspaces/Zolexora_Platform/Applications/FleetCores), [auth-client](file:///workspaces/Zolexora_Platform/packages/auth-client), and [auth-service](file:///workspaces/Zolexora_Platform/Applications/AuthGuard/Authservice).
+**Scope:** End-to-end authentication, session validation, RBAC/RLS enforcement, configuration, and latency across [FleetCores](file:///workspaces/Zolexora_Platform/Applications/FleetCores), [auth-client](file:///workspaces/Zolexora_Platform/WorkSpace/auth-client), and [auth-service](file:///workspaces/Zolexora_Platform/Applications/AuthGuard/Authservice).
 
 ---
 
 ## 1. Architecture Overview
 
-Zolexora Fleetcores delegates all credential verification and token issuance to the central **Zolexora Auth Service** (`Applications/AuthGuard/Authservice`). TMS does not store passwords or sign/verify JWTs locally in production.
+Zolexora Fleetcores delegates all credential verification and token issuance to the central **Zolexora Auth Service** (`Applications/AuthGuard/Authservice`). FleetCores does not store passwords or sign/verify JWTs locally in production.
 
 | Component | Auth Track / Mechanism | Runtime Config Keys | Key Entry Points |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ Zolexora Fleetcores delegates all credential verification and token issuance to 
    - Calls `GET ${AUTH_SERVICE_PUBLIC_URL}/api/v1/auth/me` with `Authorization: Bearer <token>`.
    - `loading` stays `true` until this remote HTTP request finishes.
 
-2. **`useAuth()` Stage 1 — TMS User & Membership** ([useAuth.ts](file:///workspaces/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/auth/useAuth.ts#L13-L21))
+2. **`useAuth()` Stage 1 — FleetCores User & Membership** ([useAuth.ts](file:///workspaces/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/auth/useAuth.ts#L13-L21))
    - Enabled only after `user` is set (`enabled: !!token`).
    - Calls `GET ${VITE_API_BASE_URL}/api/v1/auth/me` on `fleetcores-backend`, sending `Authorization` and `X-Organization-Id` ([api.ts](file:///workspaces/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/lib/api.ts#L8-L31)).
    - Inside `fleetcores-backend` ([users/routes.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/identity/users/routes.py#L35-L59)):
@@ -143,7 +143,7 @@ Let:
    - [fleet-webapp/src/main.tsx](file:///workspaces/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/main.tsx#L7) enables `<React.StrictMode>`, while [TurnstileWidget](file:///workspaces/Zolexora_Platform/packages/auth-client/src/turnstile/widget.tsx#L169-L182) calls `window.turnstile.remove()` inside `useEffect` cleanup after React detaches the DOM node, producing harmless dev console warnings (`Cannot find Widget ...` / `Nothing to remove found for the provided container`).
 
 5. **Outdated Auth Documentation & Skill Guidelines**
-   - [phase_1_auth_foundation.md](file:///workspaces/Zolexora_Platform/Applications/FleetCores/documentation/authentication/phase_1_auth_foundation.md) still documents Supabase Auth (`NEXT_PUBLIC_SUPABASE_URL`, `/auth/callback`), even though TMS now uses `Applications/AuthGuard/Authservice` + Firebase (for Track 1 Google/phone verification).
+   - [phase_1_auth_foundation.md](file:///workspaces/Zolexora_Platform/Applications/FleetCores/documentation/authentication/phase_1_auth_foundation.md) still documents Supabase Auth (`NEXT_PUBLIC_SUPABASE_URL`, `/auth/callback`), even though FleetCores now uses `Applications/AuthGuard/Authservice` + Firebase (for Track 1 Google/phone verification).
    - [.agents/skills/tms-monorepo/SKILL.md](file:///workspaces/Zolexora_Platform/.agents/skills/tms-monorepo/SKILL.md) still documents Next.js 16, `apps/tms`, `apps/admin`, and `npm run` instead of Vite/Expo/FastAPI/pnpm/Infisical.
 
 6. **Unimplemented Endpoint Stub**
@@ -154,7 +154,7 @@ Let:
 ## 6. Configuration Rules Verified During Troubleshooting
 
 - **Hostname Allowlists**:
-  - Cloudflare Turnstile & `Applications/AuthGuard/Authservice` ([turnstile.service.ts](file:///workspaces/Zolexora_Platform/Applications/AuthGuard/Authservice/src/services/turnstile.service.ts#L73-L75)) perform exact hostname matching against `TURNSTILE_EXPECTED_HOSTNAMES` (`localhost,auth.zolexora.com,tms.zolexora.com`). Use `http://localhost:3031` (or `*.localhost` if explicitly added to Cloudflare + `TURNSTILE_EXPECTED_HOSTNAMES` + `CORS_ORIGIN`), **not** `http://127.0.0.1:3031`.
+   - Cloudflare Turnstile & `Applications/AuthGuard/Authservice` ([turnstile.service.ts](file:///workspaces/Zolexora_Platform/Applications/AuthGuard/Authservice/src/services/turnstile.service.ts#L73-L75)) perform exact hostname matching against `TURNSTILE_EXPECTED_HOSTNAMES`. Use `http://localhost:3031` (or `*.localhost` if explicitly added to Cloudflare + `TURNSTILE_EXPECTED_HOSTNAMES` + `CORS_ORIGIN`), **not** `http://127.0.0.1:3031`.
 - **CORS Origin Format**:
   - `Applications/AuthGuard/Authservice` ([env.ts](file:///workspaces/Zolexora_Platform/Applications/AuthGuard/Authservice/src/config/env.ts#L10-L45)) expects a **comma-separated string** for `CORS_ORIGIN` (no JSON brackets/quotes) and requires a process restart/redeploy to reload changes.
 - **API Base URL Scheme**:
@@ -171,10 +171,10 @@ All fixes below are designed for **production reliability, security, and perform
    - **Single session/transaction for auth resolution**: Combine `ensure_profile()` (when unseen) and `resolve_membership()` efficiently, avoid redundant `db.commit()` on read-only `/api/v1/auth/me`, and fold `set_config` calls cleanly.
    - **Collapse `ApplicationRuntimeService` serial queries & cache per org**: Replace the 10 sequential `await db.execute()` calls in [customization/service.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/core/customization/service.py) with batched/joined queries or cached per-org runtime payloads (invalidated on customization writes), and fix `db_actions` key to include `module_code`.
    - **Bootstrap endpoint / parallelization**: Return active `organisation` + `effective_permissions` (or fetch `organisations/me`, `effective-permissions`, and `application/runtime` concurrently once `organisation_id` is known, or via a single `/api/v1/auth/bootstrap` endpoint) instead of blocking the UI behind 4 sequential round-trips (`ProtectedRoute` → `ApplicationRuntimeProvider`).
-   - **Avoid duplicate `/api/v1/auth/me` introspection on hydration**: When `ZolexoraAuthProvider` ([provider.tsx](file:///workspaces/Zolexora_Platform/packages/auth-client/src/react/provider.tsx)) has a stored non-expired session, `fleetcores-backend` already introspects the Bearer token on the first API call — validate in the background or rely on backend `401` rather than blocking the entire app before TMS API calls even begin.
+   - **Avoid duplicate `/api/v1/auth/me` introspection on hydration**: When `ZolexoraAuthProvider` ([provider.tsx](file:///workspaces/Zolexora_Platform/packages/auth-client/src/react/provider.tsx)) has a stored non-expired session, `fleetcores-backend` already introspects the Bearer token on the first API call — validate in the background or rely on backend `401` rather than blocking the entire app before FleetCores API calls even begin.
 
 2. **Colocate Production Services & Database in the Same Region (High Impact — Infra)**
-   - Keep `fleetcores-backend`, TMS Postgres, and `auth-service` in the **same cloud region / private network** (e.g. avoid India/EU app calling US-West Oregon Postgres over public TLS, which adds `~230ms` per SQL query and `~1.48s` per cold handshake).
+   - Keep `fleetcores-backend`, FleetCores Postgres, and `auth-service` in the **same cloud region / private network** (e.g. avoid India/EU app calling US-West Oregon Postgres over public TLS, which adds `~230ms` per SQL query and `~1.48s` per cold handshake).
    - Enable keep-alive / minimum warm instances (avoid cold-sleeping containers on `auth-service` and Render Postgres) so production requests don't hit `2.5s+` cold wakeups or `ConnectionDoesNotExistError`.
 
 3. **Fix RBAC & RLS Correctness Bugs (Critical for Production)**

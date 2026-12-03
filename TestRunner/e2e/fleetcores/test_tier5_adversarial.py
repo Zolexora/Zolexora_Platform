@@ -1,4 +1,4 @@
-"""Tier 5: Adversarial Coverage Hardening Tests for Zolexora TMS.
+"""Tier 5: Adversarial Coverage Hardening Tests for Zolexora FleetCores.
 
 Conducts white-box adversarial analysis to verify edge conditions, parameter boundaries,
 error handling, and resilience across 7 challenge domains:
@@ -98,7 +98,7 @@ class TestTier5Domain1ApiHeaderTracing(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_01_custom_correlation_id_passthrough(self):
         """Verify custom X-Request-ID is preserved and reflected back verbatim."""
@@ -197,7 +197,7 @@ class TestTier5Domain2CorsSecurity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_08_cors_preflight_authorized_origin_allowed(self):
         """Verify CORS preflight succeeds for whitelisted origin."""
@@ -258,7 +258,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_12_virtual_host_admin_routing(self):
         """Verify Nginx routes Host: admin.localhost to fleetcores-admin service."""
@@ -267,7 +267,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
             headers={"Host": "admin.localhost"},
         )
         self.assertEqual(status, 200)
-        self.assertIn("<title>Zolexora TMS — Admin Panel</title>", body)
+        self.assertIn("<title>Zolexora FleetCores — Admin Panel</title>", body)
 
     def test_adv_13_virtual_host_app_web_routing(self):
         """Verify Nginx routes Host: app.localhost to fleetcores-webapp service."""
@@ -276,7 +276,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
             headers={"Host": "app.localhost"},
         )
         self.assertEqual(status, 200)
-        self.assertIn("<title>Zolexora TMS — Transport Management System</title>", body)
+        self.assertIn("<title>Zolexora FleetCores</title>", body)
 
     def test_adv_14_virtual_host_api_routing(self):
         """Verify Nginx routes Host: api.localhost to fleetcores-backend service directly."""
@@ -293,7 +293,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
         status, body, headers = http_request("http://localhost:3090/operations/trips/live")
         self.assertEqual(status, 200)
         self.assertIn('<div id="root"></div>', body)
-        self.assertIn("Zolexora TMS — Transport Management System", body)
+        self.assertIn("Zolexora FleetCores", body)
 
     def test_adv_16_spa_fallback_admin_routing(self):
         """Verify deep client routes fall back to admin index.html on admin.localhost."""
@@ -303,7 +303,7 @@ class TestTier5Domain3NginxGatewayHardening(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertIn('<div id="root"></div>', body)
-        self.assertIn("Zolexora TMS — Admin Panel", body)
+        self.assertIn("Zolexora FleetCores — Admin Panel", body)
 
     def test_adv_17_uri_length_boundary_414_rejection(self):
         """Verify Nginx rejects excessively long URIs with 414 Request-URI Too Large."""
@@ -332,7 +332,7 @@ class TestTier5Domain4DatabaseSecurity(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_20_live_database_readiness_probe(self):
         """Verify /api/ready performs active database check returning database: ok."""
@@ -404,7 +404,7 @@ class TestTier5Domain5SecurityAndAuth(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_25_unauthenticated_protected_route_rejection(self):
         """Verify protected endpoints reject requests without token with 401 Unauthorized."""
@@ -448,7 +448,7 @@ class TestTier5Domain6EnvAndResources(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_29_runtime_env_config_js_web(self):
         """Verify fleetcores-webapp serves /env-config.js declaring window.__ENV__."""
@@ -524,7 +524,7 @@ class TestTier5Domain7OperationalHardening(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         if not is_stack_running():
-            raise unittest.SkipTest("TMS container stack is not currently running.")
+            raise unittest.SkipTest("FleetCores container stack is not currently running.")
 
     def test_adv_35_backend_root_redirects_to_docs(self):
         """Verify GET / on backend returns HTTP 307 redirecting to /docs."""

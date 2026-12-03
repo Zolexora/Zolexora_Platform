@@ -1,13 +1,13 @@
 # Zolexora Fleetcores — Architecture Inspection Report
 
-Based on an immediate audit of the existing `Zolexora_TMS` codebase, here is the state of the project mapped against the locked Q1–Q50 architectural decisions.
+Based on an immediate audit of the existing FleetCores codebase, here is the state of the project mapped against the locked Q1–Q50 architectural decisions.
 
 ### 1. Existing Architecture Summary
-The system is structured as a monorepo containing a unified FastAPI backend (`fleet-services/backend`) and two React/Vite frontends: `zolexora-tms` and `zolexora-fleet-admin`. Docker and Compose orchestrate local multi-container development.
+The system is structured as a monorepo containing a unified FastAPI backend (`fleet-services/backend`) and two React/Vite frontends: `fleet-webapp` and `fleet-admin`. Docker and Compose orchestrate local multi-container development.
 
 ### 2. Existing Frontend Structure
 * **Tech Stack**: React 19, Vite, Tailwind CSS v4, Zustand, React Router, Supabase JS.
-* **Layout**: Two SPAs (`zolexora-tms` and `fleet-admin`). This technically conflicts with Q38 ("Avoid building separate frontend bundles for every organization unless... required"). The separation between Admin and User interfaces exists, but to support canonical platform white-labeling, we need to ensure the standard TMS app dynamically hydrates based on subdomain/configuration.
+* **Layout**: Two SPAs (`fleet-webapp` and `fleet-admin`). This technically conflicts with Q38 ("Avoid building separate frontend bundles for every organization unless... required"). The separation between Admin and User interfaces exists, but to support canonical platform white-labeling, we need to ensure the standard FleetCores app dynamically hydrates based on subdomain/configuration.
 
 ### 3. Existing Backend Structure
 * **Tech Stack**: Python 3.12, FastAPI, SQLAlchemy (Async), Alembic, Uvicorn.
@@ -47,7 +47,7 @@ The system is structured as a monorepo containing a unified FastAPI backend (`fl
 
 ### 14. Conflicts with Locked Q1–Q50 Decisions
 * **Conflict 1 (Roles):** The existing relationship mapped in `OrganisationMember` references `app.modules.roles.models.Role` instead of the newly restructured `identity` path.
-* **Conflict 2 (Frontends):** We have two completely separate frontend bundles (`zolexora-tms` and `fleet-admin`). We need to clarify if `fleet-admin` represents the "Platform Admin" (Q5) or if both will be merged to support the "One shared configuration-driven codebase" (Q3).
+* **Conflict 2 (Frontends):** We have two completely separate frontend bundles (`fleet-webapp` and `fleet-admin`). We need to clarify if `fleet-admin` represents the "Platform Admin" (Q5) or if both will be merged to support the "One shared configuration-driven codebase" (Q3).
 * **Conflict 3 (Entities):** The database lacks `OperatingUnit`, `Client`, and `Vendor` separation (Q9, Q10, Q14).
 
 ### 15. Recommended Implementation Sequence
@@ -55,12 +55,12 @@ The system is structured as a monorepo containing a unified FastAPI backend (`fl
 2. **Schema Alignment (Master Data):** Implement `OperatingUnit`, `Client`, `ClientLocation`, and `Vendor` tables and their respective API routes.
 3. **Tenant & Auth Middleware:** Implement server-side strict tenant isolation and backend authorization resolution (Availability + Permissions + Overrides).
 4. **Data Scope Engine:** Build the structured data-scope override system in the database and API.
-5. **Frontend Runtime:** Update `zolexora-tms` to resolve organization context via subdomain and dynamically render the canonical sidebar based on the API's availability response.
+5. **Frontend Runtime:** Update `fleet-webapp` to resolve organization context via subdomain and dynamically render the canonical sidebar based on the API's availability response.
 
 ### 16. Files/Modules That Will Need Modification
 * `fleet-services/backend/app/db/models.py`
 * `fleet-services/backend/app/modules/identity/organisations/membership_models.py`
-* All frontend routing (`apps/frontend/zolexora-tms/src/routes/`)
+* All frontend routing (`Applications/FleetCores/applications/fleet-webapp/src/routes/`)
 * FastAPI dependency injections for Tenant/Auth contexts.
 
 ### 17. New Files/Modules That Are Genuinely Necessary

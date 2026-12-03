@@ -1,4 +1,4 @@
-"""Tier 1: Feature Coverage Tests for Zolexora TMS.
+"""Tier 1: Feature Coverage Tests for Zolexora FleetCores.
 
 Covers every requirement across 8 features with minimum >=5 test cases per feature:
   - Feature 1: Infisical CLI Availability (F1.01 - F1.05)
@@ -116,7 +116,7 @@ class TestTier1Feature2NonBlockingAuth(unittest.TestCase):
             data = json.load(f)
         self.assertEqual(data.get("workspaceId"), "c4ac7d07-f26f-4fb8-bd04-6d3e037079f9")
         self.assertEqual(data.get("defaultEnvironment"), "dev")
-        self.assertEqual(data.get("secretsPath"), "/Zolexora_TMS")
+        self.assertEqual(data.get("secretsPath"), "/FleetCores")
 
     def test_f2_05_infisical_script_detection_pattern(self):
         """Verify shell detection pattern runs non-blocking and executes in < 2 seconds."""
@@ -132,14 +132,14 @@ class TestTier1Feature3StartDockerSyntax(unittest.TestCase):
     """Feature 3: Startup Script Command Syntax & Invocation."""
 
     def test_f3_01_startup_script_file_exists(self):
-        """Verify at least one TMS Docker startup script exists and is executable."""
+        """Verify at least one FleetCores Docker startup script exists and is executable."""
         scripts = find_tms_startup_scripts()
-        self.assertGreater(len(scripts), 0, "No TMS Docker startup scripts found")
+        self.assertGreater(len(scripts), 0, "No FleetCores Docker startup scripts found")
         for script in scripts:
             self.assertTrue(os.access(script, os.R_OK), f"Script {script} must be readable")
 
     def test_f3_02_startup_script_bash_syntax_valid(self):
-        """Verify bash -n passes with 0 syntax errors on all TMS startup scripts."""
+        """Verify bash -n passes with 0 syntax errors on all FleetCores startup scripts."""
         scripts = find_tms_startup_scripts()
         for script in scripts:
             rc, stdout, stderr = run_cmd(["bash", "-n", str(script)], timeout=5.0)
@@ -187,7 +187,7 @@ class TestTier1Feature4ComposeValidity(unittest.TestCase):
         self.assertEqual(rc, 0, f"Compose syntax validation failed: {stderr}")
 
     def test_f4_03_compose_defines_all_five_services(self):
-        """Verify compose file defines all 5 required TMS services."""
+        """Verify compose file defines all 5 required FleetCores services."""
         compose_path = get_tms_compose_path()
         rc, stdout, _ = run_cmd(
             ["docker", "compose", "-f", str(compose_path), "config", "--services"],
@@ -424,7 +424,7 @@ class TestTier1Feature8GitSecretHygiene(unittest.TestCase):
                 )
 
     def test_f8_04_no_env_files_or_templates(self):
-        """Infisical is the only secret source: no .env files or .env templates may exist for TMS."""
+        """Infisical is the only secret source: no .env files or .env templates may exist for FleetCores."""
         root = get_repo_root()
         found = [
             p for d in (root / "Applications" / "FleetCores", root / "config" / "envs" / "zolexora-tms") if d.exists()
@@ -440,7 +440,7 @@ class TestTier1Feature8GitSecretHygiene(unittest.TestCase):
             self.assertEqual(
                 len(matches),
                 0,
-                f"Private keys detected in TMS directory: {matches}",
+                f"Private keys detected in FleetCores directory: {matches}",
             )
 
 

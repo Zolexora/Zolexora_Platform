@@ -192,9 +192,9 @@ async def resolve_membership(
 ) -> Optional[Dict[str, Any]]:
     """The caller's ACTIVE membership, or None.
 
-    Employee logins (org_id handle in the token) belong to exactly the TMS organisation linked to
+    Employee logins (org_id handle in the token) belong to exactly the FleetCores organisation linked to
     that org handle by a platform admin; the auth service vouches for org membership, so the
-    TMS membership is created on first login. X-Organization-Id is ignored for them.
+    FleetCores membership is created on first login. X-Organization-Id is ignored for them.
     Public users pick among their memberships with X-Organization-Id (default: oldest).
     """
     use_cache = settings.ENVIRONMENT != "test"

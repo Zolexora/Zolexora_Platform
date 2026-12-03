@@ -1,4 +1,4 @@
-"""Live UI & API End-to-End Tests for Zolexora TMS (fleetcores-webapp, fleetcores-admin, FastAPI backend).
+"""Live UI & API End-to-End Tests for Zolexora FleetCores (fleetcores-webapp, fleetcores-admin, FastAPI backend).
 
 Exercises the live running dev servers on:
   - Backend API: http://127.0.0.1:4031

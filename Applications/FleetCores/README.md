@@ -32,11 +32,11 @@ If Infisical isn't installed or authenticated, the wrapper exits with an error. 
 
 ### Authentication (Zolexora auth service)
 
-Fleetcores has no auth of its own: every app signs in through `Applications/AuthGuard/Authservice`, like platform-admin.
+FleetCores has no auth of its own: every app signs in through `Applications/AuthGuard/Authservice`, like platform-admin.
 
 | App | Login | Vault keys |
 |---|---|---|
-| fleet-webapp | `/authentication` opens the shared MyAccount OAuth2 PKCE page for personal users, organisation owners, and Fleetcores members; `/auth/callback` returns to Fleetcores | `TMS_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL`, `VITE_API_BASE_URL` |
+| fleet-webapp | `/authentication` opens the shared MyAccount OAuth2 PKCE page for personal users, organisation owners, and FleetCores members; `/auth/callback` returns to FleetCores | `TMS_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL`, `VITE_API_BASE_URL` |
 | fleet-admin | Track 3 platform-admin login | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY` |
 | fleet-corporate | Corporate app (`Zolexora Fleetcores Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
 | yatraago-user | User app (`YatraaGo`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
@@ -47,7 +47,7 @@ Fleetcores has no auth of its own: every app signs in through `Applications/Auth
 - Employees (tokens with a ZX-ORG id) work in the FleetCores workspace a platform admin linked to that ZX-ORG (`PUT /api/v1/admin/organisations/{id}/zolexora-org`); their membership is created on first sign-in.
 - Drivers on mobile are matched to their driver record by email (`GET /api/v1/drivers/me`).
 - The operations WebSocket takes the token in its first message (`{"type":"auth","token":...}`), never in the URL.
-- The auth service must list the TMS origins in `CORS_ORIGIN` and their hostnames in `TURNSTILE_EXPECTED_HOSTNAMES`.
+- The auth service must list the FleetCores origins in `CORS_ORIGIN` and their hostnames in `TURNSTILE_EXPECTED_HOSTNAMES`.
 
 ### Running
 

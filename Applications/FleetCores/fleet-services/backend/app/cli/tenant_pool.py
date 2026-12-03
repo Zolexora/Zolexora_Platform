@@ -64,7 +64,7 @@ async def provision():
     if not await check_env():
         return
         
-    print_section("ZOLEXORA TMS REAL MULTI-PROVIDER INFRASTRUCTURE PROVISIONING")
+    print_section("ZOLEXORA FleetCores REAL MULTI-PROVIDER INFRASTRUCTURE PROVISIONING")
     
     print_section("Checking Cloudflare D1")
     d1_status = await attempt_d1_provisioning()

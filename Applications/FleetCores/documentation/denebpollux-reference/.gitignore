@@ -1,3 +1,3 @@
-# Downloaded third-party public artifacts are a local research cache, not TMS source.
+# Downloaded third-party public artifacts are a local research cache, not FleetCores source.
 public-artifacts/*
 !public-artifacts/.gitignore

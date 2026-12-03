@@ -34,7 +34,7 @@ The Oracle K3s cluster serves as our robust fallback and heavy-lifting environme
    - Handles SSL termination (Let's Encrypt / Certbot).
    - Routes traffic to the internal K3s services based on subdomains (e.g., `erp.zolexora.com` -> ERP Pods).
 2. **Kubernetes Deployments:**
-   - Every product (TMS, ERP, Auth) is built as a Docker container.
+   - Every product (FleetCores, ERP, Auth) is built as a Docker container.
    - Deployed as K8s `Deployment` resources with `HorizontalPodAutoscaler` (HPA).
 3. **Background Workers:**
    - Heavy tasks (PDF generation, bulk email sending, data import) run *exclusively* on P2 to save Fly.io/Render compute credits in P1.

@@ -9,9 +9,9 @@ Accepted (2026-11-06). Updated by [ADR 0006](0006-v2-unified-accounts-central-ss
 
 Every product kept its own copy of the same things:
 
-- **Organisations:** TMS `organisation`, marketplace `seller_organization`.
+- **Organisations:** FleetCores `organisation`, marketplace `seller_organization`.
 - **User profiles:** the marketplace `users`/`user_profile`.
-- **Team members:** TMS memberships, marketplace `seller_org_member`.
+- **Team members:** FleetCores memberships, marketplace `seller_org_member`.
 - **KYC:** the marketplace's own PAN, GST and bank checks (`seller_kyc`, GST lookup).
 
 The same business had to be entered, verified and kept up to date once per product.
@@ -50,7 +50,7 @@ The auth service is the single owner of **who** someone is and **which business*
   - `POST /api/v1/organizations`: a person creates a business and becomes its owner, with a ZX-ORG id.
   - `GET /api/v1/me/organizations`: the businesses the caller belongs to, with their role in each.
   - `GET` and `PATCH /api/v1/organizations/{org}`: owners and admins edit; members read.
-- An edit made in TMS shows up in the marketplace, and the other way round.
+- An edit made in FleetCores shows up in the marketplace, and the other way round.
 
 ### 2a. What the business does
 - **Activity groups:** a short list of about 25 groups (Textiles & Apparel, Retail, Logistics & Transport, Healthcare…), held in `zolexora_activity_groups` and **editable in platform-admin**. Groups are hidden, never deleted, so existing businesses keep theirs.
@@ -176,7 +176,7 @@ The service refuses to start when a chosen provider's keys are missing: `DIGIO_*
 - The token and introspection carry `org_id` (ZX-ORG). Products call the auth service for profile and verification status, and cache it briefly, as introspection already does.
 - A product's local organisation row becomes a link to `zolexora_org_id` plus only that product's own data:
   - Marketplace: storefront grants, listings, orders, payouts (to an auth-service payout account id).
-  - TMS: product settings.
+  - FleetCores: product settings.
 - A product decides which checks it requires, for example marketplace selling needs `identity`, `pan`, `registration`, `authority` and one verified `bank`.
 
 ### 6. Platform-admin
@@ -191,7 +191,7 @@ The service refuses to start when a chosen provider's keys are missing: `DIGIO_*
 - ✅ The default setup costs ₹0. Paid checks run only where switched on, and the attempts log shows their spend.
 - ✅ PAN, GST and bank numbers live in one service with one key.
 - ⚠️ The marketplace removes its own copies: `seller_kyc`, `SELLER_KYC_ENCRYPTION_KEY`, the GST lookup and ClearTax keys, the profile copy, `seller_org_member` and the verification form. `seller_organization` becomes a link.
-- ⚠️ TMS follows the same way after the marketplace, and maps its organisation-type list onto the PAN-based type.
+- ⚠️ FleetCores follows the same way after the marketplace, and maps its organisation-type list onto the PAN-based type.
 - ⚠️ Every product depends on the auth service for profile and verification reads, so those reads are cached and degrade gracefully.
 - ⚠️ Registration and authority are admin-reviewed, so admin time grows with sign-ups until paid APIs are switched on.
 
@@ -216,7 +216,7 @@ ADMIN    review queue ─▶ approve / reject / needs revision
    - Admin endpoints.
 2. **Platform-admin:** the Verifications and Accepted documents screens.
 3. **Marketplace:** read organisation, profile and verification from the auth service; seller screens call the auth-service APIs; drop the local copies.
-4. **TMS:** the same as the marketplace.
+4. **FleetCores:** the same as the marketplace.
 
 **Existing organisations:** none are copied. Everyone starts fresh in the auth service.
 

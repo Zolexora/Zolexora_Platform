@@ -1,4 +1,4 @@
-"""Tier 2: Boundary & Corner Cases Tests for Zolexora TMS.
+"""Tier 2: Boundary & Corner Cases Tests for Zolexora FleetCores.
 
 Covers boundary and corner conditions across 5 domains with minimum >=5 test cases per domain:
   - Domain 1: Unauthenticated Infisical Fallback Behavior (B1.01 - B1.05)

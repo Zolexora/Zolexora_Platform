@@ -1,4 +1,4 @@
-"""Helper functions and test fixtures for Zolexora TMS E2E tests."""
+"""Helper functions and test fixtures for Zolexora FleetCores E2E tests."""
 
 import json
 import os
@@ -22,17 +22,17 @@ def get_tms_compose_path() -> Path:
 
 
 def get_infisical_config_path() -> Path:
-    """Return the path to TMS .infisical.json."""
+    """Return the path to FleetCores .infisical.json."""
     return get_repo_root() / "Applications" / "FleetCores" / ".infisical.json"
 
 
 def get_nginx_conf_path() -> Path:
-    """Return the path to TMS Nginx default.conf."""
+    """Return the path to FleetCores Nginx default.conf."""
     return get_repo_root() / "Applications" / "FleetCores" / "nginx-conf.d" / "default.conf"
 
 
 def find_tms_startup_scripts() -> List[Path]:
-    """Return existing TMS startup scripts in priority order."""
+    """Return existing FleetCores startup scripts in priority order."""
     root = get_repo_root()
     candidates = [
         root / "Applications" / "FleetCores" / "scripts" / "docker-start.sh",
@@ -108,7 +108,7 @@ def get_container_health(container_name: str) -> str:
 
 
 def is_stack_running() -> bool:
-    """Return True if core TMS containers (backend or nginx) are running."""
+    """Return True if core FleetCores containers (backend or nginx) are running."""
     return is_container_running("fleetcores-backend") or is_container_running("fleetcores-nginx")
 
 

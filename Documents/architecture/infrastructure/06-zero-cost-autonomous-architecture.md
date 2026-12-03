@@ -31,7 +31,7 @@ To avoid Cloudinary's strict free-tier storage limits while utilizing its powerf
 MongoDB Atlas restricts users to one free M0 cluster (512MB) per Project. 
 
 *   **The Scaling Strategy:** A single MongoDB *Organization* can contain up to 250 *Projects*. This effectively provides **128 GB of free NoSQL storage** (250 × 512MB) per Organization.
-*   **Data Classification:** MongoDB is strictly used for flexible JSON data (Zolexora AI chat logs, TMS tracking streams, Engage email logs). **No files are ever stored in MongoDB** (GridFS is banned) to protect the 512MB limits.
+*   **Data Classification:** MongoDB is strictly used for flexible JSON data (Zolexora AI chat logs, FleetCores tracking streams, Engage email logs). **No files are ever stored in MongoDB** (GridFS is banned) to protect the 512MB limits.
 *   **Routing:** The Platform Admin router dynamically maps products to different MongoDB URIs to balance the load across the multiple free clusters.
 
 ---

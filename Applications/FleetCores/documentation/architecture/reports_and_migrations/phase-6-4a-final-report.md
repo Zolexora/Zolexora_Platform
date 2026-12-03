@@ -23,7 +23,7 @@
 
 ## CI/CD Validation
 - **pytest:** PASSED (2 passed tests)
-- **TMS build:** PASSED (built in 4.5s)
+- **FleetCores build:** PASSED (built in 4.5s)
 - **Admin build:** PASSED (built in 3.7s)
 
 ## Safety Checks

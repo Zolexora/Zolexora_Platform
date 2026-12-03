@@ -7,7 +7,7 @@
 #     ZolexoraERP        — Frappe/ERPNext (Python, bench, submodules)
 #     ZolexoraMarketplace — Ecom marketplace app (FastAPI/Python, Next.js, Expo/EAS)
 #     TheTextileCare      — Laundry app (FastAPI/Python, Next.js, Expo)
-#     ZolexoraTMS         — Transport management (FastAPI/Python, Next.js, Supabase)
+#     FleetCores          — Transport management (FastAPI/Python, Vite, Supabase)
 #     ZolexoraIMS         — Inventory & POS (React/Vite, FastAPI, SQLite)
 #     ZolexoraAI          — AI product (FastAPI/Python, Celery)
 #     ZolexoraEngage      — Engagement platform (pnpm/TS)
@@ -23,7 +23,7 @@
 #     expo-cli + eas-cli  — Expo / React Native builds
 #     wrangler            — Cloudflare CLI (WorkSpace/api-shield)
 #     firebase-tools      — Firebase hosting / functions (root firebase.json)
-#     supabase CLI        — Supabase (ZolexoraTMS, SystemOps/supabase)
+#     supabase CLI        — Supabase (FleetCores, SystemOps/supabase)
 #     agy (Antigravity)   — AI coding assistant CLI
 #     codex               — OpenAI Codex CLI
 # =============================================================================
@@ -149,7 +149,7 @@ else
 fi
 
 # =============================================================================
-# 8. Supabase CLI — ZolexoraTMS (supabase-js), SystemOps/supabase
+# 8. Supabase CLI — FleetCores (supabase-js), SystemOps/supabase
 # =============================================================================
 log "[8/11] supabase CLI"
 if ! command -v supabase > /dev/null 2>&1; then

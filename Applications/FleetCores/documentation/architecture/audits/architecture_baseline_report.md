@@ -1,7 +1,7 @@
 # Zolexora Fleetcores — Architecture Baseline
 
 **Snapshot date:** 2026-11-30
-**Scope:** Static review of the TMS product tree. This describes the implementation visible in the repository; it is not a runtime security assessment or a statement that every flow has been tested.
+**Scope:** Static review of the FleetCores product tree. This describes the implementation visible in the repository; it is not a runtime security assessment or a statement that every flow has been tested.
 
 ## A. Product layout
 
@@ -22,9 +22,9 @@ The backend is organized into identity, CRM, fleet, operations, finance, core, a
 
 ## B. Authentication, authorization, and tenant isolation
 
-- Production bearer tokens are introspected through the central Zolexora Auth Service (`/api/v1/auth/me`). TMS does not validate production JWT signatures locally. Introspection results are cached in-process for 30 seconds.
-- Business sessions are mapped to a TMS workspace through the linked Zolexora organisation handle. Personal sessions resolve an active TMS membership, optionally selected by `X-Organization-Id`.
-- Platform administration is gated by the auth service's `is_platform_admin` identity flag. Tenant endpoints use TMS membership, role permissions, or commander checks as appropriate.
+- Production bearer tokens are introspected through the central Zolexora Auth Service (`/api/v1/auth/me`). FleetCores does not validate production JWT signatures locally. Introspection results are cached in-process for 30 seconds.
+- Business sessions are mapped to a FleetCores workspace through the linked Zolexora organisation handle. Personal sessions resolve an active FleetCores membership, optionally selected by `X-Organization-Id`.
+- Platform administration is gated by the auth service's `is_platform_admin` identity flag. Tenant endpoints use FleetCores membership, role permissions, or commander checks as appropriate.
 - The backend sets transaction-local PostgreSQL tenant context for Row-Level Security (RLS). Alembic migrations manage the schema and RLS policies. A narrowly used `rls_bypass` supports pre-tenant membership lookup and platform-level operations.
 - `fleet-services/backend/app/modules/core/customization` provides a tenant-scoped application runtime/configuration API. The frontend can use it to adjust branding and module/navigation visibility. UI visibility configuration should not be treated as a substitute for API authorization.
 
@@ -37,7 +37,7 @@ The backend is organized into identity, CRM, fleet, operations, finance, core, a
 
 ## D. Frontend and deployment shape
 
-- `fleet-webapp` and `fleet-admin` are separate SPAs. Nginx routes the default host to the TMS web app, `admin.localhost` to the admin app, API traffic to FastAPI, and `api.localhost` directly to FastAPI.
+- `fleet-webapp` and `fleet-admin` are separate SPAs. Nginx routes the default host to the FleetCores web app, `admin.localhost` to the admin app, API traffic to FastAPI, and `api.localhost` directly to FastAPI.
 - The Compose stack uses GHCR images and `pull_policy: missing`; images are built by `.github/workflows/fleetcores-docker.yml` through the reusable root-context workflow. The local stack exposes the gateway on port 3090 and backend on port 4031 by default.
 - Browser-safe runtime values are written into `env-config.js` by `entrypoint-env.sh`. Secret values should remain server-side and are injected through the repository's Infisical wrapper.
 - The mobile app is built through Expo/EAS. It stores native session credentials with SecureStore; its web target uses browser local storage.

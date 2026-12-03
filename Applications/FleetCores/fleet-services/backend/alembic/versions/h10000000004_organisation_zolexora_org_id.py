@@ -1,6 +1,6 @@
-"""link TMS organisations to Zolexora auth-service organisations
+"""link FleetCores organisations to Zolexora auth-service organisations
 
-Employee-track logins carry a ZX-ORG id; a platform admin links it to one TMS workspace.
+Employee-track logins carry a ZX-ORG id; a platform admin links it to one FleetCores workspace.
 
 Revision ID: h10000000004
 Revises: g10000000003

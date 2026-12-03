@@ -75,9 +75,9 @@ feature candidates above were recovered from literal client-bundle references.
 1. Capture the authorised sign-in flow and authenticated navigation map.
 2. Record read-only network shapes per page: endpoint/method, request fields,
    response schema, pagination, filtering, and realtime subscriptions.
-3. Build a feature-by-feature comparison matrix against TMS—keep only useful
+3. Build a feature-by-feature comparison matrix against FleetCores—keep only useful
    workflows and redesign weaker ones.
-4. Review TMS API/database implementations for indexes, query plans,
+4. Review FleetCores API/database implementations for indexes, query plans,
    authorization boundaries, rate limits, and payload size; do not infer the
    reference product's database schema from its client bundle.
 

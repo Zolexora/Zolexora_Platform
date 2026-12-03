@@ -100,7 +100,7 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 - [ ] Deploy all Next.js frontends to Vercel (one project per product, auto-deploy on push).
 - [ ] Deploy Platform Admin FastAPI to Fly.io VM 1.
 - [ ] Deploy IMS + Marketplace FastAPIs to Fly.io VM 2.
-- [ ] Deploy TMS + Zolexora AI FastAPIs to Fly.io VM 3.
+- [ ] Deploy FleetCores + Zolexora AI FastAPIs to Fly.io VM 3.
 - [ ] Deploy Engage, Clarity FI, Maun Kavach, Textile Care, Rento Easy backends to Render.
 - [ ] Register all Render service URLs on UptimeRobot (free, 5-min ping interval) to prevent sleep.
 - [ ] Configure one Cloudflare Worker per product as the edge API gateway.

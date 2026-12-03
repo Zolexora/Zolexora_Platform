@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automated E2E Test Suite Runner for Zolexora TMS.
+"""Automated E2E Test Suite Runner for Zolexora FleetCores.
 
 Executes tests across all 4 tiers with structured reporting:
   - Tier 1: Feature Coverage (40 tests across 8 features)
@@ -70,7 +70,7 @@ TIER_MODULES = [
 def print_banner():
     print(f"{CYAN}{BOLD}")
     print("╔══════════════════════════════════════════════════════════════════════════════╗")
-    print("║            ZOLEXORA TMS — 4-TIER E2E TEST SUITE RUNNER                       ║")
+    print("║            ZOLEXORA FleetCores — 4-TIER E2E TEST SUITE RUNNER                       ║")
     print("║        Requirement-Driven • Opaque-Box • Docker & Infisical Architecture     ║")
     print("╚══════════════════════════════════════════════════════════════════════════════╝")
     print(f"{RESET}")
@@ -117,7 +117,7 @@ def run_tier(tier_info: dict, verbose: bool = False, quiet: bool = False) -> dic
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Zolexora TMS E2E Test Suite Runner")
+    parser = argparse.ArgumentParser(description="Zolexora FleetCores E2E Test Suite Runner")
     parser.add_argument("--tier", type=int, choices=[1, 2, 3, 4, 5], help="Run only specific tier")
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose test execution")
     parser.add_argument("--json", action="store_true", help="Output summary in JSON format")

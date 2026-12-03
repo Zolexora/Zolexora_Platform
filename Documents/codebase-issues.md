@@ -31,7 +31,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 12 |
 | 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 2 |
-| 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora TMS) | 2 |
+| 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 2 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
 | 21. Phase 6 Line-by-Line: `Applications/{POSLedger,ERPengine}` | 3 |
@@ -128,7 +128,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `TestRunner/e2e/fleetcores/test_tier3_combinations.py:176,197` (also asserts removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY`)
   - `TestRunner/e2e/fleetcores/test_tier4_workloads.py:47,145,160`
   - `TestRunner/e2e/fleetcores/test_tier5_adversarial.py:490,554`
-- **Issue**: All reference `apps/platform-core/zolexora-tms/scripts/docker-start.sh` instead of `Applications/FleetCores/CmdHelper/docker-run.sh` (also noted in `Documents/pending-works.md:15-21`).
+- **Issue**: Some stale assertions reference the retired `apps/platform-core` layout instead of `Applications/FleetCores/CmdHelper/docker-run.sh` (also noted in `Documents/pending-works.md:15-21`).
 - **Fix**: Update paths to `Applications/FleetCores/CmdHelper/docker-run.sh`, update `product-stack.sh` / `infisical --help` checks, exclude `.venv/` PEMs, and remove `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` assertion.
 
 ### 2.5 `CoreOrbit/Dockerfile.vite-app` Has Stale Relative `COPY` & `npm install` (`High`)
@@ -274,7 +274,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ### 4.8 Root `package.json` `dev:*` Python Scripts Point to Uncreated Local `.venv` Paths (`Info`)
 - **Locations**: `package.json:32-33,109,123-124,128` (`Applications/FleetCores/fleet-services/backend/.venv/bin/python`, `Applications/CoreOrbit/services/backend/.venv/bin/python`, `Applications/Admincore/backend/.venv/bin/uvicorn`).
-- **Issue**: Only `Admincore` has `setup:admin:api` in root `package.json`; TMS and IronClub lack root `setup:*:api` scripts to create those venvs.
+- **Issue**: Only `Admincore` has `setup:admin:api` in root `package.json`; FleetCores and IronClub lack root `setup:*:api` scripts to create those venvs.
 
 ---
 
@@ -382,7 +382,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `Applications/CoreOrbit` (78 source files, 1 test file)
   - `Applications/Maunguard` (119 source files, 1 test file)
 
-### 7.2 Unverified Pending TMS Product Features (`Tracking`)
+### 7.2 Unverified Pending FleetCores Product Features (`Tracking`)
 - **Location**: `Documents/pending-works.md:29-34`
 - **Issue**: Rider receipts, Captain (`yatraago-capt`) Earnings/Payouts view, and Corporate settlement wiring (`POST /api/v1/payables/{id}/settle`) remain pending.
 
@@ -399,7 +399,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `.agents/rules/antigravity.md:6` (`bash scripts/...`)
   - `Documents/architecture.md:7-64` (`apps/`, `packages/`, `infrastructure/`, `scripts/`, `tests/e2e/`)
   - `Documents/architecture/adrs/{0003,0004,0006}*.md` (`scripts/setup/`, `apps/zolexora-auth-service`, `apps/myaccount`, `scripts/db/`)
-  - `Documents/pending-works.md:9,15-18` (`apps/myaccount`, `tests/e2e/tms/`, `scripts/docker/product-stack.sh`)
+  - `Documents/pending-works.md:9,15-18` (retired `apps/myaccount`, `tests/e2e/tms/`, and `scripts/docker/product-stack.sh` paths)
 
 ### 8.2 `Documents/ports.md` Contains Stale Paths & Missing Entries (`Low`)
 - **Location**: `Documents/ports.md:15-30`
@@ -449,10 +449,10 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ## 10. Dead Code, Duplication & Orphan Files (Pass 2)
 
-### 10.1 17+ Files Copy-Pasted 3× Across TMS Mobile Apps (`Medium`)
+### 10.1 17+ Files Copy-Pasted 3× Across FleetCores Mobile Apps (`Medium`)
 - **Locations**: `Applications/FleetCores/applications/{fleet-corporate,yatraago-capt,yatraago-user}/src/`
 - **Issue**: Identical copies exist across all 3 Expo apps for `src/types/fleetcores.ts`, `src/services/dutiesService.ts`, `src/lib/{useOpsWebSocket,theme,storage,config,authApi,api}.ts`, `src/components/{TurnstileWebView,StatusBadge,OpsToastBanner,OfflineBanner,MilestoneTracker,Input,ErrorBoundary,Card,Button}.tsx`, and `metro.config.js` (violates `Documents/architecture.md` shared-package rule).
-- **Fix**: Extract shared TMS mobile code into `Applications/FleetCores/packages/`.
+- **Fix**: Extract shared FleetCores mobile code into `Applications/FleetCores/packages/`.
 
 ### 10.2 Duplicated `metro.config.js` & `app.config.js` Across ShopCraft & MoneyCore (`Low`)
 - **Locations**:
@@ -571,7 +571,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ### 14.10 `WorkSpace/api-shield/src/index.ts` & `proxy.ts` Default Ports Mismatch `Documents/ports.md` (`Low`)
 - **Location**: `WorkSpace/api-shield/src/proxy.ts:19-40`
-- **Issue**: Hardcoded fallback ports (`4000` for Admin, `4030` for TMS) differ from `Documents/ports.md` (`4041` for Admincore, `4031` for TMS).
+- **Issue**: Hardcoded fallback ports (`4000` for Admin, `4030` for FleetCores) differ from `Documents/ports.md` (`4041` for Admincore, `4031` for FleetCores).
 
 ---
 
@@ -680,7 +680,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ---
 
-## 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora TMS)
+## 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores)
 
 ### 18.1 Unvalidated HTTP Fallback in `download_document_bytes()` (SSRF Surface) (`Medium`)
 - **Location**: `Applications/FleetCores/fleet-services/backend/app/core/storage.py:101-125`

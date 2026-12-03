@@ -43,7 +43,7 @@ User → Cloudflare Worker (per product)
 | Platform Admin | Vercel | Fly.io VM 1 | CF Account 1 |
 | Zolexora IMS | Vercel | Fly.io VM 2 | CF Account 2 |
 | Zolexora Shop | Vercel | Fly.io VM 2 | CF Account 3 |
-| Zolexora TMS | Vercel | Fly.io VM 3 | CF Account 4 |
+| Zolexora FleetCores | Vercel | Fly.io VM 3 | CF Account 4 |
 | Zolexora Engage | Vercel | Render (UptimeRobot) | CF Account 5 |
 | Clarity FI | Vercel | Render (UptimeRobot) | CF Account 6 |
 | Maun Kavach | Vercel | Render (UptimeRobot) | CF Account 7 |
@@ -66,7 +66,7 @@ Fly.io VM 2 (256MB RAM — Always On)
   └── Marketplace FastAPI     :8002
 
 Fly.io VM 3 (256MB RAM — Always On)
-  ├── TMS FastAPI             :8003
+  ├── FleetCores FastAPI             :8003
   └── Zolexora AI FastAPI     :8004
 ```
 
@@ -110,7 +110,7 @@ Oracle VM 2 — K3s Worker Node
   ├── ims-backend         (FastAPI container)
   ├── marketplace-frontend
   ├── marketplace-backend
-  ├── tms-frontend + backend
+  ├── FleetCores frontend + backend
   ├── engage-frontend + backend
   ├── clarity-fi-frontend + backend
   ├── maun-kavach-frontend + backend
