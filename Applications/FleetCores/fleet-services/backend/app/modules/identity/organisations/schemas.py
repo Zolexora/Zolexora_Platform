@@ -6,6 +6,14 @@ from app.modules.identity.organisations.models import OrganisationStatus, Organi
 from app.modules.identity.organisations.membership_models import MemberStatus
 
 
+# AuthGuard issues canonical organisation handles such as
+# ``acme-logistics@zolexora.com``. Keep accepting legacy ZX-ORG IDs so
+# existing FleetCores rows can still be linked while they are migrated.
+ZOLEXORA_ORG_ID_PATTERN = (
+    r"^(?:[A-Za-z0-9][A-Za-z0-9._-]{1,48}[A-Za-z0-9]@zolexora\.com|ZX-ORG-[A-Za-z0-9_-]+)$"
+)
+
+
 class OrganisationBase(BaseModel):
     name: str = Field(..., min_length=2, max_length=160, description="Legal business/organisation name")
     organisation_type: OrganisationType = Field(..., description="Legal classification of organisation")
@@ -35,11 +43,11 @@ class BookingAutomationSettings(BaseModel):
 
 
 class OnboardingRequest(OrganisationBase):
-    zolexora_org_id: Optional[str] = Field(None, min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    zolexora_org_id: Optional[str] = Field(None, min_length=3, max_length=64, pattern=ZOLEXORA_ORG_ID_PATTERN)
 
 
 class ZolexoraOrgLinkRequest(BaseModel):
-    zolexora_org_id: str = Field(..., min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    zolexora_org_id: str = Field(..., min_length=3, max_length=64, pattern=ZOLEXORA_ORG_ID_PATTERN)
     name: Optional[str] = Field(None, min_length=2, max_length=160)
 
 

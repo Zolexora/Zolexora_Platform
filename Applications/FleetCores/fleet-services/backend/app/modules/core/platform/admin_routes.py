@@ -10,6 +10,7 @@ from app.db.session import get_db, rls_bypass
 from app.auth.dependencies import AuthenticatedIdentity, require_platform_admin
 from app.modules.identity.organisations.models import Organisation, OrganisationStatus
 from app.modules.identity.organisations.membership_models import OrganisationMember
+from app.modules.identity.organisations.schemas import ZOLEXORA_ORG_ID_PATTERN
 from app.modules.core.platform.models import PlatformAuditLog, TenantQuota
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Platform Admin Management"])
@@ -190,7 +191,7 @@ async def list_admin_organisations(
 
 class ZolexoraOrgLink(BaseModel):
     # org handle (e.g. org@zolexora.com) from the auth service; null unlinks
-    zolexora_org_id: Optional[str] = Field(None, min_length=3, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    zolexora_org_id: Optional[str] = Field(None, min_length=3, max_length=64, pattern=ZOLEXORA_ORG_ID_PATTERN)
 
 
 @router.put("/organisations/{organisation_id}/zolexora-org")
