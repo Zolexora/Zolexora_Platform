@@ -20,7 +20,6 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import { MasterSheetModal } from '../../components/MasterSheetModal';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
 import { getMasterSheet, type MasterSheetColumn } from '../booking-field-schemas/api';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
@@ -208,7 +207,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const [selectedDuty, setSelectedDuty] = useState<Duty | null>(null);
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
-  const [isMasterSheetOpen, setIsMasterSheetOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
 
@@ -251,7 +249,9 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const { data: masterSheet } = useQuery({
     queryKey: ['master-sheet', 'PASSENGER'],
     queryFn: () => getMasterSheet('PASSENGER'),
-    enabled: !clientPortal && isMasterSheetOpen,
+    // Master Sheet configuration lives in General Settings; Duties only reads
+    // the saved definition when preparing CSV exports.
+    enabled: !clientPortal,
   });
 
   const activeMembers = members.filter((m) => m.status === 'active');
@@ -392,16 +392,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             <span className={`h-2 w-2 rounded-full ${wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
             {wsConnected ? 'WebSocket Live' : 'Live Sync'}
           </div>
-          {!clientPortal && (
-            <button
-              type="button"
-              onClick={() => setIsMasterSheetOpen(true)}
-              className="inline-flex items-center gap-2 rounded-xl border border-navy-600/40 bg-navy-600/10 px-4 py-2.5 text-sm font-semibold text-silver-300 transition hover:bg-navy-600/20"
-            >
-              <ClipboardList className="h-4 w-4" />
-              Configure Master Sheet
-            </button>
-          )}
           <button
             onClick={() => {
               if (!duties || duties.length === 0) return;
@@ -900,10 +890,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         </FormModal>
       )}
 
-      <MasterSheetModal
-        isOpen={isMasterSheetOpen}
-        onClose={() => setIsMasterSheetOpen(false)}
-      />
     </div>
   );
 }
