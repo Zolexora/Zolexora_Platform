@@ -2,7 +2,7 @@
 
 ## Scope
 
-Every first-party product, app and package in this monorepo (`apps/*`, `packages/*`). Upstream Frappe/ERPNext submodules under `apps/platform-core/zolexora-erp/services/frappe/` should be reported upstream unless the issue is in our integration code.
+Every first-party product, app and package in this monorepo (`apps/*`, `packages/*`). Upstream Frappe/ERPNext submodules under `Applications/ERPengine/services/frappe/` should be reported upstream unless the issue is in our integration code.
 
 ## Reporting a Vulnerability
 
@@ -15,5 +15,5 @@ Every first-party product, app and package in this monorepo (`apps/*`, `packages
 
 ## Practices
 
-- Secrets live in Infisical (see [ADR 0003](../docs/architecture/adrs/0003-secrets-management-infisical.md)); never commit `.env` files or decrypted secrets.
+- Secrets live in Infisical (see [ADR 0003](../Documents/architecture/adrs/0003-secrets-management-infisical.md)); never commit `.env` files or decrypted secrets.
 - `gitleaks` runs as a pre-commit hook (`pre-commit install`) and in CI.

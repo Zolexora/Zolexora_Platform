@@ -1,13 +1,13 @@
 name: Platform Admin — Docker images
 
-# Builds every image in apps/platform-admin/compose.yaml and pushes ghcr.io/zolexora/zolexora-platform-admin-<service>:{latest,<sha>}.
+# Builds every image in Applications/Admincore/compose.yaml and pushes ghcr.io/zolexora/zolexora-platform-admin-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-admin/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/Admincore/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-platform-admin-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,15 +27,15 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "apps/platform-admin/backend/Dockerfile"
+            "file": "Applications/Admincore/backend/Dockerfile"
           },
           {
             "service": "frontend",
-            "file": "apps/platform-admin/frontend/Dockerfile"
+            "file": "Applications/Admincore/frontend/Dockerfile"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-admin/Dockerfile.nginx"
+            "file": "Applications/Admincore/Dockerfile.nginx"
           }
         ]
 

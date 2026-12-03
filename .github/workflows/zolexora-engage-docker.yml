@@ -1,13 +1,13 @@
 name: Zolexora Engage — Docker images
 
-# Builds every image in apps/platform-core/zolexora-engage/compose.yaml and pushes ghcr.io/zolexora/zolexora-engage-<service>:{latest,<sha>}.
+# Builds every image in Applications/Engagehub/compose.yaml and pushes ghcr.io/zolexora/zolexora-engage-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-engage/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/Engagehub/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-engage-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,15 +27,15 @@ jobs:
         [
           {
             "service": "api",
-            "file": "apps/platform-core/zolexora-engage/Dockerfile.api"
+            "file": "Applications/Engagehub/Dockerfile.api"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-core/zolexora-engage/Dockerfile.nginx"
+            "file": "Applications/Engagehub/Dockerfile.nginx"
           },
           {
             "service": "web",
-            "file": "apps/platform-core/zolexora-engage/Dockerfile.web"
+            "file": "Applications/Engagehub/Dockerfile.web"
           }
         ]
 

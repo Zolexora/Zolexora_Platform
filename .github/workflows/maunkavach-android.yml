@@ -4,18 +4,18 @@ on:
   push:
     branches: [main]
     paths:
-      - "apps/platform-apps/maunkavach/apps/android/**"
-      - "apps/platform-apps/maunkavach/gradle/**"
-      - "apps/platform-apps/maunkavach/*.kts"
-      - "apps/platform-apps/maunkavach/*.properties"
+      - "Applications/Maunguard/apps/android/**"
+      - "Applications/Maunguard/gradle/**"
+      - "Applications/Maunguard/*.kts"
+      - "Applications/Maunguard/*.properties"
       - ".github/workflows/maunkavach-android.yml"
     tags:
       - "maunkavach-v*"
   pull_request:
     paths:
-      - "apps/platform-apps/maunkavach/apps/android/**"
-      - "apps/platform-apps/maunkavach/gradle/**"
-      - "apps/platform-apps/maunkavach/*.kts"
+      - "Applications/Maunguard/apps/android/**"
+      - "Applications/Maunguard/gradle/**"
+      - "Applications/Maunguard/*.kts"
       - ".github/workflows/maunkavach-android.yml"
   workflow_dispatch:
     inputs:
@@ -31,7 +31,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: apps/platform-apps/maunkavach
+    working-directory: Applications/Maunguard
 
 env:
   JAVA_VERSION: "17"
@@ -70,7 +70,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: maunkavach-debug-${{ github.sha }}
-          path: apps/platform-apps/maunkavach/apps/android/build/outputs/apk/debug/*.apk
+          path: Applications/Maunguard/apps/android/build/outputs/apk/debug/*.apk
           retention-days: 7
 
       - name: Distribute to testers via Firebase App Distribution
@@ -82,7 +82,7 @@ jobs:
           appId: ${{ secrets.MAUNKAVACH_FIREBASE_APP_ID }}
           token: ${{ secrets.MAUNKAVACH_FIREBASE_TOKEN }}
           groups: internal-team, qa-team
-          file: apps/platform-apps/maunkavach/apps/android/build/outputs/apk/debug/app-debug.apk
+          file: Applications/Maunguard/apps/android/build/outputs/apk/debug/app-debug.apk
           releaseNotes: |
             Branch: ${{ github.ref_name }}
             Commit: ${{ github.sha }}
@@ -175,7 +175,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: maunkavach-release-aab-${{ github.ref_name }}
-          path: apps/platform-apps/maunkavach/apps/android/build/outputs/bundle/release/*.aab
+          path: Applications/Maunguard/apps/android/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 30
 
@@ -183,7 +183,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: maunkavach-release-apk-${{ github.ref_name }}
-          path: apps/platform-apps/maunkavach/apps/android/build/outputs/apk/release/*.apk
+          path: Applications/Maunguard/apps/android/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -194,8 +194,8 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
           name: MaunKavach ${{ github.ref_name }}
           files: |
-            apps/platform-apps/maunkavach/apps/android/build/outputs/bundle/release/*.aab
-            apps/platform-apps/maunkavach/apps/android/build/outputs/apk/release/*.apk
+            Applications/Maunguard/apps/android/build/outputs/bundle/release/*.aab
+            Applications/Maunguard/apps/android/build/outputs/apk/release/*.apk
           fail_on_unmatched_files: true
           generate_release_notes: true
           draft: false

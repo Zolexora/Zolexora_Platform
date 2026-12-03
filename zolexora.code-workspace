@@ -1,0 +1,29 @@
+{
+  "folders": [
+    { "name": "Applications", "path": "Applications" },
+    { "name": "CmdHelper", "path": "CmdHelper" },
+    { "name": "Documents", "path": "Documents" },
+    { "name": "SystemOps", "path": "SystemOps" },
+    { "name": "TestRunner", "path": "TestRunner" },
+    { "name": "WorkSpace", "path": "WorkSpace" },
+    { "name": ".agents", "path": ".agents" },
+    { "name": ".devcontainer", "path": ".devcontainer" },
+    { "name": ".github", "path": ".github" },
+    { "name": ".vscode", "path": ".vscode" },
+    { "name": "RootFiles", "path": "." }
+  ],
+  "settings": {
+    "terminal.integrated.cwd": "${workspaceFolder:RootFiles}",
+    "files.exclude": {
+      "**/.mypy_cache": true,
+      "**/.pytest_cache": true,
+      "**/.ruff_cache": true,
+      "**/.turbo": true,
+      "**/.pnpm-store": true,
+      "**/.venv": true,
+      "**/.vite": true,
+      "**/.vite-temp": true,
+      "**/node_modules": true
+    }
+  }
+}

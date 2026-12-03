@@ -4,15 +4,15 @@ on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-ims/**'
-      - 'packages/**'
+      - 'Applications/POSLedger/**'
+      - 'WorkSpace/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-ims-ci.yml'
       - '.github/actions/**'
   pull_request:
     paths:
-      - 'apps/platform-core/zolexora-ims/**'
-      - 'packages/**'
+      - 'Applications/POSLedger/**'
+      - 'WorkSpace/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-ims-ci.yml'
       - '.github/actions/**'
@@ -25,13 +25,13 @@ jobs:
     runs-on: ubuntu-latest
     defaults:
       run:
-        working-directory: apps/platform-core/zolexora-ims/services/user-api
+        working-directory: Applications/POSLedger/services/user-api
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-python
         with:
           python-version: '3.11'
-          requirements: apps/platform-core/zolexora-ims/services/user-api/requirements.txt
+          requirements: Applications/POSLedger/services/user-api/requirements.txt
           packages: pytest
       - run: PYTHONPATH=. pytest tests
 

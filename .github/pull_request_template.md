@@ -6,7 +6,7 @@ Closes #
 
 ## Products / areas touched
 
-<!-- e.g. apps/platform-core/zolexora-tms, apps/auth-service, packages/auth-client, .github -->
+<!-- e.g. Applications/FleetCores, Applications/Authguard, WorkSpace/auth-client, .github -->
 
 ## How it was verified
 
@@ -15,8 +15,8 @@ Closes #
 ## Checklist
 
 - [ ] Follows [AGENTS.md](../AGENTS.md) (images built only in GitHub CI from the repo root, GHCR `image:` + `pull_policy: missing`, no `build:` in compose)
-- [ ] No secrets, `.env` files or secret defaults; new keys added to Infisical and listed in `docs/secrets.md`
-- [ ] Ports changed? `docs/ports.md` updated
+- [ ] No secrets, `.env` files or secret defaults; new keys added to Infisical and listed in `Documents/secrets.md`
+- [ ] Ports changed? `Documents/ports.md` updated
 - [ ] Shared code changed? Every consumer still builds
 - [ ] Docs updated (product README / `docs/`)
 

@@ -1,11 +1,11 @@
 ---
 name: tms-monorepo
-description: Runbooks and architecture guidelines for Zolexora TMS (apps/platform-core/zolexora-tms), covering Vite + React 19 frontends, Expo mobile, FastAPI + SQLAlchemy + Alembic backend, PostgreSQL RLS, Infisical secrets, and GHCR Docker Compose.
+description: Runbooks and architecture guidelines for Zolexora TMS (Applications/FleetCores), covering Vite + React 19 frontends, Expo mobile, FastAPI + SQLAlchemy + Alembic backend, PostgreSQL RLS, Infisical secrets, and GHCR Docker Compose.
 ---
 
 # Zolexora TMS Guide
 
-This skill provides procedures for navigating, building, running, and modifying **Zolexora TMS** at [apps/platform-core/zolexora-tms](file:///workspaces/Zolexora_Platform/apps/platform-core/zolexora-tms).
+This skill provides procedures for navigating, building, running, and modifying **Zolexora TMS** at [Applications/FleetCores](file:///workspaces/Zolexora_Platform/Applications/FleetCores).
 
 ## Architecture
 
@@ -19,7 +19,7 @@ This skill provides procedures for navigating, building, running, and modifying 
 
 ## Essential Commands (from monorepo root)
 
-All secret-dependent commands inject Infisical (`/Zolexora_TMS`) via `scripts/setup/with-infisical.sh`:
+All secret-dependent commands inject Infisical (`/Zolexora_TMS`) via `CmdHelper/setup/with-infisical.sh`:
 - **Start local dev**: `pnpm start:tms` (starts backend on `4031`, `tms-web` on `3031`, `tms-admin` on `3032`)
 - **Start mobile dev**: `pnpm dev:tms:mobile:c|u|r` (User/Rider currently share the Corporate workflow starter)
 - **Start Docker stack**: `pnpm docker:tms:start` (Nginx gateway on `http://localhost:3090`)
@@ -89,7 +89,7 @@ booking.route_info?.cargo_items
 
 1. Ensure shared packages (`@zolexora/auth-client`, `@zolexora/utils`) are built before running Vite/tsc in `tms-web` or `tms-admin`.
 2. Never commit `.env` files; all secrets and runtime env vars come from Infisical (`/Zolexora_TMS`).
-3. Ensure `AUTH_SERVICE_PUBLIC_URL` / `TURNSTILE_SITE_KEY` match `CORS_ORIGIN` and `TURNSTILE_EXPECTED_HOSTNAMES` in `apps/auth-service`.
+3. Ensure `AUTH_SERVICE_PUBLIC_URL` / `TURNSTILE_SITE_KEY` match `CORS_ORIGIN` and `TURNSTILE_EXPECTED_HOSTNAMES` in `Applications/Authguard`.
 4. `booking.vendor_id` does **not exist** — vendor is derived from vehicle/driver assignments in invoicing.
 5. `rate_card_version_id` is NOT NULL in DB — always pass a valid one on `BookingCreate`; `service.py` auto-resolves via `select_rate_card_version(service_code=...)` → `resolve_rate_card_version_id()`.
 6. After schema changes, run `alembic upgrade head` inside `services/backend` with Infisical secrets injected.

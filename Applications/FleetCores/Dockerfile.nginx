@@ -1,0 +1,2 @@
+FROM nginx:alpine
+COPY Applications/FleetCores/nginx-conf.d/ /etc/nginx/conf.d/

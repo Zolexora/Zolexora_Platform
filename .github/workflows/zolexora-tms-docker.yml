@@ -1,13 +1,13 @@
 name: Zolexora TMS — Docker images
 
-# Builds every image in apps/platform-core/zolexora-tms/compose.yaml and pushes ghcr.io/zolexora/zolexora-tms-<service>:{latest,<sha>}.
+# Builds every image in Applications/FleetCores/compose.yaml and pushes ghcr.io/zolexora/zolexora-tms-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-tms/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/FleetCores/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-tms-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,20 +27,20 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "apps/platform-core/zolexora-tms/services/backend/Dockerfile"
+            "file": "Applications/FleetCores/services/backend/Dockerfile"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-core/zolexora-tms/Dockerfile.nginx"
+            "file": "Applications/FleetCores/Dockerfile.nginx"
           },
           {
             "service": "admin",
-            "file": "apps/platform-core/zolexora-tms/Dockerfile.web",
+            "file": "Applications/FleetCores/Dockerfile.web",
             "build-args": "APP_PATH=apps/tms-admin"
           },
           {
             "service": "web",
-            "file": "apps/platform-core/zolexora-tms/Dockerfile.web",
+            "file": "Applications/FleetCores/Dockerfile.web",
             "build-args": "APP_PATH=apps/tms-web"
           }
         ]

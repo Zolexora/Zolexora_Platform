@@ -7,17 +7,17 @@
   },
   "files": [],
   "references": [
-    { "path": "./packages/utils" },
-    { "path": "./packages/api-contracts" },
-    { "path": "./packages/api-shield" },
-    { "path": "./packages/user-auth-zolexora" },
-    { "path": "./packages/user-auth-firebase" },
-    { "path": "./packages/auth-functions" },
-    { "path": "./apps/platform-admin/frontend" },
-    { "path": "./apps/platform-core/zolexora-tms/apps/tms-web" },
-    { "path": "./apps/platform-core/zolexora-tms/apps/tms-admin" },
-    { "path": "./apps/platform-apps/clarityfi" },
-    { "path": "./apps/platform-core/zolexora-engage" },
-    { "path": "./apps/platform-apps/the-textile-care" }
+    { "path": "./WorkSpace/utils" },
+    { "path": "./WorkSpace/api-contracts" },
+    { "path": "./WorkSpace/api-shield" },
+    { "path": "./WorkSpace/user-auth-zolexora" },
+    { "path": "./WorkSpace/user-auth-firebase" },
+    { "path": "./WorkSpace/auth-functions" },
+    { "path": "./Applications/Admincore/frontend" },
+    { "path": "./Applications/FleetCores/apps/tms-web" },
+    { "path": "./Applications/FleetCores/apps/tms-admin" },
+    { "path": "./Applications/MoneyCore" },
+    { "path": "./Applications/Engagehub" },
+    { "path": "./Applications/CleanWave" }
   ]
 }

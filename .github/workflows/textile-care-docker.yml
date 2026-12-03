@@ -1,13 +1,13 @@
 name: The Textile Care — Docker images
 
-# Builds every image in apps/platform-apps/the-textile-care/compose.yaml and pushes ghcr.io/zolexora/zolexora-textile-care-<service>:{latest,<sha>}.
+# Builds every image in Applications/CleanWave/compose.yaml and pushes ghcr.io/zolexora/zolexora-textile-care-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-apps/the-textile-care/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/CleanWave/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/textile-care-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,25 +27,25 @@ jobs:
         [
           {
             "service": "admin-web",
-            "file": "apps/platform-apps/the-textile-care/Dockerfile.web",
+            "file": "Applications/CleanWave/Dockerfile.web",
             "build-args": "APP_PATH=apps/admin-web"
           },
           {
             "service": "backend",
-            "file": "apps/platform-apps/the-textile-care/services/backend/Dockerfile"
+            "file": "Applications/CleanWave/services/backend/Dockerfile"
           },
           {
             "service": "marketplace-web",
-            "file": "apps/platform-apps/the-textile-care/Dockerfile.web",
+            "file": "Applications/CleanWave/Dockerfile.web",
             "build-args": "APP_PATH=apps/marketplace-web"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-apps/the-textile-care/Dockerfile.nginx"
+            "file": "Applications/CleanWave/Dockerfile.nginx"
           },
           {
             "service": "seller-web",
-            "file": "apps/platform-apps/the-textile-care/Dockerfile.web",
+            "file": "Applications/CleanWave/Dockerfile.web",
             "build-args": "APP_PATH=apps/seller-web"
           }
         ]

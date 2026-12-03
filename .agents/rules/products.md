@@ -6,18 +6,18 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 
 | Product | Description | Path |
 | --- | --- | --- |
-| Zolexora Shop | Ecom marketplace app | `apps/platform-core/zolexora-shop/` |
-| The Textile Care | Laundry app | `apps/platform-apps/the-textile-care/` |
-| Zolexora TMS | Transport management | `apps/platform-core/zolexora-tms/` |
-| Zolexora IMS | Inventory management | `apps/platform-core/zolexora-ims/` |
-| Zolexora ERP | ERP on Frappe/ERPNext | `apps/platform-core/zolexora-erp/` |
-| Zolexora IronClub | Gym management | `apps/platform-apps/ironclub/` |
-| Rento Easy | Property rental | `apps/platform-apps/rentoeasy/` |
-| Zolexora AppSuite | Commissioned-app intake + dev console | `apps/platform-core/zolexora-appsuite/` |
-| Zolexora AI | Multi-agent codebase generator | `apps/platform-core/zolexora-ai/` |
-| Zolexora Engage | WhatsApp driver dispatch | `apps/platform-core/zolexora-engage/` |
-| ClarityFi | Personal finance tracker | `apps/platform-apps/clarityfi/` |
-| Maun Kavach | Encrypted messenger | `apps/platform-apps/maunkavach/` |
+| Zolexora Shop | Ecom marketplace app | `Applications/ShopCraft/` |
+| The Textile Care | Laundry app | `Applications/CleanWave/` |
+| Zolexora TMS | Transport management | `Applications/FleetCores/` |
+| Zolexora IMS | Inventory management | `Applications/POSLedger/` |
+| Zolexora ERP | ERP on Frappe/ERPNext | `Applications/ERPengine/` |
+| Zolexora IronClub | Gym management | `Applications/CoreOrbit/` |
+| Rento Easy | Property rental | `Applications/RentoEasy/` |
+| Zolexora AppSuite | Commissioned-app intake + dev console | `Applications/LaunchPad/` |
+| Zolexora AI | Multi-agent codebase generator | `Applications/Shreemati/` |
+| Zolexora Engage | WhatsApp driver dispatch | `Applications/Engagehub/` |
+| ClarityFi | Personal finance tracker | `Applications/MoneyCore/` |
+| Maun Kavach | Encrypted messenger | `Applications/Maunguard/` |
 
 ## Zolexora Shop — Ecom Marketplace App
 
@@ -28,7 +28,7 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 - Backend: FastAPI (Python 3.12) · PostgreSQL · Redis — `services/marketplace-api/`
 - Frontend: Next.js (web) + Expo React Native (mobile)
 - Product-local packages: `packages/shared-api`, `packages/shared-config`
-- Path: `apps/platform-core/zolexora-shop/`
+- Path: `Applications/ShopCraft/`
 
 ## The Textile Care — Laundry App
 
@@ -41,4 +41,4 @@ Always use these canonical names, descriptions and paths. Never use the old fold
 - Backend: FastAPI (Python 3.12) · PostgreSQL · Redis — `services/backend/`
 - Frontend: Next.js (web) + Expo React Native (mobile)
 - Key domains: orders, pickups, driver assignment, pricing, billing, settlement, memberships, multi-tenant RBAC
-- Path: `apps/platform-apps/the-textile-care/`
+- Path: `Applications/CleanWave/`

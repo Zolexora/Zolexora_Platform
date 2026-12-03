@@ -1,13 +1,13 @@
 name: Maun Kavach — Docker images
 
-# Builds every image in apps/platform-apps/maunkavach/compose.yaml and pushes ghcr.io/zolexora/zolexora-maunkavach-<service>:{latest,<sha>}.
+# Builds every image in Applications/Maunguard/compose.yaml and pushes ghcr.io/zolexora/zolexora-maunkavach-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-apps/maunkavach/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/Maunguard/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/maunkavach-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,15 +27,15 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "apps/platform-apps/maunkavach/Dockerfile.api"
+            "file": "Applications/Maunguard/Dockerfile.api"
           },
           {
             "service": "frontend",
-            "file": "apps/platform-apps/maunkavach/Dockerfile.web"
+            "file": "Applications/Maunguard/Dockerfile.web"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-apps/maunkavach/Dockerfile.nginx"
+            "file": "Applications/Maunguard/Dockerfile.nginx"
           }
         ]
 

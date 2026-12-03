@@ -32,6 +32,18 @@
     "products/standalone-apps/maunkavach"
   ],
   "java.configuration.updateBuildConfiguration": "interactive",
+  "files.exclude": {
+    "Applications": true,
+    "CmdHelper": true,
+    "Documents": true,
+    "SystemOps": true,
+    "TestRunner": true,
+    "WorkSpace": true,
+    ".agents": true,
+    ".devcontainer": true,
+    ".github": true,
+    ".vscode": true
+  },
   "files.watcherExclude": {
     "**/.git/objects/**": true,
     "**/.git/subtree-cache/**": true,

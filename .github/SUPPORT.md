@@ -5,4 +5,4 @@
 - **Security vulnerabilities:** privately, per [SECURITY.md](SECURITY.md)
 - **Docs first:** [README](../README.md), [docs/](../docs/), and `apps/<category>/<product>/README.md`
 
-Before asking about a product that fails to start: check `infisical login` and that the product's Infisical folder has every key listed in [docs/secrets.md](../docs/secrets.md).
+Before asking about a product that fails to start: check `infisical login` and that the product's Infisical folder has every key listed in [Documents/secrets.md](../Documents/secrets.md).

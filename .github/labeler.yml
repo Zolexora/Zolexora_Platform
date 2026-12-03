@@ -1,53 +1,53 @@
 # Auto-labels PRs by changed paths. Used by .github/workflows/labeler.yml (actions/labeler v5).
 product:ai:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-ai/**'
+      - any-glob-to-any-file: 'Applications/Shreemati/**'
 product:appsuite:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-appsuite/**'
+      - any-glob-to-any-file: 'Applications/LaunchPad/**'
 product:clarityfi:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/clarityfi/**'
+      - any-glob-to-any-file: 'Applications/MoneyCore/**'
 product:engage:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-engage/**'
+      - any-glob-to-any-file: 'Applications/Engagehub/**'
 product:erp:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-erp/**'
+      - any-glob-to-any-file: 'Applications/ERPengine/**'
 product:ims:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-ims/**'
+      - any-glob-to-any-file: 'Applications/POSLedger/**'
 product:ironclub:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/ironclub/**'
+      - any-glob-to-any-file: 'Applications/CoreOrbit/**'
 product:marketplace:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-shop/**'
+      - any-glob-to-any-file: 'Applications/ShopCraft/**'
 product:maunkavach:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/maunkavach/**'
+      - any-glob-to-any-file: 'Applications/Maunguard/**'
 product:rentoeasy:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/rentoeasy/**'
+      - any-glob-to-any-file: 'Applications/RentoEasy/**'
 product:textile-care:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-apps/the-textile-care/**'
+      - any-glob-to-any-file: 'Applications/CleanWave/**'
 product:tms:
   - changed-files:
-      - any-glob-to-any-file: 'apps/platform-core/zolexora-tms/**'
+      - any-glob-to-any-file: 'Applications/FleetCores/**'
 area:auth-service:
   - changed-files:
       - any-glob-to-any-file:
-          - 'apps/auth-service/**'
-          - 'packages/auth-client/**'
+          - 'Applications/Authguard/**'
+          - 'WorkSpace/auth-client/**'
 area:platform-admin:
   - changed-files:
       - any-glob-to-any-file:
-          - 'apps/platform-admin/**'
+          - 'Applications/Admincore/**'
 area:platform:
   - changed-files:
       - any-glob-to-any-file:
-          - 'packages/**'
+          - 'WorkSpace/**'
 ci:
   - changed-files:
       - any-glob-to-any-file:
@@ -57,11 +57,11 @@ docker:
       - any-glob-to-any-file:
           - '**/Dockerfile*'
           - '**/compose.yaml'
-          - 'infrastructure/containers/**'
+          - 'SystemOps/containers/**'
 infrastructure:
   - changed-files:
       - any-glob-to-any-file:
-          - 'infrastructure/**'
+          - 'SystemOps/**'
 documentation:
   - changed-files:
       - any-glob-to-any-file:

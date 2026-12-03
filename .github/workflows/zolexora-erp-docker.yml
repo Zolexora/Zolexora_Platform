@@ -1,14 +1,14 @@
 name: Zolexora ERP — Docker images
 
-# Builds every image in apps/platform-core/zolexora-erp/compose.yaml and pushes ghcr.io/zolexora/zolexora-erp-<service>:{latest,<sha>}.
+# Builds every image in Applications/ERPengine/compose.yaml and pushes ghcr.io/zolexora/zolexora-erp-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-erp/**'
-      - 'scripts/docker/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/ERPengine/**'
+      - 'CmdHelper/docker/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-erp-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -28,12 +28,12 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "infrastructure/containers/docker/Dockerfile",
+            "file": "SystemOps/containers/docker/Dockerfile",
             "build-args": "INSTALL_PAYMENTS=0"
           },
           {
             "service": "nginx",
-            "file": "infrastructure/containers/compose/Dockerfile.nginx"
+            "file": "SystemOps/containers/compose/Dockerfile.nginx"
           }
         ]
 

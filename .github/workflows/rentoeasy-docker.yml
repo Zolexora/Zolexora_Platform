@@ -1,13 +1,13 @@
 name: Rento Easy — Docker images
 
-# Builds every image in apps/platform-apps/rentoeasy/compose.yaml and pushes ghcr.io/zolexora/zolexora-rentoeasy-<service>:{latest,<sha>}.
+# Builds every image in Applications/RentoEasy/compose.yaml and pushes ghcr.io/zolexora/zolexora-rentoeasy-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-apps/rentoeasy/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/RentoEasy/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/rentoeasy-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,26 +27,26 @@ jobs:
         [
           {
             "service": "api",
-            "file": "apps/platform-apps/rentoeasy/Dockerfile.api"
+            "file": "Applications/RentoEasy/Dockerfile.api"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-apps/rentoeasy/Dockerfile.nginx"
+            "file": "Applications/RentoEasy/Dockerfile.nginx"
           },
           {
             "service": "web-admin",
-            "file": "apps/platform-apps/rentoeasy/Dockerfile.web",
-            "build-args": "APP_DIR=apps/platform-apps/rentoeasy/apps/web-admin"
+            "file": "Applications/RentoEasy/Dockerfile.web",
+            "build-args": "APP_DIR=Applications/RentoEasy/apps/web-admin"
           },
           {
             "service": "web-owner",
-            "file": "apps/platform-apps/rentoeasy/Dockerfile.web",
-            "build-args": "APP_DIR=apps/platform-apps/rentoeasy/apps/web-owner"
+            "file": "Applications/RentoEasy/Dockerfile.web",
+            "build-args": "APP_DIR=Applications/RentoEasy/apps/web-owner"
           },
           {
             "service": "web-tenant",
-            "file": "apps/platform-apps/rentoeasy/Dockerfile.web",
-            "build-args": "APP_DIR=apps/platform-apps/rentoeasy/apps/web-tenant"
+            "file": "Applications/RentoEasy/Dockerfile.web",
+            "build-args": "APP_DIR=Applications/RentoEasy/apps/web-tenant"
           }
         ]
 

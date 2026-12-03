@@ -1,13 +1,13 @@
 name: Zolexora AI — Docker images
 
-# Builds every image in apps/platform-core/zolexora-ai/compose.yaml and pushes ghcr.io/zolexora/zolexora-ai-<service>:{latest,<sha>}.
+# Builds every image in Applications/Shreemati/compose.yaml and pushes ghcr.io/zolexora/zolexora-ai-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-ai/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/Shreemati/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-ai-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,15 +27,15 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "apps/platform-core/zolexora-ai/services/api/Dockerfile",
+            "file": "Applications/Shreemati/services/api/Dockerfile",
             "target": "production"
           },
           {
             "service": "frontend",
-            "file": "apps/platform-core/zolexora-ai/apps/web/Dockerfile"
+            "file": "Applications/Shreemati/apps/web/Dockerfile"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-core/zolexora-ai/Dockerfile.nginx"
+            "file": "Applications/Shreemati/Dockerfile.nginx"
           }
         ]

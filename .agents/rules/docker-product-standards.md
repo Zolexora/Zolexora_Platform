@@ -21,7 +21,7 @@ apps/<category>/<product>/
 └── .infisical.json                   # Infisical folder for this product (required)
 ```
 
-Full layout: [docs/architecture.md](../../docs/architecture.md#product-layout).
+Full layout: [Documents/architecture.md](../../Documents/architecture.md#product-layout).
 
 ---
 
@@ -86,13 +86,13 @@ Heavy images (>500MB) cause 20–40 minute network pull delays. Every Dockerfile
 ## 4. Startup Script Standards (`scripts/docker-start.sh`)
 
 Every product's `docker-start.sh` is a one-line wrapper around the shared
-[scripts/docker/product-stack.sh](../../scripts/docker/product-stack.sh) (the scaffolder writes it):
+[CmdHelper/docker/product-stack.sh](../../CmdHelper/docker/product-stack.sh) (the scaffolder writes it):
 
 ```bash
-exec bash "$(dirname "$0")/../../../scripts/docker/product-stack.sh" "$(dirname "$0")/.." "$@"
+exec bash "$(dirname "$0")/../../../CmdHelper/docker/product-stack.sh" "$(dirname "$0")/.." "$@"
 ```
 
-The shared script runs every compose call through `scripts/setup/with-infisical.sh` (Infisical only,
+The shared script runs every compose call through `CmdHelper/setup/with-infisical.sh` (Infisical only,
 fails fast) and provides:
 
 - `start` / `up`: `docker compose pull` (strict), then `up -d`. If an image cannot be pulled it stops and
@@ -105,7 +105,7 @@ fails fast) and provides:
 
 ## 5. Port Allocation & Conflict Prevention
 
-[docs/ports.md](../../docs/ports.md) is the host port registry and source of truth: pick a free port from it and update it in the same PR.
+[Documents/ports.md](../../Documents/ports.md) is the host port registry and source of truth: pick a free port from it and update it in the same PR.
 
 - Gateway: `${<PRODUCT>_PORT:-30XX}:80`. Backend APIs: `40XX`. Postgres: `${<PRODUCT>_POSTGRES_PORT:-54XX}:5432` — never bind host `5432`.
 - Inside Docker, services use default ports (`postgres:5432`, `redis:6379`); only host bindings are offset.
@@ -124,7 +124,7 @@ Instead, use the two-tier platform commands:
 2. **`pnpm docker:prune` (Deep Cleanup / Max Space)**:
    - Equivalent to `prune -a`: cleans all product containers, images, and caches to reclaim 20+ GB.
    - **Strictly safeguards DevContainer images (`vsc-*`), volumes (`vscode`), and workspace state**.
-   - Uses `scripts/docker/prune-except-devcontainer.sh`.
+   - Uses `CmdHelper/docker/prune-except-devcontainer.sh`.
 
 ---
 
@@ -155,7 +155,7 @@ Every product's image workflow is a thin caller of `.github/workflows/reusable-d
   `ghcr.io/zolexora/zolexora-<product>-<service>:<sha>` plus `:latest` from `main` only (a manual run on another
   branch pushes `:<branch>` instead, so it never replaces what everyone pulls), with Buildx GHA cache and OCI labels.
 - To run a branch build locally, set the compose image variable, e.g.
-  `IMS_USER_BACKEND_IMAGE=ghcr.io/zolexora/zolexora-ims-user-backend:<branch> bash apps/platform-core/zolexora-ims/scripts/docker-start.sh start`.
+  `IMS_USER_BACKEND_IMAGE=ghcr.io/zolexora/zolexora-ims-user-backend:<branch> bash Applications/POSLedger/scripts/docker-start.sh start`.
 - The image name must equal the compose `image:` default.
 - Builds that need build-time secrets (e.g. AppSuite `NEXT_PUBLIC_*`) load them with `.github/actions/infisical`.
 
@@ -165,9 +165,9 @@ Every product's image workflow is a thin caller of `.github/workflows/reusable-d
 
 When onboarding a new product or generating docker scripts, use:
 ```bash
-bash scripts/dev/scaffold-product-docker.sh <product-name>
+bash CmdHelper/dev/scaffold-product-docker.sh <product-name>
 ```
 Or run with `--check` to audit existing products for compliance:
 ```bash
-bash scripts/dev/scaffold-product-docker.sh --check
+bash CmdHelper/dev/scaffold-product-docker.sh --check
 ```

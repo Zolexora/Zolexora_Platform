@@ -1,0 +1,3 @@
+# Build context: repo root (docker build -f SystemOps/containers/compose/Dockerfile.nginx .)
+FROM nginx:stable-alpine
+COPY SystemOps/containers/compose/nginx-conf.d/ /etc/nginx/conf.d/

@@ -36,7 +36,7 @@ on:
           - prod
 
 env:
-  WORKING_DIR: apps/platform-core/zolexora-tms/apps/tms-mobile-c
+  WORKING_DIR: Applications/FleetCores/apps/tms-mobile-c
 
 jobs:
   typecheck:

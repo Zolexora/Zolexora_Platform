@@ -12,26 +12,26 @@ updates:
 
   - package-ecosystem: pip
     directories:
-      - /apps/platform-admin/backend
-      - /apps/platform-core/zolexora-ai/services/api
-      - /apps/platform-core/zolexora-ai/services/api/backend
-      - /apps/platform-core/zolexora-ims/services/user-api
-      - /apps/platform-apps/ironclub/services/backend
-      - /apps/platform-core/zolexora-shop/services/marketplace-api
-      - /apps/platform-apps/the-textile-care/services/backend
-      - /apps/platform-core/zolexora-tms/services/backend
+      - /Applications/Admincore/backend
+      - /Applications/Shreemati/services/api
+      - /Applications/Shreemati/services/api/backend
+      - /Applications/POSLedger/services/user-api
+      - /Applications/CoreOrbit/services/backend
+      - /Applications/ShopCraft/services/marketplace-api
+      - /Applications/CleanWave/services/backend
+      - /Applications/FleetCores/services/backend
     schedule:
       interval: weekly
     open-pull-requests-limit: 10
 
   - package-ecosystem: gradle
-    directory: /apps/platform-apps/maunkavach
+    directory: /Applications/Maunguard
     schedule:
       interval: weekly
 
   - package-ecosystem: docker
     directories:
-      - /infrastructure/containers/docker
+      - /SystemOps/containers/docker
       - /apps/platform-core/*
       - /apps/platform-apps/*
     schedule:

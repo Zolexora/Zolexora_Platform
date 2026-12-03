@@ -24,7 +24,7 @@
   },
   "functions": [
     {
-      "source": "packages/auth-functions",
+      "source": "WorkSpace/auth-functions",
       "codebase": "default",
       "ignore": [
         "node_modules",

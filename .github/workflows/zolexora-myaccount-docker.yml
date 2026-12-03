@@ -1,12 +1,12 @@
 name: MyAccount — Docker images
 
-# Builds apps/myaccount/compose.yaml service and pushes ghcr.io/zolexora/zolexora-myaccount-web:{latest,<sha>}.
+# Builds Applications/Myaccount/compose.yaml service and pushes ghcr.io/zolexora/zolexora-myaccount-web:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/myaccount/**'
-      - 'packages/**'
+      - 'Applications/Myaccount/**'
+      - 'WorkSpace/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-myaccount-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -26,6 +26,26 @@ jobs:
         [
           {
             "service": "web",
-            "file": "apps/myaccount/Dockerfile"
+            "file": "Applications/Myaccount/Dockerfile"
           }
         ]
+
+  deploy-staging:
+    name: Auto-deploy staging (Northflank)
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: MyAccount-Staging
+    steps:
+      - name: Trigger Northflank staging rollout
+        env:
+          NF_TOKEN: ${{ secrets.NORTHFLANK_API_TOKEN }}
+        run: |
+          if [ -z "$NF_TOKEN" ]; then
+            echo "::warning::NORTHFLANK_API_TOKEN secret is not set; skipping staging rollout."
+            exit 0
+          fi
+          curl -fsSL -X POST \
+            -H "Authorization: Bearer $NF_TOKEN" \
+            -H "Content-Type: application/json" \
+            "https://api.northflank.com/v1/projects/zolexora-authservises/services/myaccount/restart"

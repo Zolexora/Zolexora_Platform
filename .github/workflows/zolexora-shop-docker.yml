@@ -1,13 +1,13 @@
 name: Zolexora Shop — Docker images
 
-# Builds every image in apps/platform-core/zolexora-shop/compose.yaml and pushes ghcr.io/zolexora/zolexora-shop-<service>:{latest,<sha>}.
+# Builds every image in Applications/ShopCraft/compose.yaml and pushes ghcr.io/zolexora/zolexora-shop-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-shop/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/ShopCraft/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-shop-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,32 +27,32 @@ jobs:
         [
           {
             "service": "admin-web",
-            "file": "infrastructure/containers/docker/Dockerfile.nextjs",
-            "build-args": "APP_DIR=apps/platform-core/zolexora-shop/apps/admin\nAPP_NAME=@zolexora/shop-admin"
+            "file": "SystemOps/containers/docker/Dockerfile.nextjs",
+            "build-args": "APP_DIR=Applications/ShopCraft/apps/admin\nAPP_NAME=@zolexora/shop-admin"
           },
           {
             "service": "backend",
-            "file": "infrastructure/containers/docker/Dockerfile.api-python",
-            "build-args": "APP_DIR=apps/platform-core/zolexora-shop/services/marketplace-api"
+            "file": "SystemOps/containers/docker/Dockerfile.api-python",
+            "build-args": "APP_DIR=Applications/ShopCraft/services/marketplace-api"
           },
           {
             "service": "mahila-web",
-            "file": "infrastructure/containers/docker/Dockerfile.cra",
-            "build-args": "APP_DIR=apps/platform-core/zolexora-shop/apps/web/mahila-madel\nAPP_NAME=@zolexora/shop-mahila-madel-web"
+            "file": "SystemOps/containers/docker/Dockerfile.cra",
+            "build-args": "APP_DIR=Applications/ShopCraft/apps/web/mahila-madel\nAPP_NAME=@zolexora/shop-mahila-madel-web"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-core/zolexora-shop/Dockerfile.nginx"
+            "file": "Applications/ShopCraft/Dockerfile.nginx"
           },
           {
             "service": "seller-web",
-            "file": "infrastructure/containers/docker/Dockerfile.nextjs",
-            "build-args": "APP_DIR=apps/platform-core/zolexora-shop/apps/web/zolexora-seller\nAPP_NAME=@zolexora/shop-seller-web"
+            "file": "SystemOps/containers/docker/Dockerfile.nextjs",
+            "build-args": "APP_DIR=Applications/ShopCraft/apps/web/zolexora-seller\nAPP_NAME=@zolexora/shop-seller-web"
           },
           {
             "service": "shop-web",
-            "file": "infrastructure/containers/docker/Dockerfile.nextjs",
-            "build-args": "APP_DIR=apps/platform-core/zolexora-shop/apps/web/zolexora-shop\nAPP_NAME=@zolexora/shop-web"
+            "file": "SystemOps/containers/docker/Dockerfile.nextjs",
+            "build-args": "APP_DIR=Applications/ShopCraft/apps/web/zolexora-shop\nAPP_NAME=@zolexora/shop-web"
           }
         ]
 

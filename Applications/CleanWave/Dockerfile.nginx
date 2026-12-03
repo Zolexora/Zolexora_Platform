@@ -1,0 +1,3 @@
+# Build context: repo root (docker build -f Applications/CleanWave/Dockerfile.nginx .)
+FROM nginx:alpine
+COPY Applications/CleanWave/nginx-conf.d/ /etc/nginx/conf.d/

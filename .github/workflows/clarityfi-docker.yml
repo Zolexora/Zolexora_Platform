@@ -1,13 +1,13 @@
 name: ClarityFi — Docker images
 
-# Builds every image in apps/platform-apps/clarityfi/compose.yaml and pushes ghcr.io/zolexora/zolexora-clarityfi-<service>:{latest,<sha>}.
+# Builds every image in Applications/MoneyCore/compose.yaml and pushes ghcr.io/zolexora/zolexora-clarityfi-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-apps/clarityfi/**'
-      - 'packages/**'
-      - 'infrastructure/containers/**'
+      - 'Applications/MoneyCore/**'
+      - 'WorkSpace/**'
+      - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/clarityfi-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -27,15 +27,15 @@ jobs:
         [
           {
             "service": "backend",
-            "file": "apps/platform-apps/clarityfi/Dockerfile.api"
+            "file": "Applications/MoneyCore/Dockerfile.api"
           },
           {
             "service": "frontend",
-            "file": "apps/platform-apps/clarityfi/Dockerfile.web"
+            "file": "Applications/MoneyCore/Dockerfile.web"
           },
           {
             "service": "nginx",
-            "file": "apps/platform-apps/clarityfi/Dockerfile.nginx"
+            "file": "Applications/MoneyCore/Dockerfile.nginx"
           }
         ]
 

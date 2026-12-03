@@ -1,12 +1,12 @@
 name: Auth Service — Docker images
 
-# Builds image in apps/auth-service/compose.yaml and pushes ghcr.io/zolexora/zolexora-auth-service:{latest,<sha>}.
+# Builds image in Applications/Authguard/compose.yaml and pushes ghcr.io/zolexora/zolexora-auth-service:{latest,<sha>}.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/auth-service/**'
-      - 'packages/**'
+      - 'Applications/Authguard/**'
+      - 'WorkSpace/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-auth-service-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
@@ -26,7 +26,7 @@ jobs:
         [
           {
             "service": "service",
-            "file": "apps/auth-service/Dockerfile"
+            "file": "Applications/Authguard/Dockerfile"
           }
         ]
 

@@ -1,13 +1,13 @@
 name: Zolexora AppSuite — Docker images
 
 # Next.js images bake NEXT_PUBLIC_* Firebase config at build time, so this workflow loads it from
-# Infisical (project in apps/platform-core/zolexora-appsuite/.infisical.json) before building.
+# Infisical (project in Applications/LaunchPad/.infisical.json) before building.
 on:
   push:
     branches: [main]
     paths:
-      - 'apps/platform-core/zolexora-appsuite/**'
-      - 'packages/**'
+      - 'Applications/LaunchPad/**'
+      - 'WorkSpace/**'
       - 'pnpm-lock.yaml'
       - '.github/workflows/zolexora-appsuite-docker.yml'
       - '.github/actions/**'
@@ -26,13 +26,13 @@ jobs:
       matrix:
         include:
           - service: backend
-            file: apps/platform-core/zolexora-appsuite/Dockerfile.backend
+            file: Applications/LaunchPad/Dockerfile.backend
           - service: client
-            file: apps/platform-core/zolexora-appsuite/Dockerfile.client
+            file: Applications/LaunchPad/Dockerfile.client
           - service: devteam
-            file: apps/platform-core/zolexora-appsuite/Dockerfile.devteam
+            file: Applications/LaunchPad/Dockerfile.devteam
           - service: nginx
-            file: apps/platform-core/zolexora-appsuite/Dockerfile.nginx
+            file: Applications/LaunchPad/Dockerfile.nginx
     steps:
       - uses: actions/checkout@v4
         with:

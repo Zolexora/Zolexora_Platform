@@ -4,14 +4,14 @@ Closes #
 
 ## Service(s)
 
-<!-- e.g. apps/platform-core/zolexora-tms/services/backend, apps/auth-service -->
+<!-- e.g. Applications/FleetCores/services/backend, Applications/Authguard -->
 
 ## API / data changes
 
 - [ ] No API contract change
 - [ ] API change is backward compatible (or consumers updated in this PR)
 - [ ] Database migration included, reversible, and tested on a copy of real data
-- [ ] New config read from Infisical only (no `.env`, no default secret values); key added to `docs/secrets.md`
+- [ ] New config read from Infisical only (no `.env`, no default secret values); key added to `Documents/secrets.md`
 
 ## Security
 
