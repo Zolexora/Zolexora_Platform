@@ -1,12 +1,14 @@
 FROM node:22-alpine AS builder
-WORKDIR /app
-COPY Applications/Maunguard/apps/web/package*.json ./
-RUN npm install
-COPY Applications/Maunguard/apps/web/ .
-RUN npm run build
+WORKDIR /repo
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY Applications/Maunguard/apps/web/package.json ./Applications/Maunguard/apps/web/package.json
+RUN pnpm --filter @zolexora/maunguard-web... install --frozen-lockfile --ignore-scripts
+COPY Applications/Maunguard/apps/web/ ./Applications/Maunguard/apps/web/
+RUN pnpm --dir Applications/Maunguard/apps/web build
 
-FROM nginx:alpine
-COPY --from=builder /app/dist /usr/share/nginx/html
+FROM nginx:alpine AS runner
+COPY --from=builder /repo/Applications/Maunguard/apps/web/dist /usr/share/nginx/html
 EXPOSE 80
 HEALTHCHECK --interval=15s --timeout=5s --retries=3 \
   CMD wget -qO- http://localhost:80 || exit 1

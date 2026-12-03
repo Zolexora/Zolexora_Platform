@@ -268,7 +268,7 @@ export default function App() {
 
           <div className="bg-slate-900 border border-slate-800 p-3 rounded-xl text-xs space-y-1">
             <span className="text-slate-400 block font-medium">Platform HQ Network:</span>
-            <a href="http://localhost:3040" target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center justify-between font-bold">
+            <a href={import.meta.env.VITE_ADMIN_PORTAL_URL || "/admin"} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center justify-between font-bold">
               <span>HQ Master Admin</span>
               <ExternalLink className="w-3 h-3" />
             </a>

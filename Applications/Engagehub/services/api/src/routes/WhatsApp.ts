@@ -1,9 +1,10 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
-import { Router, type IRouter, type Request } from "express";
+import { Router, type IRouter, type NextFunction, type Request, type Response } from "express";
 import { SendWhatsAppMessageBody } from "@zolexora/engage-api-zod";
 
 const router: IRouter = Router();
 const graphVersion = "v23.0";
+const MAX_STORED_STATUSES = 1000;
 type WebhookRequest = Request & { rawBody?: Buffer };
 type WhatsAppDeliveryStatus = "accepted" | "sent" | "delivered" | "read" | "failed";
 type StoredStatus = {
@@ -16,12 +17,74 @@ type StoredStatus = {
 const messageStatuses = new Map<string, StoredStatus>();
 
 function saveStatus(messageId: string, status: WhatsAppDeliveryStatus, detail: string | null = null) {
+  if (messageStatuses.size >= MAX_STORED_STATUSES && !messageStatuses.has(messageId)) {
+    const oldestKey = messageStatuses.keys().next().value;
+    if (oldestKey) messageStatuses.delete(oldestKey);
+  }
   messageStatuses.set(messageId, {
     messageId,
     status,
     detail,
     updatedAt: new Date().toISOString(),
   });
+}
+
+function safeEqual(a: string, b: string): boolean {
+  const aBuf = Buffer.from(a);
+  const bBuf = Buffer.from(b);
+  return aBuf.length === bBuf.length && timingSafeEqual(aBuf, bBuf);
+}
+
+async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const apiKeyHeader = req.header("x-api-key");
+  const expectedApiKey = process.env["ENGAGEHUB_API_KEY"];
+  if (expectedApiKey && apiKeyHeader && safeEqual(apiKeyHeader, expectedApiKey)) {
+    next();
+    return;
+  }
+
+  const authHeader = req.header("authorization");
+  const bearerToken = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!bearerToken) {
+    res.status(401).json({ error: "Authentication required." });
+    return;
+  }
+
+  const authServiceUrl = process.env["AUTH_SERVICE_URL"];
+  if (authServiceUrl) {
+    try {
+      const verifyResp = await fetch(`${authServiceUrl.replace(/\/$/, "")}/api/v1/auth/me`, {
+        headers: { authorization: `Bearer ${bearerToken}` },
+      });
+      if (verifyResp.ok) {
+        next();
+        return;
+      }
+    } catch {
+      // fall through to 401
+    }
+  }
+
+  const supabaseUrl = process.env["SUPABASE_URL"];
+  const supabaseAnonKey = process.env["SUPABASE_ANON_KEY"];
+  if (supabaseUrl && supabaseAnonKey) {
+    try {
+      const verifyResp = await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, {
+        headers: {
+          authorization: `Bearer ${bearerToken}`,
+          apikey: supabaseAnonKey,
+        },
+      });
+      if (verifyResp.ok) {
+        next();
+        return;
+      }
+    } catch {
+      // fall through to 401
+    }
+  }
+
+  res.status(401).json({ error: "Invalid or expired authentication token." });
 }
 
 function verifyWebhookSignature(req: WebhookRequest) {
@@ -35,7 +98,7 @@ function verifyWebhookSignature(req: WebhookRequest) {
   return expectedBuffer.length === receivedBuffer.length && timingSafeEqual(expectedBuffer, receivedBuffer);
 }
 
-router.post("/whatsapp/send", async (req, res) => {
+router.post("/whatsapp/send", requireAuth, async (req, res) => {
   const parsed = SendWhatsAppMessageBody.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: "Recipient and message are required." });
@@ -109,7 +172,7 @@ router.get("/whatsapp/webhook", (req, res) => {
     return;
   }
 
-  if (mode === "subscribe" && token === verifyToken && typeof challenge === "string") {
+  if (mode === "subscribe" && typeof token === "string" && safeEqual(token, verifyToken) && typeof challenge === "string") {
     res.status(200).send(challenge);
     return;
   }
@@ -156,7 +219,7 @@ router.post("/whatsapp/webhook", (req, res) => {
   res.sendStatus(200);
 });
 
-router.get("/whatsapp/status", (req, res) => {
+router.get("/whatsapp/status", requireAuth, (req, res) => {
   const rawIds = typeof req.query.messageIds === "string" ? req.query.messageIds : "";
   const messageIds = rawIds.split(",").map((id) => id.trim()).filter(Boolean).slice(0, 100);
   res.json({ statuses: messageIds.map((messageId) => messageStatuses.get(messageId)).filter(Boolean) });

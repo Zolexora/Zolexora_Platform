@@ -40,11 +40,13 @@ const BLOCKED_WEBMAIL_SET = new Set<string>(BLOCKED_WEBMAIL_DOMAINS);
  *
  * @throws Error if password fails length policy
  */
+const utf8Encoder = new TextEncoder();
+
 export function validatePassword(password: string): void {
   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
     throw new Error(`Password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
   }
-  const byteLength = Buffer.byteLength(password, "utf8");
+  const byteLength = utf8Encoder.encode(password).length;
   if (byteLength > MAX_PASSWORD_BYTES) {
     throw new Error(`Password exceeds maximum allowed size of ${MAX_PASSWORD_BYTES} bytes.`);
   }
@@ -57,7 +59,7 @@ export function isValidPassword(password: string): boolean {
   if (typeof password !== "string" || password.length < MIN_PASSWORD_LENGTH) {
     return false;
   }
-  return Buffer.byteLength(password, "utf8") <= MAX_PASSWORD_BYTES;
+  return utf8Encoder.encode(password).length <= MAX_PASSWORD_BYTES;
 }
 
 /**

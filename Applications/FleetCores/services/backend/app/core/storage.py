@@ -116,8 +116,15 @@ async def download_document_bytes(url: str) -> Optional[bytes]:
         except Exception as e:
             logger.warning(f"R2 get_object failed for {key}, falling back to HTTP: {e}")
 
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    allowed_host = urlparse(base).hostname if base else None
+    if parsed.scheme != "https" or not parsed.hostname or (allowed_host and parsed.hostname != allowed_host):
+        logger.warning("Blocked non-allowlisted document download URL host/scheme")
+        return None
+
     try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True) as http:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as http:
             resp = await http.get(url)
             if resp.status_code == 200:
                 return resp.content

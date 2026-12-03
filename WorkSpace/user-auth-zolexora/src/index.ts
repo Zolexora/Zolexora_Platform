@@ -1,4 +1,4 @@
-import { randomBytes, scrypt as scryptCallback, timingSafeEqual, createHash } from "node:crypto";
+import { randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, createHash } from "node:crypto";
 import { Pool } from "pg";
 import { Resend } from "resend";
 import { createPostgresAuthStore } from "./postgres";
@@ -86,12 +86,15 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
   const from = options.from ?? process.env.AUTH_FROM_EMAIL ?? "Zolexora <auth@zolexora.com>";
   const configuredAppUrl = options.appUrl ?? process.env.AUTH_APP_URL ?? "https://auth.zolexora.com";
   const appUrl = new URL(configuredAppUrl);
-  if (appUrl.protocol !== "https:" && appUrl.hostname !== "localhost") throw new Error("appUrl must use HTTPS.");
+  if (appUrl.protocol !== "https:" && appUrl.hostname !== "localhost" && appUrl.hostname !== "127.0.0.1") {
+    throw new Error("appUrl must use HTTPS.");
+  }
   const maxConnections = options.maxDbConnections ?? 5;
   if (!Number.isInteger(maxConnections) || maxConnections < 1) throw new Error("maxDbConnections must be a positive integer.");
   const pool = options.store ? null : (() => {
     const parsed = new URL(databaseUrl!);
     const isSsl = parsed.searchParams.get("sslmode") === "require" || parsed.hostname.includes("supabase.com") || parsed.hostname.includes("render.com") || parsed.hostname.includes("neon.tech");
+    const caCert = process.env.DATABASE_CA_CERT || process.env.PG_CA_CERT;
     return new Pool({
       host: parsed.hostname,
       port: Number(parsed.port) || 5432,
@@ -99,7 +102,12 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       user: decodeURIComponent(parsed.username),
       password: decodeURIComponent(parsed.password),
       max: maxConnections,
-      ssl: isSsl ? { rejectUnauthorized: false } : undefined,
+      ssl: isSsl
+        ? {
+            rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== "false",
+            ...(caCert ? { ca: caCert } : {}),
+          }
+        : undefined,
     });
   })();
   const store = options.store ?? createPostgresAuthStore(pool!);
@@ -109,8 +117,7 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
   const sessionTtl = options.sessionTtlMs ?? DEFAULT_SESSION_TTL;
 
   function generateOtp(): string {
-    const num = randomBytes(4).readUInt32BE(0) % 1000000;
-    return num.toString().padStart(6, "0");
+    return randomInt(0, 1000000).toString().padStart(6, "0");
   }
 
   async function sendLink(user: StoredZolexoraUser, purpose: "verify-email" | "reset-password", ttl: number) {
@@ -125,11 +132,11 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       expiresAt: new Date(Date.now() + ttl),
     });
 
-    // Save 6-digit OTP token if verify-email
+    // Save user-scoped 6-digit OTP token if verify-email (prevents PK collisions and cross-user deletion)
     if (otp) {
       await store.createToken({
         userId: user.id,
-        tokenHash: digestToken(otp),
+        tokenHash: digestToken(`${user.id}:${otp}`),
         purpose: "verify-email",
         expiresAt: new Date(Date.now() + Math.min(ttl, 15 * 60 * 1000)), // 15 min OTP TTL
       });
@@ -157,7 +164,7 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       html: `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
           <h2>${subject}</h2>
-          <p>Your Zolexora ID: <strong>${user.zolexoraId}</strong></p>
+          <p>Your Zolexora ID: <strong>${escapeHtml(user.zolexoraId)}</strong></p>
           ${otpHtml}
           <p>Click below to verify via direct link:</p>
           <p><a href="${escapeHtml(link.toString())}" style="display: inline-block; padding: 10px 20px; background-color: #4f46e5; color: #fff; text-decoration: none; border-radius: 6px;">${action}</a></p>
@@ -191,7 +198,11 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       const user = await store.findUserByEmail(normalized);
       if (!user) throw new Error("No account found with this email.");
       const cleanOtp = otp.trim();
-      const userId = await store.consumeToken({ tokenHash: digestToken(cleanOtp), purpose: "verify-email", now: new Date() });
+      const userId = await store.consumeToken({
+        tokenHash: digestToken(`${user.id}:${cleanOtp}`),
+        purpose: "verify-email",
+        now: new Date(),
+      });
       if (!userId || userId !== user.id) throw new Error("Invalid or expired 6-digit OTP code.");
       await store.setEmailVerified(userId, new Date());
     },

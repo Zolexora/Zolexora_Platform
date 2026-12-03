@@ -84,7 +84,7 @@ export function MobileSignIn({
     setError(null);
   };
 
-  const openMyAccount = (path = "/signin?mode=signup&product=marketplace") => {
+  const openMyAccount = (path = "/authentication?mode=signup&product=marketplace") => {
     void Linking.openURL(`${config.myAccountUrl}${path}`).catch(() => {
       setError(`Could not open ${config.myAccountUrl}`);
     });

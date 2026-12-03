@@ -1,7 +1,7 @@
 #!/bin/bash
 # Zolexora Platform — Product Docker Scaffolder & Auditor
 # Usage:
-#   bash CmdHelper/dev/scaffold-product-docker.sh <category>/<product>   (e.g. platform-core/zolexora-foo, platform-apps/foo)
+#   bash CmdHelper/dev/scaffold-product-docker.sh <Product>   (e.g. FleetCores, RentoEasy)
 #   bash CmdHelper/dev/scaffold-product-docker.sh --check
 set -e
 
@@ -14,13 +14,13 @@ GREEN='\033[0;32m'; BLUE='\033[0;34m'; YELLOW='\033[1;33m'; RED='\033[0;31m'; CY
 print_usage() {
   echo -e "${CYAN}Zolexora Platform — Product Docker Scaffolder & Auditor${NC}"
   echo "Usage:"
-  echo "  $0 <category>/<product> Scaffold Docker setup & GHCR workflow for a product"
-  echo "  $0 --check              Audit all products in apps/{platform-core,platform-apps}/ for Docker & GHCR compliance"
+  echo "  $0 <Product>            Scaffold Docker setup & GHCR workflow for a product"
+  echo "  $0 --check              Audit all products in Applications/ for Docker & GHCR compliance"
   echo "  $0 --help               Display this help message"
   echo ""
   echo "Example:"
-  echo "  $0 platform-apps/rentoeasy"
-  echo "  $0 platform-core/zolexora-tms"
+  echo "  $0 RentoEasy"
+  echo "  $0 FleetCores"
 }
 
 # ── AUDIT MODE (--check) ─────────────────────────────────────────────────────
@@ -32,7 +32,7 @@ run_audit() {
   printf "%-24s %-12s %-16s %-14s %-12s\n" "PRODUCT" "COMPOSE" "GHCR IMAGE" "PULL POLICY" "START SCRIPT"
   echo "----------------------------------------------------------------------------------------"
 
-  for dir in apps/platform-core/*/ apps/platform-apps/*/; do
+  for dir in Applications/*/; do
     [ -d "$dir" ] || continue
     pname=$(basename "$dir")
     [ "$pname" = "README.md" ] && continue
@@ -79,7 +79,7 @@ if [ "$1" = "--help" ] || [ -z "$1" ]; then
 fi
 
 PRODUCT="$(basename "$1")"
-PRODUCT_DIR="apps/$1"
+PRODUCT_DIR="Applications/$1"
 
 if [ ! -d "$PRODUCT_DIR" ]; then
   echo -e "${YELLOW}Notice: Directory '$PRODUCT_DIR' does not exist yet. Creating it...${NC}"
@@ -135,7 +135,7 @@ if [ ! -f "$START_SCRIPT" ]; then
   cat <<'EOF' > "$START_SCRIPT"
 #!/bin/bash
 # {start|stop|restart|pull|status|logs} [services...] — runs this stack from GHCR images built in CI.
-exec bash "$(dirname "$0")/../../../../CmdHelper/docker/product-stack.sh" "$(dirname "$0")/.." "$@"
+exec bash "$(dirname "$0")/../../../CmdHelper/docker/product-stack.sh" "$(dirname "$0")/.." "$@"
 EOF
   chmod +x "$START_SCRIPT"
   echo -e "  ${GREEN}✔ Created $START_SCRIPT (wraps CmdHelper/docker/product-stack.sh)${NC}"
@@ -154,7 +154,7 @@ on:
     branches: [main]
     paths:
       - '${PRODUCT_DIR}/**'
-      - 'packages/**'
+      - 'WorkSpace/**'
       - 'pnpm-lock.yaml'
       - '${WORKFLOW_FILE}'
   workflow_dispatch:

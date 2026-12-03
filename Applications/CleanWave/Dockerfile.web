@@ -20,10 +20,11 @@ ENV PORT=3000
 ENV HOSTNAME="0.0.0.0"
 ENV NODE_ENV=production
 
-COPY --from=builder /app/Applications/CleanWave/${APP_PATH}/.next/standalone ./
-COPY --from=builder /app/Applications/CleanWave/${APP_PATH}/.next/static ./Applications/CleanWave/${APP_PATH}/.next/static
-COPY --from=builder /app/Applications/CleanWave/${APP_PATH}/public ./Applications/CleanWave/${APP_PATH}/public
+COPY --chown=node:node --from=builder /app/Applications/CleanWave/${APP_PATH}/.next/standalone ./
+COPY --chown=node:node --from=builder /app/Applications/CleanWave/${APP_PATH}/.next/static ./Applications/CleanWave/${APP_PATH}/.next/static
+COPY --chown=node:node --from=builder /app/Applications/CleanWave/${APP_PATH}/public ./Applications/CleanWave/${APP_PATH}/public
 
+USER node
 EXPOSE 3000
 
 CMD ["sh", "-c", "node $(find . -maxdepth 5 -name server.js | grep -v node_modules | head -n 1)"]

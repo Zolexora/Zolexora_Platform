@@ -54,6 +54,7 @@ class Database:
         async with aiosqlite.connect(self.path, timeout=10) as conn:
             conn.row_factory = aiosqlite.Row
             await conn.execute("PRAGMA busy_timeout = 10000;")
+            await conn.execute("PRAGMA foreign_keys = ON;")
             yield conn
 
     async def init(self) -> None:

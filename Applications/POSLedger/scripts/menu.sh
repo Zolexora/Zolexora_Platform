@@ -32,7 +32,7 @@ show_menu() {
   echo -e "  ${CYAN}[3]${NC} 🐳 Docker Container Operations   (Start, stop, pull, status, logs — GHCR images)"
   echo -e "  ${CYAN}[4]${NC} 📦 Database (SQLite)             (status, query, backup, restore)"
   echo -e "  ${CYAN}[5]${NC} 🧪 Run Production Quality Gates  (Pytest suite, TypeScript, build tests)"
-  echo -e "  ${CYAN}[6]${NC} 🔐 Audit Environment & Secrets   (Check .env.local, generate keys)"
+  echo -e "  ${CYAN}[6]${NC} 🔐 Audit Environment & Secrets   (Verify Infisical secrets & setup)"
   echo -e "  ${CYAN}[7]${NC} ⚡ Start Local Monorepo Dev      (Run native Vite & FastAPI dev processes)"
   echo -e "  ${CYAN}[8]${NC} 📦 Run Full Setup Script         (Install CLIs, MCP servers, and cloud auth)"
   echo -e "  ${CYAN}[0]${NC} 🚪 Exit"

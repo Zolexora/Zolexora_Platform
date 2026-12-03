@@ -6,7 +6,7 @@ Closes #
 
 ## Products / areas touched
 
-<!-- e.g. Applications/FleetCores, Applications/Authguard, WorkSpace/auth-client, .github -->
+<!-- e.g. Applications/FleetCores, Applications/AuthGuard, WorkSpace/auth-client, .github -->
 
 ## How it was verified
 

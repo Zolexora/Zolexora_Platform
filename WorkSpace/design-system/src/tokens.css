@@ -1,0 +1,32 @@
+/*
+ * Zolexora design-system: the single source of truth for web colors and theme
+ * behavior. Applications import this file; they do not redefine these tokens.
+ */
+:root {
+  color-scheme: light;
+  --page-bg: #f5f7fb;
+  --surface: rgba(255, 255, 255, 0.86);
+  --surface-solid: #ffffff;
+  --surface-soft: #f8fafc;
+  --ink: #0f172a;
+  --muted: #64748b;
+  --border: rgba(148, 163, 184, 0.24);
+  --accent: #0b1f3a;
+  --accent-soft: #eaf3ff;
+  --ring: rgba(56, 189, 248, 0.28);
+}
+
+:root.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page-bg: #07111f;
+  --surface: rgba(13, 27, 47, 0.86);
+  --surface-solid: #0d1b2f;
+  --surface-soft: #12243b;
+  --ink: #e8f0fa;
+  --muted: #9aacc2;
+  --border: rgba(148, 163, 184, 0.2);
+  --accent: #8bd8ff;
+  --accent-soft: rgba(56, 189, 248, 0.14);
+  --ring: rgba(125, 211, 252, 0.3);
+}

@@ -30,7 +30,6 @@ const TRAVERSAL_PATTERNS: RegExp[] = [
   /%252e%252e/i,                             // Double-encoded: %252e%252e
   /\x00/,                                    // Null byte injection
   /%00/i,                                    // URL-encoded null byte
-  /\/{2,}/,                                  // Double slash probing in path (e.g. //admin)
   /^\/(etc\/(passwd|shadow|hosts)|proc\/|sys\/|dev\/|root\/)/i, // OS files
   /^\/(\.env|\.git|\.aws|\.ssh|\.docker)($|\/)/i,              // Sensitive credential files
   /\.(php|asp|aspx|jsp|cgi)($|\?)/i,         // Common unmaintained probe extensions
@@ -65,11 +64,13 @@ export function checkThreat(request: Request, maxThreatScore: number = 40): Thre
     }
   }
 
-  // 3. Path Traversal & Malformed URI Protection (checked on path and query, excluding protocol)
+  // 3. Path Traversal & Malformed URI Protection (double-slash check applies to pathname only so query URLs like redirect_uri=https://... pass)
   const pathAndQuery = `${url.pathname}${url.search}`;
-  const isTraversalAttempt = TRAVERSAL_PATTERNS.some((pattern) =>
-    pattern.test(url.pathname) || pattern.test(url.search) || pattern.test(pathAndQuery)
-  );
+  const isTraversalAttempt =
+    /\/{2,}/.test(url.pathname) ||
+    TRAVERSAL_PATTERNS.some((pattern) =>
+      pattern.test(url.pathname) || pattern.test(url.search) || pattern.test(pathAndQuery)
+    );
 
   if (isTraversalAttempt) {
     return {

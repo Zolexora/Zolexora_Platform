@@ -6,12 +6,12 @@ One pnpm workspace (root `pnpm-workspace.yaml`) orchestrated by Turborepo. Produ
 
 | Path | Holds |
 | --- | --- |
-| `apps/<category>/<product>/` | One deployable product each (`platform-core/zolexora-<name>` or `platform-apps/<name>`): its apps, services, product-local packages, `compose.yaml`, Dockerfiles, scripts, docs. |
-| `apps/` | Cross-product apps: `zolexora-auth-service` (central identity, Node, port 3081) and `zolexora-platform-admin` (FastAPI `backend/` + `frontend/`). |
-| `packages/` | All shared code, one folder per npm package (`@zolexora/<folder>`): `api-contracts`, `auth-client`, `utils`, `tsconfig`, `eslint-config`, `api-shield` (Cloudflare Worker), `user-auth-firebase` (Firebase login SDK), `user-auth-zolexora` (Postgres + Resend email/password auth, used by AppSuite), `auth-functions` (Firebase Cloud Functions). |
-| `infrastructure/` | Shared Dockerfiles (`containers/docker`), the shared nginx gateway image (`containers/compose`), database schemas/migrations (`database`, used by `supabase/`), cloud specs (`cloud`). |
-| `scripts/` | Repo-wide dev/setup/docker scripts (see `scripts/README.md`). |
-| `tests/e2e/` | Cross-product E2E suites (`auth-service`, `tms`). |
+| `Applications/<Product>/` | One deployable product each (`FleetCores`, `POSLedger`, `ShopCraft`, `ERPengine`, `CoreOrbit`, `CleanWave`, `LaunchPad`, `Shreemati`, `Engagehub`, `MoneyCore`, `Maunguard`, `RentoEasy`, `Postcread`): its apps, services, product-local packages, `compose.yaml`, Dockerfiles, scripts, docs. |
+| `Applications/` | Cross-product apps: `Applications/AuthGuard` (`Authservice/` on :3081 + `Myaccount/` on :3082) and `Applications/Admincore` (FastAPI `backend/` + `frontend/`). |
+| `WorkSpace/` | All shared code, one folder per npm package (`@zolexora/<folder>`): `design-system` (web theme tokens), `api-contracts`, `auth-client`, `utils`, `tsconfig`, `eslint-config`, `api-shield` (Cloudflare Worker), `user-auth-firebase` (Firebase login SDK), `user-auth-zolexora` (Postgres + Resend email/password auth, used by AppSuite), `auth-functions` (Firebase Cloud Functions). |
+| `SystemOps/` | Shared Dockerfiles (`containers/docker`), the shared nginx gateway image (`containers/compose`), database schemas/migrations (`database`, used by `supabase/`), cloud specs (`cloud`). |
+| `CmdHelper/` | Repo-wide dev/setup/docker scripts (see `CmdHelper/README.md`). |
+| `TestRunner/e2e/` | Cross-product E2E suites (`auth-service`, `tms`). |
 
 ### Product layout
 
@@ -45,6 +45,28 @@ All Docker builds use the repo root as context (`context: ../../../`, `dockerfil
 4. A new shared package must replace code already duplicated in at least two products. After migrating, delete the local copy.
 5. Breaking changes to a shared package must be validated against every consumer.
 
+## Universal design system
+
+`WorkSpace/design-system` (`@zolexora/design-system`) owns the shared web theme
+contract. Its `src/tokens.css` file is the single source of truth for Zolexora's
+semantic colors and light/dark values. Web apps import that file and build their
+components from its variables; they do not maintain a second palette or copy the
+token declarations locally.
+
+The required semantic variables are `--page-bg`, `--surface`, `--surface-solid`,
+`--surface-soft`, `--ink`, `--muted`, `--border`, `--accent`, `--accent-soft`,
+and `--ring`. A web theme provider sets both `dark` and `data-theme="dark"` on
+the document root. Native apps map these same semantic roles into their platform
+theme APIs.
+
+Theme changes therefore follow one path: edit the shared token package, validate
+all web consumers, and document any intentional product-specific exception. The
+agent rule in `.agents/rules/universal-design-system.md` is normative for all
+future UI work. Existing product-local palettes are legacy migration work: when
+an app's UI is changed, its entry CSS must adopt the shared package instead of
+adding more local tokens. They must not be treated as a reason to fork the
+canonical Zolexora palette.
+
 ## What belongs in the platform
 
 Platform-level (shared by all products): identity and authentication, organizations/memberships, product entitlements, Zolexora's own subscription billing, notifications delivery, custom domains/routing, cross-product webhooks, security audit logging. These are exposed through language-agnostic contracts (REST/events), because products span Python (FastAPI, Frappe), Node and Kotlin. Products never query platform databases directly.
@@ -53,7 +75,7 @@ Stays inside a product (never extracted):
 
 - ERP business domains: accounting/GL, B2B/B2C invoicing, inventory, logistics, selling/CRM, manufacturing, and their data (orders, customers, items, invoices, payroll).
 - Fine-grained business permissions (the platform only answers "may this org use product X?").
-- Integrations that serve a single product (e.g. ERP bank reconciliation lives in `apps/platform-core/zolexora-erp/services/frappe/zolexora_integrations/`).
+- Integrations that serve a single product (e.g. ERP bank reconciliation lives in `Applications/ERPengine/services/frappe/zolexora_integrations/`).
 
 ## Tenant naming
 
@@ -61,7 +83,7 @@ Stays inside a product (never extracted):
 
 ## Identity
 
-Three auth tracks (public user, org employee, platform admin) are served by `apps/auth-service`; see [architecture/unified-firebase-auth-guide.md](architecture/unified-firebase-auth-guide.md) and the E2E spec in [`tests/e2e/auth-service/README.md`](../tests/e2e/auth-service/README.md).
+Two auth tracks (unified `zolexora_accounts` user/organisation/member + platform admin) are served by `Applications/AuthGuard` (`Authservice/` + `Myaccount/`); see [architecture/adrs/0006-v2-unified-accounts-central-sso.md](architecture/adrs/0006-v2-unified-accounts-central-sso.md) and the E2E spec in [`TestRunner/e2e/auth-service/README.md`](../TestRunner/e2e/auth-service/README.md).
 
 ## Further reading
 

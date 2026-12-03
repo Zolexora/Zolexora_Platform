@@ -26,6 +26,10 @@ env:
   APP_SLUG: clarityfi
   GITHUB_APK_REPO: Zolexora/Zolexora_Platform   # repo that hosts GitHub Releases
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   # ──────────────────────────────────────────────────────────────────────────
   # 1. Build APK (sideload / Galaxy Store preview) + AAB (Galaxy Store prod)

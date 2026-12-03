@@ -421,8 +421,8 @@ export default function App() {
           </div>
 
           <div className="flex flex-wrap items-center gap-6 text-xs font-semibold">
-            <a href="http://localhost:3040" target="_blank" rel="noreferrer" className="hover:text-amber-400 transition-colors">HQ Admin Web</a>
-            <a href="http://localhost:3042" target="_blank" rel="noreferrer" className="hover:text-amber-400 transition-colors">Gym Manager Web</a>
+            <a href={import.meta.env.VITE_ADMIN_PORTAL_URL || "/admin"} target="_blank" rel="noreferrer" className="hover:text-amber-400 transition-colors">HQ Admin Web</a>
+            <a href={import.meta.env.VITE_MANAGER_PORTAL_URL || "/manager"} target="_blank" rel="noreferrer" className="hover:text-amber-400 transition-colors">Gym Manager Web</a>
             <a href="#plans" className="hover:text-amber-400 transition-colors">Memberships</a>
             <a href="#occupancy" className="hover:text-amber-400 transition-colors">Rush Meter</a>
             <span className="text-slate-600">|</span>

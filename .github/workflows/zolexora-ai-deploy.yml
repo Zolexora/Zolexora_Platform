@@ -15,6 +15,10 @@ env:
   RESOURCE_GROUP: swarm-factory-rg
   ACR_NAME: swarmfactoryacr
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   test:
     name: Run Tests

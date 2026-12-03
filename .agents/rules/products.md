@@ -1,6 +1,6 @@
 # Zolexora Platform — Product Descriptions
 
-Always use these canonical names, descriptions and paths. Never use the old folder names (`ZolexoraMarketplace`, `TheTextileCare`, `Zolexora_TMS`, …): every product lives at `apps/<category>/<product>/` (`platform-core/zolexora-<name>` or `platform-apps/<name>`). The full list is in [apps/README.md](../../apps/README.md).
+Always use these canonical names, descriptions and paths. Never use the old folder names (`ZolexoraMarketplace`, `TheTextileCare`, `Zolexora_TMS`, `apps/platform-core/...`): every product lives at `Applications/<Product>/`.
 
 ## Product Reference Table
 

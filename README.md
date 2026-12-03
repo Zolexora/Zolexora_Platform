@@ -19,7 +19,7 @@ Monorepo for every Zolexora product plus the shared identity, admin and library 
 | ClarityFi | `Applications/MoneyCore` | Privacy-first personal finance + lifestyle tracker | Expo, Express | :3110 |
 | Maun Kavach | `Applications/Maunguard` | Encrypted messenger (Android client + Node backend + web) | Kotlin, Node, Vite | :3071 |
 
-Shared: `Applications/Authguard` (central identity, :3081), `Applications/Admincore` (:3095), `packages/*` (shared libraries). Every product uses `apps/` (frontends, mobile) + `services/` (backends) + `packages/`. Full layout, naming and dependency rules: [Documents/architecture.md](Documents/architecture.md). All host ports: [Documents/ports.md](Documents/ports.md).
+Shared: `Applications/AuthGuard` (central identity `Authservice/` :3081 + `Myaccount/` :3082), `Applications/Admincore` (:3095), `WorkSpace/*` (shared libraries). Every product uses `apps/` (frontends, mobile) + `services/` (backends) + `packages/`. Full layout, naming and dependency rules: [Documents/architecture.md](Documents/architecture.md). All host ports: [Documents/ports.md](Documents/ports.md).
 
 ## Getting started
 
@@ -62,11 +62,10 @@ Product backends have their own `pytest` suites under each product.
 
 - [Documents/architecture.md](Documents/architecture.md): layout, dependency rules, platform vs product boundaries
 - [Documents/project-tree.md](Documents/project-tree.md): full project tree (file paths)
-- [apps/README.md](apps/README.md): product index
 - [Documents/ports.md](Documents/ports.md): host port registry
 - [Documents/secrets.md](Documents/secrets.md): Infisical folders and key names per product
 - [Documents/architecture/adrs/](Documents/architecture/adrs/): decisions
-- [Documents/architecture/SystemOps/](Documents/architecture/SystemOps/): infrastructure strategy
+- [Documents/architecture/infrastructure/](Documents/architecture/infrastructure/): infrastructure strategy
 - [CmdHelper/README.md](CmdHelper/README.md): scripts
 - [AGENTS.md](AGENTS.md) and [.agents/rules/](.agents/rules/): rules for AI agents
-- Product docs: `apps/<category>/<product>/README.md` and `apps/<category>/<product>/docs/`
+- Product docs: `Applications/<Product>/README.md` and `Applications/<Product>/docs/`

@@ -21,6 +21,7 @@ export function getDbPool(): Pool {
       parsed.hostname.includes('neon.tech') ||
       parsed.hostname.includes('pooler.supabase.com')
 
+    const caCert = process.env.DATABASE_CA_CERT || process.env.PG_CA_CERT
     globalForDb.devTeamDbPool = new Pool({
       host: parsed.hostname,
       port: Number(parsed.port) || 5432,
@@ -28,7 +29,12 @@ export function getDbPool(): Pool {
       user: decodeURIComponent(parsed.username),
       password: decodeURIComponent(parsed.password),
       max: 10,
-      ssl: isSsl ? { rejectUnauthorized: false } : undefined,
+      ssl: isSsl
+        ? {
+            rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+            ...(caCert ? { ca: caCert } : {}),
+          }
+        : undefined,
     })
   }
 

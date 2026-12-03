@@ -54,13 +54,13 @@ describe('Sliding-Window Rate Limiter', () => {
       expect(extractClientIp(req)).toBe('203.0.113.195');
     });
 
-    it('should fallback to first entry in x-forwarded-for', () => {
+    it('should ignore spoofable x-forwarded-for and fallback to 127.0.0.1 when cf-connecting-ip is absent', () => {
       const req = new Request('https://api.zolexora.com', {
         headers: {
           'x-forwarded-for': '198.51.100.1, 192.0.2.1',
         },
       });
-      expect(extractClientIp(req)).toBe('198.51.100.1');
+      expect(extractClientIp(req)).toBe('127.0.0.1');
     });
 
     it('should fallback to 127.0.0.1 when no headers present', () => {

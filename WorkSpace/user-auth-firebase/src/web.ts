@@ -29,12 +29,16 @@ import { generateZolexoraId } from "./zolexora-id";
  * Resolves Firebase configuration from parameters or environment variables.
  * Works seamlessly across Vite, Next.js, Create-React-App, and Node.js runtimes.
  */
+declare global {
+  interface Window {
+    __ENV__?: Record<string, string>;
+  }
+}
+
 export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfig>): FirebaseClientConfig {
   const getEnv = (key: string): string => {
     try {
-      // @ts-ignore
       if (typeof window !== "undefined" && window.__ENV__?.[key]) {
-        // @ts-ignore
         return String(window.__ENV__[key]);
       }
     } catch {}
@@ -64,7 +68,6 @@ export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfi
 
     // 3. Dynamic scan for any product/account-scoped key in runtime environment
     try {
-      // @ts-ignore
       const winEnv = typeof window !== "undefined" && window.__ENV__;
       if (winEnv) {
         for (const k of Object.keys(winEnv)) {

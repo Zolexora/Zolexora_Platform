@@ -1,7 +1,7 @@
 import express from 'express'
 import cors from 'cors'
 import { healthRouter } from './routes/health.js'
-import { authRouter } from './routes/auth.js'
+import { authRouter, requireAuth } from './routes/auth.js'
 import { requestsRouter } from './routes/requests.js'
 import { contractsRouter } from './routes/contracts.js'
 import { clientsRouter } from './routes/clients.js'
@@ -48,9 +48,9 @@ app.get('/', (_req, res) => {
 app.use('/health', healthRouter)
 app.use('/api/health', healthRouter)
 app.use('/api/auth', authRouter)
-app.use('/api/requests', requestsRouter)
-app.use('/api/contracts', contractsRouter)
-app.use('/api/clients', clientsRouter)
+app.use('/api/requests', requireAuth, requestsRouter)
+app.use('/api/contracts', requireAuth, contractsRouter)
+app.use('/api/clients', requireAuth, clientsRouter)
 
 // 404 Handler
 app.use((_req, res) => {
@@ -70,10 +70,10 @@ async function start() {
   try {
     const pool = getDbPool()
     const { rows } = await pool.query('SELECT NOW() as boot_time')
-    console.log(`[Database] Connected to PostgreSQL at ${rows[0].boot_time}`)
+    console.info(JSON.stringify({ level: 'info', event: 'db_connected', bootTime: rows[0].boot_time }))
 
     app.listen(port, () => {
-      console.log(`🚀 Zolexora AppSuite Backend API listening on http://localhost:${port}`)
+      console.info(JSON.stringify({ level: 'info', event: 'server_listening', port }))
     })
   } catch (error) {
     console.error('[Boot Error] Failed to connect to database:', error)

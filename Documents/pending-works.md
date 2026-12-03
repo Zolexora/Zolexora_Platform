@@ -6,16 +6,16 @@ Tracked follow-up items deferred during active platform & TMS development.
 
 ## 1. Centralise User Profile to `myaccount.zolexora.com`
 - **Status:** Done (2026-12-02 — see ADR 0006)
-- **Goal:** Move the personal/central account & profile management UI into `apps/myaccount` (`myaccount.zolexora.com`, port `3082`) with central OAuth2 PKCE SSO (`@zolexora/auth-client`) and direct product links from TMS, IMS, Orbit, and Marketplace.
+- **Goal:** Move the personal/central account & profile management UI into `Applications/AuthGuard/Myaccount` (`myaccount.zolexora.com`, port `3082`) with central OAuth2 PKCE SSO (`@zolexora/auth-client`) and direct product links from TMS, IMS, Orbit, and Marketplace.
 
 ## 2. Remove / Simplify 2-Step Login Flow
 - **Status:** Done (2026-12-02 — see ADR 0006)
 - **Goal:** Removed Track 2 employee login (`/api/v1/auth/employee/login`, `/org-session`) in favor of unified `zolexora_accounts` (`user`, `organisation`, scoped `member`) + Platform Admin login, streamlined signup (`user`/`organisation` + custom `@zolexora.com` handle + optional post-login KYC/KYB), and unified web/mobile login across TMS, IMS, Orbit, and Marketplace.
 
-## 3. Bring `tests/e2e/tms/run_all.py` to 81/81 (Maintenance)
+## 3. Bring `TestRunner/e2e/tms/run_all.py` to 81/81 (Maintenance)
 - **Status:** Pending
-- **Scope:** Update the pre-existing stale assertions in `tests/e2e/tms/`:
-  - `docker-start.sh` checks after the `scripts/docker/product-stack.sh` refactor
+- **Scope:** Update the pre-existing stale assertions in `TestRunner/e2e/tms/`:
+  - `docker-start.sh` checks after the `CmdHelper/docker/product-stack.sh` refactor
   - Newer `infisical --help` subcommands
   - Ignoring `.venv/` CA PEMs in secret/cert scans
   - Removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` check

@@ -1,3 +1,5 @@
+import hmac
+import os
 from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, EmailStr
 from app.core.security import create_access_token
@@ -12,9 +14,13 @@ class LoginRequest(BaseModel):
 
 @router.post("/login")
 def login(req: LoginRequest):
-    # Admin demo credentials
     if req.portal == "ADMIN":
-        if req.email == "admin@ironclub.zolexora.io" or "admin" in req.email:
+        expected_admin_pw = os.getenv("IRONCLUB_ADMIN_PASSWORD", "")
+        if (
+            req.email.lower() == "admin@ironclub.zolexora.io"
+            and expected_admin_pw
+            and hmac.compare_digest(req.password, expected_admin_pw)
+        ):
             token = create_access_token({
                 "sub": "usr-admin-01",
                 "email": req.email,
@@ -32,12 +38,12 @@ def login(req: LoginRequest):
                     "branchId": "branch-blr-01"
                 }
             }
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     
-    # Member demo login
     member = next((m for m in MOCK_MEMBERS if m["email"].lower() == req.email.lower()), None)
-    if not member:
-        # Default fallback to Vikram
-        member = MOCK_MEMBERS[0]
+    expected_member_pw = os.getenv("IRONCLUB_MEMBER_PASSWORD", "")
+    if not member or not expected_member_pw or not hmac.compare_digest(req.password, expected_member_pw):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
 
     token = create_access_token({
         "sub": member["id"],

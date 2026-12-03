@@ -9,6 +9,7 @@ removed permission takes effect within that time.
 import hashlib
 import os
 import time
+from collections import OrderedDict
 from typing import Any, Dict, Optional, Tuple
 
 import httpx
@@ -23,7 +24,7 @@ except ImportError:
 PRODUCT = "ims"
 CACHE_TTL_SECONDS = 30
 _CACHE_MAX = 10_000
-_cache: Dict[str, Tuple[float, Dict[str, Any]]] = {}
+_cache: OrderedDict[str, Tuple[float, Dict[str, Any]]] = OrderedDict()
 
 bearer = HTTPBearer(auto_error=False)
 
@@ -42,6 +43,7 @@ async def introspect(token: str) -> Optional[Dict[str, Any]]:
     now = time.monotonic()
     hit = _cache.get(key)
     if hit and hit[0] > now:
+        _cache.move_to_end(key)
         return hit[1]
 
     base = auth_service_url()
@@ -58,8 +60,10 @@ async def introspect(token: str) -> Optional[Dict[str, Any]]:
         raise AuthServiceUnavailable(f"Auth service returned {res.status_code}")
 
     me = res.json() or {}
-    if len(_cache) >= _CACHE_MAX:
-        _cache.clear()
+    if key in _cache:
+        _cache.move_to_end(key)
+    elif len(_cache) >= _CACHE_MAX:
+        _cache.popitem(last=False)
     _cache[key] = (now + CACHE_TTL_SECONDS, me)
     return me
 

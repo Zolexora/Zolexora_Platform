@@ -14,7 +14,7 @@ Previously, identity and login were fragmented across three tracks (`Track 1` pu
 1. **Unified Identity Table (`zolexora_accounts`)**:
    - Store personal accounts, organisations, and organisation-provisioned members in one PostgreSQL table (`zolexora_accounts`) with `account_type IN ('user', 'organisation', 'member')`.
    - Accounts use custom human-readable handles (`<userid>@zolexora.com`) alongside optional verified email and phone number.
-   - Canonical SQL schemas live in [auth-service-schema.sql](../../../scripts/db/auth-service-schema.sql) and [auth-service-upgrade-identity.sql](../../../scripts/db/auth-service-upgrade-identity.sql).
+   - Canonical SQL schemas live in [auth-service-schema.sql](../../../CmdHelper/db/auth-service-schema.sql) and [auth-service-upgrade-identity.sql](../../../CmdHelper/db/auth-service-upgrade-identity.sql).
 
 2. **Two Tracks Only (User/Business + Platform Admin)**:
    - Remove standalone Track 2 login (`/api/v1/auth/employee/login`, `/api/v1/auth/employee/mfa`) and `/api/v1/auth/org-session`.
@@ -29,6 +29,6 @@ Previously, identity and login were fragmented across three tracks (`Track 1` pu
    - Members (`account_type = 'member'`) belong to one `parent_org_id` and carry a strict `product_scope` (for example, drivers/vendors provisioned in Zolexora TMS with `product_scope = 'tms'`).
    - Authentication and introspection enforce `product_scope`, rejecting cross-product token issuance or usage (`AUTH_PRODUCT_SCOPE_FORBIDDEN`).
 
-5. **Central Account Portal & OAuth2 PKCE SSO (`apps/myaccount`)**:
-   - `myaccount.zolexora.com` (`apps/myaccount`, port `3082`) is the single portal for sign-in, signup, custom `@zolexora.com` handle management, KYC/KYB verification, MFA security, and organization member management.
+5. **Central Account Portal & OAuth2 PKCE SSO (`Applications/AuthGuard/Myaccount`)**:
+   - `myaccount.zolexora.com` (`Applications/AuthGuard/Myaccount`, port `3082`) is the single portal for sign-in, signup, custom `@zolexora.com` handle management, KYC/KYB verification, MFA security, and organization member management.
    - Product web apps redirect sign-in to `myaccount.zolexora.com` using `@zolexora/auth-client` OAuth2 PKCE (`startOAuthSignIn` / `completeOAuthSignIn` against `POST /api/v1/oauth/authorize` and `POST /api/v1/oauth/token`) and link profile/account management out to `myaccount.zolexora.com`.

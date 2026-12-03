@@ -7,7 +7,7 @@ Global automation scripts for the Zolexora Platform monorepo, organised by conce
 ## Directory Layout
 
 ```
-scripts/
+CmdHelper/
 ├── audits/
 │   └── codebase-audit.sh                  # Repository health & compliance audit
 ├── auth/
@@ -39,7 +39,7 @@ scripts/
 
 ## Product-Specific Scripts
 
-Product-specific deployment, lifecycle, and testing scripts are located in their respective product directories under `apps/<category>/<product>/scripts/`:
+Product-specific deployment, lifecycle, and testing scripts are located in their respective product directories under `Applications/<Product>/scripts/`:
 
 | Product | Canonical Path | Key Scripts |
 |---|---|---|
@@ -52,7 +52,7 @@ Product-specific deployment, lifecycle, and testing scripts are located in their
 | **Zolexora IMS** | [`Applications/POSLedger/scripts/`](../Applications/POSLedger/scripts/) | `setup.sh`, `deploy.sh`, `check-health.sh`, `db-ops.sh`, `docker-start.sh`, `menu.sh`, `run-all-tests.sh`, `mcp-payments-server.py` |
 | **Zolexora IronClub** | [`Applications/CoreOrbit/scripts/`](../Applications/CoreOrbit/scripts/) | `dev.sh`, `test.sh` |
 | **Zolexora Shop** | [`Applications/ShopCraft/scripts/`](../Applications/ShopCraft/scripts/) | `check-openapi-drift.sh`, `generate-openapi.py`, `validate-doc-links.py`, `verify-workspace.mjs` |
-| **Every product** | `apps/<category>/<product>/scripts/` | `docker-start.sh` (start, stop, restart, build, pull, status, logs) |
+| **Every product** | `Applications/<Product>/scripts/` | `docker-start.sh` (start, stop, restart, pull, status, logs) |
 | **Zolexora TMS** | [`Applications/FleetCores/scripts/`](../Applications/FleetCores/scripts/) | `docker-start.sh`, `local-start.sh` |
 
 ---

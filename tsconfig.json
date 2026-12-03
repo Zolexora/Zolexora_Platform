@@ -10,6 +10,7 @@
     { "path": "./WorkSpace/utils" },
     { "path": "./WorkSpace/api-contracts" },
     { "path": "./WorkSpace/api-shield" },
+    { "path": "./WorkSpace/auth-client" },
     { "path": "./WorkSpace/user-auth-zolexora" },
     { "path": "./WorkSpace/user-auth-firebase" },
     { "path": "./WorkSpace/auth-functions" },

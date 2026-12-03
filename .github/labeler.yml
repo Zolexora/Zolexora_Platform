@@ -38,7 +38,7 @@ product:tms:
 area:auth-service:
   - changed-files:
       - any-glob-to-any-file:
-          - 'Applications/Authguard/**'
+          - 'Applications/AuthGuard/**'
           - 'WorkSpace/auth-client/**'
 area:platform-admin:
   - changed-files:

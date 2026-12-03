@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- ZOLEXORA PLATFORM — CENTRALIZED AUTH & IDENTITY SERVICE SCHEMA (v2 UNIFIED)
 -- ==============================================================================
--- Service: Applications/Authguard (Port 3081)
+-- Service: Applications/AuthGuard/Authservice (Port 3081)
 -- Target: PostgreSQL (Auth DB)
 -- Architecture:
 --   - Two tracks total:

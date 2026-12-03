@@ -64,7 +64,7 @@ def print_missing_credential_message():
     print("  3. Fallback variable: \033[1;33mZOLEXORA_AUTHENTICATION_DATABASE_URL\033[0m")
     print("  4. Infisical Vault: \033[1;33m/shared/ZOLEXORA_AUTHENTICATION_INTERNAL_DATABASE_URL\033[0m\n")
     print("\033[1;36m👉 HOW TO RESOLVE:\033[0m")
-    print("  Set the database URL in your terminal or .env:")
+    print("  Run via Infisical (bash CmdHelper/setup/with-infisical.sh Applications/AuthGuard ...) or export:")
     print("    \033[1;32mexport ZOLEXORA_AUTHENTICATION_INTERNAL_DATABASE_URL=\"postgresql://postgres:<password>@db.<ref>.supabase.co:5432/postgres\"\033[0m")
     print("  Or run this script with --database-url:")
     print("    \033[1;32mpython3 CmdHelper/auth/assign-admin.py --database-url \"postgresql://...\"\033[0m")

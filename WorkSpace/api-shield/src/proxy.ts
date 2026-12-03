@@ -19,25 +19,25 @@ export function resolveTargetOrigin(url: URL, env: Env): string {
     return env.MARKETPLACE_ORIGIN || 'http://127.0.0.1:8000';
   }
   if (pathname.startsWith('/api/v1/admin') || pathname.startsWith('/admin/')) {
-    return env.ADMIN_ORIGIN || 'http://127.0.0.1:4000';
+    return env.ADMIN_ORIGIN || 'http://127.0.0.1:4041';
   }
   if (pathname.startsWith('/api/v1/tms') || pathname.startsWith('/tms/')) {
-    return env.TMS_ORIGIN || 'http://127.0.0.1:4030';
+    return env.TMS_ORIGIN || 'http://127.0.0.1:4031';
   }
 
-  // 2. Subdomain / Host-based routing fallback
-  if (hostname.includes('marketplace.')) {
+  // 2. Subdomain / Host-based routing fallback (exact subdomain prefix match)
+  if (hostname.startsWith('marketplace.')) {
     return env.MARKETPLACE_ORIGIN || 'http://127.0.0.1:8000';
   }
-  if (hostname.includes('admin.')) {
-    return env.ADMIN_ORIGIN || 'http://127.0.0.1:4000';
+  if (hostname.startsWith('admin.')) {
+    return env.ADMIN_ORIGIN || 'http://127.0.0.1:4041';
   }
-  if (hostname.includes('tms.')) {
-    return env.TMS_ORIGIN || 'http://127.0.0.1:4030';
+  if (hostname.startsWith('tms.')) {
+    return env.TMS_ORIGIN || 'http://127.0.0.1:4031';
   }
 
   // 3. Platform default origin (TMS)
-  return env.DEFAULT_ORIGIN || env.TMS_ORIGIN || 'http://127.0.0.1:4030';
+  return env.DEFAULT_ORIGIN || env.TMS_ORIGIN || 'http://127.0.0.1:4031';
 }
 
 /**
@@ -107,7 +107,6 @@ export async function forwardToOrigin(request: Request, env: Env): Promise<Respo
       JSON.stringify({
         error: 'Bad Gateway',
         message: 'The upstream backend origin is currently unreachable.',
-        target: targetUrl.origin,
       }),
       {
         status: 502,

@@ -1,8 +1,8 @@
 #!/bin/bash
 echo "=== 1. Repository Structure ==="
 ls -la
-echo "Apps:"
-ls -la apps/ 2>/dev/null || ls -la products/ 2>/dev/null
+echo "Applications:"
+ls -la Applications/ 2>/dev/null
 echo "Workspaces:"
 cat package.json 2>/dev/null | grep -A 5 "workspaces"
 cat pnpm-workspace.yaml 2>/dev/null
@@ -28,7 +28,7 @@ echo "Dependabot:"
 ls -la .github/dependabot.yml 2>/dev/null
 
 echo "=== 7. Documentation Quality ==="
-ls -la docs/ 2>/dev/null
+ls -la Documents/ 2>/dev/null
 
 echo "=== 8. Dependency Management ==="
 ls -la pnpm-lock.yaml package-lock.json yarn.lock 2>/dev/null
@@ -36,10 +36,10 @@ ls -la pnpm-lock.yaml package-lock.json yarn.lock 2>/dev/null
 echo "=== 9. Developer Experience (DX) ==="
 ls -la .devcontainer/ 2>/dev/null
 ls -la turbo.json 2>/dev/null
-ls -la scripts/ 2>/dev/null
+ls -la CmdHelper/ 2>/dev/null
 
 echo "=== 10. Product Completeness ==="
-for dir in apps/core-platform/* apps/standalone-apps/* apps/zolexora-*; do
+for dir in Applications/*; do
   if [ -d "$dir" ]; then
     echo -n "$dir: "
     find "$dir" -type f -name "*.ts" -o -name "*.tsx" -o -name "*.py" -o -name "*.js" | grep -v node_modules | wc -l

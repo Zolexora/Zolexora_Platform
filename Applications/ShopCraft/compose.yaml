@@ -187,7 +187,7 @@ services:
     pull_policy: missing
     container_name: marketplace-nginx
     ports:
-    - "3079:80"
+    - "${MARKETPLACE_PORT:-3079}:80"
     depends_on:
     - backend
     - admin-web

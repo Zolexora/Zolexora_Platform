@@ -1,0 +1,11 @@
+{
+  "name": "@zolexora/design-system",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Canonical Zolexora web design tokens and theme contract",
+  "sideEffects": ["./src/tokens.css"],
+  "exports": {
+    "./tokens.css": "./src/tokens.css"
+  },
+  "files": ["src"]
+}

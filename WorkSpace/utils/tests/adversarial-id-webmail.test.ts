@@ -258,8 +258,8 @@ describe("Adversarial Challenge: Corporate Webmail Domain Blocker & Evasion Prob
 });
 
 describe("Adversarial Challenge: SQL DDL Constraint Parity with TypeScript Regex", () => {
-  it("verifies exact regex match between scripts/db/auth-service-schema.sql and TypeScript constants", () => {
-    const ddlPath = path.resolve(__dirname, "../../../scripts/db/auth-service-schema.sql");
+  it("verifies exact regex match between CmdHelper/db/auth-service-schema.sql and TypeScript constants", () => {
+    const ddlPath = path.resolve(__dirname, "../../../CmdHelper/db/auth-service-schema.sql");
     const ddlContent = fs.readFileSync(ddlPath, "utf8");
 
     const accountMatch = ddlContent.match(/CHECK\s*\(\s*zolexora_id\s*~\*\s*'([^']+)'\s*\)/i);
@@ -268,7 +268,7 @@ describe("Adversarial Challenge: SQL DDL Constraint Parity with TypeScript Regex
   });
 
   it("audits presence of unified zolexora_accounts check constraints in SQL DDL", () => {
-    const ddlPath = path.resolve(__dirname, "../../../scripts/db/auth-service-schema.sql");
+    const ddlPath = path.resolve(__dirname, "../../../CmdHelper/db/auth-service-schema.sql");
     const ddlContent = fs.readFileSync(ddlPath, "utf8");
 
     expect(ddlContent).toContain("chk_zolexora_accounts_zx_id_format");

@@ -4,9 +4,9 @@ Independent server-side email/password auth for Zolexora apps. The module connec
 
 ## Configure once
 
-Apply [`schema.sql`](./schema.sql) to the dedicated authentication database. Set these server environment variables:
+Apply [`schema.sql`](./schema.sql) to the dedicated authentication database. Configure these server environment variables in **Infisical** (never in `.env` files) and run via `bash CmdHelper/setup/with-infisical.sh <product-dir> <command>`:
 
-```env
+```text
 ZOLEXORA_AUTHENTICATION_DATABASE_URL=postgresql://...
 ZOLEXORA_PRODUCTION_RESEND_API_KEY=re_...
 AUTH_FROM_EMAIL="Zolexora <auth@zolexora.com>"

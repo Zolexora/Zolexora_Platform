@@ -4,9 +4,12 @@ Run: uv run python -m app.modules.identity.roles.seed_platform_templates
 """
 
 import asyncio
+import logging
 import uuid
 from app.db.session import AsyncSessionLocal
 from app.modules.identity.roles.models import PlatformRoleTemplate, PlatformRoleTemplatePermission
+
+logger = logging.getLogger(__name__)
 
 
 # Define the canonical Zolexora platform role templates.
@@ -88,7 +91,7 @@ async def seed():
             stmt = select(PlatformRoleTemplate).where(PlatformRoleTemplate.code == tpl_data["code"])
             existing = (await db.execute(stmt)).scalar_one_or_none()
             if existing:
-                print(f"  Skipping '{tpl_data['code']}' (already exists)")
+                logger.info("Skipping '%s' (already exists)", tpl_data["code"])
                 continue
 
             tpl = PlatformRoleTemplate(
@@ -111,10 +114,10 @@ async def seed():
                     action_code=action,
                 ))
 
-            print(f"  Created template: {tpl_data['name']}")
+            logger.info("Created template: %s", tpl_data["name"])
 
         await db.commit()
-        print("Platform templates seeded.")
+        logger.info("Platform templates seeded.")
 
 
 if __name__ == "__main__":

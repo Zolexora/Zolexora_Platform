@@ -47,7 +47,7 @@ def initiate_payment(
     from app.models.order import Order
 
     order = db.get(Order, order_id)
-    if not order:
+    if not order or order.tenant_id != ctx.tenant_id:
         raise ApiError(status_code=404, code="ORDER_NOT_FOUND", message="Order not found.")
 
     svc = PaymentService(db)

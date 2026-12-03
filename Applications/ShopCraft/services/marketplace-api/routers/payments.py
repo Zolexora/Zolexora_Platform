@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from models.payments import PaymentIntent, LegacyRazorpayVerifyRequest
 from storefronts.models import StorefrontContext
 from storefronts.dependencies import require_storefront_context
@@ -14,7 +14,10 @@ async def get_payment_intent(
     Retrieve a payment intent. 
     Storefront isolation is enforced: the intent must belong to the resolved storefront.
     """
-    pass
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Legacy payment intent lookup is not implemented; use payment orchestration.",
+    )
 
 @router.post("/payments/legacy/verify", response_model=PaymentIntent)
 async def verify_legacy_payment(
@@ -24,4 +27,7 @@ async def verify_legacy_payment(
     """
     Legacy Razorpay verification adapter.
     """
-    pass
+    raise HTTPException(
+        status_code=status.HTTP_501_NOT_IMPLEMENTED,
+        detail="Legacy payment intent lookup is not implemented; use payment orchestration.",
+    )

@@ -16,15 +16,13 @@ class Settings(BaseSettings):
     )
 
     app_name: str = Field(default='the-textile-care-api')
-    app_env: Environment = Field(default='development')
+    app_env: Environment = Field(default='production')
     app_port: int = Field(default=4010)
     app_base_url: str = Field(default='http://localhost:4010')
     api_base_url: str = Field(default='http://localhost:4010')
-    database_url: str = Field(
-        default='postgresql+psycopg://postgres:postgres@127.0.0.1:54322/postgres'
-    )
+    database_url: str = Field(...)
     redis_url: str = Field(default='redis://localhost:6379/0')
-    auth_secret: str = Field(default='change-me')
+    auth_secret: str = Field(...)
     cors_allowed_origins: str = Field(default='http://localhost:3000,http://localhost:3001')
     sentry_dsn: str | None = None
     otel_exporter_otlp_endpoint: str | None = None

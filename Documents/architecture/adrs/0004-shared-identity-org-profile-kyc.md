@@ -16,7 +16,7 @@ Every product kept its own copy of the same things:
 
 The same business had to be entered, verified and kept up to date once per product.
 
-The auth service ([apps/zolexora-auth-service](../../../apps/zolexora-auth-service)) already owns sign-in for all three tracks, plus `zolexora_organizations` (ZX-ORG), employee memberships and KYC document storage. Today it holds only names and statuses.
+The auth service ([Applications/AuthGuard/Authservice](../../../Applications/AuthGuard/Authservice)) already owns sign-in for all three tracks, plus `zolexora_organizations` (ZX-ORG), employee memberships and KYC document storage. Today it holds only names and statuses.
 
 ## Decision
 

@@ -31,16 +31,16 @@ services:
     environment:
     - NODE_ENV=production
     - PORT=3000
-    - DATABASE_URL=${DATABASE_URL:-postgresql://postgres:${POSTGRES_PASSWORD}@postgres:5432/rento}
+    - DATABASE_URL=${DATABASE_URL}
     - JWT_ACCESS_SECRET=${JWT_ACCESS_SECRET}
     - JWT_ACCESS_EXPIRES=${JWT_ACCESS_EXPIRES:-7d}
-    - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID:-your_local_project}
-    - FIREBASE_CLIENT_EMAIL=${FIREBASE_CLIENT_EMAIL:-your_placeholder@local.iam.gserviceaccount.com}
+    - FIREBASE_PROJECT_ID=${FIREBASE_PROJECT_ID}
+    - FIREBASE_CLIENT_EMAIL=${FIREBASE_CLIENT_EMAIL}
     - FIREBASE_PRIVATE_KEY=${FIREBASE_PRIVATE_KEY}
     - RAZORPAY_KEY_ID=${RAZORPAY_KEY_ID}
     - RAZORPAY_KEY_SECRET=${RAZORPAY_KEY_SECRET}
     - RAZORPAY_WEBHOOK_SECRET=${RAZORPAY_WEBHOOK_SECRET}
-    - RAZORPAY_X_ACCOUNT_NUMBER=${RAZORPAY_X_ACCOUNT_NUMBER:-0000000000}
+    - RAZORPAY_X_ACCOUNT_NUMBER=${RAZORPAY_X_ACCOUNT_NUMBER}
     - REDIS_URL=${REDIS_URL:-redis://redis:6379}
     - AWS_ACCESS_KEY_ID=${AWS_ACCESS_KEY_ID}
     - AWS_SECRET_ACCESS_KEY=${AWS_SECRET_ACCESS_KEY}
@@ -140,7 +140,7 @@ services:
     pull_policy: missing
     container_name: rento-easy-nginx
     ports:
-    - "3076:80"
+    - "${RENTOEASY_PORT:-3076}:80"
     depends_on:
       api:
         condition: service_healthy

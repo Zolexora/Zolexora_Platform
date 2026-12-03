@@ -6,10 +6,10 @@ This rule governs how all products in the Zolexora Platform monorepo must config
 
 ## 1. Product Directory Layout
 
-Each product resides under `apps/<category>/<product>/` (`platform-core/zolexora-<name>` or `platform-apps/<name>`) and follows this layout:
+Each product resides under `Applications/<Product>/` and follows this layout:
 
 ```text
-apps/<category>/<product>/
+Applications/<Product>/
 ├── apps/                             # Frontends, mobile, edge workers
 ├── services/                         # Backends (FastAPI, Express, NestJS, Frappe)
 ├── packages/                         # Product-local shared code
@@ -63,7 +63,7 @@ Heavy images (>500MB) cause 20–40 minute network pull delays. Every Dockerfile
 
 0. **Root Build Context & Root-Relative COPY Paths**:
    - CI builds every image with the monorepo root (`.`) as context; never a product subfolder.
-   - Because of that, all `COPY` commands must use repository root-relative paths (e.g., `COPY apps/<category>/<product>/apps/web ...`, `COPY package.json ...`).
+   - Because of that, all `COPY` commands must use repository root-relative paths (e.g., `COPY Applications/<Product>/apps/web ...`, `COPY package.json ...`).
    - Never assume the Dockerfile's local directory is the build context.
 1. **Separate Builder and Runner Stages**:
    - Compilers (`build-essential`, `gcc`, `make`, build SDKs) must ONLY live in the `builder` stage.
@@ -133,12 +133,12 @@ Instead, use the two-tier platform commands:
 When a product is dockerized, register these scripts in root `package.json`:
 
 ```json
-"docker:<product>:start": "bash apps/<category>/<product>/scripts/docker-start.sh start",
-"docker:<product>:stop": "bash apps/<category>/<product>/scripts/docker-start.sh stop",
-"docker:<product>:restart": "bash apps/<category>/<product>/scripts/docker-start.sh restart",
-"docker:<product>:pull": "bash apps/<category>/<product>/scripts/docker-start.sh pull",
-"docker:<product>:logs": "bash apps/<category>/<product>/scripts/docker-start.sh logs",
-"docker:<product>:status": "bash apps/<category>/<product>/scripts/docker-start.sh status"
+"docker:<product>:start": "bash Applications/<Product>/scripts/docker-start.sh start",
+"docker:<product>:stop": "bash Applications/<Product>/scripts/docker-start.sh stop",
+"docker:<product>:restart": "bash Applications/<Product>/scripts/docker-start.sh restart",
+"docker:<product>:pull": "bash Applications/<Product>/scripts/docker-start.sh pull",
+"docker:<product>:logs": "bash Applications/<Product>/scripts/docker-start.sh logs",
+"docker:<product>:status": "bash Applications/<Product>/scripts/docker-start.sh status"
 ```
 
 ---
@@ -147,10 +147,10 @@ When a product is dockerized, register these scripts in root `package.json`:
 
 Every product's image workflow is a thin caller of `.github/workflows/reusable-docker-ghcr.yml`:
 
-- **Trigger**: push to `main` with `paths: ['apps/<category>/<product>/**', 'packages/**', ...]` + `workflow_dispatch`.
+- **Trigger**: push to `main` with `paths: ['Applications/<Product>/**', 'WorkSpace/**', ...]` + `workflow_dispatch`.
 - **Permissions**: `packages: write`, `contents: read`.
 - **Input `services`**: a JSON list with one entry per image the product's `compose.yaml` uses (this is the only place build settings live):
-  `[{"service":"backend","file":"apps/<category>/<product>/services/backend/Dockerfile","build-args":"K=V","target":""}]`.
+  `[{"service":"backend","file":"Applications/<Product>/services/backend/Dockerfile","build-args":"K=V","target":""}]`.
 - The reusable workflow builds from the repo root, logs in via `.github/actions/docker-login`, and pushes
   `ghcr.io/zolexora/zolexora-<product>-<service>:<sha>` plus `:latest` from `main` only (a manual run on another
   branch pushes `:<branch>` instead, so it never replaces what everyone pulls), with Buildx GHA cache and OCI labels.

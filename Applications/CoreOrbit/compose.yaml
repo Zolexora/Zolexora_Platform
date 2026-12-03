@@ -45,7 +45,7 @@ services:
       - REDIS_URL=redis://redis:6379/0
       - SECRET_KEY=${SECRET_KEY}
     ports:
-      - "4060:4060"
+      - "${IRONCLUB_BACKEND_PORT:-4060}:4060"
     depends_on:
       postgres:
         condition: service_healthy
@@ -64,7 +64,7 @@ services:
     container_name: ironclub-proxy
     restart: unless-stopped
     ports:
-      - "8085:80"
+      - "${IRONCLUB_PORT:-8085}:80"
     volumes:
       - ./nginx.conf:/etc/nginx/nginx.conf:ro
       - ./nginx-conf.d:/etc/nginx/conf.d:ro

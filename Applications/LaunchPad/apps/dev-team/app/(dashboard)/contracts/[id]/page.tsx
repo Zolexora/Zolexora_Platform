@@ -85,7 +85,7 @@ export default async function TeamContractDetailPage({ params }: Props) {
         </div>
 
         <a
-          href={`http://localhost:3070/api/contracts/${contract.id}/document`}
+          href={`/api/contracts/${contract.id}/document`}
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-2 bg-[#0B1F3A] border border-[#CBD5E1]/40 hover:bg-[#142E54] text-white font-semibold text-xs px-3.5 py-2 rounded-lg transition-colors shrink-0 shadow-xs"

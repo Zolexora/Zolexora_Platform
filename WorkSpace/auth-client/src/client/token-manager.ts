@@ -15,10 +15,12 @@ export class TokenManager {
       try {
         const parts = token.split(".");
         if (parts.length === 3) {
+          const base64Url = parts[1]!.replace(/-/g, "+").replace(/_/g, "/");
+          const padded = base64Url.padEnd(base64Url.length + ((4 - (base64Url.length % 4)) % 4), "=");
           const payload = JSON.parse(
             typeof atob !== "undefined"
-              ? atob(parts[1]!)
-              : Buffer.from(parts[1]!, "base64").toString("utf-8")
+              ? atob(padded)
+              : Buffer.from(padded, "base64").toString("utf-8")
           );
           if (payload.exp) {
             this.expiresAt = payload.exp * 1000;

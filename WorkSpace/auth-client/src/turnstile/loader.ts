@@ -32,7 +32,10 @@ export function loadTurnstileScript(): Promise<void> {
       existingScript.addEventListener("load", () => resolve(), { once: true });
       existingScript.addEventListener(
         "error",
-        () => reject(new Error("Failed to load Cloudflare Turnstile script")),
+        () => {
+          scriptPromise = null;
+          reject(new Error("Failed to load Cloudflare Turnstile script"));
+        },
         { once: true }
       );
     });

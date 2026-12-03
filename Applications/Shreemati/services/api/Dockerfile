@@ -6,13 +6,15 @@
 
 # Stage 1: Frontend build
 FROM node:22-alpine AS frontend-builder
-WORKDIR /app/frontend
-COPY Applications/Shreemati/apps/web/package*.json ./
-RUN npm install --silent
-COPY Applications/Shreemati/apps/web/ ./
+WORKDIR /repo
+RUN corepack enable
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY Applications/Shreemati/apps/web/package.json ./Applications/Shreemati/apps/web/package.json
+RUN pnpm install --frozen-lockfile --ignore-scripts --filter ./Applications/Shreemati/apps/web
+COPY Applications/Shreemati/apps/web/ ./Applications/Shreemati/apps/web/
 ARG VITE_API_KEY
 ENV VITE_API_KEY=$VITE_API_KEY
-RUN npm run build
+RUN pnpm --dir Applications/Shreemati/apps/web build
 
 # Stage 2: Python deps
 FROM python:3.11-slim AS python-deps
@@ -34,7 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=python-deps /install /usr/local
 COPY Applications/Shreemati/services/api/backend/ ./backend/
 COPY Applications/Shreemati/services/api/main.py ./
-COPY --from=frontend-builder /app/frontend/dist/ ./frontend/dist/
+COPY --from=frontend-builder /repo/Applications/Shreemati/apps/web/dist/ ./frontend/dist/
 
 RUN mkdir -p ./sessions
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app

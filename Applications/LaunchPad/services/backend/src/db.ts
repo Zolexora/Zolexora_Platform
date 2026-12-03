@@ -19,10 +19,17 @@ export function getDbPool(): Pool {
       databaseUrl.includes('neon.tech') ||
       databaseUrl.includes('pooler.supabase.com')
 
+    const caCert = process.env.DATABASE_CA_CERT || process.env.PG_CA_CERT
     pool = new Pool({
       connectionString: databaseUrl,
       max: 10,
-      ssl: isSsl ? { rejectUnauthorized: false, servername: parsed.hostname } : false,
+      ssl: isSsl
+        ? {
+            rejectUnauthorized: process.env.DATABASE_SSL_REJECT_UNAUTHORIZED !== 'false',
+            servername: parsed.hostname,
+            ...(caCert ? { ca: caCert } : {}),
+          }
+        : false,
     })
   }
 

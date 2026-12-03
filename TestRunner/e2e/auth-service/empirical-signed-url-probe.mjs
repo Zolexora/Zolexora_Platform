@@ -2,8 +2,8 @@
 // Target: Live Zolexora Auth Service at http://localhost:3081
 // Tests: Signed URL Expiry Bounds, 3-Tier RBAC Access Control, Authorized Verification, Signature Tampering
 
-import { TokenService } from "../../../Applications/Authguard/dist/services/token.service.js";
-import { StorageService } from "../../../Applications/Authguard/dist/services/storage.service.js";
+import { TokenService } from "../../../Applications/AuthGuard/Authservice/dist/services/token.service.js";
+import { StorageService } from "../../../Applications/AuthGuard/Authservice/dist/services/storage.service.js";
 
 const BASE_URL = "http://localhost:3081";
 

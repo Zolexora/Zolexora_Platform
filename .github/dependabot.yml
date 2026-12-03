@@ -32,8 +32,7 @@ updates:
   - package-ecosystem: docker
     directories:
       - /SystemOps/containers/docker
-      - /apps/platform-core/*
-      - /apps/platform-apps/*
+      - /Applications/*
     schedule:
       interval: monthly
 

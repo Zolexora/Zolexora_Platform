@@ -1,5 +1,5 @@
-import os
 from typing import List
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
@@ -7,20 +7,17 @@ class Settings(BaseSettings):
     VERSION: str = "1.0.0"
     API_V1_STR: str = "/api/v1"
     
-    # Security
-    SECRET_KEY: str = os.getenv("IRONCLUB_SECRET_KEY", "ironclub-super-secret-jwt-key-2026-secure")
+    # Security (must be provided via Infisical / environment — never hardcoded)
+    SECRET_KEY: str = Field(validation_alias=AliasChoices("SECRET_KEY", "IRONCLUB_SECRET_KEY"))
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
-    GATE_HARDWARE_API_KEY: str = os.getenv("GATE_HARDWARE_API_KEY", "ironclub-iot-gate-secret-key-9981")
+    GATE_HARDWARE_API_KEY: str = Field(...)
     
     # Database
-    DATABASE_URL: str = os.getenv(
-        "DATABASE_URL", 
-        "postgresql+asyncpg://ironclub:ironclubpass@localhost:5452/ironclub_db"
-    )
+    DATABASE_URL: str = Field(...)
     
     # Redis
-    REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6382/0")
+    REDIS_URL: str = Field(default="redis://localhost:6382/0")
     
     # CORS
     CORS_ORIGINS: List[str] = [
@@ -30,7 +27,6 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3040",
         "http://127.0.0.1:3041",
         "http://127.0.0.1:8085",
-        "*"
     ]
     
     class Config:

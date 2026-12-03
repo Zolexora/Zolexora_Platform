@@ -126,7 +126,9 @@ export class RazorpayService {
       .update(body)
       .digest('hex')
 
-    return expected === params.signature
+    const expectedBuf = Buffer.from(expected, 'utf8')
+    const sigBuf = Buffer.from(params.signature || '', 'utf8')
+    return expectedBuf.length === sigBuf.length && crypto.timingSafeEqual(expectedBuf, sigBuf)
   }
 
   // ─── VERIFY WEBHOOK SIGNATURE ────────────────────────────────────────────────
@@ -137,7 +139,9 @@ export class RazorpayService {
       .createHmac('sha256', secret)
       .update(rawBody)
       .digest('hex')
-    return expected === signature
+    const expectedBuf = Buffer.from(expected, 'utf8')
+    const sigBuf = Buffer.from(signature || '', 'utf8')
+    return expectedBuf.length === sigBuf.length && crypto.timingSafeEqual(expectedBuf, sigBuf)
   }
 
   // ─── FETCH PAYMENT STATUS ────────────────────────────────────────────────────

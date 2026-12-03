@@ -12,6 +12,10 @@ permissions:
   contents: read
   security-events: write
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   gitleaks:
     name: Secret scan (gitleaks)
@@ -25,7 +29,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   trivy:
-    name: Filesystem vulnerabilities (Trivy, advisory)
+    name: Filesystem vulnerabilities (Trivy)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,7 +38,7 @@ jobs:
           scan-type: fs
           scan-ref: .
           format: table
-          exit-code: '0'
+          exit-code: '1'
           severity: CRITICAL,HIGH
           skip-dirs: Applications/ERPengine/services/frappe/frappe,Applications/ERPengine/services/frappe/erpnext,Applications/ERPengine/services/frappe/payments
 
@@ -47,4 +51,3 @@ jobs:
       - uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: high
-        continue-on-error: true

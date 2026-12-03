@@ -33,14 +33,11 @@ def decode_token(token: str) -> Optional[dict]:
 
 async def get_current_user(credentials: Optional[HTTPAuthorizationCredentials] = Security(security)) -> dict:
     if not credentials:
-        # Default mock admin user for local development if no bearer token
-        return {
-            "id": "usr-admin-01",
-            "email": "admin@ironclub.zolexora.io",
-            "name": "Marcus Kane (Head Coach)",
-            "role": "SUPER_ADMIN",
-            "branchId": "branch-blr-01"
-        }
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication credentials were not provided",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
     token = credentials.credentials
     payload = decode_token(token)
     if not payload:

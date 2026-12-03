@@ -74,13 +74,6 @@ else
     ok ".venv interpreter verified: $("${WORKSPACE_DIR}/.venv/bin/python" --version 2>/dev/null)"
 fi
 
-# Maintain scripts/.venv as a relative symlink to .venv for backwards compatibility
-if [ ! -e "${WORKSPACE_DIR}/scripts/.venv" ] || [ -L "${WORKSPACE_DIR}/scripts/.venv" ]; then
-    rm -rf "${WORKSPACE_DIR}/scripts/.venv"
-    ln -sfn ../.venv "${WORKSPACE_DIR}/scripts/.venv"
-    ok "Symlinked scripts/.venv -> .venv"
-fi
-
 # Frappe path compatibility symlinks (ZolexoraERP)
 log "    Configuring Frappe path symlinks..."
 PYTHON_BIN="$(which python3)"
@@ -222,8 +215,7 @@ if timeout 15 infisical user get token >/dev/null 2>&1; then ok "Infisical logge
 CURRENT_USER="$(whoami)"
 if [ "${CURRENT_USER}" != "root" ]; then
     sudo chown -R "${CURRENT_USER}:${CURRENT_USER}" \
-        "${WORKSPACE_DIR}/.venv" \
-        "${WORKSPACE_DIR}/scripts/.venv" 2>/dev/null || true
+        "${WORKSPACE_DIR}/.venv" 2>/dev/null || true
 fi
 
 echo ""

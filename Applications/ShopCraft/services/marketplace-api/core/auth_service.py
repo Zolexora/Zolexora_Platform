@@ -8,6 +8,7 @@ revoked session stops working within CACHE_TTL_SECONDS.
 
 import hashlib
 import time
+from collections import OrderedDict
 from typing import Any
 
 import httpx
@@ -16,7 +17,7 @@ from core.config import settings
 
 CACHE_TTL_SECONDS = 30
 _CACHE_MAX = 10_000
-_cache: dict[str, tuple[float, dict[str, Any]]] = {}
+_cache: OrderedDict[str, tuple[float, dict[str, Any]]] = OrderedDict()
 
 
 class AuthServiceError(Exception):
@@ -73,7 +74,9 @@ async def introspect(token: str) -> dict[str, Any]:
     if user.get("account_type") == "member" and user.get("product_scope") not in (None, "marketplace", "zolexora-shop"):
         raise InvalidToken("Member account is not scoped for Marketplace")
 
-    if len(_cache) >= _CACHE_MAX:
-        _cache.clear()
+    if key in _cache:
+        _cache.move_to_end(key)
+    elif len(_cache) >= _CACHE_MAX:
+        _cache.popitem(last=False)
     _cache[key] = (now + CACHE_TTL_SECONDS, user)
     return user

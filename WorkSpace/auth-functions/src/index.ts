@@ -13,14 +13,29 @@ const db = admin.firestore();
 const auth = admin.auth();
 const app = express();
 
-app.use(cors({ origin: true }));
+const allowedCorsOrigins = (process.env.CORS_ORIGINS || "https://myaccount.zolexora.com,https://zolexora.com")
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      if (allowedCorsOrigins.includes(origin) || /^https:\/\/[a-z0-9-]+\.zolexora\.com$/i.test(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
+  }),
+);
 app.use(express.json());
 
 // Helper to generate canonical Zolexora ID
 function generateZolexoraId(): string {
   const chars = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
   const pick = (len: number) =>
-    Array.from({ length: len }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
+    Array.from({ length: len }, () => chars[crypto.randomInt(0, chars.length)]).join("");
   return `ZX-${pick(4)}-${pick(4)}-${pick(4)}`;
 }
 
@@ -217,10 +232,21 @@ app.post("/registration/email/verify-otp", async (req: Request, res: Response) =
       return res.status(400).json({ code: "AUTH_OTP_INVALID_OR_EXPIRED", message: "Verification code expired" });
     }
 
+    const MAX_OTP_ATTEMPTS = 5;
+    if ((attempt.emailOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
+      return res.status(429).json({ code: "AUTH_OTP_LOCKED", message: "Too many invalid verification attempts. Please request a new code." });
+    }
+
     const isValid = RegistrationStateMachine.verifyOtp(otp.trim(), attempt.emailOtpSalt, attempt.emailOtpHash);
     if (!isValid) {
       const attempts = (attempt.emailOtpAttempts || 0) + 1;
-      await attemptRef.update({ emailOtpAttempts: attempts });
+      const updateData: Record<string, unknown> = { emailOtpAttempts: attempts };
+      if (attempts >= MAX_OTP_ATTEMPTS) {
+        updateData.emailOtpHash = admin.firestore.FieldValue.delete();
+        updateData.emailOtpSalt = admin.firestore.FieldValue.delete();
+        updateData.emailOtpExpiresAt = admin.firestore.FieldValue.delete();
+      }
+      await attemptRef.update(updateData);
       return res.status(400).json({ code: "AUTH_OTP_INVALID_OR_EXPIRED", message: "Invalid verification code" });
     }
 
@@ -276,10 +302,15 @@ app.post("/registration/pnv/verify", async (req: Request, res: Response) => {
       return res.status(410).json({ code: "AUTH_REGISTRATION_EXPIRED", message: "Registration expired" });
     }
 
-    // Official PNV token validation:
-    // PNV tokens must be verified against Firebase/carrier authorities.
-    // In mock/test environments or supported testing SIMs, test tokens start with "pnv_test_" or valid JWT.
-    const isPnvValid = pnvToken.startsWith("pnv_") || pnvToken.length >= 32;
+    const cleanPhone = phoneNumber.trim();
+    // Verify the Firebase ID token from phone/PNV auth and confirm the verified phone matches
+    let isPnvValid = false;
+    try {
+      const decoded = await auth.verifyIdToken(pnvToken);
+      isPnvValid = Boolean(decoded.phone_number && decoded.phone_number === cleanPhone);
+    } catch {
+      isPnvValid = false;
+    }
     if (!isPnvValid) {
       return res.status(400).json({
         code: "AUTH_PNV_FAILED",
@@ -287,8 +318,6 @@ app.post("/registration/pnv/verify", async (req: Request, res: Response) => {
         fallbackToSms: true,
       });
     }
-
-    const cleanPhone = phoneNumber.trim();
     const nextStatus = attempt.emailVerified ? "profile_pending" : "contact_verification";
 
     await attemptRef.update({
@@ -409,19 +438,13 @@ app.post("/registration/finalize", async (req: Request, res: Response) => {
         });
         canonicalUid = newUser.uid;
       } catch (createErr: any) {
-        // If email or phone already exists in Firebase Auth, look up and link
-        if (createErr.code === "auth/email-already-exists") {
-          const existingUser = await auth.getUserByEmail(attempt.email);
-          canonicalUid = existingUser.uid;
-          if (password) {
-            await auth.updateUser(canonicalUid, { password });
-          }
-        } else if (createErr.code === "auth/phone-number-already-exists") {
-          const existingUser = await auth.getUserByPhoneNumber(attempt.phoneNumber);
-          canonicalUid = existingUser.uid;
-        } else {
-          throw createErr;
+        if (createErr.code === "auth/email-already-exists" || createErr.code === "auth/phone-number-already-exists") {
+          return res.status(409).json({
+            code: "AUTH_ACCOUNT_EXISTS",
+            message: "An account with this email or phone number already exists. Please sign in instead.",
+          });
         }
+        throw createErr;
       }
     } else {
       // User signed up with Google or Phone first: update profile & password
@@ -513,7 +536,29 @@ app.post("/login/mobile-password", async (req: Request, res: Response) => {
       return res.status(403).json({ code: "AUTH_UNAUTHORIZED", message: "Account is not active" });
     }
 
-    // Issue custom token upon password credential verification
+    // Verify password against Firebase Identity Toolkit (fail closed if not possible)
+    const firebaseApiKey = process.env.FIREBASE_WEB_API_KEY;
+    if (!userRecord.email || !firebaseApiKey) {
+      return res.status(401).json({
+        code: "AUTH_PASSWORD_VERIFICATION_UNAVAILABLE",
+        message: "Password login is unavailable for this account. Please sign in with OTP or email.",
+      });
+    }
+
+    const verifyResp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${encodeURIComponent(firebaseApiKey)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: userRecord.email, password, returnSecureToken: false }),
+      },
+    );
+    if (!verifyResp.ok) {
+      await logSecurityEvent("login_failed", "web", userRecord.uid, { method: "mobile_password" });
+      return res.status(401).json({ code: "AUTH_INVALID_CREDENTIALS", message: "Invalid mobile number or password" });
+    }
+
+    // Issue custom token upon verified password credential
     const customToken = await auth.createCustomToken(userRecord.uid);
     await logSecurityEvent("login_success", "web", userRecord.uid, { method: "mobile_password" });
 

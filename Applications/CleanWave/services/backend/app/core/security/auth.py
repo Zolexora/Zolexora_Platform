@@ -17,20 +17,9 @@ settings = get_settings()
 
 def extract_identity_from_token(token: str) -> dict[str, Any] | None:
     try:
-        # Try decoding with secret
         payload = jwt.decode(token, settings.auth_secret, algorithms=['HS256'])
         return payload
     except JWTError:
-        # In test / dev environments, allow unverified payload or mock tokens
-        if settings.app_env in {'development', 'test'}:
-            try:
-                # Try decode without signature verification
-                payload = jwt.get_unverified_claims(token)
-                return payload
-            except (JWTError, ValueError):
-                # If it's a simple test token like "auth-test@example.com"
-                if token.startswith('auth-') or '@' in token:
-                    return {'sub': token, 'email': token.replace('auth-', '')}
         return None
 
 
@@ -56,24 +45,7 @@ def get_current_user(request: Request, db: Session) -> User:
         if not email and '@' in auth_user_id:
             email = auth_user_id
 
-    # Allow X-User-Id / X-Auth-User-Id in development or test environments
-    if not auth_user_id and settings.app_env in {'development', 'test'}:
-        x_user_id = request.headers.get('X-User-Id') or request.headers.get('x-user-id')
-        x_auth_id = request.headers.get('X-Auth-User-Id') or request.headers.get('x-auth-user-id')
-        x_email = request.headers.get('X-User-Email') or request.headers.get('x-user-email')
-
-        if x_user_id:
-            try:
-                explicit_user_id = uuid.UUID(x_user_id)
-            except ValueError:
-                auth_user_id = x_user_id
-        elif x_auth_id:
-            auth_user_id = x_auth_id
-        elif x_email:
-            email = x_email
-            auth_user_id = f'auth-{x_email}'
-
-    if not auth_user_id and not explicit_user_id and not email:
+    if not auth_user_id and not email:
         raise ApiError(
             status_code=401,
             code='UNAUTHORIZED',

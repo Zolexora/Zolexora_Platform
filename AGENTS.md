@@ -6,13 +6,13 @@ This repository is a Turborepo/pnpm monorepo housing the Zolexora ecosystem prod
 
 ## 1. Monorepo Organization
 
-- **`packages/`**: All shared libraries and configs, one folder per `@zolexora/<folder>` package (e.g. `utils`, `tsconfig`, `api-shield`, `user-auth-firebase`).
-- **`apps/`**: Everything deployable ([apps/README.md](apps/README.md)).
-  - **Cross-product apps**: `Applications/Authguard`, `Applications/Admincore`.
-  - **Products**: Independent vertical products in two categories: `apps/platform-core/zolexora-<product>` (tms, ims, shop, orbit, ai, appsuite, engage, erp) and `apps/platform-apps/<product>` (the-textile-care, ironclub, rentoeasy, clarityfi, maunkavach, postcread — no `zolexora-` prefix). Each uses the same layout: `apps/` (frontends, mobile), `services/` (backends), `packages/` (product-local libs), `scripts/`, `docs/` — see [Documents/architecture.md](Documents/architecture.md#product-layout).
+- **`WorkSpace/`**: All shared libraries and configs, one folder per `@zolexora/<folder>` package (e.g. `design-system`, `utils`, `tsconfig`, `api-shield`, `auth-client`, `user-auth-firebase`).
+- **`Applications/`**: Everything deployable.
+  - **Cross-product apps**: `Applications/AuthGuard` (`Authservice/` + `Myaccount/`), `Applications/Admincore`.
+  - **Products**: Independent vertical products under `Applications/<Product>/` (`FleetCores`, `POSLedger`, `ShopCraft`, `ERPengine`, `CoreOrbit`, `CleanWave`, `LaunchPad`, `Shreemati`, `Engagehub`, `MoneyCore`, `Maunguard`, `RentoEasy`, `Postcread`). Each uses the same layout: `apps/` (frontends, mobile), `services/` (backends), `packages/` (product-local libs), `scripts/`, `docs/` — see [Documents/architecture.md](Documents/architecture.md#product-layout).
 - **`.github/`**: Workflows are named `<product-folder>-<purpose>.yml` (e.g. `zolexora-tms-docker.yml`, `textile-care-ci.yml`); image builds call `reusable-docker-ghcr.yml`; shared steps live in `.github/actions/` (`setup-node`, `setup-python`, `docker-login`, `infisical`, `notify`).
 - **Naming**: npm packages `@zolexora/<product>-<app>`; GHCR images `ghcr.io/zolexora/zolexora-<product>-<service>`.
-- **`scripts/`**: Monorepo orchestration scripts (`CmdHelper/dev/`, `CmdHelper/setup/`, `CmdHelper/docker/`).
+- **`CmdHelper/`**: Monorepo orchestration scripts (`CmdHelper/dev/`, `CmdHelper/setup/`, `CmdHelper/docker/`).
 - **`SystemOps/`**: Shared Dockerfiles, nginx gateway image, database schemas/migrations, Supabase config.
 - **`TestRunner/e2e/`**: Cross-product E2E suites (`auth-service`, `tms`).
 - **`.agents/`**: Customization system containing rules (`.agents/rules/`), skills (`.agents/skills/`), and MCP server configs (`.agents/mcp.json`).
@@ -27,7 +27,7 @@ This repository is a Turborepo/pnpm monorepo housing the Zolexora ecosystem prod
 When creating, updating, or debugging Docker infrastructure for any product:
 
 1. **Follow the Rule**: Adhere strictly to [.agents/rules/docker-product-standards.md](file:///.agents/rules/docker-product-standards.md).
-2. **Images are built only in GitHub CI, never locally**: no `build:` blocks in compose, no `docker build` / `compose build` / `--build` in scripts. CI (`reusable-docker-ghcr.yml`) builds every image with the monorepo root (`.`) as context; Dockerfiles use root-relative paths (e.g. `COPY apps/<category>/<product>/...`).
+2. **Images are built only in GitHub CI, never locally**: no `build:` blocks in compose, no `docker build` / `compose build` / `--build` in scripts. CI (`reusable-docker-ghcr.yml`) builds every image with the monorepo root (`.`) as context; Dockerfiles use root-relative paths (e.g. `COPY Applications/<Product>/...`).
 3. **Pull, then start**: startup scripts run a strict `docker compose pull` and then `up -d`. A failed pull stops with a message (run the product's image workflow / log in to GHCR); never fall back to building or `--ignore-pull-failures`.
 4. **GHCR Image & Pull Policy** in every `compose.yaml`:
    ```yaml
@@ -35,14 +35,14 @@ When creating, updating, or debugging Docker infrastructure for any product:
    pull_policy: missing
    ```
 5. **Standard Subcommands**:
-   Every `apps/<category>/<product>/scripts/docker-start.sh` wraps `CmdHelper/docker/product-stack.sh` and supports:
+   Every `Applications/<Product>/scripts/docker-start.sh` wraps `CmdHelper/docker/product-stack.sh` and supports:
    `start`, `stop`, `restart`, `pull`, `status`, `logs`.
 6. **Standard Package Scripts**:
    Register `docker:<product>:{start|stop|restart|pull|logs|status}` in root `package.json`.
 7. **Automate with Scaffolder**:
    When adding a new product or scripts, run:
    ```bash
-   bash CmdHelper/dev/scaffold-product-docker.sh <category>/<product>   # e.g. platform-apps/foo
+   bash CmdHelper/dev/scaffold-product-docker.sh <Product>   # e.g. FleetCores
    ```
 8. **Safe Cleanup (Never use raw `docker system prune -a`)**:
    - `pnpm docker:clean`: Fast, safe cleanup of stopped containers, unused networks, and dangling build cache.
@@ -58,7 +58,18 @@ When creating, updating, or debugging Docker infrastructure for any product:
 
 ---
 
-## 4. Antigravity & Agent Tooling Protocols
+## 4. Universal Design System
+
+- All web apps use the shared `@zolexora/design-system` package. The canonical theme and color tokens live only in `WorkSpace/design-system/src/tokens.css`.
+- Every web app imports `@zolexora/design-system/tokens.css` before app-specific CSS and uses its semantic variables (`--page-bg`, `--surface`, `--ink`, `--muted`, `--border`, `--accent`, and related tokens).
+- Theme providers toggle both the `dark` class and `data-theme="dark"` on `<html>`, persist the user's choice, and respect the system preference on first visit.
+- When a theme or color change is requested, update the shared package first and validate consumers; do not patch only the current app or add duplicate token blocks.
+- Product-specific colors need an explicit exception documented in [Documents/architecture.md](Documents/architecture.md#universal-design-system).
+- Full operating instructions: [.agents/rules/universal-design-system.md](file:///.agents/rules/universal-design-system.md).
+
+---
+
+## 5. Antigravity & Agent Tooling Protocols
 
 - **Zero Polling**: Never run terminal polling loops waiting for processes. Antigravity wakes up reactively upon task completion.
 - **No `sleep`**: Use the native `schedule` tool instead of running `sleep` in terminal commands.

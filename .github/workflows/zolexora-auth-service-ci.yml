@@ -5,7 +5,7 @@ on:
   push:
     branches: [main]
     paths:
-      - 'Applications/Authguard/**'
+      - 'Applications/AuthGuard/Authservice/**'
       - 'WorkSpace/auth-client/**'
       - 'WorkSpace/utils/**'
       - 'pnpm-lock.yaml'
@@ -13,7 +13,7 @@ on:
       - '.github/actions/**'
   pull_request:
     paths:
-      - 'Applications/Authguard/**'
+      - 'Applications/AuthGuard/Authservice/**'
       - 'WorkSpace/auth-client/**'
       - 'WorkSpace/utils/**'
       - 'pnpm-lock.yaml'
@@ -22,6 +22,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:

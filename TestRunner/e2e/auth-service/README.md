@@ -11,7 +11,7 @@
 
 ## 1. Test Philosophy & Core Invariants
 
-The testing infrastructure for the Zolexora Centralized Authentication Service (`Applications/Authguard` on port `3081`) and companion `@zolexora/auth-client` SDK is engineered to provide opaque-box, requirement-driven, deterministic end-to-end verification. It adheres to eight non-negotiable architectural principles:
+The testing infrastructure for the Zolexora Centralized Authentication Service (`Applications/AuthGuard/Authservice` on port `3081`) and companion `@zolexora/auth-client` SDK is engineered to provide opaque-box, requirement-driven, deterministic end-to-end verification. It adheres to eight non-negotiable architectural principles:
 
 ### 1.1 Strict Opaque-Box Verification
 All tests interact with the platform through external, observable interfaces:
@@ -22,7 +22,7 @@ All tests interact with the platform through external, observable interfaces:
 Tests treat internal service logic and private database tables as black boxes, validating contracts, status codes, headers, and payload structures.
 
 ### 1.2 Real Service, Fake Outside World
-Every test file boots the real auth service (`buildApp` from `Applications/Authguard`) on an ephemeral loopback port and talks to it over real HTTP, using the real `@zolexora/auth-client` fetch wrapper where the SDK is under test. `harness.resetState()` restarts it with fresh seed data. Only external systems are replaced, with the same doubles the unit tests use (`Applications/Authguard/test/helpers`):
+Every test file boots the real auth service (`buildApp` from `Applications/AuthGuard/Authservice`) on an ephemeral loopback port and talks to it over real HTTP, using the real `@zolexora/auth-client` fetch wrapper where the SDK is under test. `harness.resetState()` restarts it with fresh seed data. Only external systems are replaced, with the same doubles the unit tests use (`Applications/AuthGuard/Authservice/test/helpers`):
 - Postgres → in-memory repository with the seed users/orgs in `helpers/fixtures.ts`
 - Cloudflare Turnstile and Resend email → fakes (`harness.service.lastCode(email)` reads the emailed code)
 - Cloudinary and the S3 KYC bucket → fake endpoints

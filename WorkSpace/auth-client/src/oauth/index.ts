@@ -52,7 +52,7 @@ export async function sha256Base64Url(verifier: string): Promise<string> {
 
 export function getMyAccountUrl(explicitUrl?: string): string {
   if (explicitUrl && explicitUrl.trim()) {
-    return explicitUrl.trim().replace(/\/+$/, "");
+    return normalizeMyAccountUrl(explicitUrl);
   }
   if (typeof window !== "undefined") {
     const envObj = (window as { __ENV__?: Record<string, string | undefined> }).__ENV__;
@@ -61,14 +61,21 @@ export function getMyAccountUrl(explicitUrl?: string): string {
       envObj?.VITE_MYACCOUNT_PUBLIC_URL ||
       envObj?.NEXT_PUBLIC_MYACCOUNT_URL;
     if (configured && configured.trim()) {
-      return configured.trim().replace(/\/+$/, "");
+      return normalizeMyAccountUrl(configured);
     }
     const { protocol, hostname } = window.location;
     if (hostname === "localhost" || hostname === "127.0.0.1") {
-      return `${protocol}//${hostname}:3082`;
+      return `${protocol}//localhost:3082`;
     }
   }
   return "https://myaccount.zolexora.com";
+}
+
+function normalizeMyAccountUrl(value: string): string {
+  return value
+    .trim()
+    .replace(/^(https?:\/\/)127\.0\.0\.1(?=[:/]|$)/, "$1localhost")
+    .replace(/\/+$/, "");
 }
 
 export async function buildOAuthAuthorizeUrl(opts: StartOAuthOptions): Promise<{
@@ -99,7 +106,7 @@ export async function buildOAuthAuthorizeUrl(opts: StartOAuthOptions): Promise<{
     sessionStorage.setItem(PKCE_STORAGE_KEY, JSON.stringify(pending));
   }
 
-  const dest = new URL(`${myAccountBase}/signin`);
+  const dest = new URL(`${myAccountBase}/authentication`);
   dest.searchParams.set("product", opts.product);
   dest.searchParams.set("redirect_uri", redirectUri);
   dest.searchParams.set("code_challenge", challenge);
@@ -129,13 +136,16 @@ export async function completeOAuthSignIn<T = any>(opts: CompleteOAuthOptions): 
     if (!raw) {
       throw new Error("Missing PKCE session state. Please start sign-in again.");
     }
-    const parsed = JSON.parse(raw) as PKCEPendingState;
-    if (opts.state && parsed.state !== opts.state) {
-      throw new Error("OAuth state mismatch. Please start sign-in again.");
+    try {
+      const parsed = JSON.parse(raw) as PKCEPendingState;
+      if (!opts.state || parsed.state !== opts.state) {
+        throw new Error("OAuth state mismatch. Please start sign-in again.");
+      }
+      verifier = parsed.verifier;
+      storedRedirect = opts.redirectUri || parsed.redirectUri;
+    } finally {
+      sessionStorage.removeItem(PKCE_STORAGE_KEY);
     }
-    verifier = parsed.verifier;
-    storedRedirect = opts.redirectUri || parsed.redirectUri;
-    sessionStorage.removeItem(PKCE_STORAGE_KEY);
   }
   if (!verifier || !storedRedirect) {
     throw new Error("Invalid OAuth PKCE verifier or redirect_uri.");

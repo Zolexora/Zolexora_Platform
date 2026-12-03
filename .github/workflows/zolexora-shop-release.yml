@@ -10,6 +10,10 @@ on:
         description: 'Tag name for release'
         required: true
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   draft-release:
     name: Create Release Draft

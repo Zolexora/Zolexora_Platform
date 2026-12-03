@@ -1,4 +1,4 @@
-import { Router, type Request, type Response } from 'express'
+import { Router, type NextFunction, type Request, type Response } from 'express'
 import crypto from 'node:crypto'
 import { createZolexoraAuth, generateZolexoraId } from '@zolexora/user-auth-zolexora'
 import { query } from '../db.js'
@@ -11,7 +11,7 @@ function getAuth() {
   if (!authInstance) {
     authInstance = createZolexoraAuth({
       appUrl: process.env.APP_SUITE_AUTH_APP_URL || 'http://localhost:3070',
-      resendApiKey: process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY || 're_mock_placeholder_for_auth',
+      resendApiKey: process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY || '',
     })
   }
   return authInstance
@@ -51,9 +51,6 @@ function extractSessionToken(req: Request): string | null {
   if (authHeader?.startsWith('Bearer ')) {
     return authHeader.slice(7).trim()
   }
-  if (req.query?.token && typeof req.query.token === 'string') {
-    return req.query.token.trim()
-  }
   if (req.headers.cookie) {
     for (const name of SESSION_COOKIE_NAMES) {
       const match = req.headers.cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))
@@ -85,8 +82,8 @@ async function handleSessionExchange(req: Request, res: Response) {
     const { idToken, id_token, user: bodyUser, zolexora_id } = req.body as SessionExchangePayload
     const token = idToken || id_token
 
-    if (!token && !bodyUser?.uid && !bodyUser?.email) {
-      return res.status(400).json({ error: 'idToken or user identity is required' })
+    if (!token) {
+      return res.status(400).json({ error: 'idToken is required' })
     }
 
     const apiKey =
@@ -94,53 +91,48 @@ async function handleSessionExchange(req: Request, res: Response) {
       process.env.FIREBASE_API_KEY ||
       process.env.NEXT_PUBLIC_APPSUITE_CLIENT_FIREBASE_API_KEY
 
+    if (!apiKey) {
+      return res.status(503).json({ error: 'Firebase verification is not configured on the server' })
+    }
+
     let verifiedEmail: string | undefined
     let verifiedName: string | undefined
     let verifiedPhone: string | undefined
     let verifiedUid: string | undefined
 
-    // Verify token against Google Identity Toolkit if API key and token are present
-    if (apiKey && token) {
-      try {
-        const verifyRes = await fetch(
-          `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ idToken: token }),
-          }
-        )
-
-        if (verifyRes.ok) {
-          const verifyData = (await verifyRes.json()) as any
-          const fbUser = verifyData.users?.[0]
-          if (fbUser) {
-            verifiedEmail = fbUser.email
-            verifiedName = fbUser.displayName
-            verifiedPhone = fbUser.phoneNumber
-            verifiedUid = fbUser.localId
-          }
-        } else {
-          console.warn('[Auth] Firebase token lookup response status:', verifyRes.status)
-        }
-      } catch (lookupErr) {
-        console.warn('[Auth] Firebase token lookup fetch failed, falling back to payload:', lookupErr)
+    const verifyRes = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: token }),
       }
+    )
+
+    if (!verifyRes.ok) {
+      return res.status(401).json({ error: 'Invalid or expired Firebase token' })
     }
 
-    // Determine normalized user email
-    let email = (verifiedEmail || bodyUser?.email)?.trim().toLowerCase()
+    const verifyData = (await verifyRes.json()) as any
+    const fbUser = verifyData.users?.[0]
+    if (!fbUser) {
+      return res.status(401).json({ error: 'Firebase user not found for token' })
+    }
+
+    verifiedEmail = fbUser.email
+    verifiedName = fbUser.displayName
+    verifiedPhone = fbUser.phoneNumber
+    verifiedUid = fbUser.localId
+
+    // Determine normalized user email strictly from verified Firebase claims
+    let email = verifiedEmail?.trim().toLowerCase()
     if (!email) {
-      const phone = verifiedPhone || bodyUser?.phoneNumber || bodyUser?.phone_number
-      if (phone) {
-        email = `${phone.replace(/[^0-9]/g, '')}@phone.zolexora.com`
+      if (verifiedPhone) {
+        email = `${verifiedPhone.replace(/[^0-9]/g, '')}@phone.zolexora.com`
+      } else if (verifiedUid) {
+        email = `${verifiedUid}@firebase.zolexora.com`
       } else {
-        const uid = verifiedUid || bodyUser?.uid
-        if (uid) {
-          email = `${uid}@firebase.zolexora.com`
-        } else {
-          return res.status(400).json({ error: 'User identity could not be resolved' })
-        }
+        return res.status(400).json({ error: 'User identity could not be resolved' })
       }
     }
 
@@ -204,6 +196,35 @@ async function handleSessionExchange(req: Request, res: Response) {
     return res.status(500).json({
       error: error instanceof Error ? error.message : 'Session establishment failed',
     })
+  }
+}
+
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  try {
+    const token = extractSessionToken(req)
+    if (!token) {
+      return res.status(401).json({ error: 'Authentication required' })
+    }
+
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex')
+    const userResult = await query(
+      `SELECT u.id, u.zolexora_id, u.email, u.email_verified_at
+       FROM public.zolexora_auth_sessions s
+       JOIN public.zolexora_auth_users u ON u.id = s.user_id
+       WHERE s.token_hash = $1 AND s.expires_at > now()
+       LIMIT 1`,
+      [tokenHash]
+    )
+
+    if (!userResult.rows[0]) {
+      return res.status(401).json({ error: 'Invalid or expired session' })
+    }
+
+    ;(req as Request & { authUser?: unknown }).authUser = userResult.rows[0]
+    next()
+  } catch (error) {
+    console.error('[Auth Middleware Error]:', error)
+    return res.status(500).json({ error: 'Session verification failed' })
   }
 }
 

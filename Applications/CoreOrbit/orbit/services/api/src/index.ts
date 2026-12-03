@@ -1,4 +1,3 @@
-import "dotenv/config"; // only for local dev outside infisical
 import { buildApp } from "./app.js";
 import { env } from "./config/env.js";
 

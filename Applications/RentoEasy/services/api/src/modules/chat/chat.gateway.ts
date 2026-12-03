@@ -11,7 +11,13 @@ import { PrismaService } from '../../prisma/prisma.service'
 
 @WebSocketGateway({
   namespace:   '/chat',
-  cors:        { origin: '*', credentials: true },
+  cors: {
+    origin: (process.env.CORS_ORIGINS || 'http://localhost:3000,http://localhost:3001,http://localhost:3076')
+      .split(',')
+      .map((o) => o.trim())
+      .filter(Boolean),
+    credentials: true,
+  },
   transports:  ['websocket', 'polling'],
 })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -139,8 +145,8 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const recipientId = senderId === room.tenantId ? room.ownerId : room.tenantId
     const isOnline    = this.userSockets.has(recipientId)
     if (!isOnline) {
-      // Queued via BullMQ — handled by NotificationsService
-      this.server.emit(`push_needed:${recipientId}`, {
+      // Queued via BullMQ — handled by NotificationsService (never broadcast globally)
+      this.server.to(`user:${recipientId}`).emit('push_needed', {
         type:    'new_message',
         roomId:  data.roomId,
         message: data.content.trim().substring(0, 50),

@@ -244,11 +244,11 @@ export default function App() {
               Connected to Manager Web (Port 3042), Marketing Web (Port 3043) and Expo Mobile Apps.
             </p>
             <div className="pt-1 flex flex-col space-y-1 text-xs">
-              <a href="http://localhost:3042" target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center justify-between">
+              <a href={import.meta.env.VITE_MANAGER_PORTAL_URL || "/manager"} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center justify-between">
                 <span>Branch Manager Portal</span>
                 <ExternalLink className="w-3 h-3" />
               </a>
-              <a href="http://localhost:3043" target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center justify-between">
+              <a href={import.meta.env.VITE_MARKETING_PORTAL_URL || "/"} target="_blank" rel="noreferrer" className="text-amber-400 hover:underline flex items-center justify-between">
                 <span>Marketing & Landing Site</span>
                 <ExternalLink className="w-3 h-3" />
               </a>

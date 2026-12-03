@@ -7,4 +7,7 @@ export default defineWorkspace([
   'Applications/*/apps/*',
   'Applications/*/packages/*',
   'Applications/*/services/*',
+  'Applications/CoreOrbit/orbit/{apps,packages,services}/*',
+  'Applications/ShopCraft/apps/*/*',
+  'Applications/POSLedger/apps/*/frontend',
 ]);

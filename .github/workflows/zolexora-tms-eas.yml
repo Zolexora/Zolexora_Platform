@@ -38,6 +38,10 @@ on:
 env:
   WORKING_DIR: Applications/FleetCores/apps/tms-mobile-c
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   typecheck:
     name: Typecheck Mobile App

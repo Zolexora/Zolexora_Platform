@@ -2,12 +2,12 @@
 core/config.py
 --------------
 Central configuration loader for Swarm Factory backend.
-Reads all required environment variables from a .env file using Pydantic Settings.
+Reads all required environment variables from Infisical / process environment using Pydantic Settings.
 Any missing required variable will raise a clear error at startup — fail fast, fail loud.
 
 Usage:
     from core.config import settings
-    print(settings.REDIS_URL)
+    env = settings.APP_ENV
 """
 
 import logging

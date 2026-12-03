@@ -89,7 +89,7 @@ booking.route_info?.cargo_items
 
 1. Ensure shared packages (`@zolexora/auth-client`, `@zolexora/utils`) are built before running Vite/tsc in `tms-web` or `tms-admin`.
 2. Never commit `.env` files; all secrets and runtime env vars come from Infisical (`/Zolexora_TMS`).
-3. Ensure `AUTH_SERVICE_PUBLIC_URL` / `TURNSTILE_SITE_KEY` match `CORS_ORIGIN` and `TURNSTILE_EXPECTED_HOSTNAMES` in `Applications/Authguard`.
+3. Ensure `AUTH_SERVICE_PUBLIC_URL` / `TURNSTILE_SITE_KEY` match `CORS_ORIGIN` and `TURNSTILE_EXPECTED_HOSTNAMES` in `Applications/AuthGuard`.
 4. `booking.vendor_id` does **not exist** — vendor is derived from vehicle/driver assignments in invoicing.
 5. `rate_card_version_id` is NOT NULL in DB — always pass a valid one on `BookingCreate`; `service.py` auto-resolves via `select_rate_card_version(service_code=...)` → `resolve_rate_card_version_id()`.
 6. After schema changes, run `alembic upgrade head` inside `services/backend` with Infisical secrets injected.

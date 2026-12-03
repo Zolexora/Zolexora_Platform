@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   buildOAuthAuthorizeUrl,
   completeOAuthSignIn,
+  getMyAccountUrl,
   sha256Base64Url,
 } from "../src/oauth/index.js";
 
@@ -9,6 +10,10 @@ describe("OAuth2 PKCE helpers", () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it("uses localhost as the canonical local MyAccount hostname", () => {
+    expect(getMyAccountUrl("http://127.0.0.1:3082")).toBe("http://localhost:3082");
   });
 
   it("builds a PKCE S256 authorize URL and completes the token exchange", async () => {
@@ -20,7 +25,7 @@ describe("OAuth2 PKCE helpers", () => {
     });
 
     const parsed = new URL(built.url);
-    expect(parsed.origin + parsed.pathname).toBe("https://myaccount.zolexora.com/signin");
+    expect(parsed.origin + parsed.pathname).toBe("https://myaccount.zolexora.com/authentication");
     expect(parsed.searchParams.get("product")).toBe("tms");
     expect(parsed.searchParams.get("redirect_uri")).toBe("https://tms.zolexora.com/auth/callback");
     expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");

@@ -36,22 +36,10 @@ let requestCountSincePrune = 0;
  * Extracts the client IP from Cloudflare or forwarder headers.
  */
 export function extractClientIp(request: Request): string {
-  // 1. Direct Cloudflare connecting IP (spoof-proof on Cloudflare Edge)
+  // Direct Cloudflare connecting IP (spoof-proof on Cloudflare Edge; never trust X-Forwarded-For/X-Real-IP)
   const cfIp = request.headers.get('cf-connecting-ip');
   if (cfIp) return cfIp.trim();
 
-  // 2. Standard X-Forwarded-For header
-  const xForwardedFor = request.headers.get('x-forwarded-for');
-  if (xForwardedFor) {
-    const firstIp = xForwardedFor.split(',')[0].trim();
-    if (firstIp) return firstIp;
-  }
-
-  // 3. X-Real-IP
-  const xRealIp = request.headers.get('x-real-ip');
-  if (xRealIp) return xRealIp.trim();
-
-  // Fallback
   return '127.0.0.1';
 }
 
@@ -92,9 +80,12 @@ export async function evaluateRateLimit(
   const endpointType = classifyRoute(url.pathname);
   const ip = extractClientIp(request);
 
-  const windowSeconds = parseInt(env.RATE_LIMIT_WINDOW_SECONDS || '60', 10);
-  const generalLimit = parseInt(env.GENERAL_RATE_LIMIT || '100', 10);
-  const sensitiveLimit = parseInt(env.SENSITIVE_RATE_LIMIT || '15', 10);
+  const parsedWindow = parseInt(env.RATE_LIMIT_WINDOW_SECONDS || '60', 10);
+  const parsedGeneral = parseInt(env.GENERAL_RATE_LIMIT || '100', 10);
+  const parsedSensitive = parseInt(env.SENSITIVE_RATE_LIMIT || '15', 10);
+  const windowSeconds = Number.isFinite(parsedWindow) && parsedWindow > 0 ? parsedWindow : 60;
+  const generalLimit = Number.isFinite(parsedGeneral) && parsedGeneral > 0 ? parsedGeneral : 100;
+  const sensitiveLimit = Number.isFinite(parsedSensitive) && parsedSensitive > 0 ? parsedSensitive : 15;
 
   // Exempt routes bypass rate limits immediately
   if (endpointType === 'exempt') {

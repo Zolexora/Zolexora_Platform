@@ -24,6 +24,10 @@ defaults:
   run:
     working-directory: Applications/ShopCraft
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   javascript:
     name: Workspace, build, type-check, lint, test

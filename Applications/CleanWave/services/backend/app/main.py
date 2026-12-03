@@ -59,8 +59,12 @@ async def api_error_handler(_, exc: ApiError):
 
 
 @app.exception_handler(Exception)
-async def unhandled_exception_handler(_, exc: Exception):
+async def unhandled_exception_handler(request, exc: Exception):
+    import logging
     from fastapi.responses import JSONResponse
+
+    request_id = getattr(getattr(request, 'state', None), 'request_id', None) or request.headers.get('X-Request-ID') or 'unknown-request'
+    logging.getLogger('cleanwave.api').exception('Unhandled exception for request_id=%s', request_id, exc_info=exc)
 
     return JSONResponse(
         status_code=500,
@@ -68,7 +72,7 @@ async def unhandled_exception_handler(_, exc: Exception):
             'error': {
                 'code': 'INTERNAL_ERROR',
                 'message': 'An unexpected error occurred',
-                'request_id': 'unknown-request',
+                'request_id': request_id,
             }
         },
     )

@@ -1,6 +1,15 @@
 # Built only by GitHub CI (zolexora-ims-docker.yml) with the repo root as context.
 # ------------------------------------------------------------------------------
-# Stage 1: Build & Runtime Base for Zolexora IMS User Backend
+# Stage 1: Build wheels for Zolexora IMS User Backend
+# ------------------------------------------------------------------------------
+FROM python:3.11-slim AS builder
+
+WORKDIR /build
+COPY Applications/POSLedger/services/user-api/requirements.txt .
+RUN pip wheel --no-cache-dir --wheel-dir /wheels -r requirements.txt
+
+# ------------------------------------------------------------------------------
+# Stage 2: Runtime Base for Zolexora IMS User Backend
 # ------------------------------------------------------------------------------
 FROM python:3.11-slim AS runtime
 
@@ -21,10 +30,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Litestream: continuous off-host copy of the SQLite database (see docker-entrypoint.sh)
 COPY --from=litestream/litestream:0.5.18 /usr/local/bin/litestream /usr/local/bin/litestream
 
-# Install python dependencies
+# Install python dependencies from pre-built wheels
+COPY --from=builder /wheels /wheels
 COPY Applications/POSLedger/services/user-api/requirements.txt .
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --no-index --find-links=/wheels -r requirements.txt && rm -rf /wheels
 
 COPY Applications/POSLedger/services/user-api/ .
 

@@ -77,12 +77,12 @@ export function TeamSidebar({ user }: { user: ZolexoraUser }) {
             External Links
           </div>
           <a
-            href="http://localhost:3070"
+            href={process.env.NEXT_PUBLIC_CLIENT_URL || '/'}
             target="_blank"
             rel="noopener noreferrer"
             className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium text-[#CBD5E1]/80 hover:text-white hover:bg-[#121824] transition-colors"
           >
-            <span className="flex items-center gap-2">Client Portal (:3070)</span>
+            <span className="flex items-center gap-2">Client Portal</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </div>

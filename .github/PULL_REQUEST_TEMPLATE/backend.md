@@ -4,7 +4,7 @@ Closes #
 
 ## Service(s)
 
-<!-- e.g. Applications/FleetCores/services/backend, Applications/Authguard -->
+<!-- e.g. Applications/FleetCores/services/backend, Applications/AuthGuard -->
 
 ## API / data changes
 

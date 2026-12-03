@@ -11,8 +11,8 @@ services:
       - appsuite_postgres_data:/var/lib/postgresql/data
       - ./services/backend/sql/render-schema.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
     ports:
-      # Expose only on loopback for VM security (override via .env if needed)
-      - "${POSTGRES_BIND_IP:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
+      # Expose only on loopback for VM security (never bind host 5432)
+      - "${POSTGRES_BIND_IP:-127.0.0.1}:${APPSUITE_POSTGRES_PORT:-5433}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-appsuite_user} -d ${POSTGRES_DB:-appsuite_db}"]
       interval: 10s

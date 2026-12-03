@@ -76,8 +76,16 @@ function isUserOnline(userId) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
 
-  // Basic CORS for any future web/admin client; the Android app doesn't need this.
-  res.setHeader("Access-Control-Allow-Origin", "*");
+  // Allowlist-only CORS for web/admin clients; native Android app does not send Origin.
+  const allowedOrigins = (process.env.CORS_ORIGINS || "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  const reqOrigin = req.headers.origin;
+  if (reqOrigin && allowedOrigins.includes(reqOrigin)) {
+    res.setHeader("Access-Control-Allow-Origin", reqOrigin);
+    res.setHeader("Vary", "Origin");
+  }
   res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
   res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
   if (req.method === "OPTIONS") { res.writeHead(204); return res.end(); }
@@ -225,8 +233,16 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname.startsWith("/files/")) {
-      await auth.requireAuth(req);
+      const session = await auth.requireAuth(req);
       const opaqueName = url.pathname.split("/files/")[1];
+      if (!opaqueName) return sendJson(res, 400, { error: "missing file identifier" });
+      const access = await pool.query(
+        "select 1 from files where encrypted_blob_path=$1 and (sender_uuid=$2 or receiver_uuid=$2) limit 1",
+        [opaqueName, session.username]
+      );
+      if (access.rows.length === 0) {
+        return sendJson(res, 403, { error: "forbidden" });
+      }
       const buf = await storage.downloadEncryptedBlob(opaqueName);
       res.writeHead(200, { "Content-Type": "application/octet-stream" });
       return res.end(buf);
@@ -289,6 +305,5 @@ async function cleanupExpired() {
 setInterval(cleanupExpired, 60 * 1000); // every minute
 
 server.listen(PORT, () => {
-  console.log(`MaunKavach backend listening on :${PORT}`);
-  console.log(`WebSocket path: /ws?token=<jwt>`);
+  console.info(JSON.stringify({ level: "info", event: "server_listening", port: PORT, wsPath: "/ws" }));
 });

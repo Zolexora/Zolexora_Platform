@@ -41,7 +41,7 @@ services:
     pull_policy: missing
     container_name: zolexora-engage-nginx
     ports:
-    - "3077:80"
+    - "${ENGAGE_PORT:-3077}:80"
     depends_on:
     - api
     - web

@@ -139,7 +139,7 @@ services:
     pull_policy: missing
     container_name: ttc-nginx
     ports:
-    - "3080:80"
+    - "${TEXTILE_CARE_PORT:-3080}:80"
     depends_on:
     - backend
     - admin-web

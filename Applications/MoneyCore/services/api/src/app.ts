@@ -25,7 +25,14 @@ app.use(
     },
   }),
 );
-app.use(cors());
+app.use(
+  cors({
+    origin: (process.env["CORS_ORIGINS"] || "http://localhost:3110")
+      .split(",")
+      .map((o) => o.trim())
+      .filter(Boolean),
+  }),
+);
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 

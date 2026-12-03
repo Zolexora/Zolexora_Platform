@@ -54,10 +54,11 @@ ENV NODE_ENV=production \
     PORT=3000 \
     HOSTNAME="0.0.0.0"
 
-COPY --from=builder /app/Applications/LaunchPad/apps/dev-team/.next/standalone ./
-COPY --from=builder /app/Applications/LaunchPad/apps/dev-team/.next/static ./Applications/LaunchPad/apps/dev-team/.next/static
-COPY --from=builder /app/Applications/LaunchPad/apps/dev-team/public ./Applications/LaunchPad/apps/dev-team/public
+COPY --chown=node:node --from=builder /app/Applications/LaunchPad/apps/dev-team/.next/standalone ./
+COPY --chown=node:node --from=builder /app/Applications/LaunchPad/apps/dev-team/.next/static ./Applications/LaunchPad/apps/dev-team/.next/static
+COPY --chown=node:node --from=builder /app/Applications/LaunchPad/apps/dev-team/public ./Applications/LaunchPad/apps/dev-team/public
 
+USER node
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=5s --retries=3 \

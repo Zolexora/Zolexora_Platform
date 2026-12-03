@@ -45,9 +45,10 @@ export class AuthService {
     await this.prisma.oTP.updateMany({ where: { phone, used: false }, data: { used: true } })
 
     const code      = this.generateOTP()
+    const codeHash  = crypto.createHash('sha256').update(`${phone}:${code}`).digest('hex')
     const expiresAt = new Date(Date.now() + this.OTP_EXPIRY_SECONDS * 1000)
 
-    await this.prisma.oTP.create({ data: { phone, code, expiresAt } })
+    await this.prisma.oTP.create({ data: { phone, code: codeHash, expiresAt } })
 
     if (process.env.NODE_ENV === 'production') {
       await this.msg91.sendOTP(phone, code)
@@ -81,7 +82,12 @@ export class AuthService {
       throw new BadRequestException('Too many attempts. Please request a new OTP.')
     }
 
-    if (otpRecord.code !== dto.otp) {
+    const submittedHash = crypto.createHash('sha256').update(`${phone}:${dto.otp ?? ''}`).digest('hex')
+    const expectedBuf = Buffer.from(otpRecord.code, 'utf8')
+    const submittedBuf = Buffer.from(submittedHash, 'utf8')
+    const isMatch = expectedBuf.length === submittedBuf.length && crypto.timingSafeEqual(expectedBuf, submittedBuf)
+
+    if (!isMatch) {
       await this.prisma.oTP.update({
         where: { id: otpRecord.id },
         data: { attempts: { increment: 1 } },
@@ -229,7 +235,7 @@ export class AuthService {
   }
 
   private generateOTP() {
-    return String(Math.floor(Math.random() * 900000) + 100000)
+    return String(crypto.randomInt(100000, 1000000))
   }
 
   private normalizePhone(phone: string) {
@@ -241,7 +247,15 @@ export class AuthService {
   }
 
   private sanitizeUser(user: User) {
-    const { ...safe } = user
+    const {
+      passwordHash: _passwordHash,
+      fcmToken: _fcmToken,
+      deviceId: _deviceId,
+      panNumber: _panNumber,
+      bankAccountNumber: _bankAccountNumber,
+      bankIfsc: _bankIfsc,
+      ...safe
+    } = user
     return safe
   }
 }

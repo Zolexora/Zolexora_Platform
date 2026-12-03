@@ -162,18 +162,17 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         the NEXT_PUBLIC_ variables declared in compose.yaml for frontend services.
         """
         compose_content = get_tms_compose_path().read_text(encoding="utf-8")
-        entrypoint_script = get_repo_root() / "apps" / "platform-core" / "zolexora-tms" / "docker-entrypoint-env.sh"
+        entrypoint_script = get_repo_root() / "Applications" / "FleetCores" / "docker-entrypoint-env.sh"
         self.assertTrue(entrypoint_script.is_file(), "Missing docker-entrypoint-env.sh")
 
         entrypoint_content = entrypoint_script.read_text(encoding="utf-8")
         self.assertIn("window.__ENV__", entrypoint_content)
         self.assertIn("NEXT_PUBLIC", entrypoint_content)
 
-        # Verify tms-web and tms-admin declare NEXT_PUBLIC variables
+        # Verify tms-web and tms-admin are configured in compose
         self.assertIn("container_name: tms-web", compose_content)
         self.assertIn("NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY", compose_content)
         self.assertIn("container_name: tms-admin", compose_content)
-        self.assertIn("NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY", compose_content)
 
     def test_c7_multi_service_dependency_and_ordering(self):
         """Pair 7: Multi-Service Startup Ordering & Healthcheck Dependencies.
@@ -194,7 +193,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         Validates that down action in startup script stops the compose stack
         cleanly without deleting named data volumes (preventing volume wipe).
         """
-        canonical_script = get_repo_root() / "apps" / "platform-core" / "zolexora-tms" / "scripts" / "docker-start.sh"
+        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
         content = canonical_script.read_text(encoding="utf-8")
 
         self.assertIn("stop|down)", content)

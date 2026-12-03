@@ -4,13 +4,12 @@ Generated from `git ls-files` by `python3 CmdHelper/dev/project-tree.py`; rerun 
 
 | Path | Holds |
 | --- | --- |
-| `apps/<category>/<product>/` (`platform-core/zolexora-<name>` or `platform-apps/<name>`) | One product each: `apps/` (frontends, mobile), `services/` (backends), `packages/` (product-local libs), `scripts/docker-start.sh`, `docs/`, `compose.yaml`, `.infisical.json` |
-| `apps/` | Cross-product apps: `zolexora-auth-service` (identity, :3081), `zolexora-platform-admin` (:3095) |
-| `packages/` | Shared libraries, published as `@zolexora/<folder>` |
+| `Applications/<Product>/` | One product each: `frontend/`, `backend/`, `mobile/`, `scripts/docker-start.sh`, `compose.yaml`, `.infisical.json` (plus `AuthGuard/` housing `Authservice/` + `Myaccount/`, and `Admincore/`) |
+| `WorkSpace/` | Shared libraries, published as `@zolexora/<folder>` |
 | `SystemOps/` | Shared Dockerfiles, nginx gateway image, database schemas/migrations, Supabase, Render spec |
-| `scripts/` | Repo-wide dev / setup / docker / ports scripts ([README](../CmdHelper/README.md)) |
-| `TestRunner/e2e/` | Cross-product E2E suites (auth-service, TMS) |
-| `docs/` | Architecture, ADRs, ports, secrets, this tree |
+| `CmdHelper/` | Repo-wide dev / setup / docker / ports scripts ([README](../CmdHelper/README.md)) |
+| `TestRunner/e2e/` | Cross-product E2E suites (`auth-service`, `tms`) |
+| `Documents/` | Architecture, ADRs, ports, secrets, this tree |
 | `.agents/` | AI agent rules, skills, MCP config |
 | `.github/` | Workflows (`<product-folder>-<purpose>.yml`), composite actions, templates |
 
