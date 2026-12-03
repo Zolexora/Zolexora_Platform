@@ -592,6 +592,7 @@ export function SignInPage() {
             (!isOAuthFlow || !existingSession || useExistingSwitch || step !== 'identify') && (
               <div className="flex justify-center">
                 <TurnstileWidget
+                  key={turnstileAction}
                   ref={turnstileRef}
                   siteKey={siteKey}
                   action={turnstileAction}
