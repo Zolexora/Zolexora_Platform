@@ -71,6 +71,14 @@ esac
             Applications/FleetCores/fleet-services/backend/.venv/bin/python -m pip install -e Applications/FleetCores/fleet-services/backend
             Applications/FleetCores/fleet-services/backend/.venv/bin/python -m pip install greenlet
         fi
+
+        # Keep the local backend environment test-ready. pytest is a development
+        # dependency and is intentionally not installed by the runtime package.
+        if ! Applications/FleetCores/fleet-services/backend/.venv/bin/python -c "import pytest, pytest_asyncio" >/dev/null 2>&1; then
+            echo "Installing backend test dependencies..."
+            Applications/FleetCores/fleet-services/backend/.venv/bin/python -m pip install \
+                'pytest>=8.3.0' 'pytest-asyncio>=0.24.0'
+        fi
     }
 
 echo "Starting local services: $SERVICES"
