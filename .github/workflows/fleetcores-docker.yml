@@ -1,6 +1,7 @@
 name: FleetCores — Docker images
 
-# Builds every image in Applications/FleetCores/compose.yaml and pushes FleetCores GHCR images.
+# Builds every FleetCores image and deploys the Render staging services after the
+# images are available in GHCR. AuthGuard remains deployed separately on Northflank.
 on:
   push:
     branches: [main]
@@ -50,10 +51,53 @@ jobs:
         ]
 
   deploy-staging:
-    name: Mark staging deployment
+    name: Auto-deploy staging (Render)
     needs: images
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: FleetCores-Staging
     steps:
-      - run: echo "FleetCores images deployed to GHCR ✓"
+      - name: Load staging deployment credentials from Infisical
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /FleetCores
+          environment: staging
+      - name: Trigger Render image deploys
+        env:
+          RENDER_FLEETCORES_WEB_SERVICE_ID: srv-dbh41a08v5cc73ebrqeg
+          RENDER_FLEETCORES_ADMIN_SERVICE_ID: srv-dbh41e7lk1mc73eva6i0
+          RENDER_FLEETCORES_BACKEND_SERVICE_ID: srv-dbh40l2fngtc73fb8vv0
+          IMAGE_TAG: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${RENDER_API_KEY:-}" ]]; then
+            echo "::error title=Missing Infisical key::Add RENDER_API_KEY to Infisical project c4ac7d07-f26f-4fb8-bd04-6d3e037079f9, path /FleetCores, environment staging."
+            exit 1
+          fi
+
+          trigger_deploy() {
+            local service_id="$1"
+            local image="$2"
+            echo "Triggering Render deploy for ${service_id} (${image})"
+            curl --fail-with-body --silent --show-error \
+              -X POST "https://api.render.com/v1/services/${service_id}/deploys" \
+              -H "Accept: application/json" \
+              -H "Authorization: Bearer ${RENDER_API_KEY}" \
+              -H "Content-Type: application/json" \
+              --data "{\"imageUrl\":\"${image}\"}" \
+              -o /dev/null
+          }
+
+          trigger_deploy "${RENDER_FLEETCORES_BACKEND_SERVICE_ID}" \
+            "ghcr.io/zolexora/zolexora-fleetcores-backend:${IMAGE_TAG}"
+          trigger_deploy "${RENDER_FLEETCORES_WEB_SERVICE_ID}" \
+            "ghcr.io/zolexora/zolexora-fleetcores-web:${IMAGE_TAG}"
+          trigger_deploy "${RENDER_FLEETCORES_ADMIN_SERVICE_ID}" \
+            "ghcr.io/zolexora/zolexora-fleetcores-admin:${IMAGE_TAG}"
+
+          echo "FleetCores Render staging deploys triggered successfully."
