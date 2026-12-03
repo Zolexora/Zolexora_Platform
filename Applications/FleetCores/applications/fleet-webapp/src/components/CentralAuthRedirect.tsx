@@ -3,30 +3,36 @@ import { Link, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Loader2 } from 'lucide-react';
 import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
 import { useAuth } from '../features/auth/useAuth';
+import { getCanonicalAppOrigin } from '../lib/runtime';
 
 /** Sends every Fleetcores sign-in flow to the shared MyAccount authentication page. */
 export function CentralAuthRedirect() {
   const navigate = useNavigate();
   const { startOAuthSignIn, myAccountUrl } = useZolexoraAuth();
   const { businessSession, authMe, isLoading } = useAuth();
+  const canonicalOrigin = getCanonicalAppOrigin();
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const started = useRef(false);
 
   useEffect(() => {
+    if (canonicalOrigin && window.location.origin !== canonicalOrigin) {
+      window.location.replace(`${canonicalOrigin}${window.location.pathname}${window.location.search}${window.location.hash}`);
+      return;
+    }
     if (isLoading || started.current || !startOAuthSignIn || (businessSession && authMe)) return;
     started.current = true;
 
     startOAuthSignIn({
       product: 'tms',
-      redirectUri: `${window.location.origin}/auth/callback`,
-      returnTo: window.location.origin,
+      redirectUri: `${canonicalOrigin}/auth/callback`,
+      returnTo: canonicalOrigin,
       mode: 'login',
     }).catch((err: unknown) => {
       started.current = false;
       setError(err instanceof Error ? err.message : 'Unable to open MyAccount authentication.');
     });
-  }, [attempt, authMe, businessSession, isLoading, startOAuthSignIn]);
+  }, [attempt, authMe, businessSession, canonicalOrigin, isLoading, startOAuthSignIn]);
 
   useEffect(() => {
     if (!isLoading && businessSession && authMe?.organisation_id) {

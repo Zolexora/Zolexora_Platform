@@ -4,18 +4,25 @@ import { Loader2, ArrowLeft } from 'lucide-react';
 import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
 import { saveAuthSession } from '@zolexora/auth-client/business-session';
 import { useAuth } from '../features/auth/useAuth';
+import { getCanonicalAppOrigin } from '../lib/runtime';
 
 export function OAuthCallbackPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const { completeOAuthSignIn } = useZolexoraAuth();
   const { adoptBusinessSession } = useAuth();
+  const canonicalOrigin = getCanonicalAppOrigin();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
+
+    if (canonicalOrigin && window.location.origin !== canonicalOrigin) {
+      window.location.replace(`${canonicalOrigin}${window.location.pathname}${window.location.search}${window.location.hash}`);
+      return;
+    }
 
     const code = searchParams.get('code');
     const state = searchParams.get('state');
@@ -32,7 +39,7 @@ export function OAuthCallbackPage() {
 
     (async () => {
       try {
-        const res = await completeOAuthSignIn(code, state, `${window.location.origin}/auth/callback`);
+        const res = await completeOAuthSignIn(code, state, `${canonicalOrigin}/auth/callback`);
         if (res?.access_token && res?.refresh_token) {
           saveAuthSession(res);
           await adoptBusinessSession();
@@ -42,7 +49,7 @@ export function OAuthCallbackPage() {
         setError(err?.message || 'Sign-in callback failed.');
       }
     })();
-  }, [searchParams, completeOAuthSignIn, adoptBusinessSession, navigate]);
+  }, [searchParams, completeOAuthSignIn, adoptBusinessSession, canonicalOrigin, navigate]);
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-6">

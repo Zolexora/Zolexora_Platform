@@ -14,6 +14,14 @@ export function runtimeEnv(key: string): string {
   return (fromWindow ?? (import.meta.env as Record<string, string | undefined>)[key] ?? '').trim();
 }
 
+/** Keep local OAuth on one origin so sessionStorage-backed PKCE state survives the callback. */
+export function getCanonicalAppOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const { protocol, hostname, port } = window.location;
+  const canonicalHost = hostname === '127.0.0.1' ? 'localhost' : hostname;
+  return `${protocol}//${canonicalHost}${port ? `:${port}` : ''}`;
+}
+
 import { getMyAccountUrl } from '@zolexora/auth-client';
 
 export const AUTH_SERVICE_PUBLIC_URL = () =>
