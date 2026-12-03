@@ -38,6 +38,16 @@ export function canManageMembers(auth: AuthCheckContext): boolean {
   );
 }
 
+/** Whether the current account can open the consolidated General Settings page. */
+export function canViewGeneralSettings(auth: AuthCheckContext): boolean {
+  return (
+    canViewOrgProfile(auth) ||
+    canViewOperatingUnits(auth) ||
+    canManageRoles(auth) ||
+    canManageMembers(auth)
+  );
+}
+
 export function canViewComplianceDashboard(auth: AuthCheckContext): boolean {
   return (
     auth.isCommander ||

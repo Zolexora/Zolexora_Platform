@@ -9,11 +9,8 @@ import { purgeLegacyLocalSessions } from './lib/session';
 import { PermissionRoute } from './components/PermissionRoute';
 import { AuthProvider, useAuth } from './features/auth/useAuth';
 import {
-  canManageMembers,
-  canManageRoles,
   canViewComplianceDashboard,
-  canViewOperatingUnits,
-  canViewOrgProfile,
+  canViewGeneralSettings,
   hasAnyPermission,
 } from './lib/permissions';
 import { ProtectedRoute } from './routes/ProtectedRoute';
@@ -53,10 +50,6 @@ const VendorSettlementsPage = lazyNamed(() => import('./features/billing/VendorS
 const FinancialPeriodsPage = lazyNamed(() => import('./features/reports/FinancialPeriodsPage'), 'FinancialPeriodsPage');
 const PnLReportsPage = lazyNamed(() => import('./features/reports/PnLReportsPage'), 'PnLReportsPage');
 const SlaSafetyReportPage = lazyNamed(() => import('./features/reports/SlaSafetyReportPage'), 'SlaSafetyReportPage');
-const WorkspaceSettingsPage = lazyNamed(() => import('./features/organization/WorkspaceSettingsPage'), 'WorkspaceSettingsPage');
-const RolesPage = lazyNamed(() => import('./features/organization/RolesPage'), 'RolesPage');
-const MembersPage = lazyNamed(() => import('./features/organization/MembersPage'), 'MembersPage');
-const OperatingUnitsPage = lazyNamed(() => import('./features/operations/OperatingUnitsPage'), 'OperatingUnitsPage');
 const CompliancePage = lazy(() => import('./pages/compliance/CompliancePage'));
 const LandingPage = lazyNamed(() => import('./pages/LandingPage'), 'LandingPage');
 const OurServicesPage = lazyNamed(() => import('./pages/OurServicesPage'), 'OurServicesPage');
@@ -69,6 +62,7 @@ const ClientDutiesPage = lazyNamed(() => import('./features/client-duties/Client
 const ClientInvoicesPage = lazyNamed(() => import('./features/client-invoices/ClientInvoicesPage'), 'ClientInvoicesPage');
 const ClientPaymentsPage = lazyNamed(() => import('./features/client-payments/ClientPaymentsPage'), 'ClientPaymentsPage');
 const UserProfilePage = lazyNamed(() => import('./features/profile/UserProfilePage'), 'UserProfilePage');
+const GeneralSettingsPage = lazyNamed(() => import('./features/settings/GeneralSettingsPage'), 'GeneralSettingsPage');
 const OAuthCallbackPage = lazyNamed(() => import('./pages/OAuthCallbackPage'), 'OAuthCallbackPage');
 const PublicTrackingPage = lazyNamed(() => import('./pages/PublicTrackingPage'), 'PublicTrackingPage');
 
@@ -191,12 +185,13 @@ export function App() {
                     <Route path="/create-services" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'services', 'view'], ['operations', 'services', 'create'], ['operations', 'bookings', 'view']])}><CreateServicesPage /></PermissionRoute>} />
 
                     {/* Org Profile & Operating Units under Org */}
-                    <Route path="/orgprofile" element={<PermissionRoute allow={canViewOrgProfile} title="Organisation Profile Restricted"><WorkspaceSettingsPage /></PermissionRoute>} />
-                    <Route path="/orgprofile/operating-units" element={<PermissionRoute allow={canViewOperatingUnits}><OperatingUnitsPage /></PermissionRoute>} />
-                    <Route path="/settings" element={<Navigate to="/orgprofile" replace />} />
-                    <Route path="/settings/operating-units" element={<Navigate to="/orgprofile/operating-units" replace />} />
-                    <Route path="/settings/roles" element={<PermissionRoute allow={canManageRoles}><RolesPage /></PermissionRoute>} />
-                    <Route path="/settings/members" element={<PermissionRoute allow={canManageMembers}><MembersPage /></PermissionRoute>} />
+                    <Route path="/orgprofile" element={<Navigate to="/settings/general?section=organisation" replace />} />
+                    <Route path="/orgprofile/operating-units" element={<Navigate to="/settings/general?section=operating-units" replace />} />
+                    <Route path="/settings" element={<Navigate to="/settings/general" replace />} />
+                    <Route path="/settings/general" element={<PermissionRoute allow={canViewGeneralSettings}><GeneralSettingsPage /></PermissionRoute>} />
+                    <Route path="/settings/operating-units" element={<Navigate to="/settings/general?section=operating-units" replace />} />
+                    <Route path="/settings/roles" element={<Navigate to="/settings/general?section=roles" replace />} />
+                    <Route path="/settings/members" element={<Navigate to="/settings/general?section=members" replace />} />
 
                     {/* Compliance Dashboard & Ongoing Party Management */}
                     <Route path="/compliance" element={<PermissionRoute allow={canViewComplianceDashboard}><CompliancePage /></PermissionRoute>} />
