@@ -57,6 +57,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: FleetCores-Staging
     steps:
+      - name: Check out workflow actions
+        uses: actions/checkout@v4
       - name: Load staging deployment credentials from Infisical
         uses: ./.github/actions/infisical
         with:
