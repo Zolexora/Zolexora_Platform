@@ -630,7 +630,7 @@ export function AuthPage() {
                     <button
                       type="button"
                       onClick={openPasswordReset}
-                      className="text-xs font-semibold text-[#0B1F3A] hover:underline cursor-pointer"
+                      className="text-sm font-medium text-[#0B1F3A] hover:underline cursor-pointer"
                     >
                       Forgot password?
                     </button>
