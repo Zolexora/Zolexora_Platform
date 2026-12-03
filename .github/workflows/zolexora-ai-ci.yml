@@ -30,6 +30,19 @@ jobs:
         working-directory: Applications/Shreemati/services/api
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /Shreemati-ONE
+      - name: Verify Infisical keys
+        run: |
+          missing=0
+          for key in AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT_GPT4O REDIS_URL API_KEY SECRET_KEY APP_ENV LLM_PROVIDER SESSION_STORE_PATH; do
+            [ -n "${!key:-}" ] || { echo "::error title=Missing Infisical key::$key (/Shreemati-ONE)"; missing=1; }
+          done
+          exit "$missing"
       - uses: ./.github/actions/setup-python
         with:
           python-version: '3.11'
@@ -39,7 +52,6 @@ jobs:
         run: ruff check backend/
         continue-on-error: true
       - name: Test
-        # backend/tests/conftest.py sets test-only stub settings; no real secrets are used.
         run: pytest backend/tests tests --cov=backend --cov-report=xml --cov-report=term-missing
       - uses: actions/upload-artifact@v4
         if: always()

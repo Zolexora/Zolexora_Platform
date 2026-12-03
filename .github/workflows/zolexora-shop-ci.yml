@@ -34,11 +34,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /Zolexora_Shop
+      - name: Verify Infisical frontend build key
+        run: |
+          [ -n "${NEXT_PUBLIC_API_URL:-}" ] || { echo "::error title=Missing Infisical key::NEXT_PUBLIC_API_URL (/Zolexora_Shop)"; exit 1; }
       - uses: ./.github/actions/setup-node
       - run: pnpm verify:workspace
       - run: pnpm build
-        env:
-          NEXT_PUBLIC_API_URL: https://api.zolexora.com/api
       - run: pnpm type-check
       - run: pnpm exec turbo run lint --filter='./**' --filter='!@zolexora/shop'
       - run: pnpm test
@@ -46,25 +53,21 @@ jobs:
   backend:
     name: Backend — contracts, migrations, lint, tests
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          # Throwaway CI database, not a real credential
-          POSTGRES_DB: marketplace_ci
-          POSTGRES_USER: marketplace_ci
-          POSTGRES_PASSWORD: marketplace_ci
-        options: >-
-          --health-cmd pg_isready --health-interval 10s --health-timeout 5s --health-retries 5
-        ports: ['5432:5432']
-      redis:
-        image: redis:7-alpine
-        ports: ['6379:6379']
-    env:
-      DATABASE_URL: postgresql://marketplace_ci:marketplace_ci@localhost:5432/marketplace_ci
-      REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /Zolexora_Shop
+      - name: Verify Infisical keys
+        run: |
+          missing=0
+          for key in DATABASE_URL REDIS_URL; do
+            [ -n "${!key:-}" ] || { echo "::error title=Missing Infisical key::$key (/Zolexora_Shop)"; missing=1; }
+          done
+          exit "$missing"
       - uses: ./.github/actions/setup-python
         with:
           requirements: Applications/ShopCraft/services/marketplace-api/requirements.txt

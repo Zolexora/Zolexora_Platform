@@ -1,19 +1,8 @@
-"""tests/conftest.py — shared pytest fixtures"""
-import json, os, sys, tempfile, pytest
+"""tests/conftest.py — shared pytest fixtures (all configuration comes from Infisical)"""
+import os, sys, pytest
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
-
-os.environ.setdefault("AZURE_OPENAI_ENDPOINT", "https://test.openai.azure.com/")
-os.environ.setdefault("AZURE_OPENAI_API_KEY",  "test-key-00000000000000000000000000000000")
-os.environ.setdefault("AZURE_OPENAI_DEPLOYMENT_GPT4O", "gpt-4o")
-os.environ.setdefault("REDIS_URL",   "redis://localhost:6379/0")
-os.environ.setdefault("API_KEY",     "test-api-key")
-os.environ.setdefault("SECRET_KEY",  "test-secret-key-32-chars-minimum!!")
-os.environ.setdefault("APP_ENV",     "development")
-os.environ.setdefault("LLM_PROVIDER", "azure")
-os.environ.setdefault("SESSION_STORE_PATH", str(Path(tempfile.gettempdir()) / "sf_test_sessions"))
 
 @pytest.fixture
 def tmp_dir(tmp_path): return tmp_path

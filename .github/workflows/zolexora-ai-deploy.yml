@@ -26,13 +26,25 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /Shreemati-ONE
+      - name: Verify Infisical keys
+        run: |
+          missing=0
+          for key in AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT_GPT4O REDIS_URL API_KEY SECRET_KEY APP_ENV LLM_PROVIDER SESSION_STORE_PATH; do
+            [ -n "${!key:-}" ] || { echo "::error title=Missing Infisical key::$key (/Shreemati-ONE dev)"; missing=1; }
+          done
+          exit "$missing"
       - uses: ./.github/actions/setup-python
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           requirements: Applications/Shreemati/services/api/requirements.txt
           packages: pytest pytest-asyncio
       - name: Test
-        # backend/tests/conftest.py provides test-only stub settings
         working-directory: Applications/Shreemati/services/api
         run: pytest backend/tests tests
 
@@ -46,31 +58,27 @@ jobs:
       image_uri: ${{ steps.image.outputs.uri }}
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /Shreemati-ONE
+          environment: prod
 
       - name: Validate Azure secrets
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          API_KEY: ${{ secrets.API_KEY }}
         run: |
-          API_KEY="$(printf '%s' "$API_KEY" | sed 's/[[:space:]]*$//')"
+          API_KEY="$(printf '%s' "${API_KEY:-}" | sed 's/[[:space:]]*$//')"
           missing=0
           for name in AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID API_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error title=Missing secret::$name is not set or not available to this job"
+            if [ -z "${!name:-}" ]; then
+              echo "::error title=Missing Infisical key::$name (/Shreemati-ONE prod)"
               missing=1
             fi
           done
           exit "$missing"
 
       - name: Azure CLI login
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           az login --service-principal \
             --username "$AZURE_CLIENT_ID" \
@@ -90,8 +98,6 @@ jobs:
           echo "Image: $URI"
 
       - name: Build and push Docker image
-        env:
-          API_KEY: ${{ secrets.API_KEY }}
         run: |
           API_KEY="$(printf '%s' "$API_KEY" | sed 's/[[:space:]]*$//')"
           docker build \
@@ -111,35 +117,27 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /Shreemati-ONE
+          environment: prod
 
       - name: Validate deployment secrets
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
-          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-          REDIS_URL: ${{ secrets.REDIS_URL }}
-          API_KEY: ${{ secrets.API_KEY }}
-          SECRET_KEY: ${{ secrets.SECRET_KEY }}
         run: |
-          API_KEY="$(printf '%s' "$API_KEY" | sed 's/[[:space:]]*$//')"
+          API_KEY="$(printf '%s' "${API_KEY:-}" | sed 's/[[:space:]]*$//')"
           missing=0
           for name in AZURE_CLIENT_ID AZURE_CLIENT_SECRET AZURE_TENANT_ID AZURE_SUBSCRIPTION_ID AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY REDIS_URL API_KEY SECRET_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error title=Missing secret::$name is not set or not available to this job"
+            if [ -z "${!name:-}" ]; then
+              echo "::error title=Missing Infisical key::$name (/Shreemati-ONE prod)"
               missing=1
             fi
           done
           exit "$missing"
 
       - name: Azure CLI login
-        env:
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_SUBSCRIPTION_ID: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
         run: |
           az login --service-principal \
             --username "$AZURE_CLIENT_ID" \
@@ -149,16 +147,6 @@ jobs:
           echo "✅ Azure login successful"
 
       - name: Deploy Container App
-        env:
-          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
-          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
-          AZURE_SEARCH_ENDPOINT: ${{ secrets.AZURE_SEARCH_ENDPOINT }}
-          AZURE_SEARCH_API_KEY: ${{ secrets.AZURE_SEARCH_API_KEY }}
-          REDIS_URL: ${{ secrets.REDIS_URL }}
-          API_KEY: ${{ secrets.API_KEY }}
-          SECRET_KEY: ${{ secrets.SECRET_KEY }}
-          GH_TOKEN: ${{ secrets.GH_TOKEN }}
-          GH_ORG: ${{ secrets.GH_ORG }}
         run: |
           API_KEY="$(printf '%s' "$API_KEY" | sed 's/[[:space:]]*$//')"
           az containerapp update \
@@ -189,8 +177,6 @@ jobs:
               "GITHUB_ORG=$GH_ORG"
 
       - name: Wait and smoke test
-        env:
-          API_KEY: ${{ secrets.API_KEY }}
         run: |
           API_KEY="$(printf '%s' "$API_KEY" | sed 's/[[:space:]]*$//')"
           echo "Waiting 60s..."
