@@ -110,7 +110,7 @@
     "@types/react-dom": "^19.1.0",
     "@zolexora/tsconfig": "workspace:*",
     "happy-dom": "^17.1.8",
-    "tsup": "^8.4.0",
+    "tsup": "^9.0.0",
     "typescript": "^5.8.2",
     "vitest": "^5.0.3",
     "firebase": "^12.17.1"
