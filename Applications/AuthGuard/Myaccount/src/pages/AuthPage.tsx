@@ -470,6 +470,13 @@ export function AuthPage() {
     }
   };
 
+  const openPasswordReset = () => {
+    const candidate = existingSession?.account.email || identifier.trim();
+    setResetEmail(candidate.includes('@') && !candidate.endsWith('@zolexora.com') ? candidate : '');
+    setUseExistingSwitch(true);
+    setStep('forgot_request');
+  };
+
   return (
     <div className="auth-page min-h-screen flex flex-col">
       {/* Top navigation bar with Back / Home button */}
@@ -531,6 +538,19 @@ export function AuthPage() {
             </p>
           </div>
 
+          {step === 'password' && (
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-[#0B1F3A]/20 bg-slate-50 px-3.5 py-2.5">
+              <span className="text-xs text-slate-600">Can&apos;t sign in?</span>
+              <button
+                type="button"
+                onClick={openPasswordReset}
+                className="shrink-0 rounded-lg border border-[#0B1F3A]/30 bg-white px-3 py-1.5 text-xs font-semibold text-[#0B1F3A] hover:bg-slate-100 cursor-pointer"
+              >
+                Forgot password?
+              </button>
+            </div>
+          )}
+
           {error && (
             <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
               {error}
@@ -562,17 +582,6 @@ export function AuthPage() {
                 className="w-full text-center text-sm text-slate-600 hover:text-slate-900 py-2 cursor-pointer"
               >
                 Use another Zolexora account
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setResetEmail(existingSession.account.email || '');
-                  setUseExistingSwitch(true);
-                  setStep('forgot_request');
-                }}
-                className="w-full text-center text-sm font-medium text-[#0B1F3A] hover:underline py-1 cursor-pointer"
-              >
-                Forgot password?
               </button>
             </div>
           ) : null}
@@ -656,16 +665,6 @@ export function AuthPage() {
                 >
                   {busy && <Loader2 className="h-4 w-4 animate-spin" />}
                   Sign in
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setResetEmail(identifier.includes('@') && !identifier.endsWith('@zolexora.com') ? identifier : '');
-                    setStep('forgot_request');
-                  }}
-                  className="w-full text-center text-sm text-[#0B1F3A] hover:underline py-1 cursor-pointer"
-                >
-                  Forgot password?
                 </button>
               </form>
             </div>
