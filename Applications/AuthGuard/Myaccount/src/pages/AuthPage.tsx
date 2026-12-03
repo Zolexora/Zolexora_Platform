@@ -25,7 +25,7 @@ type Step =
   | 'forgot_request'
   | 'forgot_confirm';
 
-export function SignInPage() {
+export function AuthPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { theme } = useTheme();

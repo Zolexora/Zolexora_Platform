@@ -3,7 +3,7 @@ import { Toaster } from 'sonner';
 import { useEffect, useState } from 'react';
 import { readSession, type StoredSession } from './lib/api';
 import { AccountShell } from './components/AccountShell';
-import { SignInPage } from './pages/SignInPage';
+import { AuthPage } from './pages/AuthPage';
 import { HomePage } from './pages/HomePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { VerificationPage } from './pages/VerificationPage';
@@ -61,7 +61,7 @@ function AppRoutes() {
     <BrowserRouter>
       <Toaster position="top-right" richColors theme={theme} />
       <Routes>
-        <Route path="/authentication" element={<SignInPage />} />
+        <Route path="/authentication" element={<AuthPage />} />
         <Route
           path="/"
           element={<ProtectedRoute session={session}>{(s) => <HomePage session={s} />}</ProtectedRoute>}
