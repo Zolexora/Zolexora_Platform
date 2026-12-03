@@ -33,6 +33,8 @@ def auth_service(monkeypatch):
     state = type("S", (), {"response": (200, me()), "calls": []})()
 
     def handler(request: httpx.Request):
+        if request.url.path.endswith("/catalog/ims"):
+            return httpx.Response(200, json={"success": True, "status": "applied"})
         state.calls.append(request)
         status, body = state.response
         return httpx.Response(status, json=body)
