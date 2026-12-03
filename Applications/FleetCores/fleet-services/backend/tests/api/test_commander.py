@@ -2,7 +2,7 @@ import pytest
 from httpx import AsyncClient, ASGITransport
 import uuid
 from app.main import app
-from jose import jwt
+import jwt
 from app.core.config import settings
 
 def make_test_token(user_id: uuid.UUID, email: str) -> str:

@@ -3,7 +3,7 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy import text
 from app.main import app
 import uuid
-from jose import jwt
+import jwt
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal, rls_bypass
 from app.modules.identity.organisations.models import Organisation, OrganisationStatus, OrganisationType

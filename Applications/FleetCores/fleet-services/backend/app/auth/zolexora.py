@@ -11,7 +11,7 @@ import time
 from typing import Any, Dict, Optional
 
 import httpx
-from jose import jwt
+import jwt
 
 from app.core.config import settings
 

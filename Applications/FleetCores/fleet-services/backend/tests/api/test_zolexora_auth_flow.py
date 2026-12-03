@@ -2,7 +2,7 @@
 import uuid
 
 from httpx import ASGITransport, AsyncClient
-from jose import jwt
+import jwt
 
 from app.core.config import settings
 from app.main import app

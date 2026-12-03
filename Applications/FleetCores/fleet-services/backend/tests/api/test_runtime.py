@@ -4,7 +4,7 @@ import uuid
 from app.main import app
 from app.db.session import AsyncSessionLocal
 from sqlalchemy import text
-from jose import jwt
+import jwt
 from app.core.config import settings
 
 def make_test_token(user_id: uuid.UUID, email: str) -> str:

@@ -2,7 +2,7 @@ from app.modules.core.customization.models import OrganisationApplication, Appli
 import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
-from jose import jwt
+import jwt
 from app.main import app
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal, rls_bypass

@@ -1,7 +1,7 @@
 import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
-from jose import jwt
+import jwt
 from sqlalchemy import text
 
 from app.core.config import settings

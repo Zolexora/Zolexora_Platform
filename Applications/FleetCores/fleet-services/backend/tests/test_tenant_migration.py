@@ -33,7 +33,7 @@ def test_migration_type_transformations():
 
 
 from httpx import ASGITransport, AsyncClient
-from jose import jwt
+import jwt
 from app.main import app
 from app.core.config import settings
 
