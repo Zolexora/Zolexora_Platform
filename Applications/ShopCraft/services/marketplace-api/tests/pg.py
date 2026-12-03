@@ -1,24 +1,28 @@
-"""The throwaway test database (tests/postgres-test.compose.yml), migrated to head once per run."""
+"""Test database helper (DATABASE_URL comes strictly from Infisical /Zolexora_Shop)."""
 
 import os
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 API = Path(__file__).parents[1]
 COMPOSE = Path(__file__).with_name("postgres-test.compose.yml")
-PORT = os.environ.get("MARKETPLACE_TEST_POSTGRES_PORT", "5434")
-TEST_URL = f"postgresql://marketplace_local:marketplace-local-only@127.0.0.1:{PORT}/marketplace_local"
+TEST_URL = os.environ.get("DATABASE_URL") or ""
+if not TEST_URL:
+    raise RuntimeError("DATABASE_URL is missing — run tests via Infisical (/Zolexora_Shop)")
 
 _ready = False
 
 
 def start_database() -> None:
-    subprocess.run(["docker", "compose", "-f", str(COMPOSE), "up", "-d", "--wait"], check=True, capture_output=True)
+    host = urlparse(TEST_URL).hostname
+    if host in {"127.0.0.1", "localhost"} and COMPOSE.exists():
+        subprocess.run(["docker", "compose", "-f", str(COMPOSE), "up", "-d", "--wait"], check=True, capture_output=True)
 
 
 def ensure_database() -> str:
-    """Starts the test database and migrates it to head (once per test run)."""
+    """Starts local test database if configured for localhost and migrates to head once per run."""
     global _ready
     if not _ready:
         start_database()

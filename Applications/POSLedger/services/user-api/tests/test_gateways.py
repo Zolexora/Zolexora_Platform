@@ -148,8 +148,6 @@ def test_declined_consent_and_forged_state(client, env, providers):
 
 
 def test_tokens_are_bound_to_their_business():
-    import os
-    os.environ.setdefault("IMS_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     sealed = gateways.seal({"access_token": "a"}, ORG, "razorpay")
     assert gateways.unseal(sealed, ORG, "razorpay") == {"access_token": "a"}
     with pytest.raises(Exception):

@@ -77,14 +77,30 @@ jobs:
           path: Applications/Maunguard/apps/android/build/outputs/apk/debug/*.apk
           retention-days: 7
 
-      - name: Distribute to testers via Firebase App Distribution
-        # Only runs on push to main — continue-on-error if Firebase secrets are not set
+      - name: Load Infisical secrets for Firebase App Distribution
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        continue-on-error: true
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /MaunKavach
+
+      - name: Verify Infisical Firebase keys
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          missing=0
+          for key in MAUNKAVACH_FIREBASE_APP_ID MAUNKAVACH_FIREBASE_TOKEN; do
+            [ -n "${!key:-}" ] || { echo "::error title=Missing Infisical key::$key (/MaunKavach)"; missing=1; }
+          done
+          exit "$missing"
+
+      - name: Distribute to testers via Firebase App Distribution
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: wzieba/Firebase-Distribution-Github-Action@v1
         with:
-          appId: ${{ secrets.MAUNKAVACH_FIREBASE_APP_ID }}
-          token: ${{ secrets.MAUNKAVACH_FIREBASE_TOKEN }}
+          appId: ${{ env.MAUNKAVACH_FIREBASE_APP_ID }}
+          token: ${{ env.MAUNKAVACH_FIREBASE_TOKEN }}
           groups: internal-team, qa-team
           file: Applications/Maunguard/apps/android/build/outputs/apk/debug/app-debug.apk
           releaseNotes: |
@@ -96,14 +112,14 @@ jobs:
   # Job 2: Release build — runs on version tags (maunkavach-v*)
   #         or manual workflow_dispatch with build_type=release
   #
-  # Required GitHub Secrets:
+  # Required Infisical keys (/MaunKavach prod):
   #   MAUNKAVACH_SERVER_BASE_URL        — production API base URL (https://...)
   #   MAUNKAVACH_KEYSTORE_BASE64        — base64-encoded .jks keystore file
   #   MAUNKAVACH_RELEASE_STORE_PASSWORD — keystore password
   #   MAUNKAVACH_RELEASE_KEY_ALIAS      — key alias inside keystore
   #   MAUNKAVACH_RELEASE_KEY_PASSWORD   — key password
   #
-  # Required for Firebase App Distribution (debug builds on main):
+  # Required in Infisical (/MaunKavach dev) for Firebase App Distribution:
   #   MAUNKAVACH_FIREBASE_APP_ID        — Firebase Console → Project Settings → Your Apps
   #   MAUNKAVACH_FIREBASE_TOKEN         — run: firebase login:ci  (copy the printed token)
   # ─────────────────────────────────────────────────────────────────
@@ -114,15 +130,20 @@ jobs:
       startsWith(github.ref, 'refs/tags/maunkavach-v') ||
       (github.event_name == 'workflow_dispatch' && inputs.build_type == 'release')
     env:
-      MAUNKAVACH_SERVER_BASE_URL: ${{ secrets.MAUNKAVACH_SERVER_BASE_URL }}
       MAUNKAVACH_RELEASE_STORE_FILE: maunkavach-release.jks
-      MAUNKAVACH_RELEASE_STORE_PASSWORD: ${{ secrets.MAUNKAVACH_RELEASE_STORE_PASSWORD }}
-      MAUNKAVACH_RELEASE_KEY_ALIAS: ${{ secrets.MAUNKAVACH_RELEASE_KEY_ALIAS }}
-      MAUNKAVACH_RELEASE_KEY_PASSWORD: ${{ secrets.MAUNKAVACH_RELEASE_KEY_PASSWORD }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Load Infisical secrets
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /MaunKavach
+          environment: prod
 
       - name: Set up JDK ${{ env.JAVA_VERSION }}
         uses: actions/setup-java@v4
@@ -135,24 +156,18 @@ jobs:
         run: chmod +x gradlew
 
       - name: Verify release secrets and decode keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.MAUNKAVACH_KEYSTORE_BASE64 }}
         run: |
           missing=0
-          for var in MAUNKAVACH_SERVER_BASE_URL MAUNKAVACH_RELEASE_STORE_PASSWORD MAUNKAVACH_RELEASE_KEY_ALIAS MAUNKAVACH_RELEASE_KEY_PASSWORD; do
-            if [ -z "${!var}" ]; then
-              echo "::error title=Missing Secret::$var secret is not configured in GitHub Actions"
+          for var in MAUNKAVACH_SERVER_BASE_URL MAUNKAVACH_RELEASE_STORE_PASSWORD MAUNKAVACH_RELEASE_KEY_ALIAS MAUNKAVACH_RELEASE_KEY_PASSWORD MAUNKAVACH_KEYSTORE_BASE64; do
+            if [ -z "${!var:-}" ]; then
+              echo "::error title=Missing Infisical key::$var (/MaunKavach prod)"
               missing=1
             fi
           done
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error title=Missing Secret::MAUNKAVACH_KEYSTORE_BASE64 secret is not configured in GitHub Actions"
-            missing=1
-          fi
           if [ $missing -ne 0 ]; then
             exit 1
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > app/maunkavach-release.jks
+          echo "$MAUNKAVACH_KEYSTORE_BASE64" | base64 --decode > app/maunkavach-release.jks
           cp app/maunkavach-release.jks maunkavach-release.jks
 
       - name: Run unit tests
