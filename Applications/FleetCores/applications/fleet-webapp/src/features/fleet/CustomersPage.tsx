@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
+import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
@@ -24,12 +25,14 @@ import {
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
 const TEMPLATE_HEADERS = [
-  'Customer Legal Name', 'Contact Person', 'Email', 'Phone',
+  'Zolexora ID', 'Customer Legal Name', 'Contact Person', 'Email', 'Phone',
   'GSTIN / Aadhaar No', 'PAN', 'Payment Terms (Days)', 'Credit Limit (INR)',
   'Billing Address', 'Notes',
 ];
 
 const HEADER_ALIASES: Record<string, string> = {
+  'zolexora id': 'zolexora_id',
+  'zolexora_id': 'zolexora_id',
   'customer legal name': 'name',
   'customer name': 'name',
   'client name': 'name',
@@ -113,6 +116,7 @@ function parseCsv(text: string): { rows: CustomerCreate[]; error?: string } {
     const termsRaw = get('payment_terms_days');
     const creditRaw = get('credit_limit');
     rows.push({
+      zolexora_id: get('zolexora_id') || undefined,
       name: get('name'),
       contact_person: get('contact_person') || undefined,
       email: get('email') || undefined,
@@ -130,7 +134,7 @@ function parseCsv(text: string): { rows: CustomerCreate[]; error?: string } {
 
 function downloadTemplate() {
   const exampleRow = [
-    'Tata Consumer Products Ltd', 'Vikram Malhotra', 'vikram@tataconsumer.com', '+919876543210',
+    'client-001', 'Tata Consumer Products Ltd', 'Vikram Malhotra', 'vikram@tataconsumer.com', '+919876543210',
     '27AAACT2727Q1ZW', 'AAACT2727Q', '30', '500000',
     '"Kirloskar Business Park, Bengaluru"', 'Priority enterprise client',
   ].join(',');
@@ -146,7 +150,7 @@ function downloadTemplate() {
 // ── Export client(s) as CSV ──────────────────────────────────────────────────
 
 const EXPORT_HEADERS = [
-  'Client Code', 'Customer Legal Name', 'Status',
+  'Zolexora ID', 'Customer Legal Name', 'Status',
   'Contact Person', 'Email', 'Phone',
   'GSTIN / Aadhaar No', 'PAN',
   'Payment Terms (Days)', 'Credit Limit (INR)',
@@ -163,7 +167,7 @@ function clientsToCSV(rows: Customer[]): string {
   const lines = [EXPORT_HEADERS.join(',')];
   for (const c of rows) {
     lines.push([
-      c.client_code, c.name, c.status,
+      c.zolexora_id || c.client_code, c.name, c.status,
       c.contact_person, c.email, c.phone,
       c.gstin, c.pan,
       c.payment_terms_days, c.credit_limit,
@@ -186,6 +190,7 @@ function downloadClientCSV(rows: Customer[], filename = 'clients_export.csv') {
 // ── Shared Form Fields ───────────────────────────────────────────────────────
 
 const EMPTY_CUSTOMER_FORM: CustomerCreate = {
+  zolexora_id: '',
   name: '',
   contact_person: '',
   email: '',
@@ -217,6 +222,17 @@ function CustomerFormFields({
           onChange({ ...value, is_zolexora_user: isZx, zolexora_org_id: zxId ?? '' })
         }
       />
+
+      <div>
+        <label className="block text-xs font-medium text-slate-300">Zolexora ID (Public)</label>
+        <input
+          type="text"
+          value={value.zolexora_id || ''}
+          onChange={(e) => onChange({ ...value, zolexora_id: e.target.value.trim() })}
+          placeholder="e.g. client-001 or client@zolexora.com"
+          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
+        />
+      </div>
 
       <div>
         <label className="block text-xs font-medium text-slate-300">Customer Legal Name *</label>
@@ -358,6 +374,7 @@ export function CustomersPage({
   const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileCustomer, setProfileCustomer] = useState<Customer | null>(null);
+  const [selectedRoleMember, setSelectedRoleMember] = useState<CentralMember | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editFormData, setEditFormData] = useState<CustomerCreate & { status: Customer['status'] }>({
@@ -383,6 +400,11 @@ export function CustomersPage({
       return apiClient<Customer[]>(`/api/v1/crm/clients${q}`);
     },
   });
+  const { data: roleMembers = [] } = useComplianceRoleMembers('client', complianceOnly);
+  const visibleRoleMembers = complianceOnly ? roleMembers : [];
+  const unmatchedRoleMembers = visibleRoleMembers.filter(
+    (member) => !customers?.some((customer) => matchesComplianceMember(member, customer)),
+  );
 
   const [clientSchemaDraft, setClientSchemaDraft] = useState<SchemaDraftValue>({
     schema_name: '',
@@ -463,6 +485,7 @@ export function CustomersPage({
 
   const startEditProfile = (c: Customer) => {
     setEditFormData({
+      zolexora_id: c.zolexora_id || '',
       name: c.name,
       contact_person: c.contact_person || '',
       email: c.email || '',
@@ -536,6 +559,7 @@ export function CustomersPage({
     updateMutation.mutate({
       id: profileCustomer.id,
       data: {
+        zolexora_id: editFormData.zolexora_id?.trim() || undefined,
         name: editFormData.name.trim(),
         contact_person: editFormData.contact_person?.trim() || undefined,
         email: editFormData.email?.trim() || undefined,
@@ -613,17 +637,19 @@ export function CustomersPage({
             </Link>
           )}
           <button
-            onClick={() =>
-              customers &&
-              customers.length > 0 &&
-              setDownloadTarget({
-                title: 'All Clients',
-                entityType: 'CUSTOMER',
-                onDownloadDetails: () => downloadClientCSV(customers),
-                fallbackZipName: 'customer_all_docs.zip',
-              })
-            }
-            disabled={!customers || customers.length === 0}
+            onClick={() => {
+              if (customers && customers.length > 0) {
+                setDownloadTarget({
+                  title: 'All Clients',
+                  entityType: 'CUSTOMER',
+                  onDownloadDetails: () => downloadClientCSV(customers),
+                  fallbackZipName: 'customer_all_docs.zip',
+                });
+              } else if (unmatchedRoleMembers.length > 0) {
+                downloadComplianceRoleMembersCSV(unmatchedRoleMembers, 'client_role_members.csv');
+              }
+            }}
+            disabled={(!customers || customers.length === 0) && unmatchedRoleMembers.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
             title="Export client details or compliance docs"
           >
@@ -656,7 +682,7 @@ export function CustomersPage({
         <Search className="h-4 w-4 text-slate-500" />
         <input
           type="text"
-          placeholder="Search by name, client code, GSTIN, PAN, or phone..."
+          placeholder="Search by name, Zolexora ID, GSTIN, PAN, or phone..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none w-full"
@@ -684,8 +710,44 @@ export function CustomersPage({
                   Loading customers...
                 </td>
               </tr>
-            ) : customers && customers.length > 0 ? (
-              customers.map((c) => (
+            ) : (
+              <>
+                {unmatchedRoleMembers.map((member) => (
+                  <Fragment key={`role-${member.id}`}>
+                    <tr className="bg-cyan-950/10 hover:bg-cyan-950/20 transition">
+                      <td className="px-5 py-4">
+                        <div className="font-semibold text-white">{complianceMemberName(member)}</div>
+                        <div className="text-xs text-slate-400 font-mono">{member.zolexora_id}</div>
+                      </td>
+                      <td className="px-5 py-4 text-xs">{member.phone_number || member.email || 'No contact'}</td>
+                      <td className="px-5 py-4 text-xs text-cyan-300">Compliance profile</td>
+                      <td className="px-5 py-4 text-xs text-slate-500">—</td>
+                      <td className="px-5 py-4 text-xs text-slate-500">—</td>
+                      <td className="px-5 py-4">
+                        <span className="inline-flex rounded-full border border-cyan-700/40 bg-cyan-950/40 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+                          {member.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRoleMember(member)}
+                          className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600"
+                        >
+                          Manage compliance
+                        </button>
+                      </td>
+                    </tr>
+                    {selectedRoleMember?.id === member.id && (
+                      <tr>
+                        <td colSpan={7} className="bg-slate-950/60 p-5">
+                          <EntityComplianceManager entityType="CUSTOMER" entityId={member.id} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+                {customers?.map((c) => (
                 <tr key={c.id} className="hover:bg-slate-800/30 transition">
                   <td className="px-5 py-4">
                     <div className="font-semibold text-white flex items-center gap-2">
@@ -697,9 +759,9 @@ export function CustomersPage({
                       )}
                     </div>
                     <div className="text-xs text-slate-400 font-mono flex items-center gap-2 mt-0.5">
-                      {c.client_code && (
+                      {(c.zolexora_id || c.client_code) && (
                         <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-silver-300">
-                          {c.client_code}
+                          {c.zolexora_id || c.client_code}
                         </span>
                       )}
                       <span>{c.phone || c.email || 'No direct contact'}</span>
@@ -739,7 +801,7 @@ export function CustomersPage({
                             title: c.name,
                             entityType: 'CUSTOMER',
                             entityId: c.id,
-                            onDownloadDetails: () => downloadClientCSV([c], `client_${c.client_code || c.id}.csv`),
+                            onDownloadDetails: () => downloadClientCSV([c], `client_${c.zolexora_id || c.client_code || c.id}.csv`),
                             fallbackZipName: `${c.name}_docs.zip`,
                           })
                         }
@@ -751,9 +813,8 @@ export function CustomersPage({
                     </div>
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
+                ))}
+                {!customers?.length && !unmatchedRoleMembers.length && <tr>
                 <td colSpan={7} className="px-5 py-12 text-center">
                   <div className="flex flex-col items-center justify-center text-center">
                     <Building2 className="h-8 w-8 text-slate-600 mb-2" />
@@ -765,7 +826,8 @@ export function CustomersPage({
                     </p>
                   </div>
                 </td>
-              </tr>
+                </tr>}
+              </>
             )}
           </tbody>
         </table>
@@ -789,10 +851,10 @@ export function CustomersPage({
                     {profileCustomer.status}
                   </span>
                 </div>
-                {profileCustomer.client_code && (
+                {(profileCustomer.zolexora_id || profileCustomer.client_code) && (
                   <div className="mt-1">
                     <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-silver-300">
-                      {profileCustomer.client_code}
+                      {profileCustomer.zolexora_id || profileCustomer.client_code}
                     </span>
                   </div>
                 )}
@@ -948,7 +1010,7 @@ export function CustomersPage({
                           entityType: 'CUSTOMER',
                           entityId: profileCustomer.id,
                           onDownloadDetails: () =>
-                            downloadClientCSV([profileCustomer], `client_${profileCustomer.client_code || profileCustomer.id}.csv`),
+                            downloadClientCSV([profileCustomer], `client_${profileCustomer.zolexora_id || profileCustomer.client_code || profileCustomer.id}.csv`),
                           fallbackZipName: `${profileCustomer.name}_docs.zip`,
                         })
                       }
@@ -1068,7 +1130,7 @@ export function CustomersPage({
 
             <div className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
               <span className="text-slate-400">
-                Upload a CSV file aligned with single entry (up to 5,000 rows). Client Code is auto-generated; GSTIN &amp; PAN must be unique.
+                Upload a CSV file aligned with single entry (up to 5,000 rows). Zolexora ID is optional; GSTIN &amp; PAN must be unique.
               </span>
               <button
                 type="button"

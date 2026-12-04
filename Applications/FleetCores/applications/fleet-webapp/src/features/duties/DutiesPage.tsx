@@ -48,7 +48,7 @@ function formatMasterBookingValue(d: Duty, col: MasterSheetColumn): string {
     const val = custom[col.key];
     return val !== undefined && val !== null ? String(val) : '';
   }
-  if (col.key === 'customer_id') return String(b.customer_name || b.customer_id || '');
+  if (col.key === 'customer_id') return String(b.customer_zolexora_id || b.customer_name || b.customer_id || '');
   if (col.key === 'booking_number') return String(b.booking_number || d.booking_id || '');
   if (col.key === 'route_info') {
     const ri = (b.route_info as Record<string, unknown> | undefined) ?? {};
@@ -128,7 +128,7 @@ function downloadDutiesCSV(rows: Duty[], masterColumns: MasterSheetColumn[] = []
     const dutyVals = [
       d.duty_number,
       d.status,
-      d.driver?.full_name || '',
+      d.driver ? `${d.driver.zolexora_id || d.driver_id || ''} — ${d.driver.full_name}` : '',
       d.driver?.phone || '',
       d.vehicle?.registration_number || '',
       d.supervisor_name || '',
@@ -340,10 +340,10 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   };
 
   const getDriverLabel = (d: Duty) => {
-    if (d.driver) return `${d.driver.full_name} (${d.driver.phone})`;
+    if (d.driver) return `${d.driver.zolexora_id || d.driver_id || 'Driver'} — ${d.driver.full_name} (${d.driver.phone})`;
     if (!d.driver_id) return 'Unassigned';
     const drv = drivers?.find((x) => x.id === d.driver_id);
-    return drv ? `${drv.full_name} (${drv.phone})` : d.driver_id.slice(0, 8);
+    return drv ? `${drv.zolexora_id || d.driver_id} — ${drv.full_name} (${drv.phone})` : d.driver_id.slice(0, 8);
   };
 
   const getVehicleLabel = (d: Duty) => {
@@ -783,7 +783,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                   <option value="">Select an enrolled driver...</option>
                   {drivers?.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.full_name} — {d.license_number} ({d.status})
+                      {d.zolexora_id || d.id} — {d.full_name} — {d.license_number} ({d.status})
                     </option>
                   ))}
                 </select>

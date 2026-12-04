@@ -41,6 +41,7 @@ async def _hydrate_vehicles(
         if v.vendor_id and v.vendor_id in vendor_map:
             vnd = vendor_map[v.vendor_id]
             resp.vendor_code = vnd.vendor_code
+            resp.vendor_zolexora_id = vnd.zolexora_id
             resp.vendor_name = vnd.name
             resp.vendor_pan = vnd.pan
         out.append(resp)
@@ -85,10 +86,24 @@ async def _resolve_vendor_id(
     org_id: uuid.UUID,
     vendor_id: Optional[uuid.UUID],
     vendor_code: Optional[str],
+    vendor_zolexora_id: Optional[str],
     db: AsyncSession,
 ) -> Optional[uuid.UUID]:
     if vendor_id:
         return vendor_id
+    if vendor_zolexora_id and vendor_zolexora_id.strip():
+        public_id = vendor_zolexora_id.strip().lower() if "@" in vendor_zolexora_id else vendor_zolexora_id.strip().upper()
+        vnd = (
+            await db.execute(
+                select(Vendor.id).where(
+                    Vendor.organisation_id == org_id,
+                    Vendor.zolexora_id == public_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not vnd:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Zolexora vendor ID '{public_id}' not found")
+        return vnd
     if vendor_code and vendor_code.strip():
         code = vendor_code.strip().upper()
         vnd = (
@@ -132,7 +147,7 @@ async def create_vehicle(
     gps_clean = req.gps_device_id.strip().upper() if req.gps_device_id else None
     await _check_unique_fields(org_id, fastag_clean, gps_clean, db)
 
-    resolved_vendor_id = await _resolve_vendor_id(org_id, req.vendor_id, req.vendor_code, db)
+    resolved_vendor_id = await _resolve_vendor_id(org_id, req.vendor_id, req.vendor_code, req.vendor_zolexora_id, db)
     ownership = req.ownership_type or (VehicleOwnershipType.ATTACHED if resolved_vendor_id else VehicleOwnershipType.OWNED)
     if resolved_vendor_id and req.ownership_type == VehicleOwnershipType.OWNED:
         ownership = VehicleOwnershipType.ATTACHED
@@ -213,12 +228,18 @@ async def bulk_create_vehicles(
     seen_gps_in_batch: set[str] = set()
 
     vendor_res = await db.execute(
-        select(Vendor.vendor_code, Vendor.id).where(
+        select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
             Vendor.organisation_id == org_id,
             Vendor.vendor_code.is_not(None),
         )
     )
-    vendor_by_code = {code.upper(): vid for code, vid in vendor_res.all() if code}
+    vendor_rows = vendor_res.all()
+    vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_rows if code}
+    vendor_by_zolexora_id = {
+        (zxid.strip().lower() if "@" in zxid else zxid.strip().upper()): vid
+        for _code, zxid, vid in vendor_rows
+        if zxid
+    }
 
     for idx, item in enumerate(items):
         row_num = idx + 1
@@ -237,7 +258,13 @@ async def bulk_create_vehicles(
                 continue
 
             vendor_id = None
-            if item.vendor_code and item.vendor_code.strip():
+            if item.vendor_zolexora_id and item.vendor_zolexora_id.strip():
+                public_id = item.vendor_zolexora_id.strip().lower() if "@" in item.vendor_zolexora_id else item.vendor_zolexora_id.strip().upper()
+                vendor_id = vendor_by_zolexora_id.get(public_id)
+                if not vendor_id:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": f"Zolexora vendor ID '{public_id}' not found"})
+                    continue
+            if not vendor_id and item.vendor_code and item.vendor_code.strip():
                 code_clean = item.vendor_code.strip().upper()
                 vendor_id = vendor_by_code.get(code_clean)
                 if not vendor_id:
@@ -444,8 +471,15 @@ async def update_vehicle(
     if "vendor_code" in update_data:
         vcode = update_data.pop("vendor_code")
         if vcode and str(vcode).strip():
-            vehicle.vendor_id = await _resolve_vendor_id(org_id, None, str(vcode), db)
+            vehicle.vendor_id = await _resolve_vendor_id(org_id, None, str(vcode), None, db)
         elif "vendor_id" not in update_data:
+            vehicle.vendor_id = None
+
+    if "vendor_zolexora_id" in update_data:
+        public_id = update_data.pop("vendor_zolexora_id")
+        if public_id and str(public_id).strip():
+            vehicle.vendor_id = await _resolve_vendor_id(org_id, None, None, str(public_id), db)
+        elif "vendor_id" not in update_data and "vendor_code" not in update_data:
             vehicle.vendor_id = None
 
     for field, val in update_data.items():

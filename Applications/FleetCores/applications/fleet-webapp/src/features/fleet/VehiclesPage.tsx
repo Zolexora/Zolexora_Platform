@@ -39,7 +39,7 @@ const CARGO_TYPES: { value: VehicleBodyType; label: string }[] = [
 const TEMPLATE_HEADERS = [
   'Registration Number',
   'Vehicle Type',
-  'Vendor Code',
+  'Vendor Zolexora ID',
   'Make',
   'Model',
   'Year',
@@ -59,6 +59,8 @@ const HEADER_ALIASES: Record<string, string> = {
   'custom_vehicle_type': 'custom_vehicle_type',
   'vendor code': 'vendor_code',
   'vendor_code': 'vendor_code',
+  'vendor zolexora id': 'vendor_zolexora_id',
+  'vendor_zolexora_id': 'vendor_zolexora_id',
   'make': 'make',
   'model': 'model',
   'year': 'year',
@@ -123,11 +125,11 @@ function parseVehicleCSV(text: string): BulkRow[] {
   });
 }
 
-function downloadCSVTemplate(sampleVendorCode?: string) {
-  const vcode = sampleVendorCode || '';
+function downloadCSVTemplate(sampleVendorId?: string) {
+  const vendorId = sampleVendorId || '';
   const sampleRows = [
-    `MH12AB1234,SEDAN,${vcode},Maruti Suzuki,Dzire Tour S,2023,CNG,4,12000,,`,
-    `DL01CD5678,BUS,${vcode},Tata Motors,Starbus 32,2022,DIESEL,32,45000,,`,
+    `MH12AB1234,SEDAN,${vendorId},Maruti Suzuki,Dzire Tour S,2023,CNG,4,12000,,`,
+    `DL01CD5678,BUS,${vendorId},Tata Motors,Starbus 32,2022,DIESEL,32,45000,,`,
   ].join('\n');
   const content = TEMPLATE_HEADERS.join(',') + '\n' + sampleRows;
   const blob = new Blob([content], { type: 'text/csv' });
@@ -140,7 +142,7 @@ function downloadCSVTemplate(sampleVendorCode?: string) {
 
 const EXPORT_HEADERS = [
   'Registration Number', 'Vehicle Type', 'Custom Type', 'Ownership', 'Status',
-  'Vendor Code', 'Vendor Name', 'Vendor PAN',
+  'Vendor Zolexora ID', 'Vendor Name', 'Vendor PAN',
   'Make', 'Model', 'Year', 'Fuel Type', 'Capacity', 'Odometer (KM)',
   'FASTag ID', 'GPS Device ID', 'Created At',
 ];
@@ -156,7 +158,7 @@ function downloadVehicleCSV(rows: Vehicle[], filename = 'vehicles_export.csv') {
   for (const v of rows) {
     lines.push([
       v.registration_number, v.vehicle_type, v.custom_vehicle_type, v.ownership_type, v.status,
-      v.vendor_code, v.vendor_name, v.vendor_pan,
+      v.vendor_zolexora_id || v.vendor_code, v.vendor_name, v.vendor_pan,
       v.make, v.model, v.year, v.fuel_type, v.payload_capacity_kg, v.odometer_km,
       v.fastag_id, v.gps_device_id,
       new Date(v.created_at).toLocaleDateString('en-IN'),
@@ -176,6 +178,7 @@ const EMPTY_FORM: VehicleCreate = {
   custom_vehicle_type: '',
   vendor_id: undefined,
   vendor_code: '',
+  vendor_zolexora_id: '',
   ownership_type: 'OWNED',
   make: '',
   model: '',
@@ -215,6 +218,7 @@ export function VehiclesPage() {
       vehicle_type: v.vehicle_type,
       custom_vehicle_type: v.custom_vehicle_type || '',
       vendor_code: v.vendor_code || '',
+      vendor_zolexora_id: v.vendor_zolexora_id || '',
       vendor_id: v.vendor_id,
       ownership_type: v.ownership_type,
       make: v.make || '',
@@ -243,11 +247,19 @@ export function VehiclesPage() {
 
   const [formData, setFormData] = useState<VehicleCreate>(EMPTY_FORM);
 
-  // Real-time list of added vendors for Vendor Code dropdown & bulk preview lookup
-  const { data: vendors = [] } = useQuery({
+  // Real-time list of vendor profiles for Zolexora ID dropdown & bulk preview lookup
+  const {
+    data: vendors = [],
+    isLoading: vendorsLoading,
+    isError: vendorsError,
+    error: vendorsQueryError,
+    refetch: refetchVendors,
+  } = useQuery({
     queryKey: ['vendors', 'dropdown'],
     queryFn: () => apiClient<Vendor[]>('/api/v1/vendors?limit=200'),
     enabled: isModalOpen || isBulkOpen || isEditingVehicle,
+    refetchOnMount: 'always',
+    staleTime: 0,
   });
 
   const vendorByCode = useMemo(() => {
@@ -258,9 +270,25 @@ export function VehiclesPage() {
     return map;
   }, [vendors]);
 
+  const vendorByZolexoraId = useMemo(() => {
+    const map = new Map<string, Vendor>();
+    vendors.forEach((v) => {
+      const publicId = v.zolexora_id?.trim();
+      if (publicId) map.set(publicId.toUpperCase(), v);
+    });
+    return map;
+  }, [vendors]);
+
+  const resolveSelectedVendor = (publicId: string) => {
+    const normalized = publicId.toUpperCase();
+    return vendorByZolexoraId.get(normalized) || vendorByCode.get(normalized);
+  };
+
   const selectedVendor = useMemo(
-    () => (formData.vendor_code ? vendorByCode.get(formData.vendor_code.toUpperCase()) : undefined),
-    [formData.vendor_code, vendorByCode]
+    () => formData.vendor_zolexora_id
+      ? resolveSelectedVendor(formData.vendor_zolexora_id)
+      : (formData.vendor_code ? vendorByCode.get(formData.vendor_code.toUpperCase()) : undefined),
+    [formData.vendor_code, formData.vendor_zolexora_id, vendorByCode, vendorByZolexoraId]
   );
 
   const { data: vehicles, isLoading } = useQuery({
@@ -351,15 +379,16 @@ export function VehiclesPage() {
       setEditError('Please specify the custom vehicle type.');
       return;
     }
-    const resolvedVendor = editFormData.vendor_code
-      ? vendorByCode.get(editFormData.vendor_code.toUpperCase())
-      : undefined;
+    const resolvedVendor = editFormData.vendor_zolexora_id
+      ? resolveSelectedVendor(editFormData.vendor_zolexora_id)
+      : (editFormData.vendor_code ? vendorByCode.get(editFormData.vendor_code.toUpperCase()) : undefined);
     updateMutation.mutate({
       id: profileVehicle.id,
       data: {
         vehicle_type: editFormData.vehicle_type,
         custom_vehicle_type: editFormData.vehicle_type === 'OTHER' ? editFormData.custom_vehicle_type?.trim() : undefined,
         vendor_code: editFormData.vendor_code || undefined,
+        vendor_zolexora_id: resolvedVendor?.zolexora_id || editFormData.vendor_zolexora_id || undefined,
         vendor_id: resolvedVendor?.id,
         ownership_type: resolvedVendor ? 'ATTACHED' : (editFormData.ownership_type || 'OWNED'),
         make: editFormData.make || undefined,
@@ -394,6 +423,7 @@ export function VehiclesPage() {
       custom_vehicle_type: formData.vehicle_type === 'OTHER' ? formData.custom_vehicle_type?.trim() : undefined,
       vendor_id: selectedVendor?.id,
       vendor_code: formData.vendor_code || undefined,
+      vendor_zolexora_id: selectedVendor?.zolexora_id || formData.vendor_zolexora_id || undefined,
       ownership_type: selectedVendor ? 'ATTACHED' : 'OWNED',
       year: formData.year ? Number(formData.year) : undefined,
       payload_capacity_kg: formData.payload_capacity_kg ? formData.payload_capacity_kg.toString() : undefined,
@@ -434,7 +464,10 @@ export function VehiclesPage() {
             Bulk Import
           </button>
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setIsModalOpen(true);
+              void refetchVendors();
+            }}
             className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
           >
             <Plus className="h-4 w-4" />
@@ -611,11 +644,11 @@ export function VehiclesPage() {
                 <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-400 space-y-1">
                   <p>Upload a CSV file aligned with single vehicle entry (up to <span className="text-white font-semibold">5000 vehicles</span>).</p>
                   <p>Public Transport types (default <span className="font-mono text-slate-200">SEDAN</span>): SEDAN, HATCHBACK, SUV, TEMPO_TRAVELLER, MINI_BUS, BUS, AUTO_RICKSHAW, EV_CAB — or enter any custom type name.</p>
-                  <p><span className="font-mono text-slate-200">Vendor Code</span>: e.g. <span className="font-mono text-slate-300">{vendors[0]?.vendor_code || 'VND-XXXXXXXX'}</span> (leave blank for Self Owned).</p>
+                  <p><span className="font-mono text-slate-200">Vendor Zolexora ID</span>: e.g. <span className="font-mono text-slate-300">{vendors[0]?.zolexora_id || vendors[0]?.vendor_code || 'user@zolexora.com'}</span> (leave blank for Self Owned).</p>
                 </div>
 
                 <button
-                  onClick={() => downloadCSVTemplate(vendors[0]?.vendor_code)}
+                  onClick={() => downloadCSVTemplate(vendors[0]?.zolexora_id || vendors[0]?.vendor_code)}
                   className="inline-flex items-center gap-2 text-xs text-navy-400 hover:text-navy-300 underline underline-offset-2"
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -651,30 +684,32 @@ export function VehiclesPage() {
                           <tr>
                             <th className="px-3 py-2 text-left font-medium">Registration</th>
                             <th className="px-3 py-2 text-left font-medium">Vehicle Type</th>
-                            <th className="px-3 py-2 text-left font-medium">Vendor Code (Name / PAN)</th>
+                            <th className="px-3 py-2 text-left font-medium">Vendor Zolexora ID (Name / PAN)</th>
                             <th className="px-3 py-2 text-left font-medium">Make / Model</th>
                             <th className="px-3 py-2 text-left font-medium">Fuel</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-800">
                           {bulkRows.slice(0, 5).map((row, i) => {
-                            const vcode = row.vendor_code?.toUpperCase();
-                            const matchedVendor = vcode ? vendorByCode.get(vcode) : undefined;
+                            const publicVendorId = (row.vendor_zolexora_id || row.vendor_code)?.toUpperCase();
+                            const matchedVendor = publicVendorId
+                              ? (vendorByZolexoraId.get(publicVendorId) || vendorByCode.get(publicVendorId))
+                              : undefined;
                             return (
                               <tr key={i}>
                                 <td className="px-3 py-2 font-mono">{row.registration_number || '—'}</td>
                                 <td className="px-3 py-2 font-mono">{row.vehicle_type || 'SEDAN'}</td>
                                 <td className="px-3 py-2">
-                                  {vcode ? (
+                                  {publicVendorId ? (
                                     matchedVendor ? (
                                       <div>
-                                        <span className="font-mono text-white">{vcode}</span>
+                                        <span className="font-mono text-white">{publicVendorId}</span>
                                         <div className="text-[10px] text-silver-400">
-                                          {matchedVendor.name} · PAN: {matchedVendor.pan || '—'}
+                                          {matchedVendor.name} · {matchedVendor.zolexora_id || matchedVendor.vendor_code || '—'} · PAN: {matchedVendor.pan || '—'}
                                         </div>
                                       </div>
                                     ) : (
-                                      <span className="font-mono text-red-400">{vcode} (not found)</span>
+                                      <span className="font-mono text-red-400">{publicVendorId} (not found)</span>
                                     )
                                   ) : (
                                     <span className="text-slate-500">Self Owned</span>
@@ -809,17 +844,46 @@ export function VehiclesPage() {
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-300">Vendor Code</label>
+                      <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID</label>
                       <select
-                        value={editFormData.vendor_code || ''}
-                        onChange={(e) => setEditFormData({ ...editFormData, vendor_code: e.target.value })}
+                        value={editFormData.vendor_zolexora_id || editFormData.vendor_code || ''}
+                        onChange={(e) => {
+                          const vendor = resolveSelectedVendor(e.target.value);
+                          setEditFormData({
+                            ...editFormData,
+                            vendor_code: vendor?.vendor_code || '',
+                            vendor_zolexora_id: vendor?.zolexora_id || e.target.value || '',
+                            vendor_id: vendor?.id,
+                          });
+                        }}
                         className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
                       >
                         <option value="">Self Owned (No Vendor)</option>
                         {vendors.map((v) => (
-                          <option key={v.id} value={v.vendor_code || ''}>{v.vendor_code ? `${v.vendor_code} — ${v.name}` : v.name}</option>
+                          <option key={v.id} value={v.zolexora_id || v.vendor_code || ''}>{v.zolexora_id || v.vendor_code ? `${v.zolexora_id || v.vendor_code} — ${v.name}` : v.name}</option>
                         ))}
+                        {!vendorsLoading && !vendorsError && vendors.length === 0 && (
+                          <option value="" disabled>No Fleet vendor profiles found</option>
+                        )}
                       </select>
+                      <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                        {vendorsLoading ? (
+                          <span className="text-slate-500">Loading vendor profiles…</span>
+                        ) : vendorsError ? (
+                          <span className="text-rose-300">
+                            {vendorsQueryError instanceof Error ? vendorsQueryError.message : 'Unable to load vendors.'}
+                          </span>
+                        ) : vendors.length === 0 ? (
+                          <span className="text-amber-300">No linked Fleet profile. Open Compliance → Vendors and select Create Fleet profile.</span>
+                        ) : (
+                          <span className="text-slate-500">{vendors.length} vendor profile{vendors.length === 1 ? '' : 's'} available</span>
+                        )}
+                        {vendorsError && (
+                          <button type="button" onClick={() => void refetchVendors()} className="font-semibold text-cyan-300 hover:text-cyan-200">
+                            Retry
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                   {editFormData.vehicle_type === 'OTHER' && (
@@ -948,11 +1012,11 @@ export function VehiclesPage() {
                     {/* Right card: Vendor & Telematics */}
                     <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Vendor & Telematics</h3>
-                      {profileVehicle.vendor_code ? (
+                      {(profileVehicle.vendor_zolexora_id || profileVehicle.vendor_code) ? (
                         <div className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2.5 flex items-center gap-3">
                           <Building2 className="h-4 w-4 text-silver-300 shrink-0" />
                           <div>
-                            <div className="text-[10px] text-slate-500 font-mono">{profileVehicle.vendor_code}</div>
+                            <div className="text-[10px] text-slate-500 font-mono">{profileVehicle.vendor_zolexora_id || profileVehicle.vendor_code}</div>
                             <div className="font-semibold text-white text-sm">{profileVehicle.vendor_name || '—'}</div>
                             <div className="text-[11px] text-slate-400">PAN: {profileVehicle.vendor_pan || 'Not provided'}</div>
                           </div>
@@ -1098,19 +1162,48 @@ export function VehiclesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300">Vendor Code</label>
+                  <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID</label>
                   <select
-                    value={formData.vendor_code || ''}
-                    onChange={(e) => setFormData({ ...formData, vendor_code: e.target.value })}
+                    value={formData.vendor_zolexora_id || formData.vendor_code || ''}
+                    onChange={(e) => {
+                      const vendor = resolveSelectedVendor(e.target.value);
+                      setFormData({
+                        ...formData,
+                        vendor_code: vendor?.vendor_code || '',
+                        vendor_zolexora_id: vendor?.zolexora_id || e.target.value || '',
+                        vendor_id: vendor?.id,
+                      });
+                    }}
                     className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
                   >
                     <option value="">Self Owned (No Vendor)</option>
                     {vendors.map((v) => (
-                      <option key={v.id} value={v.vendor_code || ''}>
-                        {v.vendor_code ? `${v.vendor_code} — ${v.name}` : v.name}
+                      <option key={v.id} value={v.zolexora_id || v.vendor_code || ''}>
+                        {v.zolexora_id || v.vendor_code ? `${v.zolexora_id || v.vendor_code} — ${v.name}` : v.name}
                       </option>
                     ))}
+                    {!vendorsLoading && !vendorsError && vendors.length === 0 && (
+                      <option value="" disabled>No Fleet vendor profiles found</option>
+                    )}
                   </select>
+                  <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+                    {vendorsLoading ? (
+                      <span className="text-slate-500">Loading vendor profiles…</span>
+                    ) : vendorsError ? (
+                      <span className="text-rose-300">
+                        {vendorsQueryError instanceof Error ? vendorsQueryError.message : 'Unable to load vendors.'}
+                      </span>
+                    ) : vendors.length === 0 ? (
+                      <span className="text-amber-300">No linked Fleet profile. Open Compliance → Vendors and select Create Fleet profile.</span>
+                    ) : (
+                      <span className="text-slate-500">{vendors.length} vendor profile{vendors.length === 1 ? '' : 's'} available</span>
+                    )}
+                    {vendorsError && (
+                      <button type="button" onClick={() => void refetchVendors()} className="font-semibold text-cyan-300 hover:text-cyan-200">
+                        Retry
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 

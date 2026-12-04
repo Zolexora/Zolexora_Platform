@@ -16,6 +16,8 @@ class Client(Base, TimestampMixin):
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organisation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)
+    # Stable public identity shared with AuthGuard. Keep `id` as the internal FK.
+    zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     client_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     contact_person: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -41,6 +43,13 @@ class Client(Base, TimestampMixin):
             "client_code",
             unique=True,
             postgresql_where=text("client_code IS NOT NULL"),
+        ),
+        Index(
+            "uq_clients_org_zolexora_id",
+            "organisation_id",
+            "zolexora_id",
+            unique=True,
+            postgresql_where=text("zolexora_id IS NOT NULL AND zolexora_id <> ''"),
         ),
         Index(
             "uq_clients_org_gstin",

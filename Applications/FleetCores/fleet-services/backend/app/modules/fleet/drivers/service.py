@@ -23,6 +23,13 @@ def _generate_driver_code() -> str:
     return f"DRV-{uuid.uuid4().hex[:8].upper()}"
 
 
+def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    value = raw.strip()
+    return value.lower() if "@" in value else value.upper()
+
+
 async def _hydrate_drivers(drivers: list[Driver], db: AsyncSession) -> list[DriverResponse]:
     vendor_ids = {d.vendor_id for d in drivers if d.vendor_id}
     vendor_map: dict[uuid.UUID, Vendor] = {}
@@ -36,6 +43,7 @@ async def _hydrate_drivers(drivers: list[Driver], db: AsyncSession) -> list[Driv
         if d.vendor_id and d.vendor_id in vendor_map:
             vnd = vendor_map[d.vendor_id]
             resp.vendor_code = vnd.vendor_code
+            resp.vendor_zolexora_id = vnd.zolexora_id
             resp.vendor_name = vnd.name
             resp.vendor_pan = vnd.pan
         out.append(resp)
@@ -46,10 +54,24 @@ async def _resolve_vendor_id(
     org_id: uuid.UUID,
     vendor_id: Optional[uuid.UUID],
     vendor_code: Optional[str],
+    vendor_zolexora_id: Optional[str],
     db: AsyncSession,
 ) -> Optional[uuid.UUID]:
     if vendor_id:
         return vendor_id
+    if vendor_zolexora_id and vendor_zolexora_id.strip():
+        public_id = _normalize_public_id(vendor_zolexora_id)
+        vnd = (
+            await db.execute(
+                select(Vendor.id).where(
+                    Vendor.organisation_id == org_id,
+                    Vendor.zolexora_id == public_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not vnd:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Zolexora vendor ID '{public_id}' not found")
+        return vnd
     if vendor_code and vendor_code.strip():
         code = vendor_code.strip().upper()
         vnd = (
@@ -106,6 +128,22 @@ async def _ensure_unique_driver_fields(
             )
 
 
+async def _ensure_unique_zolexora_id(
+    org_id: uuid.UUID,
+    zolexora_id: Optional[str],
+    db: AsyncSession,
+    exclude_driver_id: Optional[uuid.UUID] = None,
+) -> None:
+    normalized = _normalize_public_id(zolexora_id)
+    if not normalized:
+        return
+    stmt = select(Driver.id).where(Driver.organisation_id == org_id, Driver.zolexora_id == normalized)
+    if exclude_driver_id is not None:
+        stmt = stmt.where(Driver.id != exclude_driver_id)
+    if (await db.execute(stmt.limit(1))).scalar_one_or_none() is not None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Zolexora ID '{normalized}' is already linked to a driver")
+
+
 async def create_driver(
     org_id: uuid.UUID,
     actor_id: uuid.UUID,
@@ -113,15 +151,17 @@ async def create_driver(
     db: AsyncSession,
 ) -> DriverResponse:
     phone_clean = req.phone.strip()
-    lic_clean = req.license_number.strip().upper().replace(" ", "")
+    lic_clean = req.license_number.strip().upper().replace(" ", "") if req.license_number else None
     pan_clean = req.pan.strip().upper() if req.pan else None
 
     await _ensure_unique_driver_fields(org_id, phone_clean, lic_clean, pan_clean, db)
-    resolved_vendor_id = await _resolve_vendor_id(org_id, req.vendor_id, req.vendor_code, db)
+    await _ensure_unique_zolexora_id(org_id, req.zolexora_id, db)
+    resolved_vendor_id = await _resolve_vendor_id(org_id, req.vendor_id, req.vendor_code, req.vendor_zolexora_id, db)
 
     driver = Driver(
         id=uuid.uuid4(),
         organisation_id=org_id,
+        zolexora_id=_normalize_public_id(req.zolexora_id),
         vendor_id=resolved_vendor_id,
         driver_code=_generate_driver_code(),
         full_name=req.full_name.strip(),
@@ -210,12 +250,19 @@ async def bulk_create_drivers(
         if p
     }
     vendor_res = await db.execute(
-        select(Vendor.vendor_code, Vendor.id).where(
+        select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
             Vendor.organisation_id == org_id,
             Vendor.vendor_code.is_not(None),
         )
     )
-    vendor_by_code = {code.upper(): vid for code, vid in vendor_res.all() if code}
+    vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_res.all() if code}
+    vendor_res = await db.execute(
+        select(Vendor.zolexora_id, Vendor.id).where(
+            Vendor.organisation_id == org_id,
+            Vendor.zolexora_id.is_not(None),
+        )
+    )
+    vendor_by_zolexora_id = {_normalize_public_id(zxid): vid for zxid, vid in vendor_res.all() if zxid}
 
     seen_phones: set[str] = set()
     seen_licenses: set[str] = set()
@@ -223,13 +270,13 @@ async def bulk_create_drivers(
 
     for idx, req in parsed_rows:
         phone_clean = req.phone.strip()
-        lic_clean = req.license_number.strip().upper().replace(" ", "")
+        lic_clean = req.license_number.strip().upper().replace(" ", "") if req.license_number else None
         pan_clean = req.pan.strip().upper() if req.pan else None
 
         if phone_clean in existing_phones or phone_clean in seen_phones:
             errors.append(DriverBulkItemError(row=idx, full_name=req.full_name, error=f"Duplicate phone '{phone_clean}'"))
             continue
-        if lic_clean in existing_licenses or lic_clean in seen_licenses:
+        if lic_clean and (lic_clean in existing_licenses or lic_clean in seen_licenses):
             errors.append(DriverBulkItemError(row=idx, full_name=req.full_name, error=f"Duplicate license '{lic_clean}'"))
             continue
         if pan_clean and (pan_clean in existing_pans or pan_clean in seen_pans):
@@ -237,6 +284,11 @@ async def bulk_create_drivers(
             continue
 
         vendor_id = req.vendor_id
+        if not vendor_id and req.vendor_zolexora_id and req.vendor_zolexora_id.strip():
+            vendor_id = vendor_by_zolexora_id.get(_normalize_public_id(req.vendor_zolexora_id))
+            if not vendor_id:
+                errors.append(DriverBulkItemError(row=idx, full_name=req.full_name, error=f"Zolexora vendor ID '{req.vendor_zolexora_id}' not found"))
+                continue
         if not vendor_id and req.vendor_code and req.vendor_code.strip():
             code_clean = req.vendor_code.strip().upper()
             vendor_id = vendor_by_code.get(code_clean)
@@ -247,7 +299,8 @@ async def bulk_create_drivers(
                 continue
 
         seen_phones.add(phone_clean)
-        seen_licenses.add(lic_clean)
+        if lic_clean:
+            seen_licenses.add(lic_clean)
         if pan_clean:
             seen_pans.add(pan_clean)
 
@@ -255,6 +308,7 @@ async def bulk_create_drivers(
             id=uuid.uuid4(),
             organisation_id=org_id,
             vendor_id=vendor_id,
+            zolexora_id=_normalize_public_id(req.zolexora_id),
             driver_code=_generate_driver_code(),
             full_name=req.full_name.strip(),
             phone=phone_clean,
@@ -325,6 +379,7 @@ async def list_drivers(
             | Driver.phone.ilike(pattern)
             | Driver.license_number.ilike(pattern)
             | Driver.pan.ilike(pattern)
+            | Driver.zolexora_id.ilike(pattern)
         )
 
     stmt = stmt.order_by(desc(Driver.created_at)).offset(skip).limit(limit)
@@ -366,17 +421,27 @@ async def update_driver(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
 
     update_data = req.model_dump(exclude_unset=True)
+    if "vendor_zolexora_id" in update_data:
+        public_id = update_data.pop("vendor_zolexora_id")
+        if public_id and str(public_id).strip():
+            driver.vendor_id = await _resolve_vendor_id(org_id, None, None, str(public_id), db)
+        elif "vendor_id" not in update_data and "vendor_code" not in update_data:
+            driver.vendor_id = None
     if "vendor_code" in update_data:
         vcode = update_data.pop("vendor_code")
         if vcode and str(vcode).strip():
-            driver.vendor_id = await _resolve_vendor_id(org_id, None, str(vcode), db)
+            driver.vendor_id = await _resolve_vendor_id(org_id, None, str(vcode), None, db)
         elif "vendor_id" not in update_data:
             driver.vendor_id = None
+
+    if "zolexora_id" in update_data:
+        update_data["zolexora_id"] = _normalize_public_id(update_data["zolexora_id"])
 
     phone_chk = update_data["phone"].strip() if update_data.get("phone") else None
     lic_chk = update_data["license_number"].strip().upper().replace(" ", "") if update_data.get("license_number") else None
     pan_chk = update_data["pan"].strip().upper() if update_data.get("pan") else None
     await _ensure_unique_driver_fields(org_id, phone_chk, lic_chk, pan_chk, db, exclude_driver_id=driver_id)
+    await _ensure_unique_zolexora_id(org_id, update_data.get("zolexora_id"), db, exclude_driver_id=driver_id)
 
     for field, val in update_data.items():
         if val is not None and isinstance(val, str):

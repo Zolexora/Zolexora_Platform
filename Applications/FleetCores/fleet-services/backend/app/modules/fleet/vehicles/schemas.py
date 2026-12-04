@@ -37,6 +37,7 @@ class VehicleBase(BaseModel):
 
 class VehicleCreate(VehicleBase):
     vendor_code: Optional[str] = Field(None, max_length=32)
+    vendor_zolexora_id: Optional[str] = Field(None, max_length=64)
 
 
 class VehicleBulkCreateItem(BaseModel):
@@ -45,6 +46,7 @@ class VehicleBulkCreateItem(BaseModel):
     vehicle_type: Optional[str] = "SEDAN"
     custom_vehicle_type: Optional[str] = None
     vendor_code: Optional[str] = None
+    vendor_zolexora_id: Optional[str] = None
     ownership_type: Optional[str] = None
     make: Optional[str] = None
     model: Optional[str] = None
@@ -70,6 +72,7 @@ class VehicleBulkResult(BaseModel):
 class VehicleUpdate(BaseModel):
     vendor_id: Optional[uuid.UUID] = None
     vendor_code: Optional[str] = Field(None, max_length=32)
+    vendor_zolexora_id: Optional[str] = Field(None, max_length=64)
     registration_number: Optional[str] = Field(None, min_length=4, max_length=32)
     vehicle_type: Optional[VehicleBodyType] = None
     custom_vehicle_type: Optional[str] = Field(None, max_length=64)
@@ -99,6 +102,7 @@ class VehicleResponse(VehicleBase):
     id: uuid.UUID
     organisation_id: uuid.UUID
     vendor_code: Optional[str] = None
+    vendor_zolexora_id: Optional[str] = None
     vendor_name: Optional[str] = None
     vendor_pan: Optional[str] = None
     status: VehicleOperationalStatus

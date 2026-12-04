@@ -10,6 +10,7 @@ import {
   type DirectEmployeeInput,
 } from '../../lib/authServiceApi';
 import { normalizePhoneInput } from './operationalRoles';
+import { syncFleetProfile, type FleetProfileSyncResult } from './syncFleetProfile';
 
 interface BulkCreateMembersModalProps {
   isOpen: boolean;
@@ -149,7 +150,7 @@ export function BulkCreateMembersModal({
   const validRows = useMemo(() => parsedRows.filter((r) => !r.error && r.resolvedRole), [parsedRows]);
 
   const bulkMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const employees: DirectEmployeeInput[] = validRows.map((row) => {
         const role = row.resolvedRole!;
         const rolePayload =
@@ -168,12 +169,46 @@ export function BulkCreateMembersModal({
           ...rolePayload,
         };
       });
-      return bulkCreateEmployeesDirect({ org_id: orgId, employees });
+      const res = await bulkCreateEmployeesDirect({ org_id: orgId, employees });
+      const profileSync = await Promise.all(
+        res.created.map(async (created) => {
+          // AuthGuard numbers the rows it actually receives. Invalid CSV rows
+          // are excluded before submission, so map against validRows here.
+          const source = validRows[created.row - 1];
+          if (!source?.resolvedRole) return null;
+          try {
+            const result = await syncFleetProfile({
+              roleKey: source.resolvedRole.key,
+              zolexoraId: created.zolexora_id,
+              legalName: created.legal_name,
+              email: created.email,
+              phone: created.phone_number,
+              alternatePhone: created.alt_phone,
+            });
+            return { created, result, error: null as string | null };
+          } catch (error) {
+            return {
+              created,
+              result: null as FleetProfileSyncResult | null,
+              error: error instanceof Error ? error.message : 'Fleet profile sync failed',
+            };
+          }
+        }),
+      );
+      return { res, profileSync };
     },
-    onSuccess: (res) => {
+    onSuccess: ({ res, profileSync }) => {
       setResult(res);
       if (res.created_count > 0) {
         toast.success(`Created ${res.created_count} member${res.created_count === 1 ? '' : 's'}`);
+        const syncErrors = profileSync.filter((entry) => entry?.error);
+        const syncedCount = profileSync.filter((entry) => entry?.result?.status === 'created').length;
+        if (syncedCount > 0) {
+          toast.success(`Created ${syncedCount} Fleet profile${syncedCount === 1 ? '' : 's'} automatically`);
+        }
+        if (syncErrors.length > 0) {
+          toast.warning(`${syncErrors.length} Fleet profile${syncErrors.length === 1 ? '' : 's'} need attention`);
+        }
         onSuccess();
       } else {
         toast.error('No members were created; inspect errors below.');

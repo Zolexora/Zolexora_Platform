@@ -588,7 +588,7 @@ async def bulk_create_bookings(
 ) -> BookingBulkCreateResponse:
     clients_rows = (
         await ctx.db.execute(
-            select(Client.id, Client.client_code).where(
+            select(Client.id, Client.client_code, Client.zolexora_id).where(
                 Client.organisation_id == ctx.organisation_id,
                 Client.client_code.is_not(None),
             )
@@ -596,6 +596,11 @@ async def bulk_create_bookings(
     ).all()
 
     by_code: dict[str, uuid.UUID] = {r.client_code.strip().upper(): r.id for r in clients_rows if r.client_code}
+    by_zolexora_id: dict[str, uuid.UUID] = {
+        (r.zolexora_id.strip().lower() if "@" in r.zolexora_id else r.zolexora_id.strip().upper()): r.id
+        for r in clients_rows
+        if r.zolexora_id
+    }
 
     created_bookings: list[Booking] = []
     errors: list[BookingBulkItemError] = []
@@ -607,12 +612,16 @@ async def bulk_create_bookings(
             for k, v in raw.items()
             if not (isinstance(v, str) and v.strip() == "")
         }
+        public_id_raw = str(cleaned.get("client_zolexora_id") or "").strip()
+        public_id = public_id_raw.lower() if "@" in public_id_raw else public_id_raw.upper()
         code_raw = str(cleaned.get("client_code") or "").strip().upper()
-        ref = code_raw or (str(cleaned.get("pickup_address") or "").strip() or None)
+        ref = public_id or code_raw or (str(cleaned.get("pickup_address") or "").strip() or None)
 
-        resolved_cid: Optional[uuid.UUID] = by_code.get(code_raw) if code_raw else None
+        resolved_cid: Optional[uuid.UUID] = by_zolexora_id.get(public_id) if public_id else None
         if not resolved_cid:
-            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client Code not found in organisation"))
+            resolved_cid = by_code.get(code_raw) if code_raw else None
+        if not resolved_cid:
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client Zolexora ID not found in organisation"))
             continue
 
         try:

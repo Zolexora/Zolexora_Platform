@@ -12,6 +12,7 @@ from app.core.websocket import ws_manager
 from app.core.push import send_duty_assigned_push, send_duty_dispatched_push
 from app.modules.core.devices.models import DeviceToken
 from app.modules.crm.clients.models import Client
+from app.modules.crm.vendors.models import Vendor
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.bookings.models import Booking
@@ -114,8 +115,19 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Confirm the booking and lock its rate card before creating a duty.",
         )
-    if req.driver_id:
-        await _ensure_in_org(ctx, Driver, req.driver_id, "Driver")
+    driver_id = req.driver_id
+    if req.driver_zolexora_id:
+        driver = (await ctx.db.execute(
+            select(Driver).where(
+                Driver.organisation_id == ctx.organisation_id,
+                Driver.zolexora_id == req.driver_zolexora_id.strip(),
+            )
+        )).scalars().first()
+        if not driver:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
+        driver_id = driver.id
+    if driver_id:
+        await _ensure_in_org(ctx, Driver, driver_id, "Driver")
     if req.vehicle_id:
         await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
 
@@ -123,7 +135,7 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         duty_number=f"DTY-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
         organisation_id=ctx.organisation_id,
         booking_id=req.booking_id,
-        driver_id=req.driver_id,
+        driver_id=driver_id,
         vehicle_id=req.vehicle_id,
         supervisor_id=req.supervisor_id,
         supervisor_name=req.supervisor_name.strip() if req.supervisor_name else None,
@@ -131,7 +143,7 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         scheduled_start_time=req.scheduled_start_time,
         scheduled_end_time=req.scheduled_end_time,
         notes=req.notes,
-        status=DutyStatus.ASSIGNED if (req.driver_id and req.vehicle_id) else DutyStatus.UNASSIGNED,
+        status=DutyStatus.ASSIGNED if (driver_id and req.vehicle_id) else DutyStatus.UNASSIGNED,
     )
     ctx.db.add(duty)
     await ctx.db.flush()
@@ -147,6 +159,7 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
     booking_ids = {d.booking_id for d in duties if d.booking_id}
     vehicle_ids = {d.vehicle_id for d in duties if d.vehicle_id}
     driver_ids = {d.driver_id for d in duties if d.driver_id}
+    vendor_ids: set[uuid.UUID] = set()
     duty_ids = [d.id for d in duties]
 
     bookings_map: dict[uuid.UUID, Booking] = {}
@@ -166,6 +179,12 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
     if vehicle_ids:
         v_rows = (await db.execute(select(Vehicle).where(Vehicle.id.in_(vehicle_ids)))).scalars().all()
         vehicles_map = {v.id: v for v in v_rows}
+        vendor_ids = {v.vendor_id for v in v_rows if v.vendor_id}
+
+    vendors_map: dict[uuid.UUID, Vendor] = {}
+    if vendor_ids:
+        vendor_rows = (await db.execute(select(Vendor).where(Vendor.id.in_(vendor_ids)))).scalars().all()
+        vendors_map = {vendor.id: vendor for vendor in vendor_rows}
 
     if driver_ids:
         d_rows = (await db.execute(select(Driver).where(Driver.id.in_(driver_ids)))).scalars().all()
@@ -206,6 +225,7 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 booking_type=b.booking_type.value if hasattr(b.booking_type, "value") else str(b.booking_type),
                 service_type=svc_val,
                 customer_name=c.name if c else None,
+                customer_zolexora_id=c.zolexora_id if c else None,
                 customer_phone=c.phone if c else None,
                 passenger_name=summary["name"],
                 passenger_phone=summary["phone"],
@@ -240,6 +260,7 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 fuel_type=v.fuel_type.value if hasattr(v.fuel_type, "value") else str(v.fuel_type),
                 odometer_km=float(v.odometer_km) if v.odometer_km is not None else None,
                 vendor_id=v.vendor_id,
+                vendor_zolexora_id=vendors_map.get(v.vendor_id).zolexora_id if v.vendor_id and vendors_map.get(v.vendor_id) else None,
             )
 
         dr = drivers_map.get(d.driver_id) if d.driver_id else None
@@ -249,7 +270,9 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 full_name=dr.full_name,
                 phone=dr.phone,
                 vendor_id=dr.vendor_id,
+                zolexora_id=dr.zolexora_id,
             )
+            base.driver_zolexora_id = dr.zolexora_id
 
         tr = trips_map.get(d.id)
         if tr:
@@ -351,18 +374,31 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     duty = await _get(ctx, duty_id)
     if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.CANCELLED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
-    await _ensure_in_org(ctx, Driver, req.driver_id, "Driver")
+    driver_id = req.driver_id
+    if req.driver_zolexora_id:
+        driver = (await ctx.db.execute(
+            select(Driver).where(
+                Driver.organisation_id == ctx.organisation_id,
+                Driver.zolexora_id == req.driver_zolexora_id.strip(),
+            )
+        )).scalars().first()
+        if not driver:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
+        driver_id = driver.id
+    if not driver_id:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="driver_id or driver_zolexora_id is required")
+    await _ensure_in_org(ctx, Driver, driver_id, "Driver")
     await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
 
     previous = duty.status
-    duty.driver_id = req.driver_id
+    duty.driver_id = driver_id
     duty.vehicle_id = req.vehicle_id
     duty.supervisor_id = req.supervisor_id
     duty.supervisor_name = req.supervisor_name.strip() if req.supervisor_name else None
     duty.supervisor_phone = req.supervisor_phone.strip() if req.supervisor_phone else None
     duty.status = DutyStatus.ASSIGNED
     _audit(ctx, duty, "DUTY_ASSIGNED", previous, {
-        "driver_id": str(req.driver_id),
+        "driver_id": str(driver_id),
         "vehicle_id": str(req.vehicle_id),
         "supervisor_id": str(req.supervisor_id) if req.supervisor_id else None,
         "supervisor_name": duty.supervisor_name,

@@ -1,25 +1,58 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useComplianceRecords, useComplianceRequirements, useVerifyComplianceRecord, useUpdateComplianceRecord } from './hooks';
 import { ShieldCheck, ShieldAlert, FileWarning, Clock } from 'lucide-react';
-import { ComplianceStatus } from './api';
+import { ComplianceEntityType, ComplianceRecord, ComplianceStatus } from './api';
+import { listCentralMembers, type CentralMember } from '@/lib/authServiceApi';
+import { useAuth } from '@/features/auth/useAuth';
+
+type RoleComplianceMember = {
+  id: string;
+  entity_type: Extract<ComplianceEntityType, 'DRIVER' | 'VENDOR' | 'CUSTOMER'>;
+  name: string;
+  zolexora_id: string;
+  status: CentralMember['status'];
+  role: string;
+};
+
+function toRoleComplianceMember(member: CentralMember): RoleComplianceMember | null {
+  const role = member.roles.find((item) => item.scope === 'tms');
+  const roleKey = role?.key.toLowerCase();
+  const entityType = roleKey === 'driver'
+    ? 'DRIVER'
+    : roleKey === 'vendor'
+      ? 'VENDOR'
+      : roleKey === 'client' || roleKey === 'customer'
+        ? 'CUSTOMER'
+        : null;
+  if (!entityType) return null;
+
+  return {
+    id: member.id,
+    entity_type: entityType,
+    name: member.legal_name || member.display_name || member.email || member.phone_number || member.zolexora_id,
+    zolexora_id: member.zolexora_id,
+    status: member.status,
+    role: role?.name || roleKey || entityType,
+  };
+}
 
 const formatDate = (dateString: string) => {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: '2-digit', year: 'numeric' }).format(new Date(dateString));
 };
 
 export function ComplianceDashboard() {
+  const auth = useAuth();
   const [statusFilter, setStatusFilter] = useState<ComplianceStatus | 'ALL'>('ALL');
-  
-  const { data: records = [], isLoading: recordsLoading } = useComplianceRecords(
-    statusFilter !== 'ALL' ? { status: statusFilter } : undefined
-  );
+
+  const { data: records = [], isLoading: recordsLoading } = useComplianceRecords();
   const verifyRecord = useVerifyComplianceRecord();
   const updateRecord = useUpdateComplianceRecord();
 
   const handleExportCSV = () => {
-    if (records.length === 0) return;
+    if (recordsForView.length === 0) return;
     const headers = ['Entity', 'Entity ID', 'Requirement', 'Category', 'Status', 'Expiry Date', 'Last Updated'];
-    const rows = records.map(record => {
+    const rows = recordsForView.map(record => {
       const req = reqMap.get(record.requirement_id);
       return [
         record.entity_type,
@@ -47,16 +80,58 @@ export function ComplianceDashboard() {
     document.body.removeChild(link);
   };
 
-  
   const { data: requirements = [] } = useComplianceRequirements();
-  
-  const reqMap = new Map(requirements.map(r => [r.id, r]));
+  const { data: centralMembers = [] } = useQuery({
+    queryKey: ['compliance', 'central-role-members', auth.zolexoraOrgId],
+    queryFn: () => listCentralMembers(auth.zolexoraOrgId!).catch(() => []),
+    enabled: !!auth.zolexoraOrgId,
+  });
+
+  const reqMap = useMemo(() => new Map(requirements.map(r => [r.id, r])), [requirements]);
+  const roleMembers = useMemo(
+    () => centralMembers.map(toRoleComplianceMember).filter((member): member is RoleComplianceMember => !!member),
+    [centralMembers],
+  );
+  const activeRequirements = useMemo(() => requirements.filter((requirement) => requirement.active), [requirements]);
+  const memberMap = useMemo(
+    () => new Map(roleMembers.map((member) => [`${member.entity_type}:${member.id}`, member])),
+    [roleMembers],
+  );
+  const allComplianceRows = useMemo<ComplianceRecord[]>(() => {
+    const existing = new Set(records.map((record) => `${record.entity_type}:${record.entity_id}:${record.requirement_id}`));
+    const now = new Date().toISOString();
+    const missing: ComplianceRecord[] = [];
+
+    for (const member of roleMembers) {
+      for (const requirement of activeRequirements) {
+        if (requirement.entity_type !== member.entity_type) continue;
+        const key = `${member.entity_type}:${member.id}:${requirement.id}`;
+        if (existing.has(key)) continue;
+        missing.push({
+          id: `missing:${member.entity_type}:${member.id}:${requirement.id}`,
+          organisation_id: '',
+          requirement_id: requirement.id,
+          entity_type: member.entity_type,
+          entity_id: member.id,
+          status: 'MISSING',
+          created_at: now,
+          updated_at: now,
+        });
+      }
+    }
+
+    return [...records, ...missing];
+  }, [activeRequirements, records, roleMembers]);
+  const recordsForView = useMemo(
+    () => statusFilter === 'ALL' ? allComplianceRows : allComplianceRows.filter((record) => record.status === statusFilter),
+    [allComplianceRows, statusFilter],
+  );
 
   const stats = {
-    valid: records.filter(r => r.status === 'VALID').length,
-    expiring: records.filter(r => r.status === 'EXPIRING_SOON').length,
-    missing: records.filter(r => r.status === 'MISSING').length,
-    blocked: records.filter(r => ['EXPIRED', 'REJECTED'].includes(r.status) || (r.status === 'MISSING' && reqMap.get(r.requirement_id)?.blocking)).length,
+    valid: allComplianceRows.filter(r => r.status === 'VALID').length,
+    expiring: allComplianceRows.filter(r => r.status === 'EXPIRING_SOON').length,
+    missing: allComplianceRows.filter(r => r.status === 'MISSING').length,
+    blocked: allComplianceRows.filter(r => ['EXPIRED', 'REJECTED'].includes(r.status) || (r.status === 'MISSING' && reqMap.get(r.requirement_id)?.blocking)).length,
   };
 
   return (
@@ -160,19 +235,21 @@ export function ComplianceDashboard() {
                 </tr>
               </thead>
               <tbody className="[&_tr:last-child]:border-0">
-                {records.length === 0 ? (
+                {recordsForView.length === 0 ? (
                   <tr className="border-b border-silver-200 dark:border-silver-900">
                     <td colSpan={5} className="p-6 text-center text-silver-500">
                       No compliance records found.
                     </td>
                   </tr>
                 ) : (
-                  records.map((record) => {
+                  recordsForView.map((record) => {
                     const req = reqMap.get(record.requirement_id);
+                    const member = memberMap.get(`${record.entity_type}:${record.entity_id}`);
                     return (
                       <tr key={record.id} className="border-b border-silver-200 dark:border-silver-900 transition-colors hover:bg-silver-100/50 dark:hover:bg-silver-900/50">
                         <td className="p-6 align-middle">
-                          <div className="font-medium">{record.entity_type}</div>
+                          <div className="font-medium">{member?.name || record.entity_type}</div>
+                          {member && <div className="text-xs text-silver-500">{member.role} · {member.zolexora_id}</div>}
                           <div className="text-xs text-silver-500 font-mono">{record.entity_id.split('-')[0]}...</div>
                         </td>
                         <td className="p-6 align-middle">

@@ -6,7 +6,7 @@ import { FormModal } from '../../components/FormModal';
 import { resolveBookingFieldSchema, type CustomFieldDefinition } from '../booking-field-schemas/api';
 import { outputFieldKeys, type RateRuleDraft } from './RateRulesEditor';
 
-interface Party { id: string; name: string }
+interface Party { id: string; name: string; zolexora_id?: string }
 interface Service { id: string; name: string; service_category: string }
 interface LinkedRateCard {
   id: string;
@@ -266,7 +266,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs text-slate-400">Client
             <select value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setTemplateColumnValues({}); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
-              <option value="">Select client</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
+              <option value="">Select client</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.zolexora_id || client.id} — {client.name}</option>)}
             </select>
           </label>
           <label className="text-xs text-slate-400">Service
@@ -285,7 +285,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
           </label>
           <label className="text-xs text-slate-400">Vendor
             <select value={vendorId} disabled={isVendorsLoading || Boolean(vendorsError)} onChange={(event) => setVendorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
-              <option value="">{isVendorsLoading ? 'Loading vendors…' : vendorsError ? 'Unable to load vendors' : vendors.length ? 'Select vendor' : 'No vendors found'}</option>{vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.name}</option>)}
+              <option value="">{isVendorsLoading ? 'Loading vendors…' : vendorsError ? 'Unable to load vendors' : vendors.length ? 'Select vendor' : 'No vendors found'}</option>{vendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.zolexora_id || vendor.id} — {vendor.name}</option>)}
             </select>
           </label>
         </div>

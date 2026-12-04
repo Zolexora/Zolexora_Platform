@@ -29,12 +29,13 @@ def _validate_aadhaar_last4(v: Optional[str]) -> Optional[str]:
 
 
 class DriverBase(BaseModel):
+    zolexora_id: Optional[str] = Field(None, max_length=64)
     vendor_id: Optional[uuid.UUID] = None
     full_name: str = Field(..., min_length=2, max_length=160)
     phone: str = Field(..., min_length=7, max_length=32)
     alternate_phone: Optional[str] = Field(None, max_length=32)
     email: Optional[str] = Field(None, max_length=160)
-    license_number: str = Field(..., min_length=4, max_length=64)
+    license_number: Optional[str] = Field(None, min_length=4, max_length=64)
     license_type: str = Field(default="HMV", max_length=64)
     license_expiry: Optional[datetime.date] = None
     badge_number: Optional[str] = Field(None, max_length=64)
@@ -57,11 +58,14 @@ class DriverBase(BaseModel):
 
 class DriverCreate(DriverBase):
     vendor_code: Optional[str] = Field(None, max_length=32)
+    vendor_zolexora_id: Optional[str] = Field(None, max_length=64)
 
 
 class DriverUpdate(BaseModel):
+    zolexora_id: Optional[str] = Field(None, max_length=64)
     vendor_id: Optional[uuid.UUID] = None
     vendor_code: Optional[str] = Field(None, max_length=32)
+    vendor_zolexora_id: Optional[str] = Field(None, max_length=64)
     full_name: Optional[str] = Field(None, min_length=2, max_length=160)
     phone: Optional[str] = Field(None, min_length=7, max_length=32)
     alternate_phone: Optional[str] = Field(None, max_length=32)
@@ -95,6 +99,7 @@ class DriverResponse(DriverBase):
     organisation_id: uuid.UUID
     driver_code: Optional[str] = None
     vendor_code: Optional[str] = None
+    vendor_zolexora_id: Optional[str] = None
     vendor_name: Optional[str] = None
     vendor_pan: Optional[str] = None
     status: DriverStatus

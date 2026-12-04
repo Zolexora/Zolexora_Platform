@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
@@ -8,6 +8,7 @@ import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
+import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
@@ -16,13 +17,15 @@ import { FormModal } from '../../components/FormModal';
 
 // Display headers used in the downloaded CSV template
 const TEMPLATE_HEADERS = [
-  'Vendor / Supplier Legal Name', 'Vendor Type', 'Contact Person', 'Email', 'Phone',
+  'Zolexora ID', 'Vendor / Supplier Legal Name', 'Vendor Type', 'Contact Person', 'Email', 'Phone',
   'Address', 'GSTIN / Aadhaar No', 'PAN', 'Bank Account Name', 'Bank Account Number',
   'Bank IFSC', 'Bank Name',
 ];
 
 // Map friendly display headers → internal field keys (case-insensitive)
 const HEADER_ALIASES: Record<string, string> = {
+  'zolexora id': 'zolexora_id',
+  'zolexora_id': 'zolexora_id',
   'vendor / supplier legal name': 'name',
   'vendor / supplier name': 'name',
   'vendor/supplier legal name': 'name',
@@ -42,6 +45,10 @@ const HEADER_ALIASES: Record<string, string> = {
 };
 
 const VENDOR_TYPES = ['FLEET_SUPPLIER', 'DCO', 'EMI_DRIVER', 'WORKSHOP', 'FUEL_PARTNER', 'BROKER', 'OTHER'] as const;
+
+function matchesCentralVendor(vendor: Vendor, member: CentralMember): boolean {
+  return matchesComplianceMember(member, vendor);
+}
 
 function splitCsvLine(line: string): string[] {
   const cols: string[] = [];
@@ -104,6 +111,7 @@ function parseCsv(text: string): { rows: VendorCreate[]; error?: string } {
       ? (rawType as VendorCreate['vendor_type'])
       : 'FLEET_SUPPLIER';
     rows.push({
+      zolexora_id: get('zolexora_id') || undefined,
       name: get('name'),
       vendor_type,
       contact_person: get('contact_person') || undefined,
@@ -124,7 +132,7 @@ function parseCsv(text: string): { rows: VendorCreate[]; error?: string } {
 // ── Export vendor(s) as CSV ───────────────────────────────────────────────────
 
 const EXPORT_HEADERS = [
-  'Vendor Code', 'Vendor / Supplier Legal Name', 'Vendor Type', 'Status',
+  'Zolexora ID', 'Vendor / Supplier Legal Name', 'Vendor Type', 'Status',
   'Contact Person', 'Email', 'Phone', 'Address',
   'GSTIN / Aadhaar No', 'PAN',
   'Bank Account Name', 'Bank Account Number', 'Bank IFSC', 'Bank Name',
@@ -141,7 +149,7 @@ function vendorsToCSV(rows: Vendor[]): string {
   const lines = [EXPORT_HEADERS.join(',')];
   for (const v of rows) {
     lines.push([
-      v.vendor_code, v.name, v.vendor_type, v.status,
+      v.zolexora_id || v.vendor_code, v.name, v.vendor_type, v.status,
       v.contact_person, v.email, v.phone, v.address,
       v.gstin, v.pan,
       v.bank_account_name, v.bank_account_number, v.bank_ifsc, v.bank_name,
@@ -162,7 +170,7 @@ function downloadVendorCSV(rows: Vendor[], filename = 'vendors_export.csv') {
 
 function downloadTemplate() {
   const exampleRow = [
-    'Western Fleet Logistics', 'FLEET_SUPPLIER', 'Rajesh Sharma',
+    'vendor-001', 'Western Fleet Logistics', 'FLEET_SUPPLIER', 'Rajesh Sharma',
     'rajesh@wfl.in', '+919811223344', 'Mumbai',
     '07AAAAA0000A1Z5', 'AAAPA1234A', 'Western Fleet Logistics',
     '918273645019', 'HDFC0001234', 'HDFC Bank',
@@ -177,6 +185,7 @@ function downloadTemplate() {
 // ── Main component ───────────────────────────────────────────────────────────
 
 const EMPTY_VENDOR_FORM: VendorCreate = {
+  zolexora_id: '',
   name: '',
   vendor_type: 'FLEET_SUPPLIER',
   contact_person: '',
@@ -210,6 +219,17 @@ function VendorFormFields({
           onChange({ ...value, is_zolexora_user: isZx, zolexora_org_id: zxId ?? '' })
         }
       />
+
+      <div>
+        <label className="block text-xs font-medium text-slate-300">Zolexora ID (Public)</label>
+        <input
+          type="text"
+          value={value.zolexora_id || ''}
+          onChange={(e) => onChange({ ...value, zolexora_id: e.target.value.trim() })}
+          placeholder="e.g. vendor-001 or vendor@zolexora.com"
+          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
+        />
+      </div>
 
       <div>
         <label className="block text-xs font-medium text-slate-300">Vendor / Supplier Legal Name *</label>
@@ -374,6 +394,10 @@ export function VendorsPage({
     ['compliance', 'records', 'verify'],
     ['identity', 'users', 'manage'],
   ]);
+  const canProvisionVendorProfile = hasAnyPermission(auth, [
+    ['crm', 'vendors', 'create'],
+    ['identity', 'users', 'manage'],
+  ]);
   const showOnboardingShortcut = complianceOnly && canManageMembers(auth);
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -382,6 +406,7 @@ export function VendorsPage({
   const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileVendor, setProfileVendor] = useState<Vendor | null>(null);
+  const [selectedRoleMember, setSelectedRoleMember] = useState<CentralMember | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editFormData, setEditFormData] = useState<VendorCreate & { status: Vendor['status'] }>({
@@ -407,6 +432,17 @@ export function VendorsPage({
       return apiClient<Vendor[]>(`/api/v1/vendors${q}`);
     },
   });
+  const { data: roleMembers = [] } = useComplianceRoleMembers('vendor', complianceOnly);
+  const visibleRoleMembers = complianceOnly ? roleMembers : [];
+  const vendorByRoleMemberId = useMemo(() => {
+    const linked = new Map<string, Vendor>();
+    for (const member of visibleRoleMembers) {
+      const vendor = vendors?.find((candidate) => matchesCentralVendor(candidate, member));
+      if (vendor) linked.set(member.id, vendor);
+    }
+    return linked;
+  }, [vendors, visibleRoleMembers]);
+  const unmatchedRoleMembers = visibleRoleMembers.filter((member) => !vendorByRoleMemberId.has(member.id));
 
   const createMutation = useMutation({
     mutationFn: (data: VendorCreate) =>
@@ -422,6 +458,28 @@ export function VendorsPage({
     },
     onError: (err: any) => {
       setFormError(err.message || 'Failed to create vendor');
+    },
+  });
+
+  // New Client/Driver/Vendor members are provisioned from Members & Logins.
+  // Keep this idempotent recovery action for members created before automatic
+  // sync, or when a previous sync was interrupted.
+  const provisionRoleMemberMutation = useMutation({
+    mutationFn: (member: CentralMember) =>
+      apiClient<Vendor>('/api/v1/vendors', {
+        method: 'POST',
+        body: JSON.stringify({
+          zolexora_id: member.zolexora_id,
+          name: complianceMemberName(member),
+          vendor_type: 'FLEET_SUPPLIER',
+          contact_person: complianceMemberName(member),
+          email: member.email || undefined,
+          phone: member.phone_number || undefined,
+          is_zolexora_user: false,
+        }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendors'] });
     },
   });
 
@@ -451,6 +509,7 @@ export function VendorsPage({
 
   const startEditProfile = (v: Vendor) => {
     setEditFormData({
+      zolexora_id: v.zolexora_id || '',
       name: v.name,
       vendor_type: v.vendor_type,
       contact_person: v.contact_person || '',
@@ -486,6 +545,7 @@ export function VendorsPage({
     updateMutation.mutate({
       id: profileVendor.id,
       data: {
+        zolexora_id: editFormData.zolexora_id?.trim() || undefined,
         name: editFormData.name.trim(),
         vendor_type: editFormData.vendor_type,
         contact_person: editFormData.contact_person?.trim() || undefined,
@@ -598,17 +658,19 @@ export function VendorsPage({
             </Link>
           )}
           <button
-            onClick={() =>
-              vendors &&
-              vendors.length > 0 &&
-              setDownloadTarget({
-                title: 'All Vendors',
-                entityType: 'VENDOR',
-                onDownloadDetails: () => downloadVendorCSV(vendors),
-                fallbackZipName: 'vendor_all_docs.zip',
-              })
-            }
-            disabled={!vendors || vendors.length === 0}
+            onClick={() => {
+              if (vendors && vendors.length > 0) {
+                setDownloadTarget({
+                  title: 'All Vendors',
+                  entityType: 'VENDOR',
+                  onDownloadDetails: () => downloadVendorCSV(vendors),
+                  fallbackZipName: 'vendor_all_docs.zip',
+                });
+              } else if (unmatchedRoleMembers.length > 0) {
+                downloadComplianceRoleMembersCSV(unmatchedRoleMembers, 'vendor_role_members.csv');
+              }
+            }}
+            disabled={(!vendors || vendors.length === 0) && unmatchedRoleMembers.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
             title="Export vendor details or compliance docs"
           >
@@ -668,8 +730,72 @@ export function VendorsPage({
                   Loading vendors...
                 </td>
               </tr>
-            ) : vendors && vendors.length > 0 ? (
-              vendors.map((v) => (
+            ) : (
+              <>
+                {unmatchedRoleMembers.map((member) => (
+                  <Fragment key={`role-${member.id}`}>
+                    <tr className="bg-cyan-950/10 hover:bg-cyan-950/20 transition">
+                      <td className="px-5 py-4">
+                        <div className="font-semibold text-white">{complianceMemberName(member)}</div>
+                        <div className="text-xs text-slate-400 font-mono">{member.zolexora_id}</div>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-cyan-300">Vendor role</td>
+                      <td className="px-5 py-4 text-xs">{member.phone_number || member.email || 'No contact'}</td>
+                      <td className="px-5 py-4 text-xs text-cyan-300">Compliance profile</td>
+                      <td className="px-5 py-4">
+                        <span className="inline-flex rounded-full border border-cyan-700/40 bg-cyan-950/40 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+                          {member.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {vendorByRoleMemberId.get(member.id) ? (
+                            <button
+                              type="button"
+                              onClick={() => openProfile(vendorByRoleMemberId.get(member.id)!)}
+                              className="rounded bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-700 hover:text-white"
+                            >
+                              Fleet profile
+                            </button>
+                          ) : canProvisionVendorProfile ? (
+                            <button
+                              type="button"
+                              onClick={() => provisionRoleMemberMutation.mutate(member)}
+                              disabled={provisionRoleMemberMutation.isPending}
+                              className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600 disabled:cursor-wait disabled:opacity-50"
+                            >
+                              {provisionRoleMemberMutation.isPending && provisionRoleMemberMutation.variables?.id === member.id
+                                ? 'Syncing…'
+                                : 'Sync Fleet profile'}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => setSelectedRoleMember(member)}
+                            className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600"
+                          >
+                            Manage compliance
+                          </button>
+                        </div>
+                        {provisionRoleMemberMutation.isError && provisionRoleMemberMutation.variables?.id === member.id && (
+                          <p className="mt-1 max-w-xs text-[11px] text-rose-300">
+                            {provisionRoleMemberMutation.error instanceof Error
+                              ? provisionRoleMemberMutation.error.message
+                              : 'Could not create the Fleet vendor profile.'}
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                    {selectedRoleMember?.id === member.id && (
+                      <tr>
+                        <td colSpan={6} className="bg-slate-950/60 p-5">
+                          <EntityComplianceManager entityType="VENDOR" entityId={member.id} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+                {vendors?.map((v) => (
                 <tr key={v.id} className="hover:bg-slate-800/30 transition">
                   <td className="px-5 py-4">
                     <div className="font-semibold text-white flex items-center gap-2">
@@ -681,9 +807,9 @@ export function VendorsPage({
                       )}
                     </div>
                     <div className="text-xs text-slate-400 font-mono flex items-center gap-2 mt-0.5">
-                      {v.vendor_code && (
+                      {(v.zolexora_id || v.vendor_code) && (
                         <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-silver-300">
-                          {v.vendor_code}
+                          {v.zolexora_id || v.vendor_code}
                         </span>
                       )}
                       <span>{v.gstin || 'No GSTIN / Aadhaar'}</span>
@@ -729,7 +855,7 @@ export function VendorsPage({
                             title: v.name,
                             entityType: 'VENDOR',
                             entityId: v.id,
-                            onDownloadDetails: () => downloadVendorCSV([v], `vendor_${v.vendor_code || v.id}.csv`),
+                            onDownloadDetails: () => downloadVendorCSV([v], `vendor_${v.zolexora_id || v.vendor_code || v.id}.csv`),
                             fallbackZipName: `${v.name}_docs.zip`,
                           })
                         }
@@ -741,9 +867,8 @@ export function VendorsPage({
                     </div>
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
+                ))}
+                {!vendors?.length && !unmatchedRoleMembers.length && <tr>
                 <td colSpan={6} className="px-5 py-12 text-center">
                   <div className="flex flex-col items-center justify-center text-center">
                     <Building2 className="h-8 w-8 text-slate-600 mb-2" />
@@ -755,7 +880,8 @@ export function VendorsPage({
                     </p>
                   </div>
                 </td>
-              </tr>
+                </tr>}
+              </>
             )}
           </tbody>
         </table>
@@ -780,9 +906,9 @@ export function VendorsPage({
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
-                  {profileVendor.vendor_code && (
+                  {(profileVendor.zolexora_id || profileVendor.vendor_code) && (
                     <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-silver-300">
-                      {profileVendor.vendor_code}
+                      {profileVendor.zolexora_id || profileVendor.vendor_code}
                     </span>
                   )}
                   <span className="rounded bg-navy-800/40 px-2 py-0.5 font-medium text-silver-300 border border-navy-600/20">
@@ -941,7 +1067,7 @@ export function VendorsPage({
                           entityType: 'VENDOR',
                           entityId: profileVendor.id,
                           onDownloadDetails: () =>
-                            downloadVendorCSV([profileVendor], `vendor_${profileVendor.vendor_code || profileVendor.id}.csv`),
+                            downloadVendorCSV([profileVendor], `vendor_${profileVendor.zolexora_id || profileVendor.vendor_code || profileVendor.id}.csv`),
                           fallbackZipName: `${profileVendor.name}_docs.zip`,
                         })
                       }

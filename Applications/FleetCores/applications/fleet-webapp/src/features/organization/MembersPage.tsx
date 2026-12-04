@@ -28,6 +28,7 @@ import {
 } from '../../lib/authServiceApi';
 import { ensureOperationalRoles, isLegacyHiddenRole, normalizePhoneInput } from './operationalRoles';
 import { MYACCOUNT_PUBLIC_URL } from '../../lib/runtime';
+import { syncFleetProfile, type FleetProfileSyncResult } from './syncFleetProfile';
 
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
@@ -152,7 +153,7 @@ export function MembersPage() {
   };
 
   const createMemberMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const rolePayload = selectedCreateRole ? resolveRolePayload(selectedCreateRole.id) : {};
       const overrides = canOverride
         ? [
@@ -160,7 +161,7 @@ export function MembersPage() {
             ...[...extraBlocks].filter((p) => baseRolePermSet.has(p)).map((permission) => ({ permission, effect: 'block' as const })),
           ]
         : undefined;
-      return createEmployeeDirect({
+      const res = await createEmployeeDirect({
         org_id: zolexoraOrgId!,
         product_scope: 'tms',
         zolexora_id: customZolexoraId.trim() || undefined,
@@ -172,9 +173,33 @@ export function MembersPage() {
         ...rolePayload,
         ...(overrides && overrides.length > 0 ? { overrides } : {}),
       });
+      let fleetProfile: FleetProfileSyncResult | null = null;
+      let fleetProfileError: string | null = null;
+      if (selectedCreateRole?.key) {
+        try {
+          fleetProfile = await syncFleetProfile({
+            roleKey: selectedCreateRole.key,
+            zolexoraId: res.employee.zolexora_id,
+            legalName,
+            email,
+            phone: normalizePhoneInput(phone),
+            alternatePhone: normalizePhoneInput(altPhone),
+          });
+        } catch (error) {
+          fleetProfileError = error instanceof Error ? error.message : 'Fleet profile sync failed';
+        }
+      }
+      return { res, fleetProfile, fleetProfileError };
     },
-    onSuccess: (res) => {
+    onSuccess: ({ res, fleetProfile, fleetProfileError }) => {
       toast.success(`Member & login created (${res.employee.zolexora_id})`);
+      if (fleetProfileError) {
+        toast.warning(`Login created, but Fleet profile sync needs attention: ${fleetProfileError}`);
+      } else if (fleetProfile?.status === 'skipped') {
+        toast.info(`Login created. ${fleetProfile.reason}`);
+      } else if (fleetProfile) {
+        toast.success(`${fleetProfile.role[0].toUpperCase()}${fleetProfile.role.slice(1)} Fleet profile ${fleetProfile.status}.`);
+      }
       setShowCreateModal(false);
       setLegalName('');
       setCustomZolexoraId('');
@@ -186,6 +211,9 @@ export function MembersPage() {
       setExtraGrants(new Set());
       setExtraBlocks(new Set());
       refreshTeam();
+      queryClient.invalidateQueries({ queryKey: ['vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['customers'] });
+      queryClient.invalidateQueries({ queryKey: ['drivers'] });
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -406,7 +434,7 @@ export function MembersPage() {
         onClose={() => setShowCreateModal(false)}
         size="wide"
         title="Create Member & Login"
-        subtitle={`Create a Client, Driver, Vendor, or Staff login belonging to ${zolexoraOrgId}.`}
+        subtitle={`Create a Client, Driver, Vendor, or Staff login belonging to ${zolexoraOrgId}. Client, Driver, and Vendor profiles sync automatically.`}
         onSubmit={(e) => {
           e.preventDefault();
           createMemberMutation.mutate();
@@ -574,7 +602,12 @@ export function MembersPage() {
         assignableRoles={assignableRoles}
         memberFallbackOrgRoleId={memberFallbackOrgRole?.id}
         onClose={() => setShowBulkModal(false)}
-        onSuccess={refreshTeam}
+        onSuccess={() => {
+          refreshTeam();
+          queryClient.invalidateQueries({ queryKey: ['vendors'] });
+          queryClient.invalidateQueries({ queryKey: ['customers'] });
+          queryClient.invalidateQueries({ queryKey: ['drivers'] });
+        }}
       />
     </div>
   );

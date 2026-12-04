@@ -58,6 +58,7 @@ export interface InviteMemberRequest {
 export interface Customer {
   id: string;
   organisation_id: string;
+  zolexora_id?: string;
   client_code?: string;
   name: string;
   contact_person?: string;
@@ -77,6 +78,7 @@ export interface Customer {
 }
 
 export interface CustomerCreate {
+  zolexora_id?: string;
   name: string;
   contact_person?: string;
   email?: string;
@@ -107,6 +109,7 @@ export interface CustomerBulkCreateResponse {
 export interface Vendor {
   id: string;
   organisation_id: string;
+  zolexora_id?: string;
   vendor_code?: string;
   name: string;
   vendor_type: 'FLEET_SUPPLIER' | 'DCO' | 'EMI_DRIVER' | 'WORKSHOP' | 'FUEL_PARTNER' | 'BROKER' | 'OTHER';
@@ -128,6 +131,7 @@ export interface Vendor {
 }
 
 export interface VendorCreate {
+  zolexora_id?: string;
   name: string;
   vendor_type: 'FLEET_SUPPLIER' | 'DCO' | 'EMI_DRIVER' | 'WORKSHOP' | 'FUEL_PARTNER' | 'BROKER' | 'OTHER';
   contact_person?: string;
@@ -160,16 +164,18 @@ export interface VendorBulkCreateResponse {
 export interface Driver {
   id: string;
   organisation_id: string;
+  zolexora_id?: string;
   driver_code?: string;
   vendor_id?: string;
   vendor_code?: string;
+  vendor_zolexora_id?: string;
   vendor_name?: string;
   vendor_pan?: string;
   full_name: string;
   phone: string;
   alternate_phone?: string;
   email?: string;
-  license_number: string;
+  license_number?: string;
   license_type: string;
   license_expiry?: string;
   badge_number?: string;
@@ -184,13 +190,15 @@ export interface Driver {
 }
 
 export interface DriverCreate {
+  zolexora_id?: string;
   vendor_id?: string;
   vendor_code?: string;
+  vendor_zolexora_id?: string;
   full_name: string;
   phone: string;
   alternate_phone?: string;
   email?: string;
-  license_number: string;
+  license_number?: string;
   license_type?: string;
   license_expiry?: string;
   badge_number?: string;
@@ -235,6 +243,7 @@ export interface Vehicle {
   organisation_id: string;
   vendor_id?: string;
   vendor_code?: string;
+  vendor_zolexora_id?: string;
   vendor_name?: string;
   vendor_pan?: string;
   registration_number: string;
@@ -265,6 +274,7 @@ export interface Vehicle {
 export interface VehicleCreate {
   vendor_id?: string;
   vendor_code?: string;
+  vendor_zolexora_id?: string;
   registration_number: string;
   vehicle_type: VehicleBodyType;
   custom_vehicle_type?: string;
@@ -491,6 +501,7 @@ export interface BookingCreate {
 
 export interface BookingBulkRow {
   client_code: string;
+  client_zolexora_id?: string;
   booking_type: BookingType;
   service_type: BookingServiceType;
   pickup_address: string;
@@ -524,6 +535,7 @@ export interface DutyBookingSummary {
   booking_type?: string;
   service_type?: string;
   customer_name?: string;
+  customer_zolexora_id?: string;
   customer_phone?: string;
   passenger_name?: string;
   passenger_phone?: string;
@@ -550,12 +562,16 @@ export interface DutyVehicleSummary {
   model?: string;
   fuel_type?: string;
   odometer_km?: number;
+  vendor_id?: string;
+  vendor_zolexora_id?: string;
 }
 
 export interface DutyDriverSummary {
   id: string;
   full_name: string;
   phone: string;
+  vendor_id?: string;
+  zolexora_id?: string;
 }
 
 export interface DutyTripSummary {
@@ -576,6 +592,7 @@ export interface Duty {
   organisation_id: string;
   booking_id: string;
   driver_id?: string;
+  driver_zolexora_id?: string;
   vehicle_id?: string;
   supervisor_id?: string;
   supervisor_name?: string;
@@ -601,6 +618,7 @@ export interface DutyCreate {
   scheduled_start_time: string;
   scheduled_end_time: string;
   driver_id?: string;
+  driver_zolexora_id?: string;
   vehicle_id?: string;
   supervisor_id?: string;
   supervisor_name?: string;
@@ -609,7 +627,8 @@ export interface DutyCreate {
 }
 
 export interface DutyAssignRequest {
-  driver_id: string;
+  driver_id?: string;
+  driver_zolexora_id?: string;
   vehicle_id: string;
   supervisor_id?: string;
   supervisor_name?: string;
@@ -677,6 +696,7 @@ export interface DispatchBoardItem {
   booking_number?: string;
   customer_name?: string;
   driver_id?: string;
+  driver_zolexora_id?: string;
   driver_name?: string;
   driver_phone?: string;
   vehicle_id?: string;

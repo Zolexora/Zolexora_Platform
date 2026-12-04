@@ -30,13 +30,15 @@ class DutyBase(BaseModel):
 
 class DutyCreate(DutyBase):
     driver_id: Optional[uuid.UUID] = None
+    driver_zolexora_id: Optional[str] = Field(None, max_length=64)
     vehicle_id: Optional[uuid.UUID] = None
     supervisor_id: Optional[uuid.UUID] = None
     supervisor_name: Optional[str] = Field(None, max_length=160)
     supervisor_phone: Optional[str] = Field(None, max_length=32)
 
 class DutyAssignRequest(BaseModel):
-    driver_id: uuid.UUID
+    driver_id: Optional[uuid.UUID] = None
+    driver_zolexora_id: Optional[str] = Field(None, max_length=64)
     vehicle_id: uuid.UUID
     supervisor_id: Optional[uuid.UUID] = None
     supervisor_name: Optional[str] = Field(None, max_length=160)
@@ -73,6 +75,7 @@ class DutyBookingSummary(BaseModel):
     booking_type: Optional[str] = None
     service_type: Optional[str] = None
     customer_name: Optional[str] = None
+    customer_zolexora_id: Optional[str] = None
     customer_phone: Optional[str] = None
     passenger_name: Optional[str] = None
     passenger_phone: Optional[str] = None
@@ -152,6 +155,7 @@ class DutyVehicleSummary(BaseModel):
     fuel_type: Optional[str] = None
     odometer_km: Optional[float] = None
     vendor_id: Optional[uuid.UUID] = None
+    vendor_zolexora_id: Optional[str] = None
 
 
 class DutyDriverSummary(BaseModel):
@@ -159,6 +163,7 @@ class DutyDriverSummary(BaseModel):
     full_name: str
     phone: str
     vendor_id: Optional[uuid.UUID] = None
+    zolexora_id: Optional[str] = None
 
 
 class DutyTripSummary(BaseModel):
@@ -187,6 +192,7 @@ class DutyResponse(DutyBase):
     duty_number: str
     organisation_id: uuid.UUID
     driver_id: Optional[uuid.UUID] = None
+    driver_zolexora_id: Optional[str] = None
     vehicle_id: Optional[uuid.UUID] = None
     supervisor_id: Optional[uuid.UUID] = None
     supervisor_name: Optional[str] = None

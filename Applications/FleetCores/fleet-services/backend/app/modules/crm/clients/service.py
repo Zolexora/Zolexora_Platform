@@ -31,6 +31,13 @@ def _normalize_partner_code(raw: Optional[str]) -> Optional[str]:
     return val.lower() if "@" in val else val.upper()
 
 
+def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    value = raw.strip()
+    return value.lower() if "@" in value else value.upper()
+
+
 class ClientService:
     def __init__(self, db: AsyncSession, tenant: TenantContext, current_user_id: uuid.UUID = None, auth_token: Optional[str] = None):
         self.db = db
@@ -69,6 +76,26 @@ class ClientService:
                     detail=f"Client with PAN '{pan}' already exists",
                 )
 
+    async def _ensure_unique_zolexora_id(
+        self,
+        zolexora_id: Optional[str],
+        exclude_client_id: Optional[uuid.UUID] = None,
+    ) -> None:
+        normalized = _normalize_public_id(zolexora_id)
+        if not normalized:
+            return
+        stmt = select(Client.id).where(
+            Client.organisation_id == self.tenant.organisation_id,
+            Client.zolexora_id == normalized,
+        )
+        if exclude_client_id is not None:
+            stmt = stmt.where(Client.id != exclude_client_id)
+        if (await self.db.execute(stmt.limit(1))).scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Zolexora ID '{normalized}' is already linked to a client",
+            )
+
     async def list_clients(self, search: Optional[str] = None) -> List[Client]:
         if not search or not search.strip():
             return await self.client_repo.list_all()
@@ -84,6 +111,7 @@ class ClientService:
                     Client.pan.ilike(term),
                     Client.phone.ilike(term),
                     Client.email.ilike(term),
+                    Client.zolexora_id.ilike(term),
                 ),
             )
             .order_by(desc(Client.created_at))
@@ -99,6 +127,7 @@ class ClientService:
 
     async def create_client(self, data: ClientCreate) -> Client:
         payload = data.model_dump()
+        payload["zolexora_id"] = _normalize_public_id(payload.get("zolexora_id"))
         payload["name"] = payload["name"].strip()
         payload["gstin"] = payload["gstin"].strip().upper() if payload.get("gstin") else None
         payload["pan"] = payload["pan"].strip().upper() if payload.get("pan") else None
@@ -114,11 +143,13 @@ class ClientService:
             handle = reserved or zx_handle
             payload["zolexora_org_id"] = handle
             payload["client_code"] = handle
+            payload["zolexora_id"] = payload["zolexora_id"] or handle
         else:
             payload["zolexora_org_id"] = None
             payload["client_code"] = reserved or _generate_client_code()
 
         await self._ensure_unique_tax_ids(payload["gstin"], payload["pan"])
+        await self._ensure_unique_zolexora_id(payload["zolexora_id"])
         try:
             return await self.client_repo.create(**payload)
         except IntegrityError:
@@ -199,6 +230,7 @@ class ClientService:
             client = Client(
                 id=uuid.uuid4(),
                 organisation_id=org_id,
+                zolexora_id=_normalize_public_id(req.zolexora_id),
                 client_code=_generate_client_code(),
                 name=req.name.strip(),
                 contact_person=req.contact_person.strip() if req.contact_person else None,
@@ -235,12 +267,15 @@ class ClientService:
             update_data["gstin"] = update_data["gstin"].strip().upper() if update_data["gstin"] else None
         if "pan" in update_data:
             update_data["pan"] = update_data["pan"].strip().upper() if update_data["pan"] else None
+        if "zolexora_id" in update_data:
+            update_data["zolexora_id"] = _normalize_public_id(update_data["zolexora_id"])
 
         await self._ensure_unique_tax_ids(
             update_data.get("gstin"),
             update_data.get("pan"),
             exclude_client_id=client_id,
         )
+        await self._ensure_unique_zolexora_id(update_data.get("zolexora_id"), exclude_client_id=client_id)
         try:
             client = await self.client_repo.update(client_id, **update_data)
         except IntegrityError:

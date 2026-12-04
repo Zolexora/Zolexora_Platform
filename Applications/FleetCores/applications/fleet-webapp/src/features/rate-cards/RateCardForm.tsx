@@ -12,7 +12,7 @@ import {
 } from './RateRulesEditor';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 
-interface Party { id: string; name: string }
+interface Party { id: string; name: string; zolexora_id?: string }
 interface Service { id: string; name: string; code: string; service_category: string }
 
 export function RateCardForm({ onClose }: { onClose: () => void }) {
@@ -97,7 +97,7 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
         <label className="text-sm text-slate-400 lg:col-span-2">Client
           <select value={customerId} onChange={(event) => { setCustomerId(event.target.value); setServiceId(''); }} className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white">
             <option value="">Select client</option>
-            {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
+            {clients.map((client) => <option key={client.id} value={client.id}>{client.zolexora_id || client.id} — {client.name}</option>)}
           </select>
         </label>
         <label className="text-sm text-slate-400">Currency

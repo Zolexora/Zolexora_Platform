@@ -605,7 +605,7 @@ export function DispatchPage() {
                           <div className="flex items-center gap-2 rounded-lg bg-slate-900/70 px-2.5 py-1.5">
                             <User className={`h-3.5 w-3.5 shrink-0 ${duty.driver_name || duty.driver_id ? 'text-cyan-400' : 'text-slate-500'}`} />
                             <span className="truncate text-slate-300">
-                              {duty.driver_name || (duty.driver_id ? `Driver ${duty.driver_id.slice(0, 6)}` : 'Driver unassigned')}
+                              {duty.driver_name || duty.driver_zolexora_id || (duty.driver_id ? `Driver ${duty.driver_id.slice(0, 6)}` : 'Driver unassigned')}
                             </span>
                           </div>
                           <div className="flex items-center gap-2 rounded-lg bg-slate-900/70 px-2.5 py-1.5">

@@ -29,6 +29,7 @@ def _validate_pan(v: Optional[str]) -> Optional[str]:
 
 
 class ClientBase(BaseModel):
+    zolexora_id: Optional[str] = Field(None, max_length=64)
     name: str = Field(..., min_length=2, max_length=160)
     contact_person: Optional[str] = Field(None, max_length=120)
     email: Optional[str] = Field(None, max_length=160)
@@ -59,6 +60,7 @@ class ClientCreate(ClientBase):
 
 
 class ClientUpdate(BaseModel):
+    zolexora_id: Optional[str] = Field(None, max_length=64)
     name: Optional[str] = Field(None, min_length=2, max_length=160)
     contact_person: Optional[str] = Field(None, max_length=120)
     email: Optional[str] = Field(None, max_length=160)

@@ -17,6 +17,7 @@ import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 interface VendorParty {
   id: string;
   name: string;
+  zolexora_id?: string;
 }
 
 interface LinkedRateCard {
@@ -160,7 +161,7 @@ export function VendorRateCardForm({
             </option>
             {availableVendors.map((vendor) => (
               <option key={vendor.id} value={vendor.id}>
-                {vendor.name}
+                {vendor.zolexora_id || vendor.id} — {vendor.name}
               </option>
             ))}
           </select>

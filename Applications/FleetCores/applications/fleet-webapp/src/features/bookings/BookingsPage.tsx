@@ -59,7 +59,7 @@ import type {
 // ── Bulk CSV Helpers ─────────────────────────────────────────────────────────
 
 const BULK_TEMPLATE_HEADERS = [
-  'Client Code', 'Booking Type', 'Service Type',
+  'Client Zolexora ID', 'Booking Type', 'Service Type',
   'Pickup Address', 'Drop Address', 'Duty Start Time',
   'Lead Passenger', 'Passenger Phone', 'Headcount',
   'Cargo Material', 'Cargo Weight (kg)', 'E-Way Bill No', 'Instructions',
@@ -68,6 +68,8 @@ const BULK_TEMPLATE_HEADERS = [
 const BULK_HEADER_ALIASES: Record<string, string> = {
   'client code': 'client_code',
   'client_code': 'client_code',
+  'client zolexora id': 'client_zolexora_id',
+  'client_zolexora_id': 'client_zolexora_id',
   'booking type': 'booking_type',
   'booking_type': 'booking_type',
   'service type': 'service_type',
@@ -129,7 +131,7 @@ function splitCsvLine(line: string): string[] {
 }
 
 function getBulkBookingRowError(r: BookingBulkRow): string | null {
-  if (!r.client_code.trim()) return 'Client Code required';
+  if (!(r.client_zolexora_id || r.client_code).trim()) return 'Client Zolexora ID required';
   if (r.pickup_address.trim().length < 3) return 'Pickup address too short';
   if (r.drop_address.trim().length < 3) return 'Drop address too short';
   if (!r.duty_start_time.trim()) return 'Duty Start Time required';
@@ -146,14 +148,14 @@ function parseBookingCsv(text: string): { rows: BookingBulkRow[]; error?: string
     return BULK_HEADER_ALIASES[norm] ?? norm;
   });
   if (
-    !header.includes('client_code') ||
+    (!header.includes('client_code') && !header.includes('client_zolexora_id')) ||
     !header.includes('pickup_address') ||
     !header.includes('drop_address') ||
     !header.includes('duty_start_time')
   ) {
     return {
       rows: [],
-      error: 'CSV must include Client Code, Pickup Address, Drop Address, and Duty Start Time columns.',
+      error: 'CSV must include Client Zolexora ID, Pickup Address, Drop Address, and Duty Start Time columns.',
     };
   }
 
@@ -167,8 +169,10 @@ function parseBookingCsv(text: string): { rows: BookingBulkRow[]; error?: string
     const countRaw = get('passenger_count');
     const weightRaw = get('cargo_weight_kg');
     const rawCode = get('client_code').trim();
+    const rawZolexoraId = get('client_zolexora_id').trim();
     rows.push({
       client_code: rawCode.includes('@') ? rawCode.toLowerCase() : rawCode.toUpperCase(),
+      client_zolexora_id: rawZolexoraId ? (rawZolexoraId.includes('@') ? rawZolexoraId.toLowerCase() : rawZolexoraId.toUpperCase()) : undefined,
       booking_type: (get('booking_type').toUpperCase() || 'ETS') as BookingType,
       service_type: (get('service_type').toUpperCase() || 'PASSENGER') as BookingServiceType,
       pickup_address: get('pickup_address'),
@@ -485,9 +489,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const bookingRequests = bookings?.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED');
   const isRequestsLoading = isBookingsLoading;
 
-  // Map customer_id → name for display
+  // Map internal customer UUID → public Zolexora ID and name for display
   const customerMap: Record<string, string> = {};
-  customers?.forEach((c) => { customerMap[c.id] = c.name; });
+  customers?.forEach((c) => { customerMap[c.id] = `${c.zolexora_id || c.client_code || c.id} · ${c.name}`; });
 
   // Mutations
   const createRequestMutation = useMutation({
@@ -1897,7 +1901,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               {/* Customer & Service */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer / Client *</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer Zolexora ID *</label>
                   <select
                     required
                     value={requestForm.customer_id}
@@ -1910,7 +1914,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     <option value="">Select a customer...</option>
                     {customers?.map((c) => (
                       <option key={c.id} value={c.id}>
-                        {c.name}{c.gstin ? ` (${c.gstin})` : ''}
+                        {c.zolexora_id || c.client_code || c.id} — {c.name}{c.gstin ? ` (${c.gstin})` : ''}
                       </option>
                     ))}
                   </select>
@@ -2894,13 +2898,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
               <span className="text-slate-400">
-                Match clients strictly by <strong className="text-slate-200">Client Code</strong> (e.g. <span className="font-mono text-silver-300">CLI-12345678</span>). Night-shift passenger bookings auto-generate a Boarding PIN &amp; Escort flag.
+                Match clients strictly by <strong className="text-slate-200">Client Zolexora ID</strong> (e.g. <span className="font-mono text-silver-300">user@zolexora.com</span>). Night-shift passenger bookings auto-generate a Boarding PIN &amp; Escort flag.
               </span>
               <button
                 type="button"
                 onClick={() =>
                   downloadBookingTemplate(
-                    customers?.find((c) => c.client_code)?.client_code || 'CLI-12345678',
+                    customers?.find((c) => c.zolexora_id || c.client_code)?.zolexora_id || customers?.find((c) => c.client_code)?.client_code || 'user@zolexora.com',
                     serviceConfig.passenger,
                     serviceConfig.cargo
                   )
@@ -2939,7 +2943,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   <table className="w-full text-left text-xs text-slate-300">
                     <thead className="bg-slate-800/80 text-slate-400">
                       <tr>
-                        <th className="px-3 py-2">Client Code</th>
+                <th className="px-3 py-2">Client Zolexora ID</th>
                         <th className="px-3 py-2">Type</th>
                         <th className="px-3 py-2">Route</th>
                         <th className="px-3 py-2">Duty Start Time</th>

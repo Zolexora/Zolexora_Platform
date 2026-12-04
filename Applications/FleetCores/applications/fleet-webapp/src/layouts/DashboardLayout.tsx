@@ -27,6 +27,7 @@ import { useTheme } from '../hooks/useTheme';
 import { MYACCOUNT_PUBLIC_URL } from '../lib/runtime';
 import type { AuthCheckContext } from '../components/PermissionRoute';
 import { canViewComplianceDashboard, hasAnyPermission } from '../lib/permissions';
+import { FleetProfileBackfill } from '../features/organization/FleetProfileBackfill';
 
 
 
@@ -202,6 +203,7 @@ export function DashboardLayout() {
 
   return (
     <div className="flex min-h-screen bg-slate-950 text-slate-100 antialiased">
+      <FleetProfileBackfill />
       {/* Sidebar */}
       <aside
         ref={sidebarRef}

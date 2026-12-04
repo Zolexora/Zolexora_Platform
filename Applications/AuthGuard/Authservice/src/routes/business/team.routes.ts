@@ -291,7 +291,9 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     for (let i = 0; i < rows.length; i += 1) {
       try {
         const res = await createScopedMember(actor, req, rows[i]);
-        created.push(res.employee);
+        // Preserve the input row so product-side provisioning can associate
+        // the generated login with its role-specific profile data.
+        created.push({ ...res.employee, row: i + 1, member_id: res.member_id });
       } catch (err: any) {
         errors.push({
           row: i + 1,

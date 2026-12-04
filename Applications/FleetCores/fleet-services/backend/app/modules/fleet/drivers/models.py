@@ -17,6 +17,8 @@ class Driver(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
+    # Stable public identity shared with AuthGuard. Keep `id` as the internal FK.
+    zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("vendors.id", ondelete="SET NULL"),
@@ -28,7 +30,7 @@ class Driver(Base, TimestampMixin):
     phone: Mapped[str] = mapped_column(String(32), nullable=False)
     alternate_phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
     email: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    license_number: Mapped[str] = mapped_column(String(64), nullable=False)
+    license_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
     license_type: Mapped[str] = mapped_column(String(64), nullable=False)
     license_expiry: Mapped[datetime.date | None] = mapped_column(Date, nullable=True)
     badge_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -48,6 +50,7 @@ class Driver(Base, TimestampMixin):
     documents: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     __table_args__ = (
+        Index("uq_drivers_org_zolexora_id", "organisation_id", "zolexora_id", unique=True, postgresql_where=text("zolexora_id IS NOT NULL AND zolexora_id <> ''")),
         Index("uq_drivers_org_driver_code", "organisation_id", "driver_code", unique=True, postgresql_where=text("driver_code IS NOT NULL")),
         Index("uq_drivers_org_phone", "organisation_id", "phone", unique=True, postgresql_where=text("phone IS NOT NULL AND phone <> ''")),
         Index("uq_drivers_org_license", "organisation_id", "license_number", unique=True, postgresql_where=text("license_number IS NOT NULL AND license_number <> ''")),

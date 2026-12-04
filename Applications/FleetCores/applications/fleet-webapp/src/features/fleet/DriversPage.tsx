@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
@@ -8,18 +8,21 @@ import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
 import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemError } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
+import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FormModal } from '../../components/FormModal';
 
 // ── CSV Helpers (aligned 1-to-1 with Single Entry) ───────────────────────────
 
 const TEMPLATE_HEADERS = [
-  'Full Name', 'Primary Phone', 'Alternate Phone', 'Email',
+  'Zolexora ID', 'Full Name', 'Primary Phone', 'Alternate Phone', 'Email',
   'License Number', 'License Type', 'License Expiry', 'Badge Number',
   'Aadhaar Last 4', 'PAN',
 ];
 
 const HEADER_ALIASES: Record<string, string> = {
+  'zolexora id': 'zolexora_id',
+  'zolexora_id': 'zolexora_id',
   'full name': 'full_name',
   'full_name': 'full_name',
   'name': 'full_name',
@@ -79,7 +82,7 @@ function isValidAadhaar4(val?: string): boolean {
 function getBulkRowError(r: DriverCreate): string | null {
   if (r.full_name.trim().length < 2) return 'Name too short';
   if (r.phone.trim().length < 7) return 'Invalid phone';
-  if (r.license_number.trim().length < 4) return 'Invalid license no';
+  if (r.license_number && r.license_number.trim().length > 0 && r.license_number.trim().length < 4) return 'Invalid license no';
   if (r.aadhaar_last4 && !isValidAadhaar4(r.aadhaar_last4)) return 'Aadhaar must be 4 digits';
   if (r.pan && !isValidPan(r.pan)) return 'PAN must be 10 chars (e.g. AAAPA1234A)';
   return null;
@@ -94,8 +97,8 @@ function parseCsv(text: string): { rows: DriverCreate[]; error?: string } {
     const norm = h.toLowerCase();
     return HEADER_ALIASES[norm] ?? norm;
   });
-  if (!header.includes('full_name') || !header.includes('phone') || !header.includes('license_number')) {
-    return { rows: [], error: 'CSV must include Full Name, Primary Phone, and License Number columns.' };
+  if (!header.includes('full_name') || !header.includes('phone')) {
+    return { rows: [], error: 'CSV must include Full Name and Primary Phone columns.' };
   }
 
   const rows: DriverCreate[] = [];
@@ -106,11 +109,12 @@ function parseCsv(text: string): { rows: DriverCreate[]; error?: string } {
       return idx !== -1 ? cols[idx] || '' : '';
     };
     rows.push({
+      zolexora_id: get('zolexora_id') || undefined,
       full_name: get('full_name'),
       phone: get('phone'),
       alternate_phone: get('alternate_phone') || undefined,
       email: get('email') || undefined,
-      license_number: get('license_number').toUpperCase().replace(/\s+/g, ''),
+      license_number: get('license_number').toUpperCase().replace(/\s+/g, '') || undefined,
       license_type: get('license_type').toUpperCase() || 'HMV',
       license_expiry: get('license_expiry') || undefined,
       badge_number: get('badge_number').toUpperCase() || undefined,
@@ -123,8 +127,8 @@ function parseCsv(text: string): { rows: DriverCreate[]; error?: string } {
 
 function downloadTemplate() {
   const exampleRows = [
-    'Ramesh Kumar Yadav,+919988776655,+919876543210,ramesh@example.com,DL1420110012345,HMV,2029-12-31,BDG-101,5678,AAAPA1234A',
-    'Suresh Singh,+919811223344,,suresh@example.com,MH1220150099887,TRANS,2028-06-30,,4321,BBBPB5678B',
+    'driver-001,Ramesh Kumar Yadav,+919988776655,+919876543210,ramesh@example.com,DL1420110012345,HMV,2029-12-31,BDG-101,5678,AAAPA1234A',
+    'driver-002,Suresh Singh,+919811223344,,suresh@example.com,MH1220150099887,TRANS,2028-06-30,,4321,BBBPB5678B',
   ].join('\n');
   const csv = [TEMPLATE_HEADERS.join(','), exampleRows].join('\n');
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
@@ -138,7 +142,7 @@ function downloadTemplate() {
 // ── Export driver(s) as CSV ──────────────────────────────────────────────────
 
 const EXPORT_HEADERS = [
-  'Driver Code', 'Full Name', 'Status',
+  'Zolexora ID', 'Full Name', 'Status',
   'Primary Phone', 'Alternate Phone', 'Email',
   'License Number', 'License Type', 'License Expiry', 'Badge Number',
   'Aadhaar Last 4', 'PAN', 'Created At',
@@ -154,7 +158,7 @@ function downloadDriverCSV(rows: Driver[], filename = 'drivers_export.csv') {
   const lines = [EXPORT_HEADERS.join(',')];
   for (const d of rows) {
     lines.push([
-      d.driver_code, d.full_name, d.status,
+      d.zolexora_id || d.driver_code, d.full_name, d.status,
       d.phone, d.alternate_phone, d.email,
       d.license_number, d.license_type, d.license_expiry, d.badge_number,
       d.aadhaar_last4, d.pan,
@@ -172,6 +176,7 @@ function downloadDriverCSV(rows: Driver[], filename = 'drivers_export.csv') {
 // ── Shared Form Fields ───────────────────────────────────────────────────────
 
 const EMPTY_DRIVER_FORM: DriverCreate = {
+  zolexora_id: '',
   full_name: '',
   phone: '',
   alternate_phone: '',
@@ -193,6 +198,16 @@ function DriverFormFields({
 }) {
   return (
     <>
+      <div>
+        <label className="block text-xs font-medium text-slate-300">Zolexora ID (Public)</label>
+        <input
+          type="text"
+          value={value.zolexora_id || ''}
+          onChange={(e) => onChange({ ...value, zolexora_id: e.target.value.trim() })}
+          placeholder="e.g. driver-001 or user@zolexora.com"
+          className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
+        />
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-medium text-slate-300">Full Name *</label>
@@ -243,11 +258,10 @@ function DriverFormFields({
 
       <div className="grid grid-cols-3 gap-3">
         <div>
-          <label className="block text-xs font-medium text-slate-300">Driving License No *</label>
+          <label className="block text-xs font-medium text-slate-300">Driving License No (optional)</label>
           <input
             type="text"
-            required
-            value={value.license_number}
+            value={value.license_number || ''}
             onChange={(e) => onChange({ ...value, license_number: e.target.value.toUpperCase().replace(/\s+/g, '') })}
             placeholder="DL1420110012345"
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white font-mono text-xs focus:border-navy-500 focus:outline-none"
@@ -337,6 +351,7 @@ export function DriversPage({
   const debouncedSearch = useDebouncedValue(search, 300);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileDriver, setProfileDriver] = useState<Driver | null>(null);
+  const [selectedRoleMember, setSelectedRoleMember] = useState<CentralMember | null>(null);
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editFormData, setEditFormData] = useState<DriverCreate & { status: Driver['status'] }>({
@@ -362,6 +377,11 @@ export function DriversPage({
       return apiClient<Driver[]>(`/api/v1/drivers${q}`);
     },
   });
+  const { data: roleMembers = [] } = useComplianceRoleMembers('driver', complianceOnly);
+  const visibleRoleMembers = complianceOnly ? roleMembers : [];
+  const unmatchedRoleMembers = visibleRoleMembers.filter(
+    (member) => !drivers?.some((driver) => matchesComplianceMember(member, driver)),
+  );
 
   const createMutation = useMutation({
     mutationFn: (data: DriverCreate) =>
@@ -418,6 +438,7 @@ export function DriversPage({
 
   const startEditProfile = (d: Driver) => {
     setEditFormData({
+      zolexora_id: d.zolexora_id || '',
       full_name: d.full_name,
       phone: d.phone,
       alternate_phone: d.alternate_phone || '',
@@ -435,8 +456,8 @@ export function DriversPage({
   };
 
   const validateDriverFields = (d: DriverCreate): string | null => {
-    if (!d.full_name.trim() || !d.phone.trim() || !d.license_number.trim()) {
-      return 'Name, Primary Phone, and Driving License Number are required.';
+    if (!d.full_name.trim() || !d.phone.trim()) {
+      return 'Name and Primary Phone are required.';
     }
     if (d.aadhaar_last4 && !isValidAadhaar4(d.aadhaar_last4.trim())) {
       return 'Aadhaar Last 4 must be 4 digits.';
@@ -456,7 +477,7 @@ export function DriversPage({
     }
     createMutation.mutate({
       ...formData,
-      license_number: formData.license_number.toUpperCase().replace(/\s+/g, ''),
+      license_number: formData.license_number?.toUpperCase().replace(/\s+/g, '') || undefined,
       license_expiry: formData.license_expiry || undefined,
       alternate_phone: formData.alternate_phone?.trim() || undefined,
       email: formData.email?.trim() || undefined,
@@ -477,11 +498,12 @@ export function DriversPage({
     updateMutation.mutate({
       id: profileDriver.id,
       data: {
+        zolexora_id: editFormData.zolexora_id?.trim() || undefined,
         full_name: editFormData.full_name.trim(),
         phone: editFormData.phone.trim(),
         alternate_phone: editFormData.alternate_phone?.trim() || undefined,
         email: editFormData.email?.trim() || undefined,
-        license_number: editFormData.license_number.toUpperCase().replace(/\s+/g, ''),
+        license_number: editFormData.license_number?.toUpperCase().replace(/\s+/g, '') || undefined,
         license_type: editFormData.license_type,
         license_expiry: editFormData.license_expiry || undefined,
         badge_number: editFormData.badge_number?.trim().toUpperCase() || undefined,
@@ -552,17 +574,19 @@ export function DriversPage({
             </Link>
           )}
           <button
-            onClick={() =>
-              drivers &&
-              drivers.length > 0 &&
-              setDownloadTarget({
-                title: 'All Drivers',
-                entityType: 'DRIVER',
-                onDownloadDetails: () => downloadDriverCSV(drivers),
-                fallbackZipName: 'driver_all_docs.zip',
-              })
-            }
-            disabled={!drivers || drivers.length === 0}
+            onClick={() => {
+              if (drivers && drivers.length > 0) {
+                setDownloadTarget({
+                  title: 'All Drivers',
+                  entityType: 'DRIVER',
+                  onDownloadDetails: () => downloadDriverCSV(drivers),
+                  fallbackZipName: 'driver_all_docs.zip',
+                });
+              } else if (unmatchedRoleMembers.length > 0) {
+                downloadComplianceRoleMembersCSV(unmatchedRoleMembers, 'driver_role_members.csv');
+              }
+            }}
+            disabled={(!drivers || drivers.length === 0) && unmatchedRoleMembers.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
             title="Export driver details or compliance docs"
           >
@@ -595,7 +619,7 @@ export function DriversPage({
         <Search className="h-4 w-4 text-slate-500" />
         <input
           type="text"
-          placeholder="Search by name, driver code, phone, license, or PAN..."
+          placeholder="Search by name, Zolexora ID, phone, license, or PAN..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           className="bg-transparent text-sm text-white placeholder-slate-500 focus:outline-none w-full"
@@ -620,15 +644,48 @@ export function DriversPage({
                   Loading drivers...
                 </td>
               </tr>
-            ) : drivers && drivers.length > 0 ? (
-              drivers.map((d) => (
+            ) : (
+              <>
+                {unmatchedRoleMembers.map((member) => (
+                  <Fragment key={`role-${member.id}`}>
+                    <tr className="bg-cyan-950/10 hover:bg-cyan-950/20 transition">
+                      <td className="px-5 py-4">
+                        <div className="font-semibold text-white">{complianceMemberName(member)}</div>
+                        <div className="text-xs text-slate-400 font-mono">{member.zolexora_id} · {member.phone_number || member.email || 'No contact'}</div>
+                      </td>
+                      <td className="px-5 py-4 text-xs text-cyan-300">Compliance profile</td>
+                      <td className="px-5 py-4">
+                        <span className="inline-flex rounded-full border border-cyan-700/40 bg-cyan-950/40 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+                          {member.status}
+                        </span>
+                      </td>
+                      <td className="px-5 py-4">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedRoleMember(member)}
+                          className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600"
+                        >
+                          Manage compliance
+                        </button>
+                      </td>
+                    </tr>
+                    {selectedRoleMember?.id === member.id && (
+                      <tr>
+                        <td colSpan={4} className="bg-slate-950/60 p-5">
+                          <EntityComplianceManager entityType="DRIVER" entityId={member.id} />
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))}
+                {drivers?.map((d) => (
                 <tr key={d.id} className="hover:bg-slate-800/30 transition">
                   <td className="px-5 py-4">
                     <div className="font-semibold text-white">{d.full_name}</div>
                     <div className="text-xs text-slate-400 font-mono flex items-center gap-2 mt-0.5">
-                      {d.driver_code && (
+                      {(d.zolexora_id || d.driver_code) && (
                         <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-silver-300">
-                          {d.driver_code}
+                          {d.zolexora_id || d.driver_code}
                         </span>
                       )}
                       <span>{d.phone}</span>
@@ -671,7 +728,7 @@ export function DriversPage({
                             title: d.full_name,
                             entityType: 'DRIVER',
                             entityId: d.id,
-                            onDownloadDetails: () => downloadDriverCSV([d], `driver_${d.driver_code || d.id}.csv`),
+                            onDownloadDetails: () => downloadDriverCSV([d], `driver_${d.zolexora_id || d.driver_code || d.id}.csv`),
                             fallbackZipName: `${d.full_name}_docs.zip`,
                           })
                         }
@@ -683,9 +740,8 @@ export function DriversPage({
                     </div>
                   </td>
                 </tr>
-              ))
-            ) : (
-              <tr>
+                ))}
+                {!drivers?.length && !unmatchedRoleMembers.length && <tr>
                 <td colSpan={4} className="px-5 py-12 text-center">
                   <div className="flex flex-col items-center justify-center text-center">
                     <Users className="h-8 w-8 text-slate-600 mb-2" />
@@ -693,11 +749,12 @@ export function DriversPage({
                     <p className="text-xs text-slate-500 mt-0.5">
                       {complianceOnly
                         ? 'Create drivers in Members & Access before managing their details and compliance documents here.'
-                        : "Click 'Enroll Driver' to add transport drivers with commercial licenses."}
+                        : "Click 'Enroll Driver' to add transport drivers; license details can be captured later."}
                     </p>
                   </div>
                 </td>
-              </tr>
+                </tr>}
+              </>
             )}
           </tbody>
         </table>
@@ -723,10 +780,10 @@ export function DriversPage({
                     {profileDriver.status}
                   </span>
                 </div>
-                {profileDriver.driver_code && (
+                {(profileDriver.zolexora_id || profileDriver.driver_code) && (
                   <div className="mt-1">
                     <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-silver-300">
-                      {profileDriver.driver_code}
+                      {profileDriver.zolexora_id || profileDriver.driver_code}
                     </span>
                   </div>
                 )}
@@ -886,7 +943,7 @@ export function DriversPage({
                           entityType: 'DRIVER',
                           entityId: profileDriver.id,
                           onDownloadDetails: () =>
-                            downloadDriverCSV([profileDriver], `driver_${profileDriver.driver_code || profileDriver.id}.csv`),
+                            downloadDriverCSV([profileDriver], `driver_${profileDriver.zolexora_id || profileDriver.driver_code || profileDriver.id}.csv`),
                           fallbackZipName: `${profileDriver.full_name}_docs.zip`,
                         })
                       }
@@ -998,7 +1055,7 @@ export function DriversPage({
 
             <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
               <span className="text-slate-400">
-                Upload a CSV aligned with single entry (up to 5,000 rows). Phone, License Number &amp; PAN must be unique; Driver Code is auto-generated.
+                Upload a CSV aligned with single entry (up to 5,000 rows). Zolexora ID is optional; Phone and PAN must be unique, while license details are optional.
               </span>
               <button
                 type="button"

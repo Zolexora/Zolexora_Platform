@@ -32,6 +32,35 @@ def _normalize_partner_code(raw: Optional[str]) -> Optional[str]:
     return val.lower() if "@" in val else val.upper()
 
 
+def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    value = raw.strip()
+    return value.lower() if "@" in value else value.upper()
+
+
+async def _ensure_unique_zolexora_id(
+    org_id: uuid.UUID,
+    zolexora_id: Optional[str],
+    db: AsyncSession,
+    exclude_vendor_id: Optional[uuid.UUID] = None,
+) -> None:
+    normalized = _normalize_public_id(zolexora_id)
+    if not normalized:
+        return
+    stmt = select(Vendor.id).where(
+        Vendor.organisation_id == org_id,
+        Vendor.zolexora_id == normalized,
+    )
+    if exclude_vendor_id is not None:
+        stmt = stmt.where(Vendor.id != exclude_vendor_id)
+    if (await db.execute(stmt.limit(1))).scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Zolexora ID '{normalized}' is already linked to a vendor",
+        )
+
+
 async def _ensure_unique_gstin(
     org_id: uuid.UUID,
     gstin: Optional[str],
@@ -64,6 +93,7 @@ def _build_vendor_and_audit(
     vendor = Vendor(
         id=uuid.uuid4(),
         organisation_id=org_id,
+        zolexora_id=_normalize_public_id(req.zolexora_id),
         vendor_code=vendor_code,
         name=req.name.strip(),
         vendor_type=req.vendor_type,
@@ -101,6 +131,7 @@ async def create_vendor(
     auth_token: Optional[str] = None,
 ) -> VendorResponse:
     await _ensure_unique_gstin(org_id=org_id, gstin=req.gstin, db=db)
+    await _ensure_unique_zolexora_id(org_id=org_id, zolexora_id=req.zolexora_id, db=db)
     zx_handle = _normalize_partner_code(req.zolexora_org_id)
     reserved = await reserve_or_verify_partner_id(
         kind="vendor",
@@ -226,6 +257,7 @@ async def list_vendors(
             | Vendor.phone.ilike(pattern)
             | Vendor.gstin.ilike(pattern)
             | Vendor.vendor_code.ilike(pattern)
+            | Vendor.zolexora_id.ilike(pattern)
         )
 
     stmt = stmt.order_by(desc(Vendor.created_at)).offset(skip).limit(limit)
@@ -271,6 +303,14 @@ async def update_vendor(
         await _ensure_unique_gstin(
             org_id=org_id,
             gstin=update_data["gstin"],
+            db=db,
+            exclude_vendor_id=vendor_id,
+        )
+    if "zolexora_id" in update_data:
+        update_data["zolexora_id"] = _normalize_public_id(update_data["zolexora_id"])
+        await _ensure_unique_zolexora_id(
+            org_id=org_id,
+            zolexora_id=update_data["zolexora_id"],
             db=db,
             exclude_vendor_id=vendor_id,
         )
