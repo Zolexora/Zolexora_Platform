@@ -16,6 +16,7 @@ import { ThemeToggle } from '../components/ThemeToggle';
 import { useTheme } from '../components/ThemeContext';
 
 type Step =
+  | 'identifier'
   | 'password'
   | 'mfa'
   | 'verify_email'
@@ -40,7 +41,7 @@ export function AuthPage() {
   const isOAuthFlow = Boolean(redirectUri && codeChallenge);
   const existingSession = readSession();
 
-  const [step, setStep] = useState<Step>('password');
+  const [step, setStep] = useState<Step>('identifier');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [useExistingSwitch, setUseExistingSwitch] = useState(false);
@@ -54,7 +55,7 @@ export function AuthPage() {
   const turnstileAction =
     step === 'forgot_request'
       ? 'track1-public-reset-password'
-      : authMethod === 'google'
+      : step === 'identifier' || authMethod === 'google'
         ? 'track1-public-continue'
         : 'track1-public-login';
 
@@ -246,6 +247,45 @@ export function AuthPage() {
       }
     } catch (e: any) {
       setError(e?.message || 'Google sign-in failed.');
+      resetTurnstile();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleIdentify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    const idVal = identifier.trim();
+    if (!idVal) return setError('Enter your email, mobile number, or Zolexora ID.');
+    if (siteKey && !turnstileToken) return setError('Complete the security verification check.');
+    setBusy(true);
+    try {
+      const res = await apiRequest<any>('/api/v1/auth/identify', {
+        method: 'POST',
+        auth: false,
+        body: {
+          identifier: idVal,
+          product,
+          turnstile_token: turnstileToken,
+        },
+      });
+
+      setIdentifier(idVal);
+      setSignupToken(res.signup_token || '');
+      setAuthMethod('password');
+      if (res.exists) {
+        setPassword('');
+        setStep('password');
+      } else if (res.next === 'verify_email') {
+        setEmail(idVal.trim().toLowerCase());
+        setStep('verify_email');
+      } else {
+        setPhone(idVal.trim());
+        setStep('verify_phone');
+      }
+    } catch (e: any) {
+      setError(e?.message || 'Could not find or start your account.');
       resetTurnstile();
     } finally {
       setBusy(false);
@@ -477,6 +517,13 @@ export function AuthPage() {
     setStep('forgot_request');
   };
 
+  const returnToIdentifier = () => {
+    setError(null);
+    setPassword('');
+    setAuthMethod('password');
+    setStep('identifier');
+  };
+
   return (
     <div className="auth-page min-h-screen flex flex-col">
       {/* Top navigation bar with Back / Home button */}
@@ -529,6 +576,12 @@ export function AuthPage() {
                   ? 'Verify your email'
                   : step === 'verify_phone'
                     ? 'Add your mobile number'
+                    : step === 'password'
+                      ? 'Enter your password'
+                      : step === 'identifier'
+                        ? isOAuthFlow
+                          ? `Sign in to continue to ${product.toUpperCase()}`
+                          : 'Sign in or create your account'
                     : isOAuthFlow
                       ? `Sign in to continue to ${product.toUpperCase()}`
                       : 'Sign in with Zolexora'}
@@ -545,7 +598,7 @@ export function AuthPage() {
           )}
 
           {/* Fast SSO account chooser if user is already signed into myaccount */}
-          {isOAuthFlow && existingSession && !useExistingSwitch && step === 'password' ? (
+          {isOAuthFlow && existingSession && !useExistingSwitch && step === 'identifier' ? (
             <div className="space-y-3">
               <button
                 type="button"
@@ -574,7 +627,7 @@ export function AuthPage() {
           ) : null}
 
           {/* Turnstile widget when step needs bot check */}
-          {['password', 'forgot_request'].includes(step) &&
+          {['identifier', 'password', 'forgot_request'].includes(step) &&
             siteKey &&
             (!isOAuthFlow || !existingSession || useExistingSwitch) && (
               <div className="flex justify-center">
@@ -590,7 +643,7 @@ export function AuthPage() {
               </div>
             )}
 
-          {step === 'password' && (!isOAuthFlow || !existingSession || useExistingSwitch) && (
+          {step === 'identifier' && (!isOAuthFlow || !existingSession || useExistingSwitch) && (
             <div className="space-y-4">
               {isFirebaseReady() && (
                 <>
@@ -610,7 +663,7 @@ export function AuthPage() {
                 </>
               )}
 
-              <form onSubmit={handlePasswordLogin} className="space-y-4">
+              <form onSubmit={handleIdentify} className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-1.5">
                     Email, mobile number, or Zolexora ID
@@ -624,6 +677,35 @@ export function AuthPage() {
                     className="w-full h-11 px-3.5 rounded-xl border border-slate-300 focus:border-[#0B1F3A] focus:outline-none text-sm"
                   />
                 </div>
+                <p className="text-xs text-slate-500">
+                  We will find your account or start the secure signup steps.
+                </p>
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="w-full h-11 rounded-xl bg-[#0B1F3A] hover:bg-[#143056] text-white font-medium text-sm flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                >
+                  {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                  Continue
+                </button>
+              </form>
+            </div>
+          )}
+
+          {step === 'password' && (!isOAuthFlow || !existingSession || useExistingSwitch) && (
+            <div className="space-y-4">
+              <button
+                type="button"
+                onClick={returnToIdentifier}
+                className="inline-flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-900 cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Change email or mobile
+              </button>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-600">
+                {identifier}
+              </div>
+              <form onSubmit={handlePasswordLogin} className="space-y-4">
                 <div>
                   <div className="mb-1.5 flex items-center justify-between gap-3">
                     <label className="block text-sm font-medium text-slate-700">Password</label>
