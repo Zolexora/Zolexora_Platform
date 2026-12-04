@@ -8,6 +8,7 @@ import { HomePage } from './pages/HomePage';
 import { ProfilePage } from './pages/ProfilePage';
 import { VerificationPage } from './pages/VerificationPage';
 import { SecurityPage } from './pages/SecurityPage';
+import { MembersPage } from './pages/MembersPage';
 import { ThemeProvider, useTheme } from './components/ThemeContext';
 
 function ProtectedRoute({
@@ -87,6 +88,10 @@ function AppRoutes() {
         <Route
           path="/security"
           element={<ProtectedRoute session={session}>{() => <SecurityPage />}</ProtectedRoute>}
+        />
+        <Route
+          path="/members"
+          element={<ProtectedRoute session={session}>{(s) => <MembersPage session={s} />}</ProtectedRoute>}
         />
         <Route path="*" element={<NotFoundRoute />} />
       </Routes>

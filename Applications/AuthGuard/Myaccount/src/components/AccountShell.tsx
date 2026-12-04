@@ -7,6 +7,7 @@ import {
   LogOut,
   ShieldCheck,
   User,
+  Users,
   BadgeCheck,
 } from 'lucide-react';
 import { apiRequest, clearSession, type StoredSession } from '../lib/api';
@@ -38,6 +39,7 @@ export function AccountShell({ session, children }: Props) {
     { to: '/', label: 'Home', icon: Home, end: true },
     { to: '/profile', label: isOrg ? 'Business & Profile' : 'Personal Info', icon: isOrg ? Building2 : User },
     ...(!isMember ? [{ to: '/verification', label: 'KYC & Payouts', icon: BadgeCheck }] : []),
+    ...(isOrg ? [{ to: '/members', label: 'Members & Permissions', icon: Users }] : []),
     { to: '/security', label: 'Security & Sessions', icon: ShieldCheck },
   ];
 

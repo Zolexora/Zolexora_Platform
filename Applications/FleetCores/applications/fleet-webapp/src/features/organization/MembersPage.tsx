@@ -5,14 +5,13 @@ import {
   Shield,
   ShieldAlert,
   Key,
-  Trash2,
   Ban,
   CheckCircle2,
-  RotateCcw,
   Eye,
   Check,
   Search,
   Upload,
+  ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
@@ -25,15 +24,10 @@ import {
   getPermissionCatalog,
   listCentralMembers,
   listCentralRoles,
-  removeCentralMember,
-  resetEmployeePassword,
-  setMemberPermissionOverride,
-  setMemberProductRole,
-  updateCentralMember,
-  type CentralMember,
   type CentralRole,
 } from '../../lib/authServiceApi';
 import { ensureOperationalRoles, isLegacyHiddenRole, normalizePhoneInput } from './operationalRoles';
+import { MYACCOUNT_PUBLIC_URL } from '../../lib/runtime';
 
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
@@ -55,7 +49,6 @@ export function MembersPage() {
     'org:team:manage',
   ]);
 
-  const [selectedMember, setSelectedMember] = useState<CentralMember | null>(null);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [explainMemberId, setExplainMemberId] = useState<string | null>(null);
@@ -71,14 +64,6 @@ export function MembersPage() {
   const [permSearch, setPermSearch] = useState('');
   const [extraGrants, setExtraGrants] = useState<Set<string>>(() => new Set());
   const [extraBlocks, setExtraBlocks] = useState<Set<string>>(() => new Set());
-
-  // Manage Member contact edit + override picker
-  const [editLegalName, setEditLegalName] = useState('');
-  const [editPhone, setEditPhone] = useState('');
-  const [editAltPhone, setEditAltPhone] = useState('');
-  const [editEmail, setEditEmail] = useState('');
-  const [overridePerm, setOverridePerm] = useState('');
-  const [overrideEffect, setOverrideEffect] = useState<'grant' | 'block'>('grant');
 
   const { data: members = [], isLoading: membersLoading } = useQuery({
     queryKey: ['central-members', zolexoraOrgId],
@@ -134,15 +119,6 @@ export function MembersPage() {
     }
   }, [createRoleId, assignableRoles]);
 
-  useEffect(() => {
-    if (selectedMember) {
-      setEditLegalName(selectedMember.legal_name || selectedMember.display_name || '');
-      setEditPhone(selectedMember.phone_number || '');
-      setEditAltPhone(selectedMember.alt_phone || '');
-      setEditEmail(selectedMember.email || '');
-    }
-  }, [selectedMember?.id]);
-
   const allCatalogPerms = useMemo(
     () => [
       ...(catalog?.products?.filter((p) => p.product === 'tms' && p.status === 'active').map((p) => ({ key: p.key, description: p.description })) || []),
@@ -174,70 +150,6 @@ export function MembersPage() {
       product_roles: { [role.scope]: role.id },
     };
   };
-
-  const updateMemberMutation = useMutation({
-    mutationFn: ({
-      memberId,
-      patch,
-    }: {
-      memberId: string;
-      patch: {
-        org_role_id?: string;
-        status?: 'active' | 'suspended';
-        legal_name?: string | null;
-        email?: string | null;
-        phone_number?: string | null;
-        alt_phone?: string | null;
-      };
-    }) => updateCentralMember(zolexoraOrgId!, memberId, patch),
-    onSuccess: (updated) => {
-      toast.success('Member updated');
-      setSelectedMember(updated);
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const assignProductRoleMutation = useMutation({
-    mutationFn: ({ memberId, roleId }: { memberId: string; roleId: string | null }) =>
-      setMemberProductRole(zolexoraOrgId!, memberId, 'tms', roleId),
-    onSuccess: () => {
-      toast.success('Role updated');
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const overrideMutation = useMutation({
-    mutationFn: ({ memberId, permission, effect }: { memberId: string; permission: string; effect: 'grant' | 'block' | null }) =>
-      setMemberPermissionOverride(zolexoraOrgId!, memberId, permission, effect),
-    onSuccess: () => {
-      toast.success('Permission override saved');
-      setOverridePerm('');
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const removeMemberMutation = useMutation({
-    mutationFn: (memberId: string) => removeCentralMember(zolexoraOrgId!, memberId),
-    onSuccess: () => {
-      toast.success('Member removed');
-      setSelectedMember(null);
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const resetPasswordMutation = useMutation({
-    mutationFn: ({ memberId, newPassword }: { memberId: string; newPassword: string }) =>
-      resetEmployeePassword(zolexoraOrgId!, memberId, newPassword),
-    onSuccess: () => {
-      toast.success('Password updated and previous sessions revoked');
-      refreshTeam();
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
 
   const createMemberMutation = useMutation({
     mutationFn: () => {
@@ -289,10 +201,6 @@ export function MembersPage() {
   if (membersLoading || rolesLoading) {
     return <div className="p-8 text-slate-400">Loading centralised team directory…</div>;
   }
-
-  const liveSelected = selectedMember
-    ? members.find((m) => m.id === selectedMember.id) || selectedMember
-    : null;
 
   const filteredCatalogPerms = allCatalogPerms.filter((p) => {
     const q = permSearch.trim().toLowerCase();
@@ -430,13 +338,12 @@ export function MembersPage() {
                       <Eye className="h-3.5 w-3.5" /> Explain
                     </button>
                     {!isOwner && (canManage || canAssignProductRole || canOverride) && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedMember(member)}
-                        className="text-xs font-medium text-cyan-400 hover:text-cyan-300"
+                      <a
+                        href={`${MYACCOUNT_PUBLIC_URL()}/members?member=${encodeURIComponent(member.id)}`}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
                       >
-                        Manage
-                      </button>
+                        Manage <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
                     )}
                   </td>
                 </tr>
@@ -445,200 +352,6 @@ export function MembersPage() {
           </tbody>
         </table>
       </div>
-
-      {/* Manage Member Modal */}
-      {liveSelected && (
-        <FormModal
-          onClose={() => setSelectedMember(null)}
-          size="compact"
-          title={`Manage ${liveSelected.legal_name || liveSelected.display_name || liveSelected.email || liveSelected.zolexora_id}`}
-          subtitle={<span className="font-mono">{liveSelected.zolexora_id} · {liveSelected.kind}</span>}
-          bodyClassName="space-y-5"
-          footer={
-            <button
-              type="button"
-              onClick={() => setSelectedMember(null)}
-              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-            >
-              Close
-            </button>
-          }
-        >
-          {canManage && liveSelected.kind === 'employee' && (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-              <p className="text-xs font-semibold text-slate-300">Member Details</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <label className="block text-xs text-slate-300 sm:col-span-2">
-                  Legal Name
-                  <input className={`${inputCls} mt-1`} value={editLegalName} onChange={(e) => setEditLegalName(e.target.value)} />
-                </label>
-                <label className="block text-xs text-slate-300">
-                  Phone
-                  <input className={`${inputCls} mt-1`} placeholder="+919876543210" value={editPhone} onChange={(e) => setEditPhone(e.target.value)} />
-                </label>
-                <label className="block text-xs text-slate-300">
-                  Alt Phone
-                  <input className={`${inputCls} mt-1`} placeholder="+919876543211" value={editAltPhone} onChange={(e) => setEditAltPhone(e.target.value)} />
-                </label>
-                <label className="block text-xs text-slate-300 sm:col-span-2">
-                  Email
-                  <input type="email" className={`${inputCls} mt-1`} value={editEmail} onChange={(e) => setEditEmail(e.target.value)} />
-                </label>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  disabled={updateMemberMutation.isPending}
-                  onClick={() =>
-                    updateMemberMutation.mutate({
-                      memberId: liveSelected.id,
-                      patch: {
-                        legal_name: editLegalName.trim() || null,
-                        phone_number: normalizePhoneInput(editPhone) || null,
-                        alt_phone: normalizePhoneInput(editAltPhone) || null,
-                        email: editEmail.trim() || null,
-                      },
-                    })
-                  }
-                  className="rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-cyan-300 hover:bg-slate-700"
-                >
-                  Save Details
-                </button>
-              </div>
-            </div>
-          )}
-
-          {(canManage || canAssignProductRole) && (
-            <label className="block text-xs font-medium text-slate-300">
-              Role
-              <select
-                className={`${inputCls} mt-1.5`}
-                value={
-                  liveSelected.roles.find((r) => r.scope === 'tms')?.role_id ||
-                  liveSelected.roles.find((r) => r.scope === 'org' && !isLegacyHiddenRole(r))?.role_id ||
-                  ''
-                }
-                disabled={updateMemberMutation.isPending || assignProductRoleMutation.isPending}
-                onChange={async (e) => {
-                  const chosen = assignableRoles.find((r) => r.id === e.target.value);
-                  if (!chosen) {
-                    assignProductRoleMutation.mutate({ memberId: liveSelected.id, roleId: null });
-                    return;
-                  }
-                  if (chosen.scope === 'org') {
-                    updateMemberMutation.mutate({ memberId: liveSelected.id, patch: { org_role_id: chosen.id } });
-                  } else {
-                    if (memberFallbackOrgRole && liveSelected.roles.find((r) => r.scope === 'org')?.role_id !== memberFallbackOrgRole.id) {
-                      await updateMemberMutation.mutateAsync({ memberId: liveSelected.id, patch: { org_role_id: memberFallbackOrgRole.id } });
-                    }
-                    assignProductRoleMutation.mutate({ memberId: liveSelected.id, roleId: chosen.id });
-                  }
-                }}
-              >
-                <option value="">-- Select Role --</option>
-                {assignableRoles.map((r) => (
-                  <option key={r.id} value={r.id}>{r.name}</option>
-                ))}
-              </select>
-            </label>
-          )}
-
-          {canOverride && (
-            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-              <p className="text-xs font-semibold text-slate-300">Permission Overrides</p>
-              <div className="flex gap-2">
-                <select className={`${inputCls} flex-1`} value={overridePerm} onChange={(e) => setOverridePerm(e.target.value)}>
-                  <option value="">Select permission…</option>
-                  {allCatalogPerms.map((p) => (
-                    <option key={p.key} value={p.key}>{p.key}</option>
-                  ))}
-                </select>
-                <select className={`${inputCls} w-28`} value={overrideEffect} onChange={(e) => setOverrideEffect(e.target.value as 'grant' | 'block')}>
-                  <option value="grant">Grant</option>
-                  <option value="block">Block</option>
-                </select>
-                <button
-                  type="button"
-                  disabled={!overridePerm || overrideMutation.isPending}
-                  onClick={() => overrideMutation.mutate({ memberId: liveSelected.id, permission: overridePerm, effect: overrideEffect })}
-                  className="rounded-lg bg-cyan-600 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
-                >
-                  Apply
-                </button>
-              </div>
-              {liveSelected.overrides.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {liveSelected.overrides.map((ov) => (
-                    <span
-                      key={ov.permission_key}
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] border ${
-                        ov.effect === 'grant'
-                          ? 'border-emerald-700/40 bg-emerald-950/40 text-emerald-300'
-                          : 'border-red-700/40 bg-red-950/40 text-red-300'
-                      }`}
-                    >
-                      {ov.effect}: {ov.permission_key}
-                      <button
-                        type="button"
-                        onClick={() => overrideMutation.mutate({ memberId: liveSelected.id, permission: ov.permission_key, effect: null })}
-                        className="ml-1 hover:text-white"
-                        title="Clear override"
-                      >
-                        ×
-                      </button>
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {canManage && (
-            <div className="flex flex-wrap gap-2 border-t border-slate-800 pt-4">
-              <button
-                type="button"
-                onClick={() =>
-                  updateMemberMutation.mutate({
-                    memberId: liveSelected.id,
-                    patch: { status: liveSelected.status === 'active' ? 'suspended' : 'active' },
-                  })
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-300 hover:bg-amber-950/60"
-              >
-                <Ban className="h-3.5 w-3.5" />
-                {liveSelected.status === 'active' ? 'Suspend' : 'Reactivate'}
-              </button>
-              {liveSelected.id !== auth.user?.uid && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const pw = window.prompt('Enter new password (minimum 12 characters):');
-                    if (pw && pw.trim().length >= 12) {
-                      resetPasswordMutation.mutate({ memberId: liveSelected.id, newPassword: pw.trim() });
-                    } else if (pw !== null) {
-                      toast.error('Password must be at least 12 characters.');
-                    }
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800"
-                >
-                  <RotateCcw className="h-3.5 w-3.5" /> Reset Password
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  if (window.confirm('Remove this member and revoke all their sessions?')) {
-                    removeMemberMutation.mutate(liveSelected.id);
-                  }
-                }}
-                className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-red-800/60 bg-red-950/40 px-3 py-2 text-xs font-medium text-red-300 hover:bg-red-900/50"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Remove
-              </button>
-            </div>
-          )}
-        </FormModal>
-      )}
 
       {/* Explain Access Modal */}
       <FormModal
