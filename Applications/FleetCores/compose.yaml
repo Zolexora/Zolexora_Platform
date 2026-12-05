@@ -21,6 +21,7 @@ services:
       - NODE_ENV
       # Every token is verified by the Zolexora auth service; platform admins are its is_platform_admin users.
       - AUTH_SERVICE_URL=${TMS_AUTH_SERVICE_URL:-${AUTH_SERVICE_URL:?TMS_AUTH_SERVICE_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - FLEETCORES_PRODUCT_KEY
       - TMS_PRODUCT_KEY
       - TMS_IN_DOCKER=1
       - CORS_ORIGINS=${TMS_CORS_ORIGINS:-${CORS_ORIGINS:?TMS_CORS_ORIGINS missing - run via CmdHelper/setup/with-infisical.sh}}

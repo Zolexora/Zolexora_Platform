@@ -21,6 +21,8 @@
   "python.analysis.exclude": [
     "Applications/**"
   ],
+  "python.analysis.diagnosticMode": "openFilesOnly",
+  "python.analysis.indexing": false,
   "npm.packageManager": "pnpm",
   "gradle.nestedProjects": ["Applications/Maunguard/apps/android"],
   "java.configuration.updateBuildConfiguration": "interactive",

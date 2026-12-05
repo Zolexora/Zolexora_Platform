@@ -10,8 +10,12 @@ from app.modules.core.platform.capabilities import TMS_CAPABILITY_REGISTRY
 
 log = logging.getLogger("fleetcores.catalog")
 
-PRODUCT = "tms"
+# Canonical public product slug. AuthGuard still accepts the legacy `tms`
+# storage/catalog alias so existing roles and members remain usable.
+PRODUCT = "fleetcores"
 
+# Permission keys remain tms-prefixed in storage for existing role rows; the
+# catalog registration endpoint itself now uses the canonical FleetCores slug.
 # Legacy dot-notation permissions not derived 1:1 from the FleetCores capability registry.
 _EXTRA_LEGACY_TO_AUTH: Dict[str, str] = {
     "users.manage": "org:team:manage",

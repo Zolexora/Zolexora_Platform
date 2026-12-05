@@ -32,6 +32,9 @@ const productKeys = str.transform((v, ctx) => {
       return z.NEVER;
     }
     out[k] = secret;
+    // FleetCores replaced the old internal `tms` product slug. Keep the
+    // existing Infisical key valid while accepting the canonical slug.
+    if (k === "tms" && !out.fleetcores) out.fleetcores = secret;
   }
   return out;
 });
