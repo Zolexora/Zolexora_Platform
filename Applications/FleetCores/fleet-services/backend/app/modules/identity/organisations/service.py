@@ -81,8 +81,8 @@ async def complete_onboarding(
         d1_db = TenantDatabaseRegistry(
             id=uuid.uuid4(),
             provider=ProviderType.POSTGRESQL,
-            database_identifier=f"zolexora-tms-tenant-{org_id.hex[:8]}",
-            database_name=f"tms_tenant_{org_id.hex[:8]}",
+            database_identifier=f"zolexora-fleetcores-tenant-{org_id.hex[:8]}",
+            database_name=f"fleetcores_tenant_{org_id.hex[:8]}",
             region="auto",
             status=RegistryStatus.AVAILABLE,
             schema_version=1,
@@ -104,8 +104,8 @@ async def complete_onboarding(
         mongo_db = TenantMongodbRegistry(
             id=uuid.uuid4(),
             provider=ProviderType.MONGODB,
-            cluster_identifier="Zolexora-tms",
-            database_name=f"zolexora_tms_tenant_{org_id.hex[:8]}",
+            cluster_identifier="Zolexora-fleetcores",
+            database_name=f"zolexora_fleetcores_tenant_{org_id.hex[:8]}",
             status=RegistryStatus.AVAILABLE,
             schema_version=1,
         )

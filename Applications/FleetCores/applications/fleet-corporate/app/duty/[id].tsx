@@ -124,9 +124,9 @@ export default function DutyDetailScreen() {
     const permSet = new Set(permissions);
     if (
       permSet.has('operations.tracking.view') ||
-      permSet.has('tms:operations_tracking:view') ||
+      permSet.has('fleetcores:operations_tracking:view') ||
       permSet.has('operations.dispatch.view') ||
-      permSet.has('tms:operations_dispatch:view')
+      permSet.has('fleetcores:operations_dispatch:view')
     ) {
       return true;
     }

@@ -6,7 +6,7 @@ import { useAuth } from "@zolexora/auth-client/react";
 import { setActiveOrganizationId } from "@zolexora/shop-sign-in";
 import { authApi, sellerOrgApi } from "@/lib/api";
 
-/** Owners choose one of their seller organisations or create another (like TMS). */
+/** Owners choose one of their seller organisations or create another (like FleetCores). */
 export default function OrganisationsPage() {
   const router = useRouter();
   const { user: account, loading, signOut } = useAuth();

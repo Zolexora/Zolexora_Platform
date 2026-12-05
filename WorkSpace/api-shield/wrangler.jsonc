@@ -19,7 +19,7 @@
   },
   "vars": {
     "ENVIRONMENT": "production",
-    "TMS_ORIGIN": "http://127.0.0.1:4030",
+    "FLEETCORES_ORIGIN": "http://127.0.0.1:4030",
     "MARKETPLACE_ORIGIN": "http://127.0.0.1:8000",
     "ADMIN_ORIGIN": "http://127.0.0.1:4000",
     "DEFAULT_ORIGIN": "http://127.0.0.1:4030",

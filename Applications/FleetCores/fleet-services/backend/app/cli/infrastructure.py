@@ -34,8 +34,8 @@ async def attempt_d1_provisioning():
                 return "BLOCKED", 0
             
             data = res.json()
-            tms_dbs = [db for db in data.get("result", []) if db["name"].startswith("zolexora-tms-dev-")]
-            return "AVAILABLE", len(tms_dbs)
+            fleetcores_dbs = [db for db in data.get("result", []) if db["name"].startswith("zolexora-fleetcores-dev-")]
+            return "AVAILABLE", len(fleetcores_dbs)
         except Exception:
             return "BLOCKED", 0
 

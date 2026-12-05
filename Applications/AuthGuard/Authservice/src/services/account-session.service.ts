@@ -28,7 +28,7 @@ export interface ClientInfo {
   ip: string | null;
 }
 
-/** Normalizes "zolexora-tms" or "tms" -> "tms" when valid/registered (or returns null). */
+/** Normalizes a product key and returns it only when that product is registered. */
 export function normalizeProductKey(raw: unknown, known?: Record<string, string>): string | null {
   if (typeof raw !== "string" || !raw.trim()) return null;
   const k = raw.trim().toLowerCase().replace(/^zolexora-/, "").replace(/-/g, "_");

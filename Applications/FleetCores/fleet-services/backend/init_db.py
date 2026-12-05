@@ -23,8 +23,8 @@ async def main():
             for i in range(1, 6):
                 session.add(TenantDatabaseRegistry(
                     provider=ProviderType.POSTGRESQL,
-                    database_identifier=f"zolexora-tms-dev-d1-0{i}",
-                    database_name=f"tms_tenant_0{i}",
+                    database_identifier=f"zolexora-fleetcores-dev-d1-0{i}",
+                    database_name=f"fleetcores_tenant_0{i}",
                     region="auto",
                     status=RegistryStatus.AVAILABLE,
                     schema_version=1,
@@ -38,8 +38,8 @@ async def main():
             for i in range(1, 6):
                 session.add(TenantMongodbRegistry(
                     provider=ProviderType.MONGODB,
-                    cluster_identifier="Zolexora-tms",
-                    database_name=f"zolexora_tms_tenant_0{i}",
+                    cluster_identifier="Zolexora-fleetcores",
+                    database_name=f"zolexora_fleetcores_tenant_0{i}",
                     status=RegistryStatus.AVAILABLE,
                     schema_version=1,
                 ))

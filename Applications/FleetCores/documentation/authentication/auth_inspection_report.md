@@ -16,7 +16,7 @@ Zolexora Fleetcores delegates all credential verification and token issuance to 
 | **`fleet-corporate`** (Expo Router) | Track 2 (`ZX-ORG` Employee login + Turnstile WebView + `expo-secure-store`) | `AUTH_SERVICE_PUBLIC_URL`, `TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` | [AuthContext.tsx](file:///workspaces/Zolexora_Platform/Applications/FleetCores/applications/fleet-corporate/src/context/AuthContext.tsx), [config.ts](file:///workspaces/Zolexora_Platform/Applications/FleetCores/applications/fleet-corporate/src/lib/config.ts) |
 
 `yatraago-user` and `yatraago-capt` are runnable starter copies with independent Expo/native identifiers. Their authentication and app-specific user flows have not been separated from the Corporate app yet; only `fleet-corporate` is linked to the existing EAS project.
-| **`fleet-services/backend`** (FastAPI) | Bearer token introspection via Auth Service `GET /api/v1/auth/me` (30s in-memory cache; `HS256` test tokens only when `NODE_ENV=test` + `JWT_SECRET`) | `AUTH_SERVICE_URL`, `TMS_IN_DOCKER`, `CORS_ORIGINS`, `DATABASE_ZOLEXORA_TMS_*` | [zolexora.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/zolexora.py), [dependencies.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/dependencies.py), [users/routes.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/identity/users/routes.py) |
+| **`fleet-services/backend`** (FastAPI) | Bearer token introspection via Auth Service `GET /api/v1/auth/me` (30s in-memory cache; `HS256` test tokens only when `NODE_ENV=test` + `JWT_SECRET`) | `AUTH_SERVICE_URL`, `FLEETCORES_IN_DOCKER`, `CORS_ORIGINS`, `DATABASE_ZOLEXORA_FLEETCORES_*` | [zolexora.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/zolexora.py), [dependencies.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/dependencies.py), [users/routes.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/identity/users/routes.py) |
 
 ---
 
@@ -88,7 +88,7 @@ Live measurements taken from this workspace against the configured `dev` infrast
 
 Let:
 - $N$ = cached tokens (`_CACHE_MAX = 10,000`), $U$ = total unique user IDs ever seen
-- $C$ = capabilities in `TMS_CAPABILITY_REGISTRY` ($M$ modules $\times$ $Pg$ pages $\times$ $A$ actions)
+- $C$ = capabilities in `FLEETCORES_CAPABILITY_REGISTRY` ($M$ modules $\times$ $Pg$ pages $\times$ $A$ actions)
 - $P_{\text{role}}$ = permissions in a role version, $O_v$ = user permission overrides, $V$ = historical versions per role
 - $R$ = roles in org, $K$ = org members, $T$ = total tenants, $M_{\text{all}}$ = total members across all tenants
 - $R_{\text{auth}}$ = auth-service network RTT, $R_{\text{db}}$ = Postgres query RTT
@@ -144,7 +144,7 @@ Let:
 
 5. **Outdated Auth Documentation & Skill Guidelines**
    - [phase_1_auth_foundation.md](file:///workspaces/Zolexora_Platform/Applications/FleetCores/documentation/authentication/phase_1_auth_foundation.md) still documents Supabase Auth (`NEXT_PUBLIC_SUPABASE_URL`, `/auth/callback`), even though FleetCores now uses `Applications/AuthGuard/Authservice` + Firebase (for Track 1 Google/phone verification).
-   - [.agents/skills/tms-monorepo/SKILL.md](file:///workspaces/Zolexora_Platform/.agents/skills/tms-monorepo/SKILL.md) still documents Next.js 16, `apps/tms`, `apps/admin`, and `npm run` instead of Vite/Expo/FastAPI/pnpm/Infisical.
+   - [.agents/skills/tms-monorepo/SKILL.md](file:///workspaces/Zolexora_Platform/.agents/skills/tms-monorepo/SKILL.md) still documents Next.js 16, `apps/fleetcores`, `apps/admin`, and `npm run` instead of Vite/Expo/FastAPI/pnpm/Infisical.
 
 6. **Unimplemented Endpoint Stub**
    - `DELETE /api/v1/organisations/members/{user_id}` in [organisations/routes.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/identity/organisations/routes.py#L109-L128) returns `501 Not Implemented`.

@@ -22,8 +22,8 @@ class AppDef(BaseModel):
 
 # The Canonical Capability Registry
 # This is the authoritative source of truth for all FleetCores capabilities.
-TMS_CAPABILITY_REGISTRY = AppDef(
-    code="tms",
+FLEETCORES_CAPABILITY_REGISTRY = AppDef(
+    code="fleetcores",
     name="Zolexora FleetCores",
     modules=[
         ModuleDef(

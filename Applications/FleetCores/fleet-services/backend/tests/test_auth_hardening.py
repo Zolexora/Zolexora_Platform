@@ -311,11 +311,11 @@ async def test_org_admin_or_commander_rejects_default_profile_view():
     )
     assert await dependencies.require_org_admin_or_commander(user=commander, db=db) is commander
 
-    assert catalog.to_auth_permission("compliance.view") == "tms:compliance_records:view"
-    assert catalog.to_auth_permission("finance.rate_cards.create") == "tms:finance_rate_cards:create"
-    assert catalog.to_auth_permission("finance.expenses.approve") == "tms:finance_expenses:approve"
-    assert catalog.to_auth_permission("operations.services.create") == "tms:operations_services:create"
-    assert catalog.to_auth_permission("operations.devices.manage") == "tms:operations_devices:manage"
+    assert catalog.to_auth_permission("compliance.view") == "fleetcores:compliance_records:view"
+    assert catalog.to_auth_permission("finance.rate_cards.create") == "fleetcores:finance_rate_cards:create"
+    assert catalog.to_auth_permission("finance.expenses.approve") == "fleetcores:finance_expenses:approve"
+    assert catalog.to_auth_permission("operations.services.create") == "fleetcores:operations_services:create"
+    assert catalog.to_auth_permission("operations.devices.manage") == "fleetcores:operations_devices:manage"
 
 
 async def test_require_any_permission_and_org_permission():
@@ -328,7 +328,7 @@ async def test_require_any_permission_and_org_permission():
         organisation_id=org_id,
         is_commander=False,
         is_business_session=True,
-        permissions={"tms:operations_dispatch:view", "operations.dispatch.view"},
+        permissions={"fleetcores:operations_dispatch:view", "operations.dispatch.view"},
     )
 
     dep_allow = dependencies.require_any_permission("fleet.drivers.view", "operations.dispatch.view")

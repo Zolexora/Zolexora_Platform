@@ -24,7 +24,7 @@ export function CentralAuthRedirect() {
     started.current = true;
 
     startOAuthSignIn({
-      product: 'tms',
+      product: 'fleetcores',
       redirectUri: `${canonicalOrigin}/auth/callback`,
       returnTo: canonicalOrigin,
       mode: 'login',

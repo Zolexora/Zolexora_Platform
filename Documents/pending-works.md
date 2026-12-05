@@ -18,7 +18,7 @@ Tracked follow-up items deferred during active platform & FleetCores development
   - `docker-start.sh` checks after the `CmdHelper/docker/product-stack.sh` refactor
   - Newer `infisical --help` subcommands
   - Ignoring `.venv/` CA PEMs in secret/cert scans
-  - Removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` check
+  - Removed `NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_API_KEY` check
 
 ## 4. Mobile Metro Bundler & Live Track 1 Mobile Verification
 - **Status:** Pending

@@ -54,7 +54,7 @@ export function MembersPage() {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [explainMemberId, setExplainMemberId] = useState<string | null>(null);
 
-  // Unified Create Member & Login state (Staff, Client, Driver, Vendor — scoped to tms)
+  // Unified Create Member & Login state (Staff, Client, Driver, Vendor — scoped to fleetcores)
   const [legalName, setLegalName] = useState('');
   const [customZolexoraId, setCustomZolexoraId] = useState('');
   const [phone, setPhone] = useState('');
@@ -79,8 +79,8 @@ export function MembersPage() {
   });
 
   const { data: catalog } = useQuery({
-    queryKey: ['central-catalog', 'tms'],
-    queryFn: () => getPermissionCatalog('tms'),
+    queryKey: ['central-catalog', 'fleetcores'],
+    queryFn: () => getPermissionCatalog('fleetcores'),
     enabled: !!zolexoraOrgId && (canOverride || canManageRoles || canInvite),
   });
 
@@ -122,7 +122,7 @@ export function MembersPage() {
 
   const allCatalogPerms = useMemo(
     () => [
-      ...(catalog?.products?.filter((p) => p.product === 'tms' && p.status === 'active').map((p) => ({ key: p.key, description: p.description })) || []),
+      ...(catalog?.products?.filter((p) => p.product === 'fleetcores' && p.status === 'active').map((p) => ({ key: p.key, description: p.description })) || []),
       ...(catalog?.common || []),
       ...(catalog?.org || []),
     ],
@@ -163,7 +163,7 @@ export function MembersPage() {
         : undefined;
       const res = await createEmployeeDirect({
         org_id: zolexoraOrgId!,
-        product_scope: 'tms',
+        product_scope: 'fleetcores',
         zolexora_id: customZolexoraId.trim() || undefined,
         legal_name: legalName.trim() || undefined,
         phone_number: normalizePhoneInput(phone),
@@ -309,11 +309,11 @@ export function MembersPage() {
           <tbody className="divide-y divide-slate-800">
             {members.map((member) => {
               const orgRole = member.roles.find((r) => r.scope === 'org');
-              const tmsRole = member.roles.find((r) => r.scope === 'tms');
+              const fleetcoresRole = member.roles.find((r) => r.scope === 'fleetcores');
               const isOwner = orgRole?.key === 'owner';
               const displayRole = isOwner
                 ? 'Owner'
-                : tmsRole?.name || (orgRole && !isLegacyHiddenRole(orgRole) ? orgRole.name : 'Unassigned');
+                : fleetcoresRole?.name || (orgRole && !isLegacyHiddenRole(orgRole) ? orgRole.name : 'Unassigned');
               const legalDisplay = member.legal_name || member.display_name || member.email || member.phone_number || member.zolexora_id;
               return (
                 <tr key={member.id} className="hover:bg-slate-800/40 transition">

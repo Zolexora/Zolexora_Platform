@@ -74,7 +74,7 @@ export class TestHarness {
       body: JSON.stringify({
         email,
         password,
-        product_scope: (extra.product_scope as string | undefined) ?? "tms",
+        product_scope: (extra.product_scope as string | undefined) ?? "fleetcores",
         ...extra,
       }),
     });

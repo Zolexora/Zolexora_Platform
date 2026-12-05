@@ -29,7 +29,7 @@ describe("Security regressions", () => {
 
   describe("#3 scoped member provisioning (admin / org manager only)", () => {
     const membersUrl = `/api/v1/organizations/${ORG}/members`;
-    const payload = { email: "new.hire@acme-corp.com", password: "NewStaffSecurePass2026!", product_scope: "tms" };
+    const payload = { email: "new.hire@acme-corp.com", password: "NewStaffSecurePass2026!", product_scope: "fleetcores" };
 
     it("requires authentication", async () => {
       const res = await app.inject({ method: "POST", url: membersUrl, payload });
@@ -48,10 +48,10 @@ describe("Security regressions", () => {
         method: "POST",
         url: membersUrl,
         headers: adminAuth(),
-        payload: { email: "plain.staff@acme-corp.com", password: TEST_PASSWORDS.standard, role: "member", product_scope: "tms" },
+        payload: { email: "plain.staff@acme-corp.com", password: TEST_PASSWORDS.standard, role: "member", product_scope: "fleetcores" },
       });
       expect(plainRes.statusCode).toBe(201);
-      const plainHdrs = await bearerFor(app, plainRes.json().employee.zolexora_id, "tms");
+      const plainHdrs = await bearerFor(app, plainRes.json().employee.zolexora_id, "fleetcores");
       expect((await app.inject({ method: "POST", url: membersUrl, headers: plainHdrs, payload: { email: "x@acme-corp.com", password: "NewStaffSecurePass2026!" } })).statusCode).toBe(403);
 
       // Forged ES256/HS256 claim with non-existent session id fails auth
@@ -84,7 +84,7 @@ describe("Security regressions", () => {
     it("cannot grant a role the caller does not hold (manager creating an admin)", async () => {
       const roles = (await app.inject({ method: "GET", url: `/api/v1/organizations/${ORG}/roles`, headers: adminAuth() })).json().roles;
       const adminRole = roles.find((r: any) => r.key === "admin");
-      const dispatcherHdrs = await bearerFor(app, ACCOUNTS.dispatcher.zx, "tms");
+      const dispatcherHdrs = await bearerFor(app, ACCOUNTS.dispatcher.zx, "fleetcores");
       const res = await app.inject({ method: "POST", url: membersUrl, headers: dispatcherHdrs, payload: { ...payload, org_role_id: adminRole.id } });
       expect(res.statusCode).toBe(403);
       // A plain member is fine for a manager.

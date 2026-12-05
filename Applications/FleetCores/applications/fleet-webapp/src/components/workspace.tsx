@@ -13,7 +13,7 @@ const buttonClass =
   'w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 py-2.5 px-4 text-sm font-semibold text-white transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed';
 const linkClass = 'text-xs text-cyan-400 hover:text-cyan-300 cursor-pointer';
 
-function mapBusinessKindToTmsType(kind?: string | null): string {
+function mapBusinessKindToFleetCoresType(kind?: string | null): string {
   switch ((kind || '').toLowerCase()) {
     case 'individual':
       return 'Freelancer / Individual';
@@ -112,7 +112,7 @@ export function WorkspaceSetup() {
               method: 'POST',
               body: JSON.stringify({
                 name: workspaceName.trim() || businessSession?.org?.name || 'Zolexora Fleetcores',
-                organisation_type: mapBusinessKindToTmsType(authMe?.business_kind),
+                organisation_type: mapBusinessKindToFleetCoresType(authMe?.business_kind),
                 workspace_type: workspaceType,
                 zolexora_org_id: businessSession?.org?.zolexora_org_id || authMe?.zolexora_org_id || undefined,
               }),

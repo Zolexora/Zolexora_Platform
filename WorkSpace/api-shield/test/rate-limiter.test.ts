@@ -37,7 +37,7 @@ describe('Sliding-Window Rate Limiter', () => {
     });
 
     it('should classify standard business endpoints as general', () => {
-      expect(classifyRoute('/api/v1/tms/shipments')).toBe('general');
+      expect(classifyRoute('/api/v1/fleetcores/shipments')).toBe('general');
       expect(classifyRoute('/api/v1/marketplace/search')).toBe('general');
       expect(classifyRoute('/api/v1/admin/tenants')).toBe('general');
     });
@@ -102,7 +102,7 @@ describe('Sliding-Window Rate Limiter', () => {
       };
 
       for (let i = 0; i < 5; i++) {
-        const req = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+        const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
           headers: { 'cf-connecting-ip': clientIp },
         });
         const res = await evaluateRateLimit(req, customEnv);
@@ -110,7 +110,7 @@ describe('Sliding-Window Rate Limiter', () => {
       }
 
       // 6th request blocked
-      const blockedReq = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+      const blockedReq = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
         headers: { 'cf-connecting-ip': clientIp },
       });
       const blockedRes = await evaluateRateLimit(blockedReq, customEnv);

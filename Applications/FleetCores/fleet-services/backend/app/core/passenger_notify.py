@@ -208,9 +208,9 @@ async def notify_passengers_for_duty(
 
     origin = (
         public_origin
-        or settings.TMS_PUBLIC_WEB_URL
-        or os.getenv("TMS_PUBLIC_WEB_URL")
-        or os.getenv("NEXT_PUBLIC_TMS_CLIENT_PORTAL_URL")
+        or settings.FLEETCORES_PUBLIC_WEB_URL
+        or os.getenv("FLEETCORES_PUBLIC_WEB_URL")
+        or os.getenv("NEXT_PUBLIC_FLEETCORES_CLIENT_PORTAL_URL")
         or "https://track.zolexora.com"
     ).rstrip("/")
     share_token = trip.share_token if trip and trip.share_token else None

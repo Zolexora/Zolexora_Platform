@@ -16,7 +16,7 @@ def get_repo_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-def get_tms_compose_path() -> Path:
+def get_fleetcores_compose_path() -> Path:
     """Return the path to canonical compose.yaml."""
     return get_repo_root() / "Applications" / "FleetCores" / "compose.yaml"
 
@@ -31,7 +31,7 @@ def get_nginx_conf_path() -> Path:
     return get_repo_root() / "Applications" / "FleetCores" / "nginx-conf.d" / "default.conf"
 
 
-def find_tms_startup_scripts() -> List[Path]:
+def find_fleetcores_startup_scripts() -> List[Path]:
     """Return existing FleetCores startup scripts in priority order."""
     root = get_repo_root()
     candidates = [

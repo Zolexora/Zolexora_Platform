@@ -12,7 +12,7 @@ export function canViewOperatingUnits(auth: AuthCheckContext): boolean {
   return (
     canViewOrgProfile(auth) ||
     auth.hasPermission('crm', 'operating_units', 'view') ||
-    auth.hasAuthPermission('tms:crm_operating_units:view')
+    auth.hasAuthPermission('fleetcores:crm_operating_units:view')
   );
 }
 

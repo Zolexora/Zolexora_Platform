@@ -11,7 +11,7 @@ _BACKEND_DIR = Path(__file__).parent.parent  # fleet-services/backend/
 @pytest.mark.asyncio
 async def test_r2_bucket_name_and_privacy():
     bucket_name = os.getenv("CLOUDFLARE_R2_BUCKET")
-    assert bucket_name == "tms-documents", "R2 bucket must be 'tms-documents'"
+    assert bucket_name == "fleetcores-documents", "R2 bucket must be 'fleetcores-documents'"
     status = await check_r2_provisioning()
     assert status in ["AVAILABLE", "BLOCKED"], "R2 should either be available or safely blocked"
 
@@ -25,7 +25,7 @@ async def test_d1_databases_configured():
         res = await session.execute(text("SELECT database_name FROM tenant_database_registry WHERE provider = 'D1' ORDER BY database_name"))
         dbs = res.scalars().all()
         for i, db in enumerate(dbs, start=1):
-            assert db == f"zolexora-tms-dev-{i:03d}", f"D1 database name must match zolexora-tms-dev-XXX pattern, got {db}"
+            assert db == f"zolexora-fleetcores-dev-{i:03d}", f"D1 database name must match zolexora-fleetcores-dev-XXX pattern, got {db}"
 
 @pytest.mark.asyncio
 async def test_no_postgresql_tenant_fallback_exists():

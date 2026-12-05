@@ -10,13 +10,13 @@ Zolexora Fleetcores runs as 4 Docker services orchestrated by [compose.yaml](../
 
 | Component | Path | Tech Stack | Port / Endpoint | Role |
 |---|---|---|---|---|
-| **Gateway (`nginx`)** | `Dockerfile.nginx`, `nginx-conf.d/` | Nginx | Host `${TMS_PORT:-3090}` → `80` | Single entrypoint routing traffic to web, admin, and backend API/WebSockets |
+| **Gateway (`nginx`)** | `Dockerfile.nginx`, `nginx-conf.d/` | Nginx | Host `${FLEETCORES_PORT:-3090}` → `80` | Single entrypoint routing traffic to web, admin, and backend API/WebSockets |
 | **Web Portal (`fleet-webapp`)** | `applications/fleet-webapp` | Vite + React + React Query + React Router | Internal `80` | Public marketing site, Service Provider workspace (`/sp/*`), Client Portal (`/client/*`), Public tracking (`/t/:token`) |
 | **Admin Portal (`fleet-admin`)** | `applications/fleet-admin` | Vite + React + React Query | Internal `80` | Platform-admin tenant & member management (`/`) |
 | **Corporate App (`fleet-corporate` · Zolexora FleetCores Corporate)** | `applications/fleet-corporate` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Existing EAS project (native identifier retained) | Existing driver, dispatcher, operations & passenger/client mobile workflows |
 | **User App (`yatraago-user` · YatraaGo)** | `applications/yatraago-user` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (native identifier retained) | Runnable starter; currently shares the existing mobile workflows |
 | **Rider App (`yatraago-capt` · YatraaGo Captain)** | `applications/yatraago-capt` | Expo SDK 54 / React Native 0.81.5 / Expo Router | Local Expo app (native identifier retained) | Runnable starter; audience-specific workflows TBD |
-| **Backend (`backend`)** | `fleet-services/backend` | FastAPI + SQLAlchemy (async) + Alembic + PostgreSQL RLS | Host `${TMS_BACKEND_PORT:-4031}` → `4030` | Multi-tenant REST API, WebSocket ops hub (`/ws/ops/{org_id}`), billing/invoicing engine, push & webhook dispatch |
+| **Backend (`backend`)** | `fleet-services/backend` | FastAPI + SQLAlchemy (async) + Alembic + PostgreSQL RLS | Host `${FLEETCORES_BACKEND_PORT:-4031}` → `4030` | Multi-tenant REST API, WebSocket ops hub (`/ws/ops/{org_id}`), billing/invoicing engine, push & webhook dispatch |
 
 ```mermaid
 flowchart LR
@@ -145,4 +145,4 @@ flowchart TD
 
 - **Migrations (`fleet-services/backend/alembic/versions/`):** Managed strictly via Alembic (`alembic upgrade head`), current head: `p10000000012` (`p10000000012_rls_shift_rosters_and_fastag.py`).
 - **Docker Images (CI-only via GHCR):** Built by `.github/workflows/fleetcores-docker.yml` (`reusable-docker-ghcr.yml`), pulled and run locally via `Applications/FleetCores/CmdHelper/docker-run.sh`.
-- **Mobile Builds (EAS):** Managed by `.github/workflows/fleetcores-eas.yml` (Node 22, Infisical `/FleetCores` secrets including `TMS_EXPO_TOKEN`, `lfs: true` for PNG assets).
+- **Mobile Builds (EAS):** Managed by `.github/workflows/fleetcores-eas.yml` (Node 22, Infisical `/FleetCores` secrets including `FLEETCORES_EXPO_TOKEN`, `lfs: true` for PNG assets).

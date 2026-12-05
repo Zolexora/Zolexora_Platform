@@ -22,7 +22,7 @@ def _auth(uid: uuid.UUID, email: str) -> dict[str, str]:
 
 async def test_gap_features_end_to_end():
     owner_uid = uuid.uuid4()
-    headers = _auth(owner_uid, f"ops-{uuid.uuid4().hex[:6]}@tms.test")
+    headers = _auth(owner_uid, f"ops-{uuid.uuid4().hex[:6]}@fleetcores.test")
     now = datetime.datetime.now(datetime.timezone.utc)
     fastag_tag = f"FTAG-{uuid.uuid4().hex[:8].upper()}"
     reg_no = f"MH12AB{uuid.uuid4().int % 9000 + 1000}"

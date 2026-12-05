@@ -69,7 +69,7 @@ async def provision():
     print_section("Checking Cloudflare D1")
     d1_status = await attempt_d1_provisioning()
     for i in range(1, 11):
-        print(f"zolexora-tms-dev-{i:03d} -> {d1_status}")
+        print(f"zolexora-fleetcores-dev-{i:03d} -> {d1_status}")
     print(f"D1 POOL PROVISIONING: {d1_status}")
     
     print_section("Checking Cloudinary")

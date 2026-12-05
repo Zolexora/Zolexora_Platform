@@ -92,7 +92,7 @@ ModuleDef(
 
 When the frontend calls `GET /api/v1/application/runtime`:
 1. `ApplicationRuntimeService` identifies the incoming `Organisation`.
-2. It fetches the Canonical `TMS_CAPABILITY_REGISTRY`.
+2. It fetches the Canonical `FLEETCORES_CAPABILITY_REGISTRY`.
 3. It queries the `ApplicationModule`, `ApplicationPage`, and `ApplicationAction` tables for this Organisation.
 4. It merges the database override flags with the canonical tree.
 5. It returns a combined payload: `enabled: true/false` for every module, page, and action.

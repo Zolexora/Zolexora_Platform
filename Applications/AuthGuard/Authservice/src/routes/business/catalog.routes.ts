@@ -11,15 +11,6 @@ const sameSecret = (a: string, b: string) => {
   return x.length === y.length && timingSafeEqual(x, y);
 };
 
-// `tms` is retained only as a storage/API compatibility alias for existing
-// catalog rows and roles. New callers use the canonical FleetCores slug.
-const storageProduct = (product: string) => product === "fleetcores" ? "tms" : product;
-const acceptedPermissionPrefixes = (product: string) => product === "fleetcores" ? new Set(["fleetcores", "tms"]) : new Set([product]);
-const storagePermissions = (product: string, permissions: { key: string; description: string }[]) =>
-  storageProduct(product) === "tms"
-    ? permissions.map((p) => p.key.startsWith("fleetcores:") ? { ...p, key: `tms:${p.key.slice("fleetcores:".length)}` } : p)
-    : permissions;
-
 /** Permission catalog (ADR 0005 §2): products register their keys; removals wait for a platform admin. */
 export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
   const authenticate = createAuthMiddleware({ tokenService: d.tokens, repo: d.repo });
@@ -31,7 +22,7 @@ export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
   /** Called by each product on deploy with its full list, using its own key (X-Product-Key). */
   app.put<{ Params: { product: string } }>("/api/v1/catalog/:product", async (req, reply) => {
     const product = req.params.product;
-    const secret = d.productKeys[product] ?? d.productKeys[storageProduct(product)];
+    const secret = d.productKeys[product];
     const given = req.headers["x-product-key"];
     if (!secret || typeof given !== "string" || !sameSecret(given, secret)) {
       throw new AppError({ statusCode: 401, code: "CATALOG_UNAUTHORIZED", message: "Unknown product or wrong product key." });
@@ -40,15 +31,14 @@ export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
       permissions: z.array(z.object({ key: z.string(), description: z.string().trim().min(1).max(200) }).strict()).max(1000),
     }).strict(), req.body);
     const seen = new Set<string>();
-    const allowedPrefixes = acceptedPermissionPrefixes(product);
     for (const p of permissions) {
-      if (!isPermissionKey(p.key) || !allowedPrefixes.has(permissionPrefix(p.key))) {
+      if (!isPermissionKey(p.key) || permissionPrefix(p.key) !== product) {
         throw badRequest(`${p.key}: keys must look like ${product}:<area>:<action>.`, "CATALOG_BAD_KEY");
       }
       if (seen.has(p.key)) throw badRequest(`${p.key} is listed twice.`, "CATALOG_BAD_KEY");
       seen.add(p.key);
     }
-    const v = await d.catalog.register(storageProduct(product), storagePermissions(product, permissions));
+    const v = await d.catalog.register(product, permissions);
     await audit(d, req, `product:${product}`, "catalog.registered", v.id, { version: v.version, added: v.added, removed: v.removed });
     return reply.status(v.status === "applied" ? 200 : 202).send({
       success: true,
@@ -66,7 +56,7 @@ export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
       success: true,
       org: Object.entries(ORG_PERMISSIONS).map(([key, description]) => ({ key, description })),
       common: Object.entries(COMMON_PERMISSIONS).map(([key, description]) => ({ key, description })),
-      products: await d.catalog.list(product ? storageProduct(product) : undefined),
+      products: await d.catalog.list(product),
     };
   });
 

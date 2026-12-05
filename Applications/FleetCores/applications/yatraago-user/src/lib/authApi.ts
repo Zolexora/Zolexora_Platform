@@ -73,7 +73,7 @@ async function authFetch<T>(
   return data as T;
 }
 
-const TMS_PRODUCT = 'tms';
+const FLEETCORES_PRODUCT = 'fleetcores';
 let refreshPromise: Promise<BusinessSession | null> | null = null;
 
 export const authApi = {
@@ -86,7 +86,7 @@ export const authApi = {
     const res = await authFetch<any>('/api/v1/auth/login', {
       turnstile: params.turnstileToken,
       body: {
-        product: TMS_PRODUCT,
+        product: FLEETCORES_PRODUCT,
         identifier: params.identifier.trim(),
         password: params.password,
         turnstile_token: params.turnstileToken,

@@ -28,7 +28,7 @@ from helpers import (
     get_infisical_config_path,
     get_nginx_conf_path,
     get_repo_root,
-    get_tms_compose_path,
+    get_fleetcores_compose_path,
     http_get,
     is_container_running,
     is_port_open,
@@ -45,7 +45,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         Validates that Infisical CLI invocation format synthesizes
         properly with workspace ID, environment, and canonical compose path.
         """
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         cfg_path = get_infisical_config_path()
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
@@ -141,12 +141,12 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         Validates that backend database environment in compose maps Infisical
         database connection parameters.
         """
-        compose_content = get_tms_compose_path().read_text(encoding="utf-8")
+        compose_content = get_fleetcores_compose_path().read_text(encoding="utf-8")
 
         # Verify Infisical database keys in backend environment
-        self.assertIn("DATABASE_ZOLEXORA_TMS_HOST", compose_content)
-        self.assertIn("DATABASE_ZOLEXORA_TMS_USER", compose_content)
-        self.assertIn("DATABASE_ZOLEXORA_TMS_PASSWORD", compose_content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_HOST", compose_content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_USER", compose_content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_PASSWORD", compose_content)
 
         # If stack is running, probe /ready
         if is_container_running("fleetcores-backend") and is_port_open(4030):
@@ -161,7 +161,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         Validates entrypoint-env.sh dynamic generation logic matches
         the NEXT_PUBLIC_ variables declared in compose.yaml for frontend services.
         """
-        compose_content = get_tms_compose_path().read_text(encoding="utf-8")
+        compose_content = get_fleetcores_compose_path().read_text(encoding="utf-8")
         entrypoint_script = get_repo_root() / "Applications" / "FleetCores" / "entrypoint-env.sh"
         self.assertTrue(entrypoint_script.is_file(), "Missing entrypoint-env.sh")
 
@@ -171,7 +171,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
 
         # Verify fleetcores-webapp and fleetcores-admin are configured in compose
         self.assertIn("container_name: fleetcores-webapp", compose_content)
-        self.assertIn("NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY", compose_content)
+        self.assertIn("NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY", compose_content)
         self.assertIn("container_name: fleetcores-admin", compose_content)
 
     def test_c7_multi_service_dependency_and_ordering(self):
@@ -180,7 +180,7 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         Validates that Nginx reverse proxy depends on backend, fleetcores-webapp, and fleetcores-admin
         being healthy, ensuring complete service readiness before routing traffic.
         """
-        compose_content = get_tms_compose_path().read_text(encoding="utf-8")
+        compose_content = get_fleetcores_compose_path().read_text(encoding="utf-8")
 
         # Nginx must depend on backend condition service_healthy
         self.assertIn("depends_on:", compose_content)

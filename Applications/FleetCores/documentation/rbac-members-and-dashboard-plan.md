@@ -19,8 +19,8 @@
 
 ### 1.2 FleetCores Backend (`fleet-services/backend`)
 - **Capability Registry & Permission Mapping**:
-  - [`capabilities.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/core/platform/capabilities.py) (`TMS_CAPABILITY_REGISTRY`) does **not** yet declare capabilities for Rate Cards, Expenses, GPS Devices, Services/Master Sheet, or explicit Compliance entries (`compliance.*` currently only appears inside `_EXTRA_LEGACY_TO_AUTH` in [`catalog.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/catalog.py)).
-  - [`catalog.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/catalog.py) defines `TMS_PERMISSIONS`, `LEGACY_TO_AUTH`, `AUTH_TO_LEGACY`, `expand_auth_permissions`, and `register_catalog`.
+  - [`capabilities.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/core/platform/capabilities.py) (`FLEETCORES_CAPABILITY_REGISTRY`) does **not** yet declare capabilities for Rate Cards, Expenses, GPS Devices, Services/Master Sheet, or explicit Compliance entries (`compliance.*` currently only appears inside `_EXTRA_LEGACY_TO_AUTH` in [`catalog.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/catalog.py)).
+  - [`catalog.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/catalog.py) defines `FLEETCORES_PERMISSIONS`, `LEGACY_TO_AUTH`, `AUTH_TO_LEGACY`, `expand_auth_permissions`, and `register_catalog`.
 - **Route Permission Enforcement Gaps**:
   - [`dependencies.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/dependencies.py) provides `AuthenticatedIdentity`, `AuthenticatedUser.has_permission`, `identity_from_token`, and `resolve_membership`, and [`zolexora.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/auth/zolexora.py) handles `introspect` and `reserve_or_verify_partner_id`.
   - Currently, `require_permission` / `require_commander` checks are only enforced on parts of [`organisations/routes.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/identity/organisations/routes.py), [`roles/routes.py`](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/identity/roles/routes.py), and compliance routes.
@@ -57,7 +57,7 @@
 ## 2. Target Architecture & Requirements
 
 1. **Unified Role & Permission Model (`auth-service` ↔ FleetCores)**:
-   - Register complete FleetCores capabilities and permissions in `TMS_CAPABILITY_REGISTRY` and `TMS_PERMISSIONS` / `catalog.py` (including Rate Cards, Expenses, GPS Devices, Services/Master Sheet, Compliance, Fleet, CRM, Bookings, Dispatch, Billing, Settings).
+   - Register complete FleetCores capabilities and permissions in `FLEETCORES_CAPABILITY_REGISTRY` and `FLEETCORES_PERMISSIONS` / `catalog.py` (including Rate Cards, Expenses, GPS Devices, Services/Master Sheet, Compliance, Fleet, CRM, Bookings, Dispatch, Billing, Settings).
    - Enforce permissions consistently on backend routes and frontend routes/menus.
 2. **Org Profile (`/orgprofile`), Operating Units Under Org & User Profile (`/userprofile`)**:
    - **User Profile (`/userprofile`)**: accessible to all logged-in users (personal details, MFA, active sessions). Keep a temporary `<Navigate to="/userprofile" replace />` redirect from `/profile`.
@@ -79,8 +79,8 @@
 ## 3. Phased Implementation Plan
 
 ### Phase 1 — Permissions Catalog, Session Policy & Backend Enforcement
-1. **Expand `TMS_CAPABILITY_REGISTRY` & `catalog.py`**:
-   - Add missing capability groups (`rate_cards`, `expenses`, `gps`, `services`, `compliance`) in `capabilities.py` and keep `catalog.py` mappings (`TMS_PERMISSIONS`, `LEGACY_TO_AUTH`, `AUTH_TO_LEGACY`, `register_catalog`) in sync.
+1. **Expand `FLEETCORES_CAPABILITY_REGISTRY` & `catalog.py`**:
+   - Add missing capability groups (`rate_cards`, `expenses`, `gps`, `services`, `compliance`) in `capabilities.py` and keep `catalog.py` mappings (`FLEETCORES_PERMISSIONS`, `LEGACY_TO_AUTH`, `AUTH_TO_LEGACY`, `register_catalog`) in sync.
    - Re-verify `auth-service` catalog sync via `PUT /api/v1/catalog/:product`.
 2. **Harden Backend Route Guards**:
    - Guard `PUT /api/v1/application/service-config` in `customization/routes.py` with `require_commander` or org-profile/settings manage permission.

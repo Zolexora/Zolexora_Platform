@@ -22,7 +22,7 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         org_id: FIXTURES.ids.validOrg,
         user_id_or_email: "dispatcher@zolexora.com",
         password: FIXTURES.passwords.standard,
@@ -38,7 +38,7 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         identifier: FIXTURES.ids.dispatcher.toUpperCase(),
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
@@ -63,23 +63,23 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
     }
   });
 
-  it("T1.2.04: Provisioned TMS member logs in directly via unified Track 1 and is blocked from other products", async () => {
+  it("T1.2.04: Provisioned FleetCores member logs in directly via unified Track 1 and is blocked from other products", async () => {
     const created = await harness.inviteEmployee(
       FIXTURES.ids.validOrg,
       "fleet.driver01@acme-transport.com",
       FIXTURES.passwords.standard,
-      { zolexora_id: "fleet.driver01@zolexora.com", product_scope: "tms" },
+      { zolexora_id: "fleet.driver01@zolexora.com", product_scope: "fleetcores" },
     );
     expect(created.status).toBe(201);
     const { employee } = await created.json();
     expect(normalizeZolexoraHandle(employee.zolexora_id)).toBe("fleet.driver01@zolexora.com");
 
-    // Succeeds for scoped product (tms)
+    // Succeeds for scoped product (fleetcores)
     const loginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         identifier: employee.zolexora_id,
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
@@ -88,7 +88,7 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
     expect(loginRes.status).toBe(200);
     const loginData = await loginRes.json();
     expect(loginData.account.account_type).toBe("member");
-    expect(loginData.account.product_scope).toBe("tms");
+    expect(loginData.account.product_scope).toBe("fleetcores");
     expect(loginData.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
     expect(loginData.access_token).toBeDefined();
 
@@ -107,7 +107,7 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
     expect((await crossProductRes.json()).code).toBe("AUTH_PRODUCT_SCOPE_FORBIDDEN");
   });
 
-  it("T1.2.05: OAuth2 PKCE authorize + token exchange mints ES256 product session for TMS", async () => {
+  it("T1.2.05: OAuth2 PKCE authorize + token exchange mints ES256 product session for FleetCores", async () => {
     const verifier = "e2e-pkce-verifier-string-with-enough-entropy-123456";
     const challenge = createHash("sha256").update(verifier).digest("base64url");
     const redirectUri = "http://localhost:3000/auth/callback";
@@ -129,7 +129,7 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${ssoToken}` },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         redirect_uri: redirectUri,
         code_challenge: challenge,
         code_challenge_method: "S256",
@@ -153,7 +153,7 @@ describe("Tier 1: Feature 2 — Scoped Member Isolation, Track 2 Removal & OAuth
     const tokens = await tokenRes.json();
     expect(tokens.access_token).toBeDefined();
     expect(tokens.refresh_token).toBeDefined();
-    expect(tokens.claims.product).toBe("tms");
+    expect(tokens.claims.product).toBe("fleetcores");
     expect(tokens.org.zolexora_org_id).toBe(FIXTURES.ids.validOrg);
   });
 });

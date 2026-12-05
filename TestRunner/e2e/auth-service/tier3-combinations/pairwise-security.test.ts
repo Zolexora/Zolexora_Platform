@@ -81,7 +81,7 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         identifier: "dispatcher@zolexora.com",
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
@@ -126,7 +126,7 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         identifier: FIXTURES.ids.dispatcher.toUpperCase(),
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
@@ -173,7 +173,7 @@ describe("Tier 3: Cross-Feature Pairwise Security Combinations (8 Tests)", () =>
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         identifier: FIXTURES.emails.adminUser,
         password: FIXTURES.passwords.admin,
         turnstile_token: FIXTURES.turnstile.valid,

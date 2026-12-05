@@ -13,7 +13,7 @@ export function FleetProfileBackfill() {
   const auth = useAuth();
   const queryClient = useQueryClient();
   // `hasPermission` understands both legacy (`identity.users.manage`) and
-  // namespaced (`tms:identity_users:manage`) permission keys. The old direct
+  // namespaced (`fleetcores:identity_users:manage`) permission keys. The old direct
   // `hasAuthPermission` check only understood the former, so backfill silently
   // never ran for valid FleetCores administrators.
   const canProvisionAll = auth.isCommander || auth.hasPermission('identity', 'users', 'manage');
@@ -33,7 +33,7 @@ export function FleetProfileBackfill() {
     () => members.filter((member) => {
       if (canProvisionAll) return true;
       return member.roles.some((role) => {
-        if (role.scope !== 'tms') return false;
+        if (role.scope !== 'fleetcores') return false;
         const key = role.key.toLowerCase();
         return (key.includes('client') && canCreateClients)
           || (key.includes('driver') && canCreateDrivers)

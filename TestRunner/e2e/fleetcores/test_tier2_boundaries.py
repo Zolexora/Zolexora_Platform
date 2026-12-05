@@ -23,10 +23,10 @@ if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
 
 from helpers import (
-    find_tms_startup_scripts,
+    find_fleetcores_startup_scripts,
     get_infisical_config_path,
     get_repo_root,
-    get_tms_compose_path,
+    get_fleetcores_compose_path,
     is_stack_running,
     run_cmd,
 )
@@ -64,15 +64,15 @@ class TestTier2Domain1InfisicalFallback(unittest.TestCase):
         """Verify unauthenticated fallback execution does not create .env.docker on disk."""
         canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
         env_docker = get_repo_root() / ".env.docker"
-        tms_env_docker = get_repo_root() / "Applications" / "FleetCores" / ".env.docker"
+        fleetcores_env_docker = get_repo_root() / "Applications" / "FleetCores" / ".env.docker"
         if env_docker.exists():
             env_docker.unlink()
-        if tms_env_docker.exists():
-            tms_env_docker.unlink()
+        if fleetcores_env_docker.exists():
+            fleetcores_env_docker.unlink()
 
         run_cmd(["bash", str(canonical_script), "status"], timeout=5.0)
         self.assertFalse(env_docker.exists(), "Found unexpected .env.docker in repo root")
-        self.assertFalse(tms_env_docker.exists(), "Found unexpected .env.docker in Applications/FleetCores")
+        self.assertFalse(fleetcores_env_docker.exists(), "Found unexpected .env.docker in Applications/FleetCores")
 
     def test_b1_04_fallback_exits_cleanly_on_status(self):
         """Verify script status check exits cleanly with code 0 without active auth."""
@@ -96,10 +96,10 @@ class TestTier2Domain2MissingEnvVariables(unittest.TestCase):
     """Domain 2: Missing Optional Environment Variables & Default Fallbacks."""
 
     def test_b2_01_default_port_fallback(self):
-        """Verify TMS_PORT unset resolves to default port (3084 or 3090) in compose interpolation."""
-        compose_path = get_tms_compose_path()
+        """Verify FLEETCORES_PORT unset resolves to default port (3084 or 3090) in compose interpolation."""
+        compose_path = get_fleetcores_compose_path()
         env = os.environ.copy()
-        env.pop("TMS_PORT", None)
+        env.pop("FLEETCORES_PORT", None)
         rc, stdout, stderr = run_cmd(
             ["docker", "compose", "-f", str(compose_path), "config"],
             env=env,
@@ -110,13 +110,13 @@ class TestTier2Domain2MissingEnvVariables(unittest.TestCase):
 
     def test_b2_02_database_environment_interpolation(self):
         """Verify database environment variables interpolate cleanly in compose."""
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         rc, stdout, stderr = run_cmd(
             ["docker", "compose", "-f", str(compose_path), "config"],
             timeout=10.0,
         )
         self.assertEqual(rc, 0, f"Compose config failed: {stderr}")
-        self.assertIn("DATABASE_ZOLEXORA_TMS_HOST", stdout)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_HOST", stdout)
 
     def test_b2_03_missing_sentry_dsn_safe(self):
         """Verify backend app/main.py safely guards Sentry initialization if SENTRY_DSN is None."""
@@ -128,15 +128,15 @@ class TestTier2Domain2MissingEnvVariables(unittest.TestCase):
 
     def test_b2_04_missing_firebase_frontend_keys(self):
         """Verify compose declares frontend keys without values so empty env does not crash."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
-        self.assertIn("- NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY", content)
-        self.assertIn("- NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN", content)
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
+        self.assertIn("- NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY", content)
+        self.assertIn("- NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN", content)
 
     def test_b2_05_default_database_credentials(self):
         """Verify backend declares Infisical database environment variables."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
-        self.assertIn("- DATABASE_ZOLEXORA_TMS_HOST", content)
-        self.assertIn("- DATABASE_ZOLEXORA_TMS_USER", content)
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
+        self.assertIn("- DATABASE_ZOLEXORA_FLEETCORES_HOST", content)
+        self.assertIn("- DATABASE_ZOLEXORA_FLEETCORES_USER", content)
 
 
 class TestTier2Domain3ContainerIdempotency(unittest.TestCase):
@@ -144,7 +144,7 @@ class TestTier2Domain3ContainerIdempotency(unittest.TestCase):
 
     def test_b3_01_compose_config_idempotent(self):
         """Verify docker compose config produces identical output across consecutive runs."""
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         rc1, out1, _ = run_cmd(["docker", "compose", "-f", str(compose_path), "config"], timeout=10.0)
         rc2, out2, _ = run_cmd(["docker", "compose", "-f", str(compose_path), "config"], timeout=10.0)
         self.assertEqual(rc1, 0)
@@ -172,7 +172,7 @@ class TestTier2Domain3ContainerIdempotency(unittest.TestCase):
 
     def test_b3_04_compose_down_when_already_stopped(self):
         """Verify docker compose down exits with code 0 even when no containers are running."""
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         cmd = ["docker", "compose", "-f", str(compose_path), "down"]
         if is_stack_running():
             cmd.append("--dry-run")
@@ -182,12 +182,12 @@ class TestTier2Domain3ContainerIdempotency(unittest.TestCase):
 
     def test_b3_05_postgres_volume_preservation(self):
         """Verify storage volume configuration or remote database decoupling."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
-        if "tms-postgres" in content:
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
+        if "fleetcores-postgres" in content:
             self.assertIn("volumes:", content)
             self.assertIn("postgres_data:", content)
         else:
-            self.assertNotIn("tms-postgres", content)
+            self.assertNotIn("fleetcores-postgres", content)
 
 
 class TestTier2Domain4InvalidSubcommands(unittest.TestCase):

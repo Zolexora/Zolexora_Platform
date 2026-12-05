@@ -190,7 +190,7 @@ async function runEmpiricalTesting() {
     zolexora_id: FIXTURES.userB,
     org_id: FIXTURES.orgB,
     role: "admin",
-    product: "zolexora-tms",
+    product: "zolexora-fleetcores",
     permissions: ["kyc:read", "trips:read"],
   });
 
@@ -218,7 +218,7 @@ async function runEmpiricalTesting() {
     zolexora_id: "ZX-3C4D-5E6F-7G8H",
     org_id: FIXTURES.orgA,
     role: "viewer",
-    product: "zolexora-tms",
+    product: "zolexora-fleetcores",
     permissions: ["trips:read"],
   });
 
@@ -246,7 +246,7 @@ async function runEmpiricalTesting() {
     zolexora_id: FIXTURES.userA,
     org_id: FIXTURES.orgA,
     role: "admin",
-    product: "zolexora-tms",
+    product: "zolexora-fleetcores",
     permissions: ["org:admin", "logos:write"],
   });
 
@@ -339,7 +339,7 @@ async function runEmpiricalTesting() {
           "X-Forwarded-For": getNextIsolatedIp(),
         },
         body: JSON.stringify({
-          product: "zolexora-tms",
+          product: "zolexora-fleetcores",
           org_id: FIXTURES.orgB,
           user_id_or_email: FIXTURES.employeeA.email,
           password: FIXTURES.employeeA.password,
@@ -364,7 +364,7 @@ async function runEmpiricalTesting() {
           "X-Forwarded-For": getNextIsolatedIp(),
         },
         body: JSON.stringify({
-          product: "zolexora-tms",
+          product: "zolexora-fleetcores",
           org_id: FIXTURES.orgA,
           user_id_or_email: "ghost_intruder@zolexora.com",
           password: FIXTURES.employeeA.password,
@@ -389,7 +389,7 @@ async function runEmpiricalTesting() {
           "X-Forwarded-For": getNextIsolatedIp(),
         },
         body: JSON.stringify({
-          product: "zolexora-tms",
+          product: "zolexora-fleetcores",
           org_id: FIXTURES.orgA,
           user_id_or_email: FIXTURES.employeeA.email,
           password: "WrongPassword999!",
@@ -442,7 +442,7 @@ async function runEmpiricalTesting() {
           "X-Forwarded-For": getNextIsolatedIp(),
         },
         body: JSON.stringify({
-          product: "zolexora-tms",
+          product: "zolexora-fleetcores",
           org_id: FIXTURES.orgA,
           user_id_or_email: FIXTURES.admin.email,
           password: FIXTURES.admin.password,

@@ -106,10 +106,10 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
   // ── Unified sessions, JWKS, refresh rotation, single active session ───────
   describe("unified account sessions", () => {
     it("issues an ES256 token verified by JWKS, and /auth/me recomputes member RBAC live", async () => {
-      const s = (await loginAs(app, ACCOUNTS.dispatcher.zx, TEST_PASSWORDS.standard, "tms")).json();
+      const s = (await loginAs(app, ACCOUNTS.dispatcher.zx, TEST_PASSWORDS.standard, "fleetcores")).json();
       expect(s.access_token).toBeTruthy();
       expect(s.expires_in).toBe(900);
-      expect(s.claims.product).toBe("tms");
+      expect(s.claims.product).toBe("fleetcores");
       expect(s.claims.account_type).toBe("member");
 
       const jwks = (await inject("GET", "/.well-known/jwks.json")).json();
@@ -162,35 +162,35 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
 
   // ── Scoped members & Denebpollux Driver isolation ─────────────────────────
   describe("scoped member creation, reset-password & strict isolation", () => {
-    it("organisation creates a scoped TMS driver; driver logs into TMS only and is blocked from other products/org profile", async () => {
+    it("organisation creates a scoped FleetCores driver; driver logs into FleetCores only and is blocked from other products/org profile", async () => {
       const deneb = await createOrgAccount("denebpollux", "Denebpollux Logistics");
-      await inject("PUT", "/api/v1/catalog/tms", { "x-product-key": TEST_PRODUCT_KEYS.tms }, {
+      await inject("PUT", "/api/v1/catalog/fleetcores", { "x-product-key": TEST_PRODUCT_KEYS.fleetcores }, {
         permissions: [
-          { key: "tms:trips:view", description: "View trips" },
-          { key: "tms:trips:complete", description: "Complete delivery" },
+          { key: "fleetcores:trips:view", description: "View trips" },
+          { key: "fleetcores:trips:complete", description: "Complete delivery" },
         ],
       });
       const driverRole = (await inject("POST", `/api/v1/organizations/${deneb.orgId}/roles`, deneb.headers, {
-        scope: "tms",
+        scope: "fleetcores",
         name: "Driver",
-        permissions: ["tms:trips:view", "tms:trips:complete"],
+        permissions: ["fleetcores:trips:view", "fleetcores:trips:complete"],
       })).json().role;
 
       const driverRes = await inject("POST", `/api/v1/organizations/${deneb.orgId}/members`, deneb.headers, {
-        product_scope: "tms",
+        product_scope: "fleetcores",
         zolexora_id: "driver.raju@zolexora.com",
         legal_name: "Raju Sharma",
         email: "raju.driver@gmail.com", // allowed because role is Driver
         phone_number: "+919876500111",
         alt_phone: "+919876500222",
         password: NEW_PASSWORD,
-        product_roles: { tms: driverRole.id },
+        product_roles: { fleetcores: driverRole.id },
         overrides: [{ permission: "org:team:view", effect: "grant" }],
       });
       expect(driverRes.statusCode).toBe(201);
       expect(driverRes.json().employee).toMatchObject({
         zolexora_id: "driver.raju@zolexora.com",
-        product_scope: "tms",
+        product_scope: "fleetcores",
         org_id: deneb.orgId,
         alt_phone: "+919876500222",
       });
@@ -199,21 +199,21 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
       const blockedStaff = await inject("POST", `/api/v1/organizations/${deneb.orgId}/members`, deneb.headers, {
         email: "bad.staff@gmail.com",
         password: NEW_PASSWORD,
-        product_scope: "tms",
+        product_scope: "fleetcores",
       });
       expect(blockedStaff.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
 
-      // Driver signs into TMS via unified Track 1 login -> allowed + has role permissions
-      const tmsLogin = await loginAs(app, "driver.raju@zolexora.com", NEW_PASSWORD, "tms");
-      expect(tmsLogin.statusCode).toBe(200);
-      expect(tmsLogin.json().claims).toMatchObject({
+      // Driver signs into FleetCores via unified Track 1 login -> allowed + has role permissions
+      const fleetcoresLogin = await loginAs(app, "driver.raju@zolexora.com", NEW_PASSWORD, "fleetcores");
+      expect(fleetcoresLogin.statusCode).toBe(200);
+      expect(fleetcoresLogin.json().claims).toMatchObject({
         account_type: "member",
-        product: "tms",
-        product_scope: "tms",
+        product: "fleetcores",
+        product_scope: "fleetcores",
         org_id: deneb.orgId,
       });
-      expect(tmsLogin.json().claims.permissions).toContain("tms:trips:complete");
-      expect(tmsLogin.json().claims.permissions).toContain("org:team:view");
+      expect(fleetcoresLogin.json().claims.permissions).toContain("fleetcores:trips:complete");
+      expect(fleetcoresLogin.json().claims.permissions).toContain("org:team:view");
 
       // Driver tries signing into Marketplace -> 403 AUTH_PRODUCT_SCOPE_FORBIDDEN
       const mktLogin = await loginAs(app, "driver.raju@zolexora.com", NEW_PASSWORD, "marketplace");
@@ -222,7 +222,7 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
 
       // Driver tries OAuth PKCE authorize for Marketplace -> 403 AUTH_PRODUCT_SCOPE_FORBIDDEN
       const challenge = createHash("sha256").update("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-extra").digest("base64url");
-      const mktOauth = await inject("POST", "/api/v1/oauth/authorize", bearer(tmsLogin.json().access_token), {
+      const mktOauth = await inject("POST", "/api/v1/oauth/authorize", bearer(fleetcoresLogin.json().access_token), {
         product: "marketplace",
         redirect_uri: "http://localhost:3000/callback",
         code_challenge: challenge,
@@ -231,7 +231,7 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
       expect(mktOauth.json().code).toBe("AUTH_PRODUCT_SCOPE_FORBIDDEN");
 
       // Driver cannot edit organisation profile on myaccount or use Google sign-in
-      expect((await inject("PATCH", "/api/v1/me/profile", bearer(tmsLogin.json().access_token), { display_name: "Hijacked" })).statusCode).toBe(403);
+      expect((await inject("PATCH", "/api/v1/me/profile", bearer(fleetcoresLogin.json().access_token), { display_name: "Hijacked" })).statusCode).toBe(403);
       const googleTry = await inject("POST", "/api/v1/auth/google", {}, {
         id_token: await firebaseIdToken({ uid: "g_driver", email: "raju.driver@gmail.com" }),
         turnstile_token: TURNSTILE.VALID_TOKEN,
@@ -244,9 +244,9 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
         password: "RotatedDriverPass999!",
       });
       expect(reset.statusCode).toBe(200);
-      expect((await inject("GET", "/api/v1/auth/me", bearer(tmsLogin.json().access_token))).statusCode).toBe(401);
-      expect((await loginAs(app, "driver.raju@zolexora.com", NEW_PASSWORD, "tms")).statusCode).toBe(401);
-      expect((await loginAs(app, "driver.raju@zolexora.com", "RotatedDriverPass999!", "tms")).statusCode).toBe(200);
+      expect((await inject("GET", "/api/v1/auth/me", bearer(fleetcoresLogin.json().access_token))).statusCode).toBe(401);
+      expect((await loginAs(app, "driver.raju@zolexora.com", NEW_PASSWORD, "fleetcores")).statusCode).toBe(401);
+      expect((await loginAs(app, "driver.raju@zolexora.com", "RotatedDriverPass999!", "fleetcores")).statusCode).toBe(200);
     });
 
     it("admin locks out after 5 wrong passwords (persisted in DB) and bulk-create works", async () => {
@@ -337,31 +337,31 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
 
   // ── Catalog ───────────────────────────────────────────────────────────────
   describe("permission catalog", () => {
-    const register = (permissions: { key: string; description: string }[], key = TEST_PRODUCT_KEYS.tms) =>
-      inject("PUT", "/api/v1/catalog/tms", { "x-product-key": key }, { permissions });
-    const TRIPS = [{ key: "tms:trips:create", description: "Create trips" }, { key: "tms:trips:view", description: "See trips" }];
+    const register = (permissions: { key: string; description: string }[], key = TEST_PRODUCT_KEYS.fleetcores) =>
+      inject("PUT", "/api/v1/catalog/fleetcores", { "x-product-key": key }, { permissions });
+    const TRIPS = [{ key: "fleetcores:trips:create", description: "Create trips" }, { key: "fleetcores:trips:view", description: "See trips" }];
 
     it("checks the product key, prefix, adds immediately and queues removal pending admin approval", async () => {
       expect((await register(TRIPS, "wrong")).statusCode).toBe(401);
       expect((await register([{ key: "marketplace:orders:refund", description: "x" }])).json().code).toBe("CATALOG_BAD_KEY");
-      expect((await register(TRIPS)).json()).toMatchObject({ status: "applied", added: ["tms:trips:create", "tms:trips:view"] });
+      expect((await register(TRIPS)).json()).toMatchObject({ status: "applied", added: ["fleetcores:trips:create", "fleetcores:trips:view"] });
 
-      const role = await inject("POST", `/api/v1/organizations/${ORG}/roles`, adminAuth(), { scope: "tms", name: "Dispatcher", permissions: ["tms:trips:create", "tms:trips:view"] });
-      expect((await inject("PUT", `/api/v1/organizations/${ORG}/members/${ACCOUNTS.dispatcher.id}/roles/tms`, adminAuth(), { role_id: role.json().role.id })).statusCode).toBe(200);
+      const role = await inject("POST", `/api/v1/organizations/${ORG}/roles`, adminAuth(), { scope: "fleetcores", name: "Dispatcher", permissions: ["fleetcores:trips:create", "fleetcores:trips:view"] });
+      expect((await inject("PUT", `/api/v1/organizations/${ORG}/members/${ACCOUNTS.dispatcher.id}/roles/fleetcores`, adminAuth(), { role_id: role.json().role.id })).statusCode).toBe(200);
 
-      const tmsActive = (await loginAs(app, ACCOUNTS.dispatcher.zx, TEST_PASSWORDS.standard, "tms")).json();
-      expect(tmsActive.claims.permissions).toContain("tms:trips:create");
+      const fleetcoresActive = (await loginAs(app, ACCOUNTS.dispatcher.zx, TEST_PASSWORDS.standard, "fleetcores")).json();
+      expect(fleetcoresActive.claims.permissions).toContain("fleetcores:trips:create");
 
       // Removal queued pending platform admin
       expect((await register([TRIPS[1]])).statusCode).toBe(202);
-      expect((await inject("GET", "/api/v1/auth/me", bearer(tmsActive.access_token))).json().permissions).toContain("tms:trips:create");
+      expect((await inject("GET", "/api/v1/auth/me", bearer(fleetcoresActive.access_token))).json().permissions).toContain("fleetcores:trips:create");
       const pending = (await inject("GET", "/api/v1/admin/catalog/versions?status=pending_approval", adminAuth())).json().versions;
       expect((await inject("POST", `/api/v1/admin/catalog/versions/${pending[0].id}/approve`, adminAuth())).statusCode).toBe(200);
-      expect((await inject("GET", "/api/v1/auth/me", bearer(tmsActive.access_token))).json().permissions).not.toContain("tms:trips:create");
+      expect((await inject("GET", "/api/v1/auth/me", bearer(fleetcoresActive.access_token))).json().permissions).not.toContain("fleetcores:trips:create");
 
       // Rollback restores it
-      const v1 = (await inject("GET", "/api/v1/admin/catalog/versions?product=tms", adminAuth())).json().versions.find((v: any) => v.version === 1);
-      expect((await inject("POST", `/api/v1/admin/catalog/versions/${v1.id}/rollback`, adminAuth())).json().version.added).toEqual(["tms:trips:create"]);
+      const v1 = (await inject("GET", "/api/v1/admin/catalog/versions?product=fleetcores", adminAuth())).json().versions.find((v: any) => v.version === 1);
+      expect((await inject("POST", `/api/v1/admin/catalog/versions/${v1.id}/rollback`, adminAuth())).json().version.added).toEqual(["fleetcores:trips:create"]);
     });
   });
 

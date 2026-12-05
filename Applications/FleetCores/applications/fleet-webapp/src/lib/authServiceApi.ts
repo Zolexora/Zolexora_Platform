@@ -158,7 +158,7 @@ async function authFetch<T>(
   options: RequestInit & { tokenMode?: TokenMode; explicitToken?: string | null } = {},
 ): Promise<T> {
   const baseUrl = AUTH_SERVICE_PUBLIC_URL();
-  if (!baseUrl) throw new Error('TMS_AUTH_SERVICE_PUBLIC_URL is not configured.');
+  if (!baseUrl) throw new Error('FLEETCORES_AUTH_SERVICE_PUBLIC_URL is not configured.');
 
   const { tokenMode = 'business', explicitToken, ...init } = options;
 
@@ -483,6 +483,6 @@ export async function deleteCentralRole(orgId: string, roleId: string, moveTo?: 
   });
 }
 
-export async function getPermissionCatalog(product = 'tms'): Promise<CentralCatalog> {
+export async function getPermissionCatalog(product = 'fleetcores'): Promise<CentralCatalog> {
   return authFetch(`/api/v1/catalog?product=${encodeURIComponent(product)}`, { tokenMode: 'business' });
 }

@@ -96,7 +96,7 @@ describe("Tier 1: Feature 1 — Unified Track 1 Identity, Custom @zolexora.com I
     const login = await post("/login", {
       identifier: FIXTURES.emails.enterpriseUser,
       password: FIXTURES.passwords.standard,
-      product: "tms",
+      product: "fleetcores",
       turnstile_token: FIXTURES.turnstile.valid,
     });
 

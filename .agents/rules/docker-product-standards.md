@@ -48,11 +48,11 @@ developers, scripts, agents or deploy hosts). Every service in `compose.yaml` th
 ```yaml
 services:
   backend:
-    image: ${TMS_BACKEND_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-backend:latest}
+    image: ${FLEETCORES_BACKEND_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-backend:latest}
     pull_policy: missing
     container_name: fleetcores-backend
     ports:
-      - "${TMS_BACKEND_PORT:-4031}:4030"
+      - "${FLEETCORES_BACKEND_PORT:-4031}:4030"
 ```
 
 ---

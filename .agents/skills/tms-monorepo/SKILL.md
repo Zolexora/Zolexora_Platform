@@ -1,5 +1,5 @@
 ---
-name: tms-monorepo
+name: fleetcores-monorepo
 description: Runbooks and architecture guidelines for Zolexora Fleetcores (Applications/FleetCores), covering Vite + React 19 frontends, Expo mobile, FastAPI + SQLAlchemy + Alembic backend, PostgreSQL RLS, Infisical secrets, and GHCR Docker Compose.
 ---
 

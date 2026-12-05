@@ -28,7 +28,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
   describe("Track 1: Product Routing & Unified Handle Probes", () => {
     it("T1-ADV-07: Product routing matrix routes consumer vs enterprise workspace directly (no org-picker)", async () => {
       const consumerProducts = ["clarityfi", "marketplace", "maunkavach"];
-      const enterpriseProducts = ["zolexora-tms", "zolexora-ims", "zolexora-erp", "unregistered-saas"];
+      const enterpriseProducts = ["zolexora-fleetcores", "zolexora-ims", "zolexora-erp", "unregistered-saas"];
 
       for (const prod of consumerProducts) {
         const res = await app.inject({
@@ -87,7 +87,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
           method: "POST",
           url: "/api/v1/auth/login",
           payload: {
-            product: "tms",
+            product: "fleetcores",
             zolexora_id: variant,
             password: VALID_EMP_PASS,
             turnstile_token: VALID_TURNSTILE,
@@ -125,7 +125,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
         expect(res.json().code).toBe("AUTH_INVALID_ID_FORMAT");
       }
 
-      // Scoped dispatcher (product_scope = tms) is blocked from Marketplace & IMS
+      // Scoped dispatcher (product_scope = fleetcores) is blocked from Marketplace & IMS
       for (const prod of ["marketplace", "ims", "erp"]) {
         const escaped = await app.inject({
           method: "POST",
@@ -151,7 +151,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
             method: "POST",
             url: `/api/v1/organizations/${VALID_ORG}/members`,
             headers: orgAdminAuth(),
-            payload: { email: `employee@${candidateDomain}`, password: "CorporateStaffPass2026!", product_scope: "tms" },
+            payload: { email: `employee@${candidateDomain}`, password: "CorporateStaffPass2026!", product_scope: "fleetcores" },
           });
           expect(res.statusCode).toBe(400);
           expect(res.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
@@ -164,7 +164,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
         method: "POST",
         url: `/api/v1/organizations/${VALID_ORG}/members`,
         headers: orgAdminAuth(),
-        payload: { email: "user@mail.gmail.com", password: "CorporateStaffPass2026!", product_scope: "tms" },
+        payload: { email: "user@mail.gmail.com", password: "CorporateStaffPass2026!", product_scope: "fleetcores" },
       });
       expect(typeof resSubdomain.statusCode).toBe("number");
 
@@ -172,7 +172,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
         method: "POST",
         url: `/api/v1/organizations/${VALID_ORG}/members`,
         headers: orgAdminAuth(),
-        payload: { email: "contact@notgmail.com", password: "CorporateStaffPass2026!", product_scope: "tms" },
+        payload: { email: "contact@notgmail.com", password: "CorporateStaffPass2026!", product_scope: "fleetcores" },
       });
       expect(resLegit.statusCode).toBe(201);
       expect(resLegit.json().success).toBe(true);

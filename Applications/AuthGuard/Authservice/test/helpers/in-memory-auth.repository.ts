@@ -48,7 +48,7 @@ INSERT INTO zolexora_accounts
   (id, account_type, zolexora_id, email, display_name, legal_name, password_hash, parent_org_id, product_scope)
 VALUES
   ('${SEED.ids.dispatcher}', 'member', '${SEED.dispatcherZxId}', 'dispatcher@zolexora.com',
-   'Dispatcher', 'Dispatcher', '${HASHES.standard}', '${SEED.ids.defaultOrg}', 'tms');
+   'Dispatcher', 'Dispatcher', '${HASHES.standard}', '${SEED.ids.defaultOrg}', 'fleetcores');
 
 INSERT INTO zolexora_member_roles (member_id, scope, role_id)
   SELECT '${SEED.ids.dispatcher}', 'org', r.id

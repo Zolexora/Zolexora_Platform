@@ -70,9 +70,9 @@ export function MembersPage({ session }: { session: StoredSession }) {
     try {
       const encodedOrg = encodeURIComponent(organisationId);
       const [memberRes, roleRes, catalogRes] = await Promise.all([
-        apiRequest<{ members: Member[] }>(`/api/v1/organizations/${encodedOrg}/members?product=tms`),
+        apiRequest<{ members: Member[] }>(`/api/v1/organizations/${encodedOrg}/members?product=fleetcores`),
         apiRequest<{ roles: Role[] }>(`/api/v1/organizations/${encodedOrg}/roles`),
-        apiRequest<Catalog>('/api/v1/catalog?product=tms'),
+        apiRequest<Catalog>('/api/v1/catalog?product=fleetcores'),
       ]);
       setMembers(memberRes.members || []);
       setRoles(roleRes.roles || []);
@@ -96,7 +96,7 @@ export function MembersPage({ session }: { session: StoredSession }) {
 
   const allPermissions = useMemo<Permission[]>(
     () => [
-      ...(catalog?.products?.filter((permission) => permission.product === 'tms' && permission.status === 'active') || []).map((permission) => ({
+      ...(catalog?.products?.filter((permission) => permission.product === 'fleetcores' && permission.status === 'active') || []).map((permission) => ({
         key: permission.key,
         description: permission.description,
       })),
@@ -106,8 +106,8 @@ export function MembersPage({ session }: { session: StoredSession }) {
     [catalog],
   );
 
-  const selectedRole = selectedMember?.roles.find((role) => role.scope === 'tms');
-  const tmsRoles = roles.filter((role) => role.scope === 'tms' && !role.disabled);
+  const selectedRole = selectedMember?.roles.find((role) => role.scope === 'fleetcores');
+  const fleetcoresRoles = roles.filter((role) => role.scope === 'fleetcores' && !role.disabled);
   const rolePermissionSet = useMemo(() => {
     const roleIds = new Set(selectedMember?.roles.map((role) => role.role_id) || []);
     return new Set(roles.filter((role) => roleIds.has(role.id)).flatMap((role) => role.permissions));
@@ -144,7 +144,7 @@ export function MembersPage({ session }: { session: StoredSession }) {
     const key = 'role';
     setBusyKey(key);
     try {
-      await apiRequest(`/api/v1/organizations/${encodeURIComponent(organisationId)}/members/${encodeURIComponent(selectedMember.id)}/roles/tms`, {
+      await apiRequest(`/api/v1/organizations/${encodeURIComponent(organisationId)}/members/${encodeURIComponent(selectedMember.id)}/roles/fleetcores`, {
         method: 'PUT',
         body: { role_id: roleId || null },
       });
@@ -291,7 +291,7 @@ export function MembersPage({ session }: { session: StoredSession }) {
                     className="mt-1.5 h-10 w-full rounded-xl border border-slate-300 bg-white px-3 text-sm"
                   >
                     <option value="">No FleetCores role</option>
-                    {tmsRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                    {fleetcoresRoles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
                   </select>
                 </label>
                 <div className="flex items-end gap-2">

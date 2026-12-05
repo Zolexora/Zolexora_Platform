@@ -52,9 +52,9 @@ class InvalidToken(Exception):
 
 def auth_service_url() -> str:
     """One Infisical value works with and without Docker: a local auth service is
-    host.docker.internal from our container (TMS_IN_DOCKER=1) and localhost otherwise."""
+    host.docker.internal from our container (FLEETCORES_IN_DOCKER=1) and localhost otherwise."""
     url = (settings.AUTH_SERVICE_URL or "").rstrip("/")
-    a, b = ("localhost", "host.docker.internal") if settings.TMS_IN_DOCKER else ("host.docker.internal", "localhost")
+    a, b = ("localhost", "host.docker.internal") if settings.FLEETCORES_IN_DOCKER else ("host.docker.internal", "localhost")
     return url.replace(f"//{a}:", f"//{b}:", 1)
 
 
@@ -104,9 +104,9 @@ async def introspect(token: str) -> Dict[str, Any]:
     if member_or_uid and org.get("zolexora_org_id"):
         product = data.get("product")
         product_scope = user.get("product_scope")
-        if product and product not in ("tms", "zolexora-tms"):
+        if product and product != "fleetcores":
             raise InvalidToken("Token not issued for Zolexora FleetCores")
-        if product_scope and product_scope not in ("org", "tms", "zolexora-tms"):
+        if product_scope and product_scope not in ("org", "fleetcores"):
             raise InvalidToken("Member is not scoped to Zolexora FleetCores")
         if org.get("status") not in (None, "active"):
             raise InvalidToken("Business is not active")
@@ -125,7 +125,7 @@ async def introspect(token: str) -> Dict[str, Any]:
             "org_status": org.get("status"),
             "business_kind": org.get("business_kind"),
             "role": data.get("role"),
-            "product": product or "tms",
+            "product": product or "fleetcores",
             "permissions": list(data.get("permissions") or []),
             "mfa_setup_required": bool(data.get("mfa_setup_required")),
             "verification": data.get("verification") or {},

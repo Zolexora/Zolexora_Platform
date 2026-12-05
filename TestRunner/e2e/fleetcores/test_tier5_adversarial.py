@@ -34,7 +34,7 @@ if str(TEST_DIR) not in sys.path:
 from helpers import (
     CaseInsensitiveDict,
     get_repo_root,
-    get_tms_compose_path,
+    get_fleetcores_compose_path,
     is_container_running,
     is_port_open,
     is_stack_running,
@@ -42,8 +42,8 @@ from helpers import (
 )
 
 
-BACKEND_PORT = int(os.environ.get("TMS_BACKEND_PORT", "4031"))
-GATEWAY_PORT = int(os.environ.get("TMS_PORT", "3090"))
+BACKEND_PORT = int(os.environ.get("FLEETCORES_BACKEND_PORT", "4031"))
+GATEWAY_PORT = int(os.environ.get("FLEETCORES_PORT", "3090"))
 
 
 class NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -351,10 +351,10 @@ class TestTier5Domain4DatabaseSecurity(unittest.TestCase):
 
     def test_adv_21_database_authentication_rejection(self):
         """Verify PostgreSQL rejects connection attempts to nonexistent databases if local db running."""
-        if not is_container_running("tms-postgres"):
-            self.skipTest("Local tms-postgres container removed; using external database.")
+        if not is_container_running("fleetcores-postgres"):
+            self.skipTest("Local fleetcores-postgres container removed; using external database.")
         rc, stdout, stderr = run_cmd(
-            ["docker", "exec", "tms-postgres", "psql", "-U", "tms", "-d", "non_existent_db", "-c", "SELECT 1"],
+            ["docker", "exec", "fleetcores-postgres", "psql", "-U", "fleetcores", "-d", "non_existent_db", "-c", "SELECT 1"],
             timeout=5.0,
         )
         self.assertNotEqual(rc, 0)
@@ -363,8 +363,8 @@ class TestTier5Domain4DatabaseSecurity(unittest.TestCase):
 
     def test_adv_22_raw_tcp_garbage_packet_handling(self):
         """Verify sending garbage binary packet to PostgreSQL TCP port closes safely without crash."""
-        if not is_container_running("tms-postgres"):
-            self.skipTest("Local tms-postgres container removed; using external database.")
+        if not is_container_running("fleetcores-postgres"):
+            self.skipTest("Local fleetcores-postgres container removed; using external database.")
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         sock.settimeout(2.0)
         try:
@@ -377,10 +377,10 @@ class TestTier5Domain4DatabaseSecurity(unittest.TestCase):
 
     def test_adv_23_postgres_remains_healthy_after_abuse(self):
         """Verify pg_isready confirms database health after receiving adversarial packets."""
-        if not is_container_running("tms-postgres"):
-            self.skipTest("Local tms-postgres container removed; using external database.")
+        if not is_container_running("fleetcores-postgres"):
+            self.skipTest("Local fleetcores-postgres container removed; using external database.")
         rc, stdout, stderr = run_cmd(
-            ["docker", "exec", "tms-postgres", "pg_isready", "-U", "tms", "-d", "tms"],
+            ["docker", "exec", "fleetcores-postgres", "pg_isready", "-U", "fleetcores", "-d", "fleetcores"],
             timeout=5.0,
         )
         self.assertEqual(rc, 0)
@@ -388,10 +388,10 @@ class TestTier5Domain4DatabaseSecurity(unittest.TestCase):
 
     def test_adv_24_database_tables_accessible(self):
         """Verify PostgreSQL client inside container can list schema tables."""
-        if not is_container_running("tms-postgres"):
-            self.skipTest("Local tms-postgres container removed; using external database.")
+        if not is_container_running("fleetcores-postgres"):
+            self.skipTest("Local fleetcores-postgres container removed; using external database.")
         rc, stdout, stderr = run_cmd(
-            ["docker", "exec", "tms-postgres", "psql", "-U", "tms", "-d", "tms", "-c", "\\dt"],
+            ["docker", "exec", "fleetcores-postgres", "psql", "-U", "fleetcores", "-d", "fleetcores", "-c", "\\dt"],
             timeout=5.0,
         )
         self.assertEqual(rc, 0)

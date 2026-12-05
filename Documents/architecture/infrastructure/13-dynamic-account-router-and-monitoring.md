@@ -67,9 +67,9 @@ Whenever a credential is missing or rejected:
   "event": "ROUTER_CREDENTIAL_MISSING",
   "severity": "CRITICAL",
   "provider": "firebase",
-  "target_product": "zolexora-tms",
+  "target_product": "zolexora-fleetcores",
   "expected_secret": "FIREBASE_PROJECT_ID",
-  "infisical_path": "/zolexora-tms/FIREBASE_PROJECT_ID",
+  "infisical_path": "/zolexora-fleetcores/FIREBASE_PROJECT_ID",
   "message": "Missing live credential for Zolexora FleetCores. Please set FIREBASE_PROJECT_ID and associated keys in Infisical.",
   "timestamp": "2026-10-13T11:50:00Z"
 }

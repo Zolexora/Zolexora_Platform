@@ -40,12 +40,12 @@ export function getFirebaseWebConfig() {
   const apiKey =
     getPublicEnv('MYACCOUNT_NEXT_PUBLIC_FIREBASE_API_KEY') ||
     getPublicEnv('NEXT_PUBLIC_FIREBASE_API_KEY') ||
-    getPublicEnv('NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY') ||
+    getPublicEnv('NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY') ||
     getPublicEnv('VITE_FIREBASE_API_KEY');
   const authDomain =
     getPublicEnv('MYACCOUNT_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN') ||
     getPublicEnv('NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN') ||
-    getPublicEnv('NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN') ||
+    getPublicEnv('NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN') ||
     getPublicEnv('VITE_FIREBASE_AUTH_DOMAIN');
   const projectId =
     getPublicEnv('MYACCOUNT_NEXT_PUBLIC_FIREBASE_PROJECT_ID') ||
@@ -54,7 +54,7 @@ export function getFirebaseWebConfig() {
   const appId =
     getPublicEnv('MYACCOUNT_NEXT_PUBLIC_FIREBASE_APP_ID') ||
     getPublicEnv('NEXT_PUBLIC_FIREBASE_APP_ID') ||
-    getPublicEnv('NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID') ||
+    getPublicEnv('NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_APP_ID') ||
     getPublicEnv('VITE_FIREBASE_APP_ID');
 
   if (!apiKey || !authDomain || !projectId || !appId) return null;

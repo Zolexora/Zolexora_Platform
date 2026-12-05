@@ -106,7 +106,7 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     };
   });
 
-  /** Create a scoped member (e.g. Denebpollux creates a Driver locked to TMS) inside `zolexora_accounts`. */
+  /** Create a scoped member (e.g. Denebpollux creates a Driver locked to FleetCores) inside `zolexora_accounts`. */
   const createScopedMember = async (actor: Actor, req: FastifyRequest, rawBody: unknown) => {
     need(actor, "org:team:invite");
     const e164 = z.string().trim().regex(/^\+[1-9][0-9]{7,14}$/, "E.164, e.g. +919876543210");
@@ -135,7 +135,7 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     const inferredScope =
       b.product_scope ??
       productKeys[0] ??
-      (req.user?.product && req.user.product !== "myaccount" ? req.user.product : "tms");
+      (req.user?.product && req.user.product !== "myaccount" ? req.user.product : "fleetcores");
 
     const orgRole = b.org_role_id
       ? await orgRoleOr404(actor, b.org_role_id, "org")
@@ -271,7 +271,7 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     return reply.status(201).send(await createScopedMember(actor, req, req.body));
   });
 
-  // Backwards-compatible create endpoint for TMS MembersPage
+  // Backwards-compatible create endpoint for FleetCores MembersPage
   app.post("/api/v1/auth/employee/create", pre, async (req, reply) => {
     const b = (req.body ?? {}) as { org_id?: string };
     if (!b.org_id || !isValidZolexoraOrgId(b.org_id)) {

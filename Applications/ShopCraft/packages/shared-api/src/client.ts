@@ -11,7 +11,7 @@ export interface ApiConfig {
   getToken: () => string | null | Promise<string | null>;
   /** Called on 401: the auth-service session is no longer valid. */
   onUnauthorized?: () => void;
-  /** Seller portal: the organisation the owner chose (sent as X-Organization-Id, like TMS). */
+  /** Seller portal: the organisation the owner chose (sent as X-Organization-Id, like FleetCores). */
   getOrganizationId?: () => string | null | Promise<string | null>;
 }
 

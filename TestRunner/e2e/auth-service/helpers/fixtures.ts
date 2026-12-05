@@ -50,7 +50,7 @@ export const FIXTURES = {
   },
   products: {
     consumer: ["clarityfi", "marketplace", "maunkavach"],
-    enterprise: ["tms", "ims", "erp"],
+    enterprise: ["fleetcores", "ims", "erp"],
   },
   storage: {
     allowedMimes: ["application/pdf", "image/png", "image/jpeg", "image/webp"],

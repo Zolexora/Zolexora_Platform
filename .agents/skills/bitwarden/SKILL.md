@@ -40,7 +40,7 @@ bw sync --session "$BW_SESSION"
 ```bash
 # Create a secure note with a value
 bw get template item | \
-  jq --arg name "Zolexora TMS DOTENV_PRIVATE_KEY" \
+  jq --arg name "Zolexora FleetCores DOTENV_PRIVATE_KEY" \
      --arg value "YOUR_KEY_VALUE" \
   '.name = $name | .type = 2 | .secureNote.type = 0 | .notes = $value' | \
   bw encode | bw create item --session "$BW_SESSION"
@@ -52,10 +52,10 @@ bw get template item | \
 
 ```bash
 # Get a password item by name
-bw get password "Zolexora TMS DOTENV_PRIVATE_KEY" --session "$BW_SESSION"
+bw get password "Zolexora FleetCores DOTENV_PRIVATE_KEY" --session "$BW_SESSION"
 
 # Get notes from a secure note item
-bw get item "Zolexora TMS DOTENV_PRIVATE_KEY" --session "$BW_SESSION" | jq -r '.notes'
+bw get item "Zolexora FleetCores DOTENV_PRIVATE_KEY" --session "$BW_SESSION" | jq -r '.notes'
 ```
 
 ---
@@ -67,7 +67,7 @@ Store the `DOTENV_PRIVATE_KEY` in Bitwarden so no `.env.keys` file is needed on 
 ```bash
 # One-liner: unlock vault and export key for dotenvx
 export BW_SESSION=$(bw unlock --raw)
-export DOTENV_PRIVATE_KEY=$(bw get password "Zolexora TMS DOTENV_PRIVATE_KEY" --session "$BW_SESSION")
+export DOTENV_PRIVATE_KEY=$(bw get password "Zolexora FleetCores DOTENV_PRIVATE_KEY" --session "$BW_SESSION")
 
 # Then run any command with decrypted env
 pnpm dotenvx run -- npm start
@@ -82,7 +82,7 @@ The hook at `scripts/hooks/pre-commit` can be extended to pull the key from Bitw
 if git diff --cached --name-only | grep -q "^\.env$"; then
   echo "🔐 Fetching DOTENV_PRIVATE_KEY from Bitwarden..."
   export BW_SESSION=$(bw unlock --raw)
-  export DOTENV_PRIVATE_KEY=$(bw get password "Zolexora TMS DOTENV_PRIVATE_KEY" --session "$BW_SESSION")
+  export DOTENV_PRIVATE_KEY=$(bw get password "Zolexora FleetCores DOTENV_PRIVATE_KEY" --session "$BW_SESSION")
   echo "" | pnpm dotenvx encrypt
   git add -f .env
 fi

@@ -190,7 +190,7 @@ async def test_member_scoped_to_another_product_is_rejected(auth_http, monkeypat
                         "uid": "m-1",
                         "member_id": "m-1",
                         "account_type": "member",
-                        "product_scope": "tms",
+                        "product_scope": "fleetcores",
                         "org_id": "ZX-ORG-AAAA-BBBB-CCCC",
                     },
                 },
@@ -198,7 +198,7 @@ async def test_member_scoped_to_another_product_is_rejected(auth_http, monkeypat
 
     monkeypatch.setattr(auth_service.httpx, "AsyncClient", CrossProductClient)
     with pytest.raises(auth_service.InvalidToken):
-        await auth_service.introspect("tms-member-tok")
+        await auth_service.introspect("fleetcores-member-tok")
 
 
 @pytest.mark.asyncio

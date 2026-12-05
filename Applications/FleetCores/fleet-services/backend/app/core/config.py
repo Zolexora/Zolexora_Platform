@@ -34,28 +34,25 @@ class Settings(BaseSettings):
 
     # Zolexora auth service: verifies every bearer token (/api/v1/auth/me). Platform admins
     # are the auth service's is_platform_admin users; there is no local allowlist.
-    AUTH_SERVICE_URL: Optional[str] = Field(default=None, validation_alias=AliasChoices("TMS_AUTH_SERVICE_URL", "AUTH_SERVICE_URL"))
-    TMS_PRODUCT_KEY: Optional[str] = Field(
-        default=None,
-        validation_alias=AliasChoices("FLEETCORES_PRODUCT_KEY", "TMS_PRODUCT_KEY"),
-    )
+    AUTH_SERVICE_URL: Optional[str] = Field(default=None, validation_alias=AliasChoices("FLEETCORES_AUTH_SERVICE_URL", "AUTH_SERVICE_URL"))
+    FLEETCORES_PRODUCT_KEY: Optional[str] = None
     # Set to 1 by compose so a localhost AUTH_SERVICE_URL is reached via host.docker.internal
-    TMS_IN_DOCKER: bool = Field(default=False, validation_alias="TMS_IN_DOCKER")
+    FLEETCORES_IN_DOCKER: bool = False
 
     # CORS (comma-separated origins via CORS_ORIGINS env var)
-    CORS_ORIGINS: EnvList = Field(default=[], validation_alias=AliasChoices("TMS_CORS_ORIGINS", "CORS_ORIGINS"))
+    CORS_ORIGINS: EnvList = Field(default=[], validation_alias=AliasChoices("FLEETCORES_CORS_ORIGINS", "CORS_ORIGINS"))
 
     # Database - Infisical connection credentials
-    DATABASE_ZOLEXORA_TMS_HOST: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_TMS_HOST")
-    DATABASE_ZOLEXORA_TMS_PORT: Optional[int] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_TMS_PORT")
-    DATABASE_ZOLEXORA_TMS_NAME: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_TMS_NAME")
-    DATABASE_ZOLEXORA_TMS_USER: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_TMS_USER")
-    DATABASE_ZOLEXORA_TMS_PASSWORD: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_TMS_PASSWORD")
-    DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL: Optional[str] = Field(
-        default=None, validation_alias="DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL"
+    DATABASE_ZOLEXORA_FLEETCORES_HOST: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_HOST")
+    DATABASE_ZOLEXORA_FLEETCORES_PORT: Optional[int] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_PORT")
+    DATABASE_ZOLEXORA_FLEETCORES_NAME: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_NAME")
+    DATABASE_ZOLEXORA_FLEETCORES_USER: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_USER")
+    DATABASE_ZOLEXORA_FLEETCORES_PASSWORD: Optional[str] = Field(default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_PASSWORD")
+    DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL: Optional[str] = Field(
+        default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL"
     )
-    DATABASE_ZOLEXORA_TMS_INTERNAL_DATABASE_URL: Optional[str] = Field(
-        default=None, validation_alias="DATABASE_ZOLEXORA_TMS_INTERNAL_DATABASE_URL"
+    DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL: Optional[str] = Field(
+        default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL"
     )
 
     # Optional direct DATABASE_URL override
@@ -66,21 +63,21 @@ class Settings(BaseSettings):
     def DATABASE_URL(self) -> str:
         if self.DATABASE_URL_OVERRIDE:
             return self.DATABASE_URL_OVERRIDE
-        if self.DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL:
-            return self.DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL
-        if self.DATABASE_ZOLEXORA_TMS_HOST and self.DATABASE_ZOLEXORA_TMS_USER:
-            user = self.DATABASE_ZOLEXORA_TMS_USER
-            pwd = quote_plus(self.DATABASE_ZOLEXORA_TMS_PASSWORD or "")
-            host = self.DATABASE_ZOLEXORA_TMS_HOST
-            port = self.DATABASE_ZOLEXORA_TMS_PORT or 5432
-            db_name = self.DATABASE_ZOLEXORA_TMS_NAME
+        if self.DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL:
+            return self.DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL
+        if self.DATABASE_ZOLEXORA_FLEETCORES_HOST and self.DATABASE_ZOLEXORA_FLEETCORES_USER:
+            user = self.DATABASE_ZOLEXORA_FLEETCORES_USER
+            pwd = quote_plus(self.DATABASE_ZOLEXORA_FLEETCORES_PASSWORD or "")
+            host = self.DATABASE_ZOLEXORA_FLEETCORES_HOST
+            port = self.DATABASE_ZOLEXORA_FLEETCORES_PORT or 5432
+            db_name = self.DATABASE_ZOLEXORA_FLEETCORES_NAME
             if not db_name:
-                raise ValueError("DATABASE_ZOLEXORA_TMS_NAME must be set alongside DATABASE_ZOLEXORA_TMS_HOST")
+                raise ValueError("DATABASE_ZOLEXORA_FLEETCORES_NAME must be set alongside DATABASE_ZOLEXORA_FLEETCORES_HOST")
             return f"postgresql://{user}:{pwd}@{host}:{port}/{db_name}"
-        if self.DATABASE_ZOLEXORA_TMS_INTERNAL_DATABASE_URL:
-            return self.DATABASE_ZOLEXORA_TMS_INTERNAL_DATABASE_URL
+        if self.DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL:
+            return self.DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL
         raise ValueError(
-            "No database URL configured. Set DATABASE_URL or DATABASE_ZOLEXORA_TMS_* environment variables."
+            "No database URL configured. Set DATABASE_URL or DATABASE_ZOLEXORA_FLEETCORES_* environment variables."
         )
 
     @computed_field
@@ -143,15 +140,15 @@ class Settings(BaseSettings):
     # IANA timezone for operational dates without an offset (e.g. R1 CSV imports), e.g. Asia/Kolkata
     OPERATIONS_TIMEZONE: Optional[str] = Field(default=None, validation_alias="OPERATIONS_TIMEZONE")
 
-    # Observability (Sentry) — accepts both TMS_SENTRY_DSN and SENTRY_DSN
-    SENTRY_DSN: Optional[str] = Field(default=None, validation_alias=AliasChoices("TMS_SENTRY_DSN", "SENTRY_DSN"))
+    # Observability (Sentry) — accepts both FLEETCORES_SENTRY_DSN and SENTRY_DSN
+    SENTRY_DSN: Optional[str] = Field(default=None, validation_alias=AliasChoices("FLEETCORES_SENTRY_DSN", "SENTRY_DSN"))
 
     # Email sender address (Resend)
     RESEND_FROM_EMAIL: Optional[str] = Field(default=None, validation_alias="RESEND_FROM_EMAIL")
 
     # Passenger notifications
     PASSENGER_NOTIFY_WEBHOOK_URL: Optional[str] = Field(default=None, validation_alias="PASSENGER_NOTIFY_WEBHOOK_URL")
-    TMS_PUBLIC_WEB_URL: Optional[str] = Field(default=None, validation_alias=AliasChoices("TMS_PUBLIC_WEB_URL", "NEXT_PUBLIC_TMS_CLIENT_PORTAL_URL"))
+    FLEETCORES_PUBLIC_WEB_URL: Optional[str] = None
 
     @property
     def IS_DEV_OR_TEST(self) -> bool:

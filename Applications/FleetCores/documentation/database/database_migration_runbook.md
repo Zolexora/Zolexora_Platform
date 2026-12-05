@@ -11,11 +11,11 @@ All database settings live in Infisical under project `Zolexora_Platform` (`c4ac
 > **Critical Precedence Rule** ([config.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/core/config.py#L60-L80)):
 > The backend resolves `DATABASE_URL` in this exact order (first non-empty wins):
 > 1. `DATABASE_URL`
-> 2. `DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL`
-> 3. `DATABASE_ZOLEXORA_TMS_HOST` + `DATABASE_ZOLEXORA_TMS_PORT` + `DATABASE_ZOLEXORA_TMS_NAME` + `DATABASE_ZOLEXORA_TMS_USER` + `DATABASE_ZOLEXORA_TMS_PASSWORD`
-> 4. `DATABASE_ZOLEXORA_TMS_INTERNAL_DATABASE_URL`
+> 2. `DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL`
+> 3. `DATABASE_ZOLEXORA_FLEETCORES_HOST` + `DATABASE_ZOLEXORA_FLEETCORES_PORT` + `DATABASE_ZOLEXORA_FLEETCORES_NAME` + `DATABASE_ZOLEXORA_FLEETCORES_USER` + `DATABASE_ZOLEXORA_FLEETCORES_PASSWORD`
+> 4. `DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL`
 >
-> **Gotcha:** If `DATABASE_URL` or `DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL` is still set in Infisical, updating `DATABASE_ZOLEXORA_TMS_HOST` alone will have **no effect**. Make sure unused override keys are cleared or updated together.
+> **Gotcha:** If `DATABASE_URL` or `DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL` is still set in Infisical, updating `DATABASE_ZOLEXORA_FLEETCORES_HOST` alone will have **no effect**. Make sure unused override keys are cleared or updated together.
 
 - **SSL behavior** ([session.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/db/session.py#L10-L11), [alembic/env.py](file:///workspaces/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/alembic/env.py#L48-L58)):
   - Remote hosts automatically use `ssl="require"`.
@@ -36,7 +36,7 @@ INFISICAL_ENV=dev bash CmdHelper/setup/with-infisical.sh Applications/FleetCores
 import asyncio, asyncpg
 from app.core.config import settings
 async def main():
-    print('Host:', settings.DATABASE_ZOLEXORA_TMS_HOST, 'DB:', settings.DATABASE_ZOLEXORA_TMS_NAME)
+    print('Host:', settings.DATABASE_ZOLEXORA_FLEETCORES_HOST, 'DB:', settings.DATABASE_ZOLEXORA_FLEETCORES_NAME)
     ssl = 'require' if ('localhost' not in settings.DATABASE_URL and '127.0.0.1' not in settings.DATABASE_URL) else None
     conn = await asyncpg.connect(settings.DATABASE_URL, ssl=ssl, timeout=15)
     print('Connected OK, SELECT 1 =', await conn.fetchval('SELECT 1'))
@@ -99,11 +99,11 @@ If you are migrating existing data (not starting fresh):
 
 1. **Take a backup of the source DB** (run via `with-infisical.sh` pointing to the source env):
    ```bash
-   pg_dump --format=custom --no-owner --no-privileges --dbname="$SOURCE_DATABASE_URL" -f tms_backup.dump
+   pg_dump --format=custom --no-owner --no-privileges --dbname="$SOURCE_DATABASE_URL" -f fleetcores_backup.dump
    ```
 2. **Restore into the target DB**:
    ```bash
-   pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$TARGET_DATABASE_URL" tms_backup.dump
+   pg_restore --no-owner --no-privileges --clean --if-exists --dbname="$TARGET_DATABASE_URL" fleetcores_backup.dump
    ```
 3. **Run `alembic upgrade head`** on the target DB (Step 2 above) and **verify RLS** (Step 4 above).
 4. **Never commit `.dump` or `.sql` backup files** to git, and delete temporary dump files once verified.
@@ -138,5 +138,5 @@ If you are migrating existing data (not starting fresh):
 | --- | --- | --- |
 | `relation "public.profiles" does not exist` | Migrations not applied to the active DB | Run `alembic upgrade head` (Section 2, Step 2) |
 | `ConnectionDoesNotExistError: connection was closed in the middle of operation` | Remote Postgres (Render) suspended/expired or IP-blocked | Resume/verify instance in Render dashboard, then re-run Step 1 |
-| Changes to `DATABASE_ZOLEXORA_TMS_HOST` ignored | `DATABASE_URL` or `DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL` still set | Clear or update higher-precedence keys in Infisical (Section 1) |
+| Changes to `DATABASE_ZOLEXORA_FLEETCORES_HOST` ignored | `DATABASE_URL` or `DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL` still set | Clear or update higher-precedence keys in Infisical (Section 1) |
 | Platform admin endpoints return `0` rows or fail RLS check | Missing `rls_bypass(db)` or DB role has `BYPASSRLS` issue | Ensure `rls_bypass(db)` wraps cross-tenant admin queries/writes |

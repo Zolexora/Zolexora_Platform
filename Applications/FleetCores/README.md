@@ -26,7 +26,13 @@ It injects every secret under one Infisical folder tree, recursively (env from `
 |---|---|---|
 | Zolexora_Platform (`c4ac7d07-…`) | `/FleetCores` | `Cache_And_Async/Redis`, `Database/Postgres_Database`, `Object_Storage`, `Media_CDN/Cloudinary`, `Core_Application`, `Payment_Gateway`, `Cloudflare`, `Docker_Images` |
 
-The backend reads the existing vault database key names (`DATABASE_ZOLEXORA_TMS_*`, `REDIS_HOST`/`REDIS_PORT`/…, `STORAGE_*`) as well as the canonical names listed in `fleet-services/backend/app/core/config.py`. The database key prefix is retained as an external compatibility contract; product branding and commands use FleetCores.
+FleetCores secrets use FleetCores-prefixed keys, including `DATABASE_ZOLEXORA_FLEETCORES_*`, `FLEETCORES_PRODUCT_KEY`, and `FLEETCORES_AUTH_SERVICE_URL`. Rename the existing `/FleetCores` development keys in Infisical before starting services with the new code.
+
+AuthGuard product scopes and permission keys are now `fleetcores`. Apply the central AuthGuard database migration before deploying this code:
+
+```bash
+bash CmdHelper/db/migrate-auth-fleetcores.sh
+```
 
 If Infisical isn't installed or authenticated, the wrapper exits with an error. There is no fallback and no `.env` file.
 
@@ -36,12 +42,12 @@ FleetCores has no auth of its own: every app signs in through `Applications/Auth
 
 | App | Login | Vault keys |
 |---|---|---|
-| fleet-webapp | `/authentication` opens the shared MyAccount OAuth2 PKCE page for personal users, organisation owners, and FleetCores members; `/auth/callback` returns to FleetCores | `TMS_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL`, `VITE_API_BASE_URL` |
-| fleet-admin | Track 3 platform-admin login | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY` |
-| fleet-corporate | Corporate app (`Zolexora Fleetcores Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
-| yatraago-user | User app (`YatraaGo`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
-| yatraago-capt | Rider app (`YatraaGo Captain`; currently shares the existing mobile workflows) | `TMS_AUTH_SERVICE_PUBLIC_URL`, `TMS_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
-| backend | Checks every bearer token with the auth service's `/api/v1/auth/me` (30 s cache) | `TMS_AUTH_SERVICE_URL` |
+| fleet-webapp | `/authentication` opens the shared MyAccount OAuth2 PKCE page for personal users, organisation owners, and FleetCores members; `/auth/callback` returns to FleetCores | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL`, `VITE_API_BASE_URL` |
+| fleet-admin | Track 3 platform-admin login | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY` |
+| fleet-corporate | Corporate app (`Zolexora Fleetcores Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| yatraago-user | User app (`YatraaGo`; currently shares the existing mobile workflows) | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| yatraago-capt | Rider app (`YatraaGo Captain`; currently shares the existing mobile workflows) | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
+| backend | Checks every bearer token with the auth service's `/api/v1/auth/me` (30 s cache) | `FLEETCORES_AUTH_SERVICE_URL` |
 
 - Platform admins are the auth service's `is_platform_admin` users.
 - Employees (tokens with a ZX-ORG id) work in the FleetCores workspace a platform admin linked to that ZX-ORG (`PUT /api/v1/admin/organisations/{id}/zolexora-org`); their membership is created on first sign-in.

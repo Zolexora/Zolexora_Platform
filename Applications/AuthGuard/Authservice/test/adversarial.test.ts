@@ -52,7 +52,7 @@ describe("Adversarial Security & Stress Suite (Milestone 2 Challenge)", () => {
         payload: {
           identifier: "dispatcher@zolexora.com",
           password: "CorporateSecurePass123!",
-          product: "tms",
+          product: "fleetcores",
         },
       });
       expect(resEmployee.statusCode).toBe(400);

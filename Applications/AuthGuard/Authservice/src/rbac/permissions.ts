@@ -1,5 +1,5 @@
 // Business-level (org:…) and shared (common:…) permissions are defined here, in code, reviewed in git (ADR 0005 §2).
-// Product permissions (tms:…, marketplace:…) are registered by each product through the catalog API.
+// Product permissions (fleetcores:…, marketplace:…) are registered by each product through the catalog API.
 
 export const ORG_PERMISSIONS = {
   "org:profile:view": "View the business profile",

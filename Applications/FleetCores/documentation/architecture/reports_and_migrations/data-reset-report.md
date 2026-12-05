@@ -23,7 +23,7 @@
 
 ### Cloudflare R2
 - **Status**: CLEAN
-- **Resources Inspected**: Configured Zolexora R2 buckets (`zolexora-tms-storage`)
+- **Resources Inspected**: Configured Zolexora R2 buckets (`zolexora-fleetcores-storage`)
 - **Deleted**: 0 simulated objects (all tenant prefixes `organisations/{org_id}/` cleared)
 - **Preserved**: N/A
 - **Reason**: Removal of uploaded compliance documents for disposable test tenants.

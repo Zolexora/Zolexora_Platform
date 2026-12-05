@@ -26,9 +26,9 @@ import urllib.request
 
 from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
 
-BACKEND_URL = os.environ.get("TMS_E2E_BACKEND_URL", "http://127.0.0.1:4031")
-WEB_URL = os.environ.get("TMS_E2E_WEB_URL", "http://localhost:3031")
-ADMIN_URL = os.environ.get("TMS_E2E_ADMIN_URL", "http://localhost:3032")
+BACKEND_URL = os.environ.get("FLEETCORES_E2E_BACKEND_URL", "http://127.0.0.1:4031")
+WEB_URL = os.environ.get("FLEETCORES_E2E_WEB_URL", "http://localhost:3031")
+ADMIN_URL = os.environ.get("FLEETCORES_E2E_ADMIN_URL", "http://localhost:3032")
 
 ORG_ID = "11111111-1111-4111-8111-111111111111"
 USER_ID = "22222222-2222-4222-8222-222222222222"
@@ -350,7 +350,7 @@ def _make_initial_state() -> dict:
     }
 
 
-class TestTmsLiveUiE2E(unittest.TestCase):
+class TestFleetCoresLiveUiE2E(unittest.TestCase):
     browser: Browser
     playwright_mgr = None
 
@@ -444,14 +444,14 @@ class TestTmsLiveUiE2E(unittest.TestCase):
         ctx.add_init_script(f"""
             try {{
                 window.__ENV__ = {{
-                    TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local",
-                    TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
+                    FLEETCORES_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local",
+                    FLEETCORES_TURNSTILE_SITE_KEY: "1x00000000000000000000AA"
                 }};
                 if (window.location.origin.startsWith("http://localhost")) {{
                     sessionStorage.setItem("zolexora_session", {json.dumps(personal_session)});
                     sessionStorage.setItem("zolexora_business_session", {json.dumps(business_session)});
                     sessionStorage.setItem("zolexora_active_org_id", {json.dumps(ORG_ID)});
-                    sessionStorage.setItem("zolexora_tms_bootstrap_cache", {json.dumps(bootstrap_cache)});
+                    sessionStorage.setItem("zolexora_fleetcores_bootstrap_cache", {json.dumps(bootstrap_cache)});
                 }}
             }} catch (_err) {{}}
         """)
@@ -465,7 +465,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 route.fulfill(
                     status=200,
                     content_type="application/javascript",
-                    body='window.__ENV__ = { TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
+                    body='window.__ENV__ = { FLEETCORES_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", FLEETCORES_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
                 )
                 return
 
@@ -499,8 +499,8 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                             "org": [{"key": "org:profile:edit", "description": "Edit Org Profile"}],
                             "common": [{"key": "org:profile:view", "description": "View Profile"}],
                             "products": [
-                                {"product": "tms", "key": "tms:compliance_records:verify", "description": "Compliance — Verify Records", "status": "active"},
-                                {"product": "tms", "key": "tms:finance_rate_cards:create", "description": "Finance — Create Rate Card", "status": "active"},
+                                {"product": "fleetcores", "key": "fleetcores:compliance_records:verify", "description": "Compliance — Verify Records", "status": "active"},
+                                {"product": "fleetcores", "key": "fleetcores:finance_rate_cards:create", "description": "Finance — Create Rate Card", "status": "active"},
                             ],
                         }),
                     )
@@ -514,12 +514,12 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                                 "success": True,
                                 "role": {
                                     "id": "role-custom-1",
-                                    "scope": "tms",
+                                    "scope": "fleetcores",
                                     "key": "custom_role",
                                     "name": "ComplianceVerifier",
                                     "built_in": False,
                                     "disabled": False,
-                                    "permissions": ["tms:compliance_records:verify"],
+                                    "permissions": ["fleetcores:compliance_records:verify"],
                                     "blocks": [],
                                     "members": 0,
                                 },
@@ -919,7 +919,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.route("**/env-config.js", lambda r: r.fulfill(
                 status=200,
                 content_type="application/javascript",
-                body='window.__ENV__ = { TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
+                body='window.__ENV__ = { FLEETCORES_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", FLEETCORES_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
             ))
 
             page.goto(f"{WEB_URL}/", wait_until="domcontentloaded")
@@ -1356,7 +1356,7 @@ class TestTmsLiveUiE2E(unittest.TestCase):
                 lambda r: r.fulfill(
                     status=200,
                     content_type="application/javascript",
-                    body='window.__ENV__ = { TMS_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", TMS_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
+                    body='window.__ENV__ = { FLEETCORES_AUTH_SERVICE_PUBLIC_URL: "http://auth.zolexora.local", FLEETCORES_TURNSTILE_SITE_KEY: "1x00000000000000000000AA" };',
                 ),
             )
             fresh_page.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
@@ -1408,8 +1408,8 @@ class TestTmsLiveUiE2E(unittest.TestCase):
             page.goto(f"{WEB_URL}/settings/roles", wait_until="domcontentloaded")
             page.wait_for_selector("h2:has-text('Roles & Permissions')", timeout=15000)
             page.get_by_role("button", name="Create Role").click()
-            page.wait_for_selector("text=tms:compliance_records:verify", timeout=15000)
-            page.wait_for_selector("text=tms:finance_rate_cards:create", timeout=15000)
+            page.wait_for_selector("text=fleetcores:compliance_records:verify", timeout=15000)
+            page.wait_for_selector("text=fleetcores:finance_rate_cards:create", timeout=15000)
             page.get_by_role("button", name="Cancel").click()
 
             page.goto(f"{WEB_URL}/settings/members", wait_until="domcontentloaded")

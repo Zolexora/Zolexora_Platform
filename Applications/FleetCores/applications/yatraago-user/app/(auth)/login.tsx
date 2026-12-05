@@ -155,7 +155,7 @@ export default function LoginScreen() {
 
               <TouchableOpacity
                 style={styles.portalLink}
-                onPress={() => void Linking.openURL('https://myaccount.zolexora.com/authentication?mode=signup&product=tms')}
+                onPress={() => void Linking.openURL('https://myaccount.zolexora.com/authentication?mode=signup&product=fleetcores')}
               >
                 <Text style={styles.portalLinkText}>
                   Create or manage account on myaccount.zolexora.com

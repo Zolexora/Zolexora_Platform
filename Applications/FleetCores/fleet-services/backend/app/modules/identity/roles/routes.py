@@ -13,7 +13,7 @@ from app.auth.dependencies import (
     require_permission,
 )
 from app.db.session import get_db
-from app.modules.core.platform.capabilities import TMS_CAPABILITY_REGISTRY
+from app.modules.core.platform.capabilities import FLEETCORES_CAPABILITY_REGISTRY
 from app.modules.identity.roles.schemas import (
     AssignRoleRequest,
     CapabilityRegistryResponse,
@@ -52,7 +52,7 @@ async def get_capability_registry(
     _: AuthenticatedUser = Depends(get_current_active_organisation),
 ):
     """Returns the canonical FleetCores capability registry (module→page→action)."""
-    return TMS_CAPABILITY_REGISTRY
+    return FLEETCORES_CAPABILITY_REGISTRY
 
 
 # ---------------------------------------------------------------------------

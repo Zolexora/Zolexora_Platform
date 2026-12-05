@@ -7,7 +7,7 @@ import { useAuthStore } from "../../src/store";
 
 const slugify = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 90);
 
-/** Owners choose one of their seller organisations or create another (like TMS). */
+/** Owners choose one of their seller organisations or create another (like FleetCores). */
 export default function OrganisationsScreen() {
   const router = useRouter();
   const { logout } = useAuthStore();

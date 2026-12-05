@@ -277,7 +277,7 @@ export async function organizationRoutes(
     const reserved = await d.team.reservePartnerZolexoraId(
       body.kind,
       ownerOrgId,
-      body.product_scope || req.user?.product || "tms",
+      body.product_scope || req.user?.product || "fleetcores",
       body.display_name,
     );
     return { success: true, zolexora_id: reserved, verified: false };

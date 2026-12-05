@@ -4,7 +4,7 @@ import { checkThreat } from '../src/threat-filter';
 describe('Threat & Bot Filter Module', () => {
   it('should pass legitimate API requests', () => {
     const legitimateUrls = [
-      'https://api.zolexora.com/api/v1/tms/trips',
+      'https://api.zolexora.com/api/v1/fleetcores/trips',
       'https://api.zolexora.com/api/v1/marketplace/search?q=phone',
       'https://api.zolexora.com/api/v1/auth/login',
       'https://api.zolexora.com/__shield/health',

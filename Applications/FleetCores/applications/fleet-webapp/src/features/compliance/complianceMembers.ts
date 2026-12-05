@@ -52,7 +52,7 @@ export function useComplianceRoleMembers(roleKey: ComplianceRoleKey, enabled = t
   return {
     ...query,
     data: (query.data || []).filter((member) =>
-      member.roles.some((role) => role.scope === 'tms' && role.key.toLowerCase() === roleKey),
+      member.roles.some((role) => role.scope === 'fleetcores' && role.key.toLowerCase() === roleKey),
     ),
   };
 }
@@ -76,7 +76,7 @@ export function downloadComplianceRoleMembersCSV(members: CentralMember[], filen
       member.alt_phone,
       member.email,
       member.status,
-      member.roles.find((role) => role.scope === 'tms')?.name || '',
+      member.roles.find((role) => role.scope === 'fleetcores')?.name || '',
     ]),
   ].map((row) => row.map(escapeCsv).join(','));
 

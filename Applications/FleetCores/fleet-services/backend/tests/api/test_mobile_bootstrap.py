@@ -330,7 +330,7 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
                 tracker_uid,
                 f"tracker-{uuid.uuid4().hex[:6]}@mob.test",
                 org_id=zx_org,
-                permissions=["tms:operations_tracking:view"],
+                permissions=["fleetcores:operations_tracking:view"],
             )
         )
         # Note: business-session user with org_id claim + membership or commander sees events; owner always sees events

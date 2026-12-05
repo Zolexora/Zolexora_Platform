@@ -17,9 +17,9 @@ fi
 # Everything comes from Infisical. NODE_ENV is deliberately NOT defaulted: development
 # mode unlocks destructive dev tooling, so it must be set explicitly in Infisical, and only
 # for an environment whose database is not production.
-: "${TMS_BACKEND_PORT:?TMS_BACKEND_PORT is not set in Infisical (/FleetCores)}"
+: "${FLEETCORES_BACKEND_PORT:?FLEETCORES_BACKEND_PORT is not set in Infisical (/FleetCores)}"
 # Vite dev servers proxy /api to the backend started by this script
-export FLEETCORES_DEV_API_PROXY_TARGET="http://127.0.0.1:$TMS_BACKEND_PORT"
+export FLEETCORES_DEV_API_PROXY_TARGET="http://127.0.0.1:$FLEETCORES_BACKEND_PORT"
 
 echo "Which services would you like to start locally?"
 echo "1) All Services (Default)"
@@ -100,8 +100,8 @@ trap cleanup SIGINT SIGTERM
 
 if [[ "$SERVICES" == *"backend"* ]]; then
     ensure_backend_environment
-    echo "Starting Backend API (port $TMS_BACKEND_PORT)..."
-    PYTHONPATH=Applications/FleetCores/fleet-services/backend Applications/FleetCores/fleet-services/backend/.venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port "$TMS_BACKEND_PORT" --app-dir Applications/FleetCores/fleet-services/backend &
+    echo "Starting Backend API (port $FLEETCORES_BACKEND_PORT)..."
+    PYTHONPATH=Applications/FleetCores/fleet-services/backend Applications/FleetCores/fleet-services/backend/.venv/bin/python -m uvicorn app.main:app --reload --host 127.0.0.1 --port "$FLEETCORES_BACKEND_PORT" --app-dir Applications/FleetCores/fleet-services/backend &
     PIDS="$PIDS $!"
 fi
 
@@ -127,7 +127,7 @@ if [[ "$SERVICES" == *"admin"* ]]; then
     echo "- Admin Dashboard: http://localhost:3032"
 fi
 if [[ "$SERVICES" == *"backend"* ]]; then
-    echo "- Backend API: http://localhost:$TMS_BACKEND_PORT (/docs only when NODE_ENV=development)"
+    echo "- Backend API: http://localhost:$FLEETCORES_BACKEND_PORT (/docs only when NODE_ENV=development)"
 fi
 echo "======================================"
 

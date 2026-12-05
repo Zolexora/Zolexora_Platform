@@ -57,7 +57,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          product: "tms",
+          product: "fleetcores",
           identifier: FIXTURES.ids.dispatcher,
           password: FIXTURES.passwords.standard,
         }),
@@ -567,8 +567,8 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
         zolexora_id: orgB,
         org_id: orgB,
         role: "owner",
-        product: "tms",
-        permissions: ["tms:trips:read", "kyc:read"],
+        product: "fleetcores",
+        permissions: ["fleetcores:trips:read", "kyc:read"],
       });
 
       // 3. Intruder attempts to generate signed URL for Org A's document
@@ -594,8 +594,8 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
         zolexora_id: FIXTURES.ids.dispatcher,
         org_id: orgId,
         role: "viewer",
-        product: "tms",
-        permissions: ["tms:trips:read"],
+        product: "fleetcores",
+        permissions: ["fleetcores:trips:read"],
       });
 
       const res = await fetch(`${harness.baseUrl}/api/v1/storage/logos/upload`, {
@@ -625,7 +625,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
         zolexora_id: orgA,
         org_id: orgA,
         role: "owner",
-        product: "tms",
+        product: "fleetcores",
         permissions: ["*"],
       });
 
@@ -672,7 +672,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
   // 8. CROSS-TENANT & CROSS-TRACK ISOLATION SUITE
   // ===========================================================================
   describe("8. Cross-Tenant Credential Injection Suite", () => {
-    it("T5.8.01: TMS-scoped member attempting to open Marketplace session is rejected with HTTP 403 AUTH_PRODUCT_SCOPE_FORBIDDEN", async () => {
+    it("T5.8.01: FleetCores-scoped member attempting to open Marketplace session is rejected with HTTP 403 AUTH_PRODUCT_SCOPE_FORBIDDEN", async () => {
       const res = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -710,7 +710,7 @@ describe("Tier 5: Empirical Adversarial Security & Stress Suite (Challenger Prob
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          product: "tms",
+          product: "fleetcores",
           identifier: FIXTURES.emails.adminUser,
           password: FIXTURES.passwords.admin,
           turnstile_token: FIXTURES.turnstile.valid,

@@ -38,18 +38,18 @@ To allow accounts to be added, rotated, or disconnected dynamically without chan
 Under `/shared/firebase-pool/`:
 ```env
 # Comma-separated list of active account slugs
-FIREBASE_ACTIVE_ACCOUNTS="tms-prod,ims-prod,mkt-prod,erp-prod,vault-tms,vault-mkt"
+FIREBASE_ACTIVE_ACCOUNTS="fleetcores-prod,ims-prod,mkt-prod,erp-prod,vault-fleetcores,vault-mkt"
 ```
 
 ### 3.2 Dynamic Account Credential Block
 For each account slug defined in `FIREBASE_ACTIVE_ACCOUNTS`:
 ```env
-# Account: tms-prod
-FIREBASE_ACCOUNT_TMS_PROD_PROJECT_ID="zx-tms-prod"
-FIREBASE_ACCOUNT_TMS_PROD_API_KEY="AIzaSyA..."
-FIREBASE_ACCOUNT_TMS_PROD_AUTH_DOMAIN="zx-tms-prod.firebaseapp.com"
-FIREBASE_ACCOUNT_TMS_PROD_STORAGE_BUCKET="zx-vault-tms.appspot.com"
-FIREBASE_ACCOUNT_TMS_PROD_STATUS="ACTIVE"   # Options: ACTIVE | DRAINING | DISCONNECTED
+# Account: fleetcores-prod
+FIREBASE_ACCOUNT_FLEETCORES_PROD_PROJECT_ID="zx-fleetcores-prod"
+FIREBASE_ACCOUNT_FLEETCORES_PROD_API_KEY="AIzaSyA..."
+FIREBASE_ACCOUNT_FLEETCORES_PROD_AUTH_DOMAIN="zx-fleetcores-prod.firebaseapp.com"
+FIREBASE_ACCOUNT_FLEETCORES_PROD_STORAGE_BUCKET="zx-vault-fleetcores.appspot.com"
+FIREBASE_ACCOUNT_FLEETCORES_PROD_STATUS="ACTIVE"   # Options: ACTIVE | DRAINING | DISCONNECTED
 
 # Account: mkt-prod
 FIREBASE_ACCOUNT_MKT_PROD_PROJECT_ID="zx-mkt-prod"

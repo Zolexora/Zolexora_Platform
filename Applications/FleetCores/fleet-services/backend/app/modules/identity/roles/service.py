@@ -18,7 +18,7 @@ from sqlalchemy import select, func, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
-from app.modules.core.platform.capabilities import TMS_CAPABILITY_REGISTRY
+from app.modules.core.platform.capabilities import FLEETCORES_CAPABILITY_REGISTRY
 from app.modules.core.audit.models import AuditLog
 from app.modules.identity.roles.models import (
     OrganisationRole,
@@ -51,7 +51,7 @@ from app.modules.identity.roles.schemas import (
 def _build_capability_set() -> set[str]:
     """Returns all valid capability strings as 'module.page.action'."""
     caps = set()
-    for mod in TMS_CAPABILITY_REGISTRY.modules:
+    for mod in FLEETCORES_CAPABILITY_REGISTRY.modules:
         for page in mod.pages:
             for action in page.actions:
                 caps.add(f"{mod.code}.{page.code}.{action.code}")

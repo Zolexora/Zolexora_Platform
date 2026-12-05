@@ -18,7 +18,7 @@ export function expireStoredSession(): void {
 
 const ACTIVE_ORG_KEY = "zolexora_active_org_id";
 
-/** Seller portal: the organisation the owner chose (same key as TMS). Staff don't need one. */
+/** Seller portal: the organisation the owner chose (same key as FleetCores). Staff don't need one. */
 export function activeOrganizationId(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem(ACTIVE_ORG_KEY);

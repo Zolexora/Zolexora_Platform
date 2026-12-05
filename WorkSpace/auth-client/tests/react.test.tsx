@@ -210,7 +210,7 @@ describe("Milestone 5: React Hooks & Provider (react.test.tsx)", () => {
               zolexora_id: "u8k9m4p2w7y3x@zolexora.com",
               org_id: "org.4b8t9m2k7y4x@zolexora.com",
               role: "dispatcher",
-              product: "zolexora-tms",
+              product: "zolexora-fleetcores",
               permissions: ["loads:read", "loads:assign"],
             },
             user: {
@@ -221,7 +221,7 @@ describe("Milestone 5: React Hooks & Provider (react.test.tsx)", () => {
             },
             org: {
               zolexora_org_id: "org.4b8t9m2k7y4x@zolexora.com",
-              name: "TMS Fleet",
+              name: "FleetCores Fleet",
               role: "dispatcher",
             },
           }),

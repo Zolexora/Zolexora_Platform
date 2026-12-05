@@ -19,14 +19,14 @@ describe("OAuth2 PKCE helpers", () => {
   it("builds a PKCE S256 authorize URL and completes the token exchange", async () => {
     const built = await buildOAuthAuthorizeUrl({
       myAccountUrl: "https://myaccount.zolexora.com",
-      product: "tms",
+      product: "fleetcores",
       redirectUri: "https://tms.zolexora.com/auth/callback",
       returnTo: "https://tms.zolexora.com/",
     });
 
     const parsed = new URL(built.url);
     expect(parsed.origin + parsed.pathname).toBe("https://myaccount.zolexora.com/authentication");
-    expect(parsed.searchParams.get("product")).toBe("tms");
+    expect(parsed.searchParams.get("product")).toBe("fleetcores");
     expect(parsed.searchParams.get("redirect_uri")).toBe("https://tms.zolexora.com/auth/callback");
     expect(parsed.searchParams.get("code_challenge_method")).toBe("S256");
     expect(parsed.searchParams.get("state")).toBe(built.state);
@@ -55,7 +55,7 @@ describe("OAuth2 PKCE helpers", () => {
   it("rejects mismatched OAuth state", async () => {
     await buildOAuthAuthorizeUrl({
       myAccountUrl: "https://myaccount.zolexora.com",
-      product: "tms",
+      product: "fleetcores",
       redirectUri: "https://tms.zolexora.com/auth/callback",
     });
     await expect(

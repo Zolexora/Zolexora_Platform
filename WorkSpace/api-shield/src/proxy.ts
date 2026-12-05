@@ -21,8 +21,8 @@ export function resolveTargetOrigin(url: URL, env: Env): string {
   if (pathname.startsWith('/api/v1/admin') || pathname.startsWith('/admin/')) {
     return env.ADMIN_ORIGIN || 'http://127.0.0.1:4041';
   }
-  if (pathname.startsWith('/api/v1/tms') || pathname.startsWith('/tms/')) {
-    return env.TMS_ORIGIN || 'http://127.0.0.1:4031';
+  if (pathname.startsWith('/api/v1/fleetcores') || pathname.startsWith('/fleetcores/')) {
+    return env.FLEETCORES_ORIGIN || 'http://127.0.0.1:4031';
   }
 
   // 2. Subdomain / Host-based routing fallback (exact subdomain prefix match)
@@ -32,12 +32,13 @@ export function resolveTargetOrigin(url: URL, env: Env): string {
   if (hostname.startsWith('admin.')) {
     return env.ADMIN_ORIGIN || 'http://127.0.0.1:4041';
   }
-  if (hostname.startsWith('tms.')) {
-    return env.TMS_ORIGIN || 'http://127.0.0.1:4031';
+  // The existing public DNS name remains active until its DNS/Render cutover.
+  if (hostname.startsWith('fleetcores.') || hostname.startsWith('tms.')) {
+    return env.FLEETCORES_ORIGIN || 'http://127.0.0.1:4031';
   }
 
-  // 3. Platform default origin (TMS)
-  return env.DEFAULT_ORIGIN || env.TMS_ORIGIN || 'http://127.0.0.1:4031';
+  // 3. Platform default origin (FleetCores)
+  return env.DEFAULT_ORIGIN || env.FLEETCORES_ORIGIN || 'http://127.0.0.1:4031';
 }
 
 /**

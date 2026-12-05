@@ -19,7 +19,7 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 ## Phase 2: Database Initialization (Schemas & Storage)
 *Goal: Physically provision the free-tier infrastructure safely.*
 
-- [ ] **Postgres Schemas:** Execute `scripts/db/migrate-schemas.sql` to create isolated namespaces (e.g., `ims`, `tms`) within the 4 core Supabase Postgres instances to prevent table collisions.
+- [ ] **Postgres Schemas:** Execute `scripts/db/migrate-schemas.sql` to create isolated namespaces (e.g., `ims`, `fleetcores`) within the 4 core Supabase Postgres instances to prevent table collisions.
 - [ ] **R2 & Cloudinary Sync:** Provision the Cloudflare R2 buckets and configure the 13+ Cloudinary accounts with "Auto-Upload/Fetch" to read directly from the R2 master copies.
 - [ ] **MongoDB Clusters:** Provision initial M0 clusters across isolated Atlas projects.
 

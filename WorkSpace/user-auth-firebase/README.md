@@ -128,7 +128,7 @@ Zolexora Platform implements a native **Dual Profile Model**:
 
 ### Flow Branching:
 - **No Organization Needed (`requiresOrg: false`)**: B2C shoppers, riders, or individual users log in immediately upon Firebase authentication.
-- **Organization Required (`requiresOrg: true`)**: B2B enterprise applications (TMS, IMS, ERP, Seller Portal) guide the authenticated user through Organization Setup, where the user continues with just the **Name of Organisation** (`ZX-ORG-XXXX-XXXX-XXXX` is generated automatically).
+- **Organization Required (`requiresOrg: true`)**: B2B enterprise applications (FleetCores, IMS, ERP, Seller Portal) guide the authenticated user through Organization Setup, where the user continues with just the **Name of Organisation** (`ZX-ORG-XXXX-XXXX-XXXX` is generated automatically).
 
 ```tsx
 import { ZolexoraAuthCard } from "@zolexora/user-auth-firebase";

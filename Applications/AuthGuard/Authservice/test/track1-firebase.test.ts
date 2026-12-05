@@ -303,7 +303,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
         url: "/api/v1/oauth/authorize",
         headers: { authorization: `Bearer ${login.access_token}` },
         payload: {
-          product: "tms",
+          product: "fleetcores",
           redirect_uri: "http://localhost:3000/auth/callback",
           code_challenge: challenge,
           code_challenge_method: "S256",
@@ -345,7 +345,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
         url: "/api/v1/oauth/authorize",
         headers: { authorization: `Bearer ${login.access_token}` },
         payload: {
-          product: "tms",
+          product: "fleetcores",
           redirect_uri: "http://localhost:3000/auth/callback",
           code_challenge: challenge,
         },
@@ -363,7 +363,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
       expect(tok.statusCode).toBe(200);
       expect(tok.json().access_token).toBeTruthy();
       expect(tok.json().refresh_token).toBeTruthy();
-      expect(tok.json().claims.product).toBe("tms");
+      expect(tok.json().claims.product).toBe("fleetcores");
     });
 
     it("rejects disallowed OAuth redirect origins", async () => {
@@ -374,7 +374,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
         url: "/api/v1/oauth/authorize",
         headers: { authorization: `Bearer ${login.access_token}` },
         payload: {
-          product: "tms",
+          product: "fleetcores",
           redirect_uri: "https://evil-phish.example.com/callback",
           code_challenge: challenge,
         },

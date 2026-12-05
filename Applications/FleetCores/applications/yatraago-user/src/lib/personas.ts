@@ -134,20 +134,20 @@ export function resolvePersonas(bootstrap: MobileBootstrapResponse | null): {
     me.is_commander ||
     role === 'owner' ||
     role === 'operations_manager' ||
-    has('operations.bookings.create', 'tms:operations_bookings:create', 'org:team:manage', 'identity.users.manage');
+    has('operations.bookings.create', 'fleetcores:operations_bookings:create', 'org:team:manage', 'identity.users.manage');
 
   const isSupervisor =
     role === 'supervisor' ||
     role === 'dispatcher' ||
-    has('operations.dispatch.assign', 'tms:operations_dispatch:assign', 'operations.dispatch.view', 'tms:operations_dispatch:view');
+    has('operations.dispatch.assign', 'fleetcores:operations_dispatch:assign', 'operations.dispatch.view', 'fleetcores:operations_dispatch:view');
 
   const isFleet =
     role === 'fleet_manager' ||
-    has('fleet.vehicles.create', 'tms:fleet_vehicles:create', 'fleet.drivers.create', 'tms:fleet_drivers:create');
+    has('fleet.vehicles.create', 'fleetcores:fleet_vehicles:create', 'fleet.drivers.create', 'fleetcores:fleet_drivers:create');
 
   const isFinance =
     role === 'finance_manager' ||
-    has('finance.billing.view', 'tms:finance_billing:view', 'finance.vendor_payments.view', 'tms:finance_vendor_payments:view');
+    has('finance.billing.view', 'fleetcores:finance_billing:view', 'finance.vendor_payments.view', 'fleetcores:finance_vendor_payments:view');
 
   const hasDriver = !!driver || role === 'driver';
   const hasVendor = !!vendor || role === 'vendor';

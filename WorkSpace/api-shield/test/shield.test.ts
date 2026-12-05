@@ -6,7 +6,7 @@ import { resetMemoryRateLimiter } from '../src/rate-limiter';
 describe('API Shield Worker Integration', () => {
   const env: Env = {
     ENVIRONMENT: 'test',
-    TMS_ORIGIN: 'http://127.0.0.1:4030',
+    FLEETCORES_ORIGIN: 'http://127.0.0.1:4030',
     MARKETPLACE_ORIGIN: 'http://127.0.0.1:8000',
     ADMIN_ORIGIN: 'http://127.0.0.1:4000',
     DEFAULT_ORIGIN: 'http://127.0.0.1:4030',
@@ -46,7 +46,7 @@ describe('API Shield Worker Integration', () => {
 
   it('should terminate OPTIONS preflight at the edge with 204 without contacting origin', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const req = new Request('https://api.zolexora.com/api/v1/tms/drivers', {
+    const req = new Request('https://api.zolexora.com/api/v1/fleetcores/drivers', {
       method: 'OPTIONS',
       headers: {
         Origin: 'https://tms.zolexora.com',
@@ -63,7 +63,7 @@ describe('API Shield Worker Integration', () => {
   });
 
   it('should block malicious user agents with 403', async () => {
-    const req = new Request('https://api.zolexora.com/api/v1/tms/drivers', {
+    const req = new Request('https://api.zolexora.com/api/v1/fleetcores/drivers', {
       headers: { 'User-Agent': 'sqlmap/1.5-dev' },
     });
 
@@ -85,7 +85,7 @@ describe('API Shield Worker Integration', () => {
     // Mock the upstream backend response
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (info: RequestInfo | URL) => {
       const urlStr = typeof info === 'string' ? info : info.toString();
-      expect(urlStr).toContain('http://127.0.0.1:4030/api/v1/tms/trips');
+      expect(urlStr).toContain('http://127.0.0.1:4030/api/v1/fleetcores/trips');
 
       return new Response(JSON.stringify({ trips: [] }), {
         status: 200,
@@ -93,7 +93,7 @@ describe('API Shield Worker Integration', () => {
       });
     });
 
-    const req = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+    const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
       headers: {
         Origin: 'https://tms.zolexora.com',
         'CF-Connecting-IP': '203.0.113.88',

@@ -1,7 +1,7 @@
 """Seller organisations can be linked to a Zolexora (auth-service) organisation.
 
 Staff of a seller sign in with the auth service's Track 2 employee login (ZX-ORG id). A
-platform admin links that ZX-ORG id to the seller organisation, like TMS workspaces.
+platform admin links that ZX-ORG id to the seller organisation, like FleetCores workspaces.
 """
 
 from alembic import op

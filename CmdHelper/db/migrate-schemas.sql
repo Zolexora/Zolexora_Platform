@@ -6,11 +6,11 @@
 -- ==============================================================================
 
 -- ------------------------------------------------------------------------------
--- 1. zolexora-core (IMS, Marketplace, TMS)
+-- 1. zolexora-core (IMS, Marketplace, FleetCores)
 -- ------------------------------------------------------------------------------
 CREATE SCHEMA IF NOT EXISTS ims;
 CREATE SCHEMA IF NOT EXISTS marketplace;
-CREATE SCHEMA IF NOT EXISTS tms;
+CREATE SCHEMA IF NOT EXISTS fleetcores;
 
 -- IMS Tables (Basic scaffolding)
 CREATE TABLE IF NOT EXISTS ims.products (
@@ -32,8 +32,8 @@ CREATE TABLE IF NOT EXISTS marketplace.sellers (
     created_at    TIMESTAMPTZ DEFAULT NOW()
 );
 
--- TMS Tables
-CREATE TABLE IF NOT EXISTS tms.shipments (
+-- FleetCores Tables
+CREATE TABLE IF NOT EXISTS fleetcores.shipments (
     id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     tracking_no   TEXT UNIQUE NOT NULL,
     status        TEXT DEFAULT 'PENDING',

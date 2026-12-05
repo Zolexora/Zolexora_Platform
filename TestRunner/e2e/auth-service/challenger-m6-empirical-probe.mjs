@@ -669,7 +669,7 @@ async function main() {
     zolexora_id: "ZX-2B3C-4D5F-6G7H",
     org_id: orgB,
     role: "admin",
-    product: "zolexora-tms",
+    product: "zolexora-fleetcores",
     permissions: ["trips:read", "kyc:read"],
     type: "employee",
   });
@@ -696,7 +696,7 @@ async function main() {
     zolexora_id: "ZX-2B3C-4D5F-6G7H",
     org_id: orgA,
     role: "viewer",
-    product: "zolexora-tms",
+    product: "zolexora-fleetcores",
     permissions: ["trips:read"],
     type: "employee",
   });
@@ -729,7 +729,7 @@ async function main() {
     url: `${BASE_URL}/api/v1/auth/employee/login`,
     headers: { "Content-Type": "application/json" },
     body: {
-      product: "zolexora-tms",
+      product: "zolexora-fleetcores",
       org_id: orgB,
       user_id_or_email: "dispatcher@zolexora.com", // Belongs to Org A
       password: "CorporateSecurePass123!",

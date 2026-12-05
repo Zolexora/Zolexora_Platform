@@ -9,7 +9,7 @@ Our strict hierarchy is:
 MongoDB Atlas
 └── Atlas Organization
     └── Zolexora Fleetcores Project
-        └── Cluster: Zolexora-tms
+        └── Cluster: Zolexora-fleetcores
             ├── zolexora_tenant_001
             ├── zolexora_tenant_002
             └── ... (up to 010)
@@ -20,4 +20,4 @@ MongoDB Atlas
 - `dispatch_events`: State changes in duty lifecycles.
 - `webhook_events`: Payloads from external systems.
 
-We use ONE cluster (`Zolexora-tms`) with multiple logical databases for tenant isolation.
+We use ONE cluster (`Zolexora-fleetcores`) with multiple logical databases for tenant isolation.

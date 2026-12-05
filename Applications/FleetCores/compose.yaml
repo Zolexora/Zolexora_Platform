@@ -1,30 +1,29 @@
 services:
   backend:
-    image: ${TMS_BACKEND_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-backend:latest}
+    image: ${FLEETCORES_BACKEND_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-backend:latest}
     pull_policy: missing
     container_name: fleetcores-backend
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
-    - "${TMS_BACKEND_PORT:-4031}:4030"
+    - "${FLEETCORES_BACKEND_PORT:-4031}:4030"
     environment:
-      - DATABASE_ZOLEXORA_TMS_HOST=${DATABASE_ZOLEXORA_TMS_HOST:?DATABASE_ZOLEXORA_TMS_HOST missing - run via CmdHelper/setup/with-infisical.sh}
-      - DATABASE_ZOLEXORA_TMS_PORT=${DATABASE_ZOLEXORA_TMS_PORT:?DATABASE_ZOLEXORA_TMS_PORT missing - run via CmdHelper/setup/with-infisical.sh}
-      - DATABASE_ZOLEXORA_TMS_NAME=${DATABASE_ZOLEXORA_TMS_NAME:?DATABASE_ZOLEXORA_TMS_NAME missing - run via CmdHelper/setup/with-infisical.sh}
-      - DATABASE_ZOLEXORA_TMS_USER=${DATABASE_ZOLEXORA_TMS_USER:?DATABASE_ZOLEXORA_TMS_USER missing - run via CmdHelper/setup/with-infisical.sh}
-      - DATABASE_ZOLEXORA_TMS_PASSWORD=${DATABASE_ZOLEXORA_TMS_PASSWORD:?DATABASE_ZOLEXORA_TMS_PASSWORD missing - run via CmdHelper/setup/with-infisical.sh}
-      - DATABASE_ZOLEXORA_TMS_EXTERNAL_DATABASE_URL
-      - DATABASE_ZOLEXORA_TMS_INTERNAL_DATABASE_URL
+      - DATABASE_ZOLEXORA_FLEETCORES_HOST=${DATABASE_ZOLEXORA_FLEETCORES_HOST:?DATABASE_ZOLEXORA_FLEETCORES_HOST missing - run via CmdHelper/setup/with-infisical.sh}
+      - DATABASE_ZOLEXORA_FLEETCORES_PORT=${DATABASE_ZOLEXORA_FLEETCORES_PORT:?DATABASE_ZOLEXORA_FLEETCORES_PORT missing - run via CmdHelper/setup/with-infisical.sh}
+      - DATABASE_ZOLEXORA_FLEETCORES_NAME=${DATABASE_ZOLEXORA_FLEETCORES_NAME:?DATABASE_ZOLEXORA_FLEETCORES_NAME missing - run via CmdHelper/setup/with-infisical.sh}
+      - DATABASE_ZOLEXORA_FLEETCORES_USER=${DATABASE_ZOLEXORA_FLEETCORES_USER:?DATABASE_ZOLEXORA_FLEETCORES_USER missing - run via CmdHelper/setup/with-infisical.sh}
+      - DATABASE_ZOLEXORA_FLEETCORES_PASSWORD=${DATABASE_ZOLEXORA_FLEETCORES_PASSWORD:?DATABASE_ZOLEXORA_FLEETCORES_PASSWORD missing - run via CmdHelper/setup/with-infisical.sh}
+      - DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL
+      - DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL
       - DATABASE_URL
       # All values come from Infisical (CmdHelper/setup/with-infisical.sh); `${VAR:?}` ones are required and block startup.
       # NODE_ENV unset => backend runs in production mode (strict auth, no /docs).
       - NODE_ENV
       # Every token is verified by the Zolexora auth service; platform admins are its is_platform_admin users.
-      - AUTH_SERVICE_URL=${TMS_AUTH_SERVICE_URL:-${AUTH_SERVICE_URL:?TMS_AUTH_SERVICE_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - AUTH_SERVICE_URL=${FLEETCORES_AUTH_SERVICE_URL:-${AUTH_SERVICE_URL:?FLEETCORES_AUTH_SERVICE_URL missing - run via CmdHelper/setup/with-infisical.sh}}
       - FLEETCORES_PRODUCT_KEY
-      - TMS_PRODUCT_KEY
-      - TMS_IN_DOCKER=1
-      - CORS_ORIGINS=${TMS_CORS_ORIGINS:-${CORS_ORIGINS:?TMS_CORS_ORIGINS missing - run via CmdHelper/setup/with-infisical.sh}}
+      - FLEETCORES_IN_DOCKER=1
+      - CORS_ORIGINS=${FLEETCORES_CORS_ORIGINS:-${CORS_ORIGINS:?FLEETCORES_CORS_ORIGINS missing - run via CmdHelper/setup/with-infisical.sh}}
       - OPERATIONS_TIMEZONE
       - REDIS_URL
       - REDIS_DATABASE_R1_HOST
@@ -33,12 +32,11 @@ services:
       - REDIS_DATABASE_R1_PASSWORD
       - REDIS_DB
       - REDIS_USE_SSL
-      - SENTRY_DSN=${TMS_SENTRY_DSN:-${SENTRY_DSN:-}}
+      - SENTRY_DSN=${FLEETCORES_SENTRY_DSN:-${SENTRY_DSN:-}}
       - RESEND_API_KEY
       - RESEND_FROM_EMAIL
       - PASSENGER_NOTIFY_WEBHOOK_URL
-      - TMS_PUBLIC_WEB_URL
-      - NEXT_PUBLIC_TMS_CLIENT_PORTAL_URL
+      - FLEETCORES_PUBLIC_WEB_URL
       - CASHFREE_APP_ID
       - CASHFREE_SECRET_KEY
       - CASHFREE_ENV
@@ -74,20 +72,20 @@ services:
           cpus: '0.1'
           memory: 128M
   fleetcores-webapp:
-    image: ${TMS_WEB_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-web:latest}
+    image: ${FLEETCORES_WEB_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-web:latest}
     pull_policy: missing
     container_name: fleetcores-webapp
     volumes:
       - ./entrypoint-env.sh:/docker-entrypoint.d/40-env-config.sh:ro
     environment:
       # Sign-in goes through the Zolexora auth service & myaccount portal; values come from Infisical.
-      - AUTH_SERVICE_PUBLIC_URL=${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?TMS_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - AUTH_SERVICE_PUBLIC_URL=${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?FLEETCORES_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}}
       - MYACCOUNT_PUBLIC_URL
-      - TURNSTILE_SITE_KEY=${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?TMS_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}}
+      - TURNSTILE_SITE_KEY=${FLEETCORES_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?FLEETCORES_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}}
       # Firebase web app (Track 1 Google / phone verification).
-      - NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY=${NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY:?NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY missing - run via CmdHelper/setup/with-infisical.sh}
-      - NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN=${NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN:?NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN missing - run via CmdHelper/setup/with-infisical.sh}
-      - NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID=${NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID:?NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID missing - run via CmdHelper/setup/with-infisical.sh}
+      - NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY=${NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY:?NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY missing - run via CmdHelper/setup/with-infisical.sh}
+      - NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN=${NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN:?NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN missing - run via CmdHelper/setup/with-infisical.sh}
+      - NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_APP_ID=${NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_APP_ID:?NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_APP_ID missing - run via CmdHelper/setup/with-infisical.sh}
       - NEXT_PUBLIC_FIREBASE_PROJECT_ID=${NEXT_PUBLIC_FIREBASE_PROJECT_ID:?NEXT_PUBLIC_FIREBASE_PROJECT_ID missing - run via CmdHelper/setup/with-infisical.sh}
     deploy:
       resources:
@@ -107,16 +105,16 @@ services:
       timeout: 10s
       retries: 3
   fleetcores-admin:
-    image: ${TMS_ADMIN_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-admin:latest}
+    image: ${FLEETCORES_ADMIN_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-admin:latest}
     pull_policy: missing
     container_name: fleetcores-admin
     volumes:
       - ./entrypoint-env.sh:/docker-entrypoint.d/40-env-config.sh:ro
     environment:
       # Sign-in goes through the Zolexora auth service & myaccount portal; values come from Infisical.
-      - AUTH_SERVICE_PUBLIC_URL=${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?TMS_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - AUTH_SERVICE_PUBLIC_URL=${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?FLEETCORES_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}}
       - MYACCOUNT_PUBLIC_URL
-      - TURNSTILE_SITE_KEY=${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?TMS_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}}
+      - TURNSTILE_SITE_KEY=${FLEETCORES_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?FLEETCORES_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}}
     deploy:
       resources:
         limits:
@@ -135,11 +133,11 @@ services:
       timeout: 10s
       retries: 3
   nginx:
-    image: ${TMS_NGINX_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-nginx:latest}
+    image: ${FLEETCORES_NGINX_IMAGE:-ghcr.io/zolexora/zolexora-fleetcores-nginx:latest}
     pull_policy: missing
     container_name: fleetcores-nginx
     ports:
-    - "${TMS_PORT:-3090}:80"
+    - "${FLEETCORES_PORT:-3090}:80"
     depends_on:
       backend:
         condition: service_healthy

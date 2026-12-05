@@ -164,7 +164,7 @@ export class TeamStore {
   async reservePartnerZolexoraId(
     kind: "client" | "vendor" | "service_provider",
     ownerOrgId: string,
-    productScope = "tms",
+    productScope = "fleetcores",
     displayName?: string,
   ): Promise<string> {
     for (let attempt = 0; attempt < 10; attempt++) {

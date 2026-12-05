@@ -33,7 +33,7 @@ Shared resume point for any agent performing a repository-wide over-engineering 
 | `apps/platform-core/zolexora-erp` first-party code | Not reviewed | Inspect local customization/integration only; upstream submodules excluded. |
 | `apps/platform-core/zolexora-ims` | Not reviewed | |
 | `apps/core-platform/zolexora-shop` | Not reviewed | Follow its local agent instructions before detailed review. |
-| `apps/platform-core/zolexora-tms` | Initial pass | Agent instructions read; first-pass abstraction inventory only. |
+| `apps/platform-core/zolexora-fleetcores` | Initial pass | Agent instructions read; first-pass abstraction inventory only. |
 | Git submodule internals | Excluded | Third-party ERPNext, Frappe, and Payments upstream trees; assess only first-party integration. |
 
 ## Candidate findings (preliminary, verify before final report)
@@ -79,7 +79,7 @@ These candidates are not yet final findings; validate file ownership, consumers,
 - 2026-10-12: Read the Maun Kavach Node backend, SQL schema, and integration test. Confirmed `createSignedDownloadUrl` is exported but never called; current client downloads are proxied through the API. The app's `AutoLockManager` is intentionally a security feature and out of this complexity audit despite being not yet wired, per the product's stated security scope.
 - 2026-10-12: Rento Easy root manifest duplicates workspace declarations (`workspaces` and `pnpm-workspace.yaml`) and declares Nest runtime dependencies that are owned by `services/api`; no root source imports them. Detailed product source review remains pending.
 - 2026-10-12: Zolexora AI initial inventory covers about 17,356 Python/TypeScript source lines (12,589 backend Python lines plus frontend source), excluding tests for the source count. Root/backend requirements substantially duplicate; README and production Dockerfile use the root list, while no repository-local setup references the backend copy. Compose files have distinct contents and were not treated as duplicates. History/file/change services are used by the projects API and context builder. Full code review remains pending.
-- 2026-10-12: First-pass TMS provider search found the D1 provider is the only active code consumer, while old reports claim an active PostgreSQL fallback and newer phase reports say it was disabled. Do not make a provider-removal finding until the authoritative current status is reconciled.
+- 2026-10-12: First-pass FleetCores provider search found the D1 provider is the only active code consumer, while old reports claim an active PostgreSQL fallback and newer phase reports say it was disabled. Do not make a provider-removal finding until the authoritative current status is reconciled.
 
 ## Resume here
 

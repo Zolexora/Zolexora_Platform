@@ -3,7 +3,7 @@
 Zolexora Fleetcores splits blob storage into Document Storage (Cloudflare R2) and Visual Media Storage (Cloudinary).
 
 ## Cloudflare R2
-- **Bucket**: `zolexora-tms-dev` (Private; legacy cloud resource identifier retained during migration)
+- **Bucket**: `zolexora-fleetcores-dev` (Private; legacy cloud resource identifier retained during migration)
 - **Use Case**: Statutory documents (RC, Driving Licence, Insurance, PUC), Invoices, Settlements, Compliance reports.
 - **Isolation**: Objects are isolated via prefixes: `organisations/{organisation_id}/...`
 - **Future Integration**: Metadata indexing via R2 Data Catalog for analytics.

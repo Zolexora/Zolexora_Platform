@@ -12,7 +12,7 @@ export default defineConfig({
     'TURNSTILE_SITE_KEY',
     'MYACCOUNT_NEXT_PUBLIC_FIREBASE_',
     'NEXT_PUBLIC_FIREBASE_',
-    'NEXT_PUBLIC_TMS_CLIENT_FIREBASE_',
+    'NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_',
   ],
   plugins: [
     react(),

@@ -51,12 +51,12 @@ export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfi
   };
 
   const resolveKey = (suffix: string, fallback: string): string => {
-    // 1. Product-scoped matches (TMS Client & Admin)
+    // 1. Product-scoped matches (FleetCores Client & Admin)
     const productVal =
-      getEnv(`NEXT_PUBLIC_TMS_CLIENT_FIREBASE_${suffix}`) ||
-      getEnv(`NEXT_PUBLIC_TMS_ADMIN_FIREBASE_${suffix}`) ||
-      getEnv(`VITE_TMS_CLIENT_FIREBASE_${suffix}`) ||
-      getEnv(`VITE_TMS_ADMIN_FIREBASE_${suffix}`);
+      getEnv(`NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_${suffix}`) ||
+      getEnv(`NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_${suffix}`) ||
+      getEnv(`VITE_FLEETCORES_CLIENT_FIREBASE_${suffix}`) ||
+      getEnv(`VITE_FLEETCORES_ADMIN_FIREBASE_${suffix}`);
     if (productVal) return productVal;
 
     // 2. Standard product-level env vars
@@ -95,8 +95,8 @@ export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfi
 
   const literalApiKey =
     (typeof process !== "undefined" && (
-      process.env.NEXT_PUBLIC_TMS_CLIENT_FIREBASE_API_KEY ||
-      process.env.NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY ||
+      process.env.NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY ||
+      process.env.NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_API_KEY ||
       process.env.NEXT_PUBLIC_FIREBASE_API_KEY ||
       process.env.NEXT_PUBLIC_APPSUITE_CLIENT_FIREBASE_API_KEY ||
       process.env.NEXT_PUBLIC_APPSUITE_DEVTEAM_FIREBASE_API_KEY ||
@@ -107,8 +107,8 @@ export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfi
 
   const literalAuthDomain =
     (typeof process !== "undefined" && (
-      process.env.NEXT_PUBLIC_TMS_CLIENT_FIREBASE_AUTH_DOMAIN ||
-      process.env.NEXT_PUBLIC_TMS_ADMIN_FIREBASE_AUTH_DOMAIN ||
+      process.env.NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN ||
+      process.env.NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_AUTH_DOMAIN ||
       process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN ||
       process.env.NEXT_PUBLIC_APPSUITE_CLIENT_FIREBASE_AUTH_DOMAIN ||
       process.env.NEXT_PUBLIC_APPSUITE_DEVTEAM_FIREBASE_AUTH_DOMAIN ||
@@ -117,8 +117,8 @@ export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfi
 
   const literalProjectId =
     (typeof process !== "undefined" && (
-      process.env.NEXT_PUBLIC_TMS_CLIENT_FIREBASE_PROJECT_ID ||
-      process.env.NEXT_PUBLIC_TMS_ADMIN_FIREBASE_PROJECT_ID ||
+      process.env.NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_PROJECT_ID ||
+      process.env.NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_PROJECT_ID ||
       process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ||
       process.env.NEXT_PUBLIC_APPSUITE_CLIENT_FIREBASE_PROJECT_ID ||
       process.env.NEXT_PUBLIC_APPSUITE_DEVTEAM_FIREBASE_PROJECT_ID ||
@@ -127,8 +127,8 @@ export function resolveFirebaseConfig(customConfig?: Partial<FirebaseClientConfi
 
   const literalAppId =
     (typeof process !== "undefined" && (
-      process.env.NEXT_PUBLIC_TMS_CLIENT_FIREBASE_APP_ID ||
-      process.env.NEXT_PUBLIC_TMS_ADMIN_FIREBASE_APP_ID ||
+      process.env.NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_APP_ID ||
+      process.env.NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_APP_ID ||
       process.env.NEXT_PUBLIC_FIREBASE_APP_ID ||
       process.env.NEXT_PUBLIC_APPSUITE_CLIENT_FIREBASE_APP_ID ||
       process.env.NEXT_PUBLIC_APPSUITE_DEVTEAM_FIREBASE_APP_ID ||

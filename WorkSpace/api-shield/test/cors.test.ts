@@ -30,12 +30,12 @@ describe('Edge CORS Module', () => {
 
   describe('handleCorsPreflight', () => {
     it('should return null for non-OPTIONS requests', () => {
-      const req = new Request('https://api.zolexora.com/api/v1/tms/trips', { method: 'GET' });
+      const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', { method: 'GET' });
       expect(handleCorsPreflight(req)).toBeNull();
     });
 
     it('should handle allowed OPTIONS preflight in <2ms with 204 and CORS headers', () => {
-      const req = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+      const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
         method: 'OPTIONS',
         headers: {
           Origin: 'https://tms.zolexora.com',
@@ -53,7 +53,7 @@ describe('Edge CORS Module', () => {
     });
 
     it('should reject OPTIONS preflight from unauthorized origins with 403', async () => {
-      const req = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+      const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
         method: 'OPTIONS',
         headers: {
           Origin: 'https://attacker.com',
@@ -70,7 +70,7 @@ describe('Edge CORS Module', () => {
 
   describe('addCorsHeaders', () => {
     it('should attach CORS headers to downstream responses for allowed origins', () => {
-      const req = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+      const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
         headers: { Origin: 'https://admin.zolexora.com' },
       });
       const headers = new Headers({ 'Content-Type': 'application/json' });
@@ -82,7 +82,7 @@ describe('Edge CORS Module', () => {
     });
 
     it('should not attach CORS headers for disallowed origins', () => {
-      const req = new Request('https://api.zolexora.com/api/v1/tms/trips', {
+      const req = new Request('https://api.zolexora.com/api/v1/fleetcores/trips', {
         headers: { Origin: 'https://hacker.io' },
       });
       const headers = new Headers();

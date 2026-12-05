@@ -100,7 +100,7 @@ export async function syncFleetProfile(input: ProfileInput): Promise<FleetProfil
 }
 
 function memberRole(member: CentralMember): ProfileRole | null {
-  const role = member.roles.find((candidate) => candidate.scope === 'tms');
+  const role = member.roles.find((candidate) => candidate.scope === 'fleetcores');
   if (!role) return null;
   return roleFromKey(role.key);
 }

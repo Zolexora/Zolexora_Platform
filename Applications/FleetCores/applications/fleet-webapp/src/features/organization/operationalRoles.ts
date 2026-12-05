@@ -28,11 +28,11 @@ export const DEFAULT_OPERATIONAL_ROLES: Array<{
     key: 'client',
     name: 'Client',
     preferredPermissions: [
-      'tms:operations_bookings:view',
-      'tms:operations_bookings:create',
-      'tms:operations_duties:view',
-      'tms:operations_tracking:view',
-      'tms:finance_billing:view',
+      'fleetcores:operations_bookings:view',
+      'fleetcores:operations_bookings:create',
+      'fleetcores:operations_duties:view',
+      'fleetcores:operations_tracking:view',
+      'fleetcores:finance_billing:view',
       'common:billing:view',
     ],
   },
@@ -40,20 +40,20 @@ export const DEFAULT_OPERATIONAL_ROLES: Array<{
     key: 'driver',
     name: 'Driver',
     preferredPermissions: [
-      'tms:operations_duties:view',
-      'tms:operations_tracking:view',
-      'tms:operations_tracking:create',
-      'tms:fleet_vehicles:view',
+      'fleetcores:operations_duties:view',
+      'fleetcores:operations_tracking:view',
+      'fleetcores:operations_tracking:create',
+      'fleetcores:fleet_vehicles:view',
     ],
   },
   {
     key: 'vendor',
     name: 'Vendor',
     preferredPermissions: [
-      'tms:fleet_drivers:view',
-      'tms:fleet_vehicles:view',
-      'tms:operations_duties:view',
-      'tms:finance_vendor_payments:view',
+      'fleetcores:fleet_drivers:view',
+      'fleetcores:fleet_vehicles:view',
+      'fleetcores:operations_duties:view',
+      'fleetcores:finance_vendor_payments:view',
     ],
   },
 ];
@@ -71,7 +71,7 @@ export async function ensureOperationalRoles(
   const activeCatalogKeys = new Set<string>([
     ...(catalog.common || []).map((p) => p.key),
     ...(catalog.products || [])
-      .filter((p) => p.product === 'tms' && p.status === 'active')
+      .filter((p) => p.product === 'fleetcores' && p.status === 'active')
       .map((p) => p.key),
   ]);
   const existingKeys = new Set(roles.map((r) => r.key.toLowerCase()));
@@ -90,7 +90,7 @@ export async function ensureOperationalRoles(
     for (const def of missing) {
       const perms = def.preferredPermissions.filter((k) => activeCatalogKeys.has(k));
       try {
-        await createCentralRole(orgId, { scope: 'tms', name: def.name, permissions: perms });
+        await createCentralRole(orgId, { scope: 'fleetcores', name: def.name, permissions: perms });
         createdAny = true;
       } catch {
         // Ignore race/conflict or missing permission cleanly

@@ -135,14 +135,14 @@ export function App() {
     return (
       <AuthPageWrapper>
         <p className="text-sm text-rose-300">
-          Sign-in is not configured: set TMS_AUTH_SERVICE_PUBLIC_URL in Infisical.
+          Sign-in is not configured: set FLEETCORES_AUTH_SERVICE_PUBLIC_URL in Infisical.
         </p>
       </AuthPageWrapper>
     );
   }
   return (
     <QueryClientProvider client={queryClient}>
-      <ZolexoraAuthProvider authUrl={authUrl} myAccountUrl={myAccountUrl} product="tms" storageMode="session" optimisticHydration>
+      <ZolexoraAuthProvider authUrl={authUrl} myAccountUrl={myAccountUrl} product="fleetcores" storageMode="session" optimisticHydration>
         <AuthProvider>
           <BrowserRouter>
             <Suspense fallback={<RouteLoader />}>

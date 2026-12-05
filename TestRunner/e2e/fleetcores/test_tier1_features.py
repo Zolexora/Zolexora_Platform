@@ -26,12 +26,12 @@ if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
 
 from helpers import (
-    find_tms_startup_scripts,
+    find_fleetcores_startup_scripts,
     get_container_health,
     get_infisical_config_path,
     get_nginx_conf_path,
     get_repo_root,
-    get_tms_compose_path,
+    get_fleetcores_compose_path,
     http_get,
     is_container_running,
     is_port_open,
@@ -133,14 +133,14 @@ class TestTier1Feature3StartDockerSyntax(unittest.TestCase):
 
     def test_f3_01_startup_script_file_exists(self):
         """Verify at least one FleetCores Docker startup script exists and is executable."""
-        scripts = find_tms_startup_scripts()
+        scripts = find_fleetcores_startup_scripts()
         self.assertGreater(len(scripts), 0, "No FleetCores Docker startup scripts found")
         for script in scripts:
             self.assertTrue(os.access(script, os.R_OK), f"Script {script} must be readable")
 
     def test_f3_02_startup_script_bash_syntax_valid(self):
         """Verify bash -n passes with 0 syntax errors on all FleetCores startup scripts."""
-        scripts = find_tms_startup_scripts()
+        scripts = find_fleetcores_startup_scripts()
         for script in scripts:
             rc, stdout, stderr = run_cmd(["bash", "-n", str(script)], timeout=5.0)
             self.assertEqual(rc, 0, f"Bash syntax error in {script}: {stderr}")
@@ -174,12 +174,12 @@ class TestTier1Feature4ComposeValidity(unittest.TestCase):
 
     def test_f4_01_canonical_compose_file_exists(self):
         """Verify canonical compose file Applications/FleetCores/compose.yaml exists."""
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         self.assertTrue(compose_path.is_file(), f"Compose file missing at: {compose_path}")
 
     def test_f4_02_compose_config_validation(self):
         """Verify docker compose config exits with 0 on canonical compose file."""
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         rc, stdout, stderr = run_cmd(
             ["docker", "compose", "-f", str(compose_path), "config"],
             timeout=15.0,
@@ -188,7 +188,7 @@ class TestTier1Feature4ComposeValidity(unittest.TestCase):
 
     def test_f4_03_compose_defines_all_five_services(self):
         """Verify compose file defines all 5 required FleetCores services."""
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         rc, stdout, _ = run_cmd(
             ["docker", "compose", "-f", str(compose_path), "config", "--services"],
             timeout=10.0,
@@ -203,14 +203,14 @@ class TestTier1Feature4ComposeValidity(unittest.TestCase):
 
     def test_f4_04_compose_resource_limits(self):
         """Verify services define deploy resource limits (CPU and memory)."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
         self.assertIn("limits:", content)
         self.assertIn("cpus:", content)
         self.assertIn("memory:", content)
 
     def test_f4_05_compose_service_healthchecks(self):
         """Verify services define healthcheck test configurations."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
         self.assertIn("healthcheck:", content)
         self.assertIn("interval:", content)
         self.assertIn("retries:", content)
@@ -220,21 +220,21 @@ class TestTier1Feature5DatabaseConfig(unittest.TestCase):
     """Feature 5: Database Configuration & Infisical Integration."""
 
     def test_f5_01_database_host_env_in_compose(self):
-        """Verify compose.yaml specifies DATABASE_ZOLEXORA_TMS_HOST for backend."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
-        self.assertIn("DATABASE_ZOLEXORA_TMS_HOST", content)
+        """Verify compose.yaml specifies DATABASE_ZOLEXORA_FLEETCORES_HOST for backend."""
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_HOST", content)
 
     def test_f5_02_database_credentials_in_compose(self):
         """Verify compose.yaml specifies database credentials for backend."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
-        self.assertIn("DATABASE_ZOLEXORA_TMS_USER", content)
-        self.assertIn("DATABASE_ZOLEXORA_TMS_PASSWORD", content)
-        self.assertIn("DATABASE_ZOLEXORA_TMS_NAME", content)
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_USER", content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_PASSWORD", content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_NAME", content)
 
     def test_f5_03_local_postgres_decoupled(self):
         """Verify local postgres container is removed from compose services."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
-        self.assertNotIn("container_name: tms-postgres", content)
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
+        self.assertNotIn("container_name: fleetcores-postgres", content)
 
     def test_f5_04_backend_settings_support_remote_db(self):
         """Verify backend settings compute database URL from Infisical keys."""
@@ -242,21 +242,21 @@ class TestTier1Feature5DatabaseConfig(unittest.TestCase):
             get_repo_root() / "Applications" / "FleetCores" / "services" / "backend" / "app" / "core" / "config.py"
         )
         content = config_path.read_text(encoding="utf-8")
-        self.assertIn("DATABASE_ZOLEXORA_TMS_HOST", content)
-        self.assertIn("DATABASE_ZOLEXORA_TMS_USER", content)
-        self.assertIn("DATABASE_ZOLEXORA_TMS_PASSWORD", content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_HOST", content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_USER", content)
+        self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_PASSWORD", content)
 
     def test_f5_05_postgres_endpoint_accessible(self):
         """Verify postgres socket on 5448 if local container running, else verify port is available."""
-        if is_container_running("tms-postgres"):
+        if is_container_running("fleetcores-postgres"):
             self.assertTrue(
                 is_port_open(5448),
-                "tms-postgres is running but port 5448 is not accepting connections",
+                "fleetcores-postgres is running but port 5448 is not accepting connections",
             )
         else:
             self.assertFalse(
                 is_port_open(5448),
-                "Port 5448 should not be in use prior to tms-postgres startup",
+                "Port 5448 should not be in use prior to fleetcores-postgres startup",
             )
 
 
@@ -265,7 +265,7 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
 
     def test_f6_01_backend_healthcheck_target_endpoint(self):
         """Verify backend healthcheck in compose.yaml probes http://localhost:4030/health."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
         self.assertIn("http://localhost:4030/health", content)
 
     def test_f6_02_backend_health_route_contract(self):
@@ -338,9 +338,9 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
 
     def test_f7_01_nginx_port_mapped_to_3084(self):
         """Verify compose.yaml maps host port 3084 to Nginx 80."""
-        content = get_tms_compose_path().read_text(encoding="utf-8")
+        content = get_fleetcores_compose_path().read_text(encoding="utf-8")
         self.assertTrue(
-            any(p in content for p in ["3084:80", "${TMS_PORT:-3084}:80", "${TMS_PORT:-3090}:80", "3090:80"]),
+            any(p in content for p in ["3084:80", "${FLEETCORES_PORT:-3084}:80", "${FLEETCORES_PORT:-3090}:80", "3090:80"]),
             "Compose file must map Nginx host port to 3084 or 3090",
         )
 
@@ -400,11 +400,11 @@ class TestTier1Feature8GitSecretHygiene(unittest.TestCase):
         self.assertIn(".env", content)
         self.assertIn("*.env", content)
 
-    def test_f8_02_tms_gitignore_ignores_env_variants(self):
+    def test_f8_02_fleetcores_gitignore_ignores_env_variants(self):
         """Verify Applications/FleetCores/.gitignore ignores .env, .env*.local, .env.production."""
-        tms_gi = get_repo_root() / "Applications" / "FleetCores" / ".gitignore"
-        self.assertTrue(tms_gi.is_file())
-        content = tms_gi.read_text(encoding="utf-8")
+        fleetcores_gi = get_repo_root() / "Applications" / "FleetCores" / ".gitignore"
+        self.assertTrue(fleetcores_gi.is_file())
+        content = fleetcores_gi.read_text(encoding="utf-8")
         self.assertIn(".env", content)
 
     def test_f8_03_git_status_porcelain_clean_of_secrets(self):
@@ -427,16 +427,16 @@ class TestTier1Feature8GitSecretHygiene(unittest.TestCase):
         """Infisical is the only secret source: no .env files or .env templates may exist for FleetCores."""
         root = get_repo_root()
         found = [
-            p for d in (root / "Applications" / "FleetCores", root / "config" / "envs" / "zolexora-tms") if d.exists()
+            p for d in (root / "Applications" / "FleetCores", root / "config" / "envs" / "zolexora-fleetcores") if d.exists()
             for p in d.rglob("*") if p.is_file() and "node_modules" not in p.parts and (p.name.startswith(".env") or ".env." in p.name or p.name.endswith(".env"))
         ]
         self.assertEqual(found, [], f"Env files/templates found (use Infisical): {found}")
 
-    def test_f8_05_no_private_keys_committed_in_tms(self):
+    def test_f8_05_no_private_keys_committed_in_fleetcores(self):
         """Verify no RSA/PEM private keys exist committed in Applications/FleetCores/."""
-        tms_dir = get_repo_root() / "Applications" / "FleetCores"
+        fleetcores_dir = get_repo_root() / "Applications" / "FleetCores"
         for ext in ["*.pem", "*.key", "*id_rsa*"]:
-            matches = list(tms_dir.rglob(ext))
+            matches = list(fleetcores_dir.rglob(ext))
             self.assertEqual(
                 len(matches),
                 0,

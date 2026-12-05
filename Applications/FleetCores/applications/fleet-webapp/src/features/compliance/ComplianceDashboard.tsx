@@ -16,7 +16,7 @@ type RoleComplianceMember = {
 };
 
 function toRoleComplianceMember(member: CentralMember): RoleComplianceMember | null {
-  const role = member.roles.find((item) => item.scope === 'tms');
+  const role = member.roles.find((item) => item.scope === 'fleetcores');
   const roleKey = role?.key.toLowerCase();
   const entityType = roleKey === 'driver'
     ? 'DRIVER'

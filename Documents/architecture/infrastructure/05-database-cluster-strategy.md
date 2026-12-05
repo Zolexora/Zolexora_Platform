@@ -109,7 +109,7 @@ Without schemas, every product uses the default `public` schema. If two products
 -- Isolated namespaces
 CREATE SCHEMA IF NOT EXISTS ims;
 CREATE SCHEMA IF NOT EXISTS marketplace;
-CREATE SCHEMA IF NOT EXISTS tms;
+CREATE SCHEMA IF NOT EXISTS fleetcores;
 
 -- Tables inside each namespace
 CREATE TABLE IF NOT EXISTS ims.products (
@@ -145,7 +145,7 @@ CREATE POLICY "ims_isolation" ON ims.products
 
 | Project | Supabase Account | Products Inside | Schemas |
 |---|---|---|---|
-| **zolexora-core** | Account A, Project 1 | IMS, Marketplace, FleetCores | `ims`, `marketplace`, `tms` |
+| **zolexora-core** | Account A, Project 1 | IMS, Marketplace, FleetCores | `ims`, `marketplace`, `fleetcores` |
 | **zolexora-commerce** | Account A, Project 2 | Textile Care, Rento Easy, Platform Admin | `textile_care`, `rento_easy`, `platform_admin` |
 | **zolexora-business** | Account B, Project 1 | Engage, Clarity FI, Maun Kavach | `engage`, `clarity_fi`, `maun_kavach` |
 | **zolexora-ai-erp** | Account B, Project 2 | Zolexora AI, ERP supplements | `zolexora_ai`, `erp_supplements` |
@@ -209,7 +209,7 @@ PRODUCT_DB_MAP = {
 
 MONGO_DB_MAP = {
     "zolexora-ai":    "db_ai",
-    "zolexora-tms":   "db_tms",
+    "zolexora-fleetcores":   "db_fleetcores",
     "zolexora-engage":"db_engage",
 }
 
@@ -347,7 +347,7 @@ R2_ACCESS_KEY_ID=
 R2_SECRET_ACCESS_KEY=
 R2_BUCKET_IMS=zolexora-ims-files
 R2_BUCKET_MARKETPLACE=zolexora-shop-files
-R2_BUCKET_TMS=zolexora-tms-files
+R2_BUCKET_TMS=zolexora-fleetcores-files
 
 # ── Shared Services ───────────────────────────────────────
 CLOUDINARY_CLOUD_NAME=

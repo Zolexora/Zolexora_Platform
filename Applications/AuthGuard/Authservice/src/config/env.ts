@@ -22,7 +22,7 @@ const providers = <T extends string>(allowed: readonly T[]) =>
   });
 // PEM in Infisical, either as-is or base64-encoded.
 const pem = str.transform((v) => (v.includes("-----BEGIN") ? v : Buffer.from(v, "base64").toString("utf8")).replace(/\\n/g, "\n"));
-// "tms=secret,marketplace=secret": the credential each product registers its permission catalog with.
+// "fleetcores=secret,marketplace=secret": the credential each product registers its permission catalog with.
 const productKeys = str.transform((v, ctx) => {
   const out: Record<string, string> = {};
   for (const pair of v.split(",").map((x) => x.trim()).filter(Boolean)) {
@@ -32,9 +32,6 @@ const productKeys = str.transform((v, ctx) => {
       return z.NEVER;
     }
     out[k] = secret;
-    // FleetCores replaced the old internal `tms` product slug. Keep the
-    // existing Infisical key valid while accepting the canonical slug.
-    if (k === "tms" && !out.fleetcores) out.fleetcores = secret;
   }
   return out;
 });

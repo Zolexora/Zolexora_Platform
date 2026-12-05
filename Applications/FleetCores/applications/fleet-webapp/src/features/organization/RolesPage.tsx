@@ -22,7 +22,7 @@ export function RolesPage() {
 
   const [isBuilderOpen, setIsBuilderOpen] = useState(false);
   const [editingRole, setEditingRole] = useState<CentralRole | null>(null);
-  const [scopeFilter, setScopeFilter] = useState<'all' | 'tms' | 'org'>('all');
+  const [scopeFilter, setScopeFilter] = useState<'all' | 'fleetcores' | 'org'>('all');
 
   const { data: roles = [], isLoading, isFetched: rolesFetched } = useQuery({
     queryKey: ['central-roles', zolexoraOrgId],
@@ -31,8 +31,8 @@ export function RolesPage() {
   });
 
   const { data: catalog } = useQuery({
-    queryKey: ['central-catalog', 'tms'],
-    queryFn: () => getPermissionCatalog('tms'),
+    queryKey: ['central-catalog', 'fleetcores'],
+    queryFn: () => getPermissionCatalog('fleetcores'),
     enabled: !!zolexoraOrgId && canManageRoles,
   });
 
@@ -113,7 +113,7 @@ export function RolesPage() {
 
         <div className="flex items-center gap-3">
           <div className="inline-flex rounded-lg border border-slate-800 bg-slate-900 p-1 text-xs">
-            {(['all', 'tms', 'org'] as const).map((s) => (
+            {(['all', 'fleetcores', 'org'] as const).map((s) => (
               <button
                 key={s}
                 type="button"
@@ -122,7 +122,7 @@ export function RolesPage() {
                   scopeFilter === s ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {s === 'all' ? 'All' : s === 'tms' ? 'Fleetcores Roles' : 'Business Roles'}
+                {s === 'all' ? 'All' : s === 'fleetcores' ? 'Fleetcores Roles' : 'Business Roles'}
               </button>
             ))}
           </div>

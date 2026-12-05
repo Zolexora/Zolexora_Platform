@@ -125,11 +125,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `TestRunner/e2e/fleetcores/helpers.py:38`
   - `TestRunner/e2e/fleetcores/test_tier1_features.py:150,157,166`
   - `TestRunner/e2e/fleetcores/test_tier2_boundaries.py:40,56,65,79,156,168,198,205,215,227,240`
-  - `TestRunner/e2e/fleetcores/test_tier3_combinations.py:176,197` (also asserts removed `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY`)
+  - `TestRunner/e2e/fleetcores/test_tier3_combinations.py:176,197` (also asserts removed `NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_API_KEY`)
   - `TestRunner/e2e/fleetcores/test_tier4_workloads.py:47,145,160`
   - `TestRunner/e2e/fleetcores/test_tier5_adversarial.py:490,554`
 - **Issue**: Some stale assertions reference the retired `apps/platform-core` layout instead of `Applications/FleetCores/CmdHelper/docker-run.sh` (also noted in `Documents/pending-works.md:15-21`).
-- **Fix**: Update paths to `Applications/FleetCores/CmdHelper/docker-run.sh`, update `product-stack.sh` / `infisical --help` checks, exclude `.venv/` PEMs, and remove `NEXT_PUBLIC_TMS_ADMIN_FIREBASE_API_KEY` assertion.
+- **Fix**: Update paths to `Applications/FleetCores/CmdHelper/docker-run.sh`, update `product-stack.sh` / `infisical --help` checks, exclude `.venv/` PEMs, and remove `NEXT_PUBLIC_FLEETCORES_ADMIN_FIREBASE_API_KEY` assertion.
 
 ### 2.5 `CoreOrbit/Dockerfile.vite-app` Has Stale Relative `COPY` & `npm install` (`High`)
 - **Location**: `Applications/CoreOrbit/Dockerfile.vite-app:12,23`
@@ -399,7 +399,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `.agents/rules/antigravity.md:6` (`bash scripts/...`)
   - `Documents/architecture.md:7-64` (`apps/`, `packages/`, `infrastructure/`, `scripts/`, `tests/e2e/`)
   - `Documents/architecture/adrs/{0003,0004,0006}*.md` (`scripts/setup/`, `apps/zolexora-auth-service`, `apps/myaccount`, `scripts/db/`)
-  - `Documents/pending-works.md:9,15-18` (retired `apps/myaccount`, `tests/e2e/tms/`, and `scripts/docker/product-stack.sh` paths)
+  - `Documents/pending-works.md:9,15-18` (retired `apps/myaccount`, `tests/e2e/fleetcores/`, and `scripts/docker/product-stack.sh` paths)
 
 ### 8.2 `Documents/ports.md` Contains Stale Paths & Missing Entries (`Low`)
 - **Location**: `Documents/ports.md:15-30`
@@ -563,7 +563,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ### 14.8 `WorkSpace/api-shield/wrangler.jsonc` Contains `127.0.0.1` Origins & Placeholder KV IDs in Production (`High`)
 - **Location**: `WorkSpace/api-shield/wrangler.jsonc:20-36`
-- **Issue**: Production `vars` point `TMS_ORIGIN`, `MARKETPLACE_ORIGIN`, `ADMIN_ORIGIN`, and `DEFAULT_ORIGIN` to `http://127.0.0.1:*` (with `4000`/`4030` instead of `4041`/`4031`), and `kv_namespaces` uses placeholder `"rate_limit_kv_prod"` / `"rate_limit_kv_preview"`.
+- **Issue**: Production `vars` point `FLEETCORES_ORIGIN`, `MARKETPLACE_ORIGIN`, `ADMIN_ORIGIN`, and `DEFAULT_ORIGIN` to `http://127.0.0.1:*` (with `4000`/`4030` instead of `4041`/`4031`), and `kv_namespaces` uses placeholder `"rate_limit_kv_prod"` / `"rate_limit_kv_preview"`.
 
 ### 14.9 `WorkSpace/api-contracts/src/auth.ts` Has Status Enum Drift & Pre-ADR-0006 Schema (`Low`)
 - **Location**: `WorkSpace/api-contracts/src/auth.ts:44,145`

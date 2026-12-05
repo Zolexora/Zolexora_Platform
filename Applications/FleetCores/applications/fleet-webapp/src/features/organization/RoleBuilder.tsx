@@ -18,20 +18,20 @@ interface RoleBuilderProps {
 }
 
 export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProps) {
-  const [scope, setScope] = useState<'tms' | 'org'>((role?.scope as 'tms' | 'org') || 'tms');
+  const [scope, setScope] = useState<'fleetcores' | 'org'>((role?.scope as 'fleetcores' | 'org') || 'fleetcores');
   const [name, setName] = useState(role?.name || '');
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set(role?.permissions || []));
   const [blockedKeys, setBlockedKeys] = useState<Set<string>>(new Set(role?.blocks || []));
   const [error, setError] = useState('');
 
   const { data: catalog, isLoading } = useQuery({
-    queryKey: ['central-catalog', 'tms'],
-    queryFn: () => getPermissionCatalog('tms'),
+    queryKey: ['central-catalog', 'fleetcores'],
+    queryFn: () => getPermissionCatalog('fleetcores'),
   });
 
   useEffect(() => {
     if (role) {
-      setScope((role.scope as 'tms' | 'org') || 'tms');
+      setScope((role.scope as 'fleetcores' | 'org') || 'fleetcores');
       setName(role.name);
       setSelectedKeys(new Set(role.permissions || []));
       setBlockedKeys(new Set(role.blocks || []));
@@ -47,7 +47,7 @@ export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProp
       return [...(catalog.org || []), ...common];
     }
     const productPerms = (catalog.products || [])
-      .filter((p) => p.product === 'tms' && p.status === 'active')
+      .filter((p) => p.product === 'fleetcores' && p.status === 'active')
       .map((p) => ({ key: p.key, description: p.description }));
     return [...productPerms, ...common];
   })();
@@ -130,12 +130,12 @@ export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProp
                   value={scope}
                   disabled={!!role}
                   onChange={(e) => {
-                    setScope(e.target.value as 'tms' | 'org');
+                    setScope(e.target.value as 'fleetcores' | 'org');
                     setSelectedKeys(new Set());
                   }}
                   className="w-full rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm text-white focus:border-cyan-500 focus:outline-none disabled:opacity-60"
                 >
-                  <option value="tms">Fleetcores Product Role (tms:* &amp; common:*)</option>
+                  <option value="fleetcores">Fleetcores Product Role (fleetcores:* &amp; common:*)</option>
                   <option value="org">Business Role (org:* &amp; common:*)</option>
                 </select>
               </div>

@@ -116,7 +116,7 @@ describe("business-session", () => {
     expect(localStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBeNull();
 
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(reply(sessionBody(9)));
-    const s = await openBusinessSession(AUTH, "p", { orgId: "ZX-ORG-1", product: "zolexora-tms" });
+    const s = await openBusinessSession(AUTH, "p", { orgId: "ZX-ORG-1", product: "zolexora-fleetcores" });
     expect(sessionStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBe(JSON.stringify(s));
     expect(localStorage.getItem(BUSINESS_SESSION_STORAGE_KEY)).toBeNull();
     expect(loadBusinessSession()).toEqual(s);

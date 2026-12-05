@@ -5,7 +5,7 @@
 
 export interface Env {
   ENVIRONMENT?: string;
-  TMS_ORIGIN?: string;
+  FLEETCORES_ORIGIN?: string;
   MARKETPLACE_ORIGIN?: string;
   ADMIN_ORIGIN?: string;
   DEFAULT_ORIGIN?: string;
@@ -18,7 +18,7 @@ export interface Env {
 
 export interface ShieldConfig {
   environment: string;
-  tmsOrigin: string;
+  fleetcoresOrigin: string;
   marketplaceOrigin: string;
   adminOrigin: string;
   defaultOrigin: string;

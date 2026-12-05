@@ -6,26 +6,23 @@ import httpx
 
 from app.auth.zolexora import auth_service_url
 from app.core.config import settings
-from app.modules.core.platform.capabilities import TMS_CAPABILITY_REGISTRY
+from app.modules.core.platform.capabilities import FLEETCORES_CAPABILITY_REGISTRY
 
 log = logging.getLogger("fleetcores.catalog")
 
-# Canonical public product slug. AuthGuard still accepts the legacy `tms`
-# storage/catalog alias so existing roles and members remain usable.
+# Canonical product scope used by FleetCores and AuthGuard.
 PRODUCT = "fleetcores"
 
-# Permission keys remain tms-prefixed in storage for existing role rows; the
-# catalog registration endpoint itself now uses the canonical FleetCores slug.
 # Legacy dot-notation permissions not derived 1:1 from the FleetCores capability registry.
 _EXTRA_LEGACY_TO_AUTH: Dict[str, str] = {
     "users.manage": "org:team:manage",
     "identity.users.manage": "org:team:manage",
-    "compliance.view": "tms:compliance_records:view",
-    "compliance.manage_rules": "tms:compliance_records:manage_rules",
-    "compliance.verify": "tms:compliance_records:verify",
-    "compliance.override": "tms:compliance_records:override",
-    "operating_units.view": "tms:crm_operating_units:view",
-    "operating_units.manage": "tms:crm_operating_units:edit",
+    "compliance.view": "fleetcores:compliance_records:view",
+    "compliance.manage_rules": "fleetcores:compliance_records:manage_rules",
+    "compliance.verify": "fleetcores:compliance_records:verify",
+    "compliance.override": "fleetcores:compliance_records:override",
+    "operating_units.view": "fleetcores:crm_operating_units:view",
+    "operating_units.manage": "fleetcores:crm_operating_units:edit",
 }
 
 
@@ -33,17 +30,17 @@ def _build_catalog() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str]]:
     catalog: Dict[str, str] = {}
     legacy_to_auth: Dict[str, str] = dict(_EXTRA_LEGACY_TO_AUTH)
     auth_to_legacy: Dict[str, str] = {
-        "tms:compliance_records:view": "compliance.view",
-        "tms:compliance_records:manage_rules": "compliance.manage_rules",
-        "tms:compliance_records:verify": "compliance.verify",
-        "tms:compliance_records:override": "compliance.override",
+        "fleetcores:compliance_records:view": "compliance.view",
+        "fleetcores:compliance_records:manage_rules": "compliance.manage_rules",
+        "fleetcores:compliance_records:verify": "compliance.verify",
+        "fleetcores:compliance_records:override": "compliance.override",
         "org:team:manage": "identity.users.manage",
     }
 
-    for mod in TMS_CAPABILITY_REGISTRY.modules:
+    for mod in FLEETCORES_CAPABILITY_REGISTRY.modules:
         for page in mod.pages:
             for action in page.actions:
-                auth_key = f"tms:{mod.code}_{page.code}:{action.code}"
+                auth_key = f"fleetcores:{mod.code}_{page.code}:{action.code}"
                 legacy_key = f"{mod.code}.{page.code}.{action.code}"
                 catalog[auth_key] = f"{mod.name} — {page.name}: {action.name}"
                 if legacy_key not in legacy_to_auth:
@@ -53,7 +50,7 @@ def _build_catalog() -> Tuple[Dict[str, str], Dict[str, str], Dict[str, str]]:
     return catalog, legacy_to_auth, auth_to_legacy
 
 
-TMS_PERMISSIONS, LEGACY_TO_AUTH, AUTH_TO_LEGACY = _build_catalog()
+FLEETCORES_PERMISSIONS, LEGACY_TO_AUTH, AUTH_TO_LEGACY = _build_catalog()
 
 
 def to_auth_permission(permission: str) -> str:
@@ -77,12 +74,12 @@ def expand_auth_permissions(permissions: Iterable[str]) -> List[str]:
 async def register_catalog() -> None:
     """PUT the full FleetCores capability list to auth-service on startup (never blocks startup)."""
     base = auth_service_url()
-    key = (settings.TMS_PRODUCT_KEY or "").strip()
+    key = (settings.FLEETCORES_PRODUCT_KEY or "").strip()
     if not base or not key:
-        log.info("FleetCores permission catalog registration skipped: AUTH_SERVICE_URL or TMS_PRODUCT_KEY not set.")
+        log.info("FleetCores permission catalog registration skipped: AUTH_SERVICE_URL or FLEETCORES_PRODUCT_KEY not set.")
         return
 
-    body = {"permissions": [{"key": k, "description": d} for k, d in TMS_PERMISSIONS.items()]}
+    body = {"permissions": [{"key": k, "description": d} for k, d in FLEETCORES_PERMISSIONS.items()]}
     try:
         async with httpx.AsyncClient(timeout=25.0) as client:
             res = await client.put(

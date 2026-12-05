@@ -2,12 +2,12 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import type { BusinessSession, MobilePersona } from '../types/fleetcores';
 
-const BUSINESS_SESSION_KEY = 'zolexora_tms_business_session';
-const PERSONAL_TOKEN_KEY = 'zolexora_tms_personal_token';
-const ACTIVE_MODE_KEY = 'zolexora_tms_active_mode';
-const LEGACY_TOKEN_KEY = 'zolexora_tms_session_token';
-const TRACKING_TRIP_KEY = 'zolexora_tms_tracking_trip_id';
-const TRACKING_QUEUE_KEY = 'zolexora_tms_gps_queue';
+const BUSINESS_SESSION_KEY = 'zolexora_fleetcores_business_session';
+const PERSONAL_TOKEN_KEY = 'zolexora_fleetcores_personal_token';
+const ACTIVE_MODE_KEY = 'zolexora_fleetcores_active_mode';
+const LEGACY_TOKEN_KEY = 'zolexora_fleetcores_session_token';
+const TRACKING_TRIP_KEY = 'zolexora_fleetcores_tracking_trip_id';
+const TRACKING_QUEUE_KEY = 'zolexora_fleetcores_gps_queue';
 
 export interface QueuedGpsPing {
   tripId: string;

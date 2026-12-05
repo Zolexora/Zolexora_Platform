@@ -1,1 +1,1 @@
-export { AuthProvider, useTmsAuth as useAuth, type TmsAuthContextValue } from './AuthContext';
+export { AuthProvider, useFleetCoresAuth as useAuth, type FleetCoresAuthContextValue } from './AuthContext';

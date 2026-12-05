@@ -130,7 +130,7 @@ def is_admin(user: dict | None) -> bool:
 
 async def seller_member(user=Depends(current_user), db=Depends(pg_conn_dep)) -> dict:
     """The user acting for a seller organisation they are an active member of: staff for their
-    linked one, owners for X-Organization-Id or else their oldest (same rule as TMS)."""
+    linked one, owners for X-Organization-Id or else their oldest (same rule as FleetCores)."""
     wanted = user.get("seller_org_id") or user.get("requested_org_id")
     try:
         wanted_id = uuid.UUID(str(wanted)) if wanted else None

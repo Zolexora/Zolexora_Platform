@@ -11,7 +11,7 @@ if str(CURRENT_DIR) not in sys.path:
 
 from helpers import (
     get_repo_root,
-    get_tms_compose_path,
+    get_fleetcores_compose_path,
     get_infisical_config_path,
     is_stack_running,
 )
@@ -24,7 +24,7 @@ def repo_root():
 
 @pytest.fixture(scope="session")
 def compose_path():
-    return get_tms_compose_path()
+    return get_fleetcores_compose_path()
 
 
 @pytest.fixture(scope="session")

@@ -76,7 +76,7 @@ def test_token_check_is_cached(auth_service, monkeypatch):
     [
         (401, {"success": False, "code": "AUTH_UNAUTHORIZED"}),
         (200, {"authenticated": True, "user": {"uid": "u1", "email": "a@b.co"}}),  # personal token
-        (200, me(product="tms")),  # another product's session
+        (200, me(product="fleetcores")),  # another product's session
         (200, me(product=None)),  # business session without a product
     ],
 )
@@ -174,7 +174,7 @@ def test_v2_organisation_and_product_scope_isolation(auth_service, monkeypatch):
         200,
         {
             "authenticated": True,
-            "user": {"uid": "mem_2", "account_type": "member", "product_scope": "tms", "zolexora_id": "driver@zolexora.com"},
+            "user": {"uid": "mem_2", "account_type": "member", "product_scope": "fleetcores", "zolexora_id": "driver@zolexora.com"},
             "org": {"zolexora_org_id": ORG, "name": "Acme", "status": "active"},
             "role": "member",
             "product": "ims",

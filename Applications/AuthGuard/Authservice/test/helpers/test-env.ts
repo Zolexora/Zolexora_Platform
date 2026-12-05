@@ -6,7 +6,7 @@ import { generateKeyPairSync } from "node:crypto";
 const signing = generateKeyPairSync("ec", { namedCurve: "P-256" });
 /** Stands in for UIDAI's offline e-KYC signing key: tests sign their own Aadhaar XML with it. */
 export const UIDAI_TEST_KEYS = generateKeyPairSync("rsa", { modulusLength: 2048 });
-export const TEST_PRODUCT_KEYS = { tms: "tms-catalog-secret-0123456789abcdef0123", marketplace: "mkt-catalog-secret-0123456789abcdef0123" };
+export const TEST_PRODUCT_KEYS = { fleetcores: "fleetcores-catalog-secret-0123456789abcdef0123", marketplace: "mkt-catalog-secret-0123456789abcdef0123" };
 export const TEST_ENV: Record<string, string> = {
   NODE_ENV: "test",
   PORT: "3081",
@@ -51,7 +51,7 @@ export const TEST_ENV: Record<string, string> = {
   AUTH_SIGNING_PRIVATE_KEY: signing.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
   INVITE_ACCEPT_URL: "https://accounts.zolexora.test/invite",
   PWNED_PASSWORDS_API_URL: "https://pwned.test/range",
-  CATALOG_PRODUCT_KEYS: `tms=${TEST_PRODUCT_KEYS.tms},marketplace=${TEST_PRODUCT_KEYS.marketplace}`,
+  CATALOG_PRODUCT_KEYS: `fleetcores=${TEST_PRODUCT_KEYS.fleetcores},marketplace=${TEST_PRODUCT_KEYS.marketplace}`,
   IDENTITY_VERIFICATION_PROVIDER: "aadhaar_offline,digio,manual",
   PAN_VERIFICATION_PROVIDER: "gstin,cashfree,manual",
   GST_VERIFICATION_PROVIDER: "cashfree,manual",

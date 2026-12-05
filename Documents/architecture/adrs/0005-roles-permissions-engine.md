@@ -19,7 +19,7 @@ The auth service is the **only** place where roles, permissions and their assign
 
 ### 2. Permissions
 - **Keys** are `<owner>:<area>:<action>`, unique across the platform:
-  - `tms:trips:create`, owned by FleetCores only;
+  - `fleetcores:trips:create`, owned by FleetCores only;
   - `marketplace:orders:refund`, owned by the marketplace only;
   - `common:billing:view`: a few shared permissions, **defined in auth-service code** (reviewed in git). Every product may use them in roles, but no product can create, rename or remove them;
   - `org:…`: business-level permissions (profile, team, roles, verification, payouts, security), defined in auth-service code.
@@ -74,7 +74,7 @@ owner  = everything, always
 ### 5. How products receive it
 - "Continue as Meena Textiles in FleetCores" calls `POST /api/v1/auth/org-session {org_id, product}`. The token carries `org_id`, the business role, `product`, and that person's **effective permissions for that product only**.
 - `/auth/me` returns the same, fresh. A removed person or a changed role takes effect on the next call. Products cache it for about 60 seconds.
-- Products only check `has("tms:trips:create")`.
+- Products only check `has("fleetcores:trips:create")`.
 
 ### 6. Track 2 (employees) hardening
 1. **No org id at login:**

@@ -1,7 +1,7 @@
 {
   "projects": {
     "default": "zx-admin-prod",
-    "tms-prod": "zx-tms-prod",
+    "fleetcores-prod": "zx-fleetcores-prod",
     "ims-prod": "zx-ims-prod",
     "mkt-prod": "zx-mkt-prod",
     "erp-prod": "zx-erp-prod",
@@ -18,7 +18,7 @@
     "stage-security": "zx-stage-security",
     "stage-core": "zx-stage-core",
     "vault-mkt": "zx-vault-mkt",
-    "vault-tms": "zx-vault-tms",
+    "vault-fleetcores": "zx-vault-fleetcores",
     "vault-docs": "zx-vault-docs",
     "vault-cold": "zx-vault-cold"
   }

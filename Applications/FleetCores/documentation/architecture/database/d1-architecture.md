@@ -4,10 +4,10 @@ Cloudflare D1 is the primary transactional database for Zolexora Fleetcores. It 
 
 ## Provisioning Strategy
 We maintain a pre-provisioned pool of 10 D1 databases:
-- `zolexora-tms-dev-001`
-- `zolexora-tms-dev-002`
+- `zolexora-fleetcores-dev-001`
+- `zolexora-fleetcores-dev-002`
 - ...
-- `zolexora-tms-dev-010`
+- `zolexora-fleetcores-dev-010`
 
 These are tracked in the `tenant_database_registry` table in the Control Plane.
 

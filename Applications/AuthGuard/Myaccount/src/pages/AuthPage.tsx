@@ -30,7 +30,7 @@ export function AuthPage() {
   const [searchParams] = useSearchParams();
   const { theme } = useTheme();
 
-  // OAuth2 PKCE parameters (passed by TMS, Marketplace, IMS, etc.)
+  // OAuth2 PKCE parameters (passed by FleetCores, Marketplace, IMS, etc.)
   const redirectUri = searchParams.get('redirect_uri') || '';
   const codeChallenge = searchParams.get('code_challenge') || '';
   const codeChallengeMethod = searchParams.get('code_challenge_method') || 'S256';

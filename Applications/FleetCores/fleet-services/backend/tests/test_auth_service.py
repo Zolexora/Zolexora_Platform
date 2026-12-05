@@ -75,17 +75,17 @@ async def test_platform_admin_comes_from_auth_service(auth_service):
 
 def test_docker_url_swap(monkeypatch):
     monkeypatch.setattr(settings, "AUTH_SERVICE_URL", "http://localhost:3081/")
-    monkeypatch.setattr(settings, "TMS_IN_DOCKER", True)
+    monkeypatch.setattr(settings, "FLEETCORES_IN_DOCKER", True)
     assert zolexora.auth_service_url() == "http://host.docker.internal:3081"
-    monkeypatch.setattr(settings, "TMS_IN_DOCKER", False)
+    monkeypatch.setattr(settings, "FLEETCORES_IN_DOCKER", False)
     assert zolexora.auth_service_url() == "http://localhost:3081"
 
 
 async def test_business_session_introspection_and_catalog_mapping(auth_service):
-    from app.auth.catalog import TMS_PERMISSIONS, expand_auth_permissions
+    from app.auth.catalog import FLEETCORES_PERMISSIONS, expand_auth_permissions
 
     member_id = "2b1e7c33-1111-4444-8888-999900001111"
-    auth_service.responses["biz-tms"] = httpx.Response(
+    auth_service.responses["biz-fleetcores"] = httpx.Response(
         200,
         json={
             "authenticated": True,
@@ -103,8 +103,8 @@ async def test_business_session_introspection_and_catalog_mapping(auth_service):
                 "business_kind": "company",
             },
             "role": "manager",
-            "product": "tms",
-            "permissions": ["org:team:view", "tms:operations_bookings:view"],
+            "product": "fleetcores",
+            "permissions": ["org:team:view", "fleetcores:operations_bookings:view"],
             "mfa_setup_required": False,
             "verification": {"pan": "verified"},
         },
@@ -120,12 +120,12 @@ async def test_business_session_introspection_and_catalog_mapping(auth_service):
         },
     )
 
-    ident = await identity_from_token("biz-tms")
+    ident = await identity_from_token("biz-fleetcores")
     assert str(ident.id) == member_id
     assert ident.is_business_session is True
     assert ident.zolexora_org_id == "ZX-ORG-4B8T-9M2K-7Y4X"
     assert ident.auth_role == "manager"
-    assert "tms:operations_bookings:view" in TMS_PERMISSIONS
+    assert "fleetcores:operations_bookings:view" in FLEETCORES_PERMISSIONS
     expanded = expand_auth_permissions(ident.auth_permissions)
     assert "operations.bookings.view" in expanded
 
@@ -155,8 +155,8 @@ async def test_v2_unified_organisation_and_scoped_member_introspection(auth_serv
                 "status": "active",
             },
             "role": "owner",
-            "product": "tms",
-            "permissions": ["org:profile:view", "tms:trips:create"],
+            "product": "fleetcores",
+            "permissions": ["org:profile:view", "fleetcores:trips:create"],
         },
     )
     auth_service.responses["mkt-member"] = httpx.Response(
@@ -171,7 +171,7 @@ async def test_v2_unified_organisation_and_scoped_member_introspection(auth_serv
             },
             "org": {"zolexora_org_id": "denebpollux@zolexora.com", "name": "Denebpollux", "status": "active"},
             "role": "member",
-            "product": "tms",
+            "product": "fleetcores",
             "permissions": [],
         },
     )

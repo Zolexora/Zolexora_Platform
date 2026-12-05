@@ -54,7 +54,7 @@ async function run() {
       org_id: "ZX-ORG-4B8T-9M2K-7Y4X",
       user_id_or_email: "dispatcher@zolexora.com",
       password: "CorporateSecurePass123!",
-      product: "zolexora-tms",
+      product: "zolexora-fleetcores",
       turnstile_token: "0.valid-cf-turnstile-token",
     }),
   });

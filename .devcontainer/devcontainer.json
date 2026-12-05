@@ -9,7 +9,7 @@
       "enableNonRootDocker": "true"
     },
     "ghcr.io/devcontainers/features/node:1": {
-      "version": "20",
+      "version": "22",
       "pnpmVersion": "latest",
       "yarnVersion": "latest"
     },
@@ -67,21 +67,21 @@
     "3095": { "label": "Platform Admin (gateway / dev)", "onAutoForward": "notify" },
     "3082": { "label": "Platform Admin Web", "onAutoForward": "notify" },
     "3083": { "label": "Maun Kavach Gateway", "onAutoForward": "notify" },
-    "3084": { "label": "TMS Gateway (Alt)", "onAutoForward": "notify" },
+    "3084": { "label": "FleetCores Gateway (Alt)", "onAutoForward": "notify" },
     "3085": { "label": "Future App 1 Gateway", "onAutoForward": "notify" },
     "3086": { "label": "Future App 2 Gateway", "onAutoForward": "notify" },
     "3087": { "label": "Future App 3 Gateway", "onAutoForward": "notify" },
     "3088": { "label": "Future App 4 Gateway", "onAutoForward": "notify" },
     "3089": { "label": "Future App 5 Gateway", "onAutoForward": "notify" },
-    "3090": { "label": "TMS Nginx Gateway (Primary)", "onAutoForward": "notify" },
+    "3090": { "label": "FleetCores Nginx Gateway (Primary)", "onAutoForward": "notify" },
 
     // -------------------------------------------------------------
     // Tier 3: Backend APIs & Microservices (4000–4199)
     // -------------------------------------------------------------
     "4010": { "label": "The Textile Care API", "onAutoForward": "silent" },
     "4020": { "label": "ClarityFi Backend API", "onAutoForward": "silent" },
-    "4030": { "label": "TMS Backend (Container Internal)", "onAutoForward": "silent" },
-    "4031": { "label": "TMS Backend API (FastAPI)", "onAutoForward": "notify" },
+    "4030": { "label": "FleetCores Backend (Container Internal)", "onAutoForward": "silent" },
+    "4031": { "label": "FleetCores Backend API (FastAPI)", "onAutoForward": "notify" },
     "4040": { "label": "Rentoeasy Backend API", "onAutoForward": "silent" },
     "4050": { "label": "Engage Backend API", "onAutoForward": "silent" },
     "4060": { "label": "IMS User Backend API", "onAutoForward": "silent" },
@@ -117,7 +117,7 @@
     "5443": { "label": "Future App 3 Postgres", "onAutoForward": "silent" },
     "5444": { "label": "Future App 4 Postgres", "onAutoForward": "silent" },
     "5445": { "label": "Future App 5 Postgres", "onAutoForward": "silent" },
-    "5448": { "label": "TMS Postgres", "onAutoForward": "silent" },
+    "5448": { "label": "FleetCores Postgres", "onAutoForward": "silent" },
 
     // -------------------------------------------------------------
     // Tier 6: Shared Databases & Cache Services

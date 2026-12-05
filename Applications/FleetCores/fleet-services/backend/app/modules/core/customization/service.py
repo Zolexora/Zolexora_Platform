@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from uuid import UUID
 
 from app.core.config import settings
-from app.modules.core.platform.capabilities import TMS_CAPABILITY_REGISTRY
+from app.modules.core.platform.capabilities import FLEETCORES_CAPABILITY_REGISTRY
 
 from .models import (
     OrganisationApplication,
@@ -52,7 +52,7 @@ def _build_runtime_modules(
     db_actions: Dict[str, bool],
 ) -> Dict[str, RuntimeModule]:
     runtime_modules: Dict[str, RuntimeModule] = {}
-    for mod in TMS_CAPABILITY_REGISTRY.modules:
+    for mod in FLEETCORES_CAPABILITY_REGISTRY.modules:
         mod_enabled = db_modules.get(mod.code, True)
         runtime_pages: Dict[str, RuntimePage] = {}
         for page in mod.pages:

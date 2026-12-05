@@ -33,7 +33,7 @@ Production-ready, lightweight API Security, Edge CORS Termination, and Rate Limi
         |                             |                             |
         v                             v                             v
 +------------------+         +------------------+         +------------------+
-| TMS FastAPI      |         | Marketplace API  |         | Platform Admin   |
+| FleetCores FastAPI      |         | Marketplace API  |         | Platform Admin   |
 | (127.0.0.1:4030) |         | (127.0.0.1:8000) |         | (127.0.0.1:4000) |
 +------------------+         +------------------+         +------------------+
 ```
@@ -67,11 +67,11 @@ Production-ready, lightweight API Security, Edge CORS Termination, and Rate Limi
 
 ### D. Reverse Proxy & Domain Routing
 - **Path-based dispatch**:
-  - `/api/v1/tms/*` $\to$ `TMS_ORIGIN` (`http://127.0.0.1:4030`)
+  - `/api/v1/fleetcores/*` $\to$ `FLEETCORES_ORIGIN` (`http://127.0.0.1:4030`)
   - `/api/v1/marketplace/*` $\to$ `MARKETPLACE_ORIGIN` (`http://127.0.0.1:8000`)
   - `/api/v1/admin/*` $\to$ `ADMIN_ORIGIN` (`http://127.0.0.1:4000`)
 - **Host-based dispatch**:
-  - `tms.*` $\to$ `TMS_ORIGIN`
+  - `fleetcores.*` $\to$ `FLEETCORES_ORIGIN`
   - `marketplace.*` $\to$ `MARKETPLACE_ORIGIN`
   - `admin.*` $\to$ `ADMIN_ORIGIN`
 - Preserves client IP with `X-Forwarded-For`, `X-Real-IP`, `X-Forwarded-Proto`, and `X-Request-Id`.

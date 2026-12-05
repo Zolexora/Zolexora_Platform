@@ -1,11 +1,11 @@
 {
   "expo": {
     "name": "YatraaGo",
-    "slug": "zolexora-tms-user",
+    "slug": "zolexora-fleetcores-user",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "zolexora-tms-user",
+    "scheme": "zolexora-fleetcores-user",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
@@ -15,10 +15,10 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.zolexora.tms.user"
+      "bundleIdentifier": "com.zolexora.fleetcores.user"
     },
     "android": {
-      "package": "com.zolexora.tms.user",
+      "package": "com.zolexora.fleetcores.user",
       "versionCode": 1,
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",

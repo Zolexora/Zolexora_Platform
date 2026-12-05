@@ -22,7 +22,7 @@ import {
 } from '../../lib/session';
 import type { AuthBootstrapResponse } from '../../types';
 
-const BUSINESS_SESSION_CHANGED_EVENT = 'zolexora:tms-business-session-changed';
+const BUSINESS_SESSION_CHANGED_EVENT = 'zolexora:fleetcores-business-session-changed';
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const PERMISSION_REVALIDATE_MIN_AGE_MS = 5 * 1000;
 
@@ -111,7 +111,7 @@ function useAuthState() {
 
   const enterBusiness = useCallback(
     async (_zxOrgId: string, _mfaCode?: string) => {
-      await startOAuthSignIn?.({ product: 'tms', returnTo: window.location.origin });
+      await startOAuthSignIn?.({ product: 'fleetcores', returnTo: window.location.origin });
     },
     [startOAuthSignIn],
   );
@@ -201,7 +201,7 @@ function useAuthState() {
       if (!permissions) return false;
       return (
         permissionSet.has(`${module}.${page}.${action}`) ||
-        permissionSet.has(`tms:${module}_${page}:${action}`)
+        permissionSet.has(`fleetcores:${module}_${page}:${action}`)
       );
     },
     [isCommander, permissions, permissionSet],
@@ -263,16 +263,16 @@ function useAuthState() {
   };
 }
 
-export type TmsAuthContextValue = ReturnType<typeof useAuthState>;
+export type FleetCoresAuthContextValue = ReturnType<typeof useAuthState>;
 
-const AuthContext = createContext<TmsAuthContextValue | null>(null);
+const AuthContext = createContext<FleetCoresAuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const value = useAuthState();
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-export function useTmsAuth(): TmsAuthContextValue {
+export function useFleetCoresAuth(): FleetCoresAuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error('useAuth must be used inside <AuthProvider>');
   return ctx;

@@ -100,39 +100,39 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
     const webmailData = await webmailRes.json();
     expect(webmailData.code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
 
-    // Step 2: TMS registers its permissions; the business creates a TMS "Dispatcher" role
-    const catalogRes = await fetch(`${harness.baseUrl}/api/v1/catalog/tms`, {
+    // Step 2: FleetCores registers its permissions; the business creates a FleetCores "Dispatcher" role
+    const catalogRes = await fetch(`${harness.baseUrl}/api/v1/catalog/fleetcores`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", "X-Product-Key": TEST_PRODUCT_KEYS.tms },
+      headers: { "Content-Type": "application/json", "X-Product-Key": TEST_PRODUCT_KEYS.fleetcores },
       body: JSON.stringify({ permissions: [
-        { key: "tms:fleet:view", description: "See the fleet" },
-        { key: "tms:trips:create", description: "Create trips" },
-        { key: "tms:trips:update", description: "Update trips" },
+        { key: "fleetcores:fleet:view", description: "See the fleet" },
+        { key: "fleetcores:trips:create", description: "Create trips" },
+        { key: "fleetcores:trips:update", description: "Update trips" },
       ] }),
     });
     expect(catalogRes.status).toBe(200);
     const roleRes = await fetch(`${harness.baseUrl}/api/v1/organizations/${encodeURIComponent(orgId)}/roles`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...harness.platformAdminAuth() },
-      body: JSON.stringify({ scope: "tms", name: "Dispatcher", permissions: ["tms:fleet:view", "tms:trips:create", "tms:trips:update"] }),
+      body: JSON.stringify({ scope: "fleetcores", name: "Dispatcher", permissions: ["fleetcores:fleet:view", "fleetcores:trips:create", "fleetcores:trips:update"] }),
     });
     expect(roleRes.status).toBe(201);
     const dispatcherRole = (await roleRes.json()).role.id;
 
-    // Step 3: Provision scoped TMS member directly
+    // Step 3: Provision scoped FleetCores member directly
     const corporateEmail = "driver.bob@speedy-freight.com";
     const createRes = await harness.inviteEmployee(orgId, corporateEmail, FIXTURES.passwords.standard, {
-      product_scope: "tms",
-      product_roles: { tms: dispatcherRole },
+      product_scope: "fleetcores",
+      product_roles: { fleetcores: dispatcherRole },
     });
     expect(createRes.status).toBe(201);
 
-    // Step 3b: The member logs in to TMS via unified login; token carries org-level and TMS permissions
+    // Step 3b: The member logs in to FleetCores via unified login; token carries org-level and FleetCores permissions
     const empLoginRes = await fetch(`${harness.baseUrl}/api/v1/auth/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        product: "tms",
+        product: "fleetcores",
         identifier: corporateEmail,
         password: FIXTURES.passwords.standard,
         turnstile_token: FIXTURES.turnstile.valid,
@@ -143,7 +143,7 @@ describe("Tier 4: Real-World Workload Scenarios (5 Comprehensive Workloads)", ()
     expect(empLoginData.claims.zolexora_id).toBeDefined();
     expect(empLoginData.claims.org_id).toBe(orgId);
     expect(empLoginData.claims.role).toBe("member");
-    expect(empLoginData.claims.permissions).toContain("tms:trips:create");
+    expect(empLoginData.claims.permissions).toContain("fleetcores:trips:create");
 
     // Step 4: Upload organization logo to Cloudinary
     const logoRes = await fetch(`${harness.baseUrl}/api/v1/storage/logos/upload`, {

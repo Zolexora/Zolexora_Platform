@@ -22,11 +22,11 @@ if str(TEST_DIR) not in sys.path:
     sys.path.insert(0, str(TEST_DIR))
 
 from helpers import (
-    find_tms_startup_scripts,
+    find_fleetcores_startup_scripts,
     get_container_health,
     get_nginx_conf_path,
     get_repo_root,
-    get_tms_compose_path,
+    get_fleetcores_compose_path,
     http_get,
     is_container_running,
     is_port_open,
@@ -61,7 +61,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         else:
             # Pre-deployment: verify canonical compose file defines all services
             rc, stdout, _ = run_cmd(
-                ["docker", "compose", "-f", str(get_tms_compose_path()), "config", "--services"],
+                ["docker", "compose", "-f", str(get_fleetcores_compose_path()), "config", "--services"],
                 timeout=10.0,
             )
             self.assertEqual(rc, 0)
@@ -114,14 +114,14 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         and NO plaintext decrypted files (.env.docker, .env, or keys) exist on host disk.
         """
         root = get_repo_root()
-        tms_dir = root / "Applications" / "FleetCores"
+        fleetcores_dir = root / "Applications" / "FleetCores"
 
         # Check for forbidden ephemeral secret files
         forbidden_patterns = [
             root / ".env.docker",
-            tms_dir / ".env.docker",
+            fleetcores_dir / ".env.docker",
             root / ".env.decrypted",
-            tms_dir / ".env.decrypted",
+            fleetcores_dir / ".env.decrypted",
         ]
         for path in forbidden_patterns:
             self.assertFalse(path.exists(), f"Plaintext secret file found on disk: {path}")
@@ -156,7 +156,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         Validates that teardown shuts down services cleanly, releases ports,
         and preserves named volume postgres_data.
         """
-        compose_path = get_tms_compose_path()
+        compose_path = get_fleetcores_compose_path()
         canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
 
         # Verify down syntax in startup script
@@ -173,11 +173,11 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
         # If postgres container is in compose, verify volume; else verify cleanly decoupled
         compose_content = compose_path.read_text(encoding="utf-8")
-        if "tms-postgres" in compose_content:
+        if "fleetcores-postgres" in compose_content:
             self.assertIn("volumes:", compose_content)
             self.assertIn("postgres_data:", compose_content)
         else:
-            self.assertNotIn("tms-postgres", compose_content)
+            self.assertNotIn("fleetcores-postgres", compose_content)
 
 
 if __name__ == "__main__":

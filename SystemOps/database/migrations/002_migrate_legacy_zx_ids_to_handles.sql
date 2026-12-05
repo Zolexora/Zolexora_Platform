@@ -4,7 +4,7 @@
 --   1. Drop legacy ZX-XXXX-XXXX-XXXX / ZX-ORG-XXXX-XXXX-XXXX CHECK constraints
 --      on Auth DB, update existing rows to <userid>@zolexora.com handles, and
 --      apply the new @zolexora.com CHECK constraints.
---   2. Update existing TMS DB clients (CLT-...) and vendors (VND-...) after
+--   2. Update existing FleetCores DB clients (CLT-...) and vendors (VND-...) after
 --      running `alembic upgrade head` (a10000000023_partner_zolexora_handles.py).
 -- ==============================================================================
 
@@ -55,7 +55,7 @@ WHERE zolexora_id !~* '@zolexora\.com$';
 COMMIT;
 
 -- ------------------------------------------------------------------------------
--- SECTION B: TMS DB (Run `alembic upgrade head` first, then run against TMS DB)
+-- SECTION B: FleetCores DB (Run `alembic upgrade head` first, then run against FleetCores DB)
 -- ------------------------------------------------------------------------------
 
 BEGIN;

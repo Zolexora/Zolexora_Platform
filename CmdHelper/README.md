@@ -14,6 +14,8 @@ CmdHelper/
 │   └── assign-admin.py                    # Grant platform-admin role to a user
 ├── db/
 │   ├── auth-service-schema.sql            # Central auth-service schema
+│   ├── auth-service-migrate-fleetcores.sql # Rename AuthGuard scopes and permissions
+│   ├── migrate-auth-fleetcores.sh          # Apply the migration through Infisical
 │   ├── migrate-schemas.sql
 │   └── stress_test_render_postgres.py
 ├── dev/
@@ -58,6 +60,14 @@ Product-specific deployment, lifecycle, and testing scripts are located in their
 ---
 
 ## Quick Reference
+
+### FleetCores AuthGuard Scope Migration
+
+Run once against the AuthGuard `dev` database before deploying FleetCores code that uses the canonical product scope:
+
+```bash
+bash CmdHelper/db/migrate-auth-fleetcores.sh
+```
 
 ### Zolexora ERP Operations
 

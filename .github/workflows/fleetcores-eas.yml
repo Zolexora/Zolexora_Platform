@@ -70,7 +70,7 @@ jobs:
           node-version: '22'
 
       # Infisical is the only secret source — injects EXPO_PUBLIC_API_BASE_URL,
-      # TMS_AUTH_SERVICE_PUBLIC_URL, TMS_TURNSTILE_SITE_KEY, TMS_EXPO_TOKEN.
+      # FLEETCORES_AUTH_SERVICE_PUBLIC_URL, FLEETCORES_TURNSTILE_SITE_KEY, FLEETCORES_EXPO_TOKEN.
       - uses: ./.github/actions/infisical
         with:
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
@@ -81,13 +81,13 @@ jobs:
 
       - name: Verify required Infisical keys
         env:
-          EXPO_TOKEN_RESOLVED: ${{ env.TMS_EXPO_TOKEN || secrets.TMS_EXPO_TOKEN || secrets.EXPO_TOKEN }}
+          EXPO_TOKEN_RESOLVED: ${{ env.FLEETCORES_EXPO_TOKEN || secrets.FLEETCORES_EXPO_TOKEN || secrets.EXPO_TOKEN }}
         run: |
           missing=0
           [ -n "${EXPO_PUBLIC_API_BASE_URL:-}" ] || { echo "::error title=Missing Infisical key::EXPO_PUBLIC_API_BASE_URL (/FleetCores)"; missing=1; }
-          [ -n "${TMS_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:-}}" ] || { echo "::error title=Missing Infisical key::TMS_AUTH_SERVICE_PUBLIC_URL (/FleetCores)"; missing=1; }
-          [ -n "${TMS_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:-}}" ] || { echo "::error title=Missing Infisical key::TMS_TURNSTILE_SITE_KEY (/FleetCores)"; missing=1; }
-          [ -n "${EXPO_TOKEN_RESOLVED:-}" ] || { echo "::error title=Missing Expo token::Set TMS_EXPO_TOKEN in Infisical (/FleetCores) or GitHub secrets"; missing=1; }
+          [ -n "${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:-}}" ] || { echo "::error title=Missing Infisical key::FLEETCORES_AUTH_SERVICE_PUBLIC_URL (/FleetCores)"; missing=1; }
+          [ -n "${FLEETCORES_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:-}}" ] || { echo "::error title=Missing Infisical key::FLEETCORES_TURNSTILE_SITE_KEY (/FleetCores)"; missing=1; }
+          [ -n "${EXPO_TOKEN_RESOLVED:-}" ] || { echo "::error title=Missing Expo token::Set FLEETCORES_EXPO_TOKEN in Infisical (/FleetCores) or GitHub secrets"; missing=1; }
           exit "$missing"
 
       - name: Setup Expo + EAS CLI
@@ -95,12 +95,12 @@ jobs:
         with:
           expo-version: latest
           eas-version: latest
-          token: ${{ env.TMS_EXPO_TOKEN || secrets.TMS_EXPO_TOKEN || secrets.EXPO_TOKEN }}
+          token: ${{ env.FLEETCORES_EXPO_TOKEN || secrets.FLEETCORES_EXPO_TOKEN || secrets.EXPO_TOKEN }}
 
       - name: Trigger EAS Build
         working-directory: ${{ env.WORKING_DIR }}
         env:
-          EXPO_TOKEN: ${{ env.TMS_EXPO_TOKEN || secrets.TMS_EXPO_TOKEN || secrets.EXPO_TOKEN }}
+          EXPO_TOKEN: ${{ env.FLEETCORES_EXPO_TOKEN || secrets.FLEETCORES_EXPO_TOKEN || secrets.EXPO_TOKEN }}
         run: |
           PLATFORM="${{ inputs.platform || 'android' }}"
           PROFILE="${{ inputs.profile || (startsWith(github.ref, 'refs/tags/') && 'production' || 'preview') }}"

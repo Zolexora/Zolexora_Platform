@@ -9,7 +9,7 @@ export const CONSTANTS = {
 
   PRODUCTS: {
     CONSUMER: ["clarityfi", "marketplace", "maunkavach"],
-    ENTERPRISE: ["zolexora-tms", "zolexora-ims", "zolexora-erp", "tms", "ims", "erp"],
+    ENTERPRISE: ["zolexora-fleetcores", "zolexora-ims", "zolexora-erp", "fleetcores", "ims", "erp"],
   },
 
   STORAGE: {

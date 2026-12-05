@@ -1,6 +1,6 @@
 # Zolexora Platform — Product Descriptions
 
-Always use these canonical names, descriptions and paths. FleetCores is the canonical name for the former TMS product; never introduce `TMS` or `Zolexora_TMS` in new user-facing names. Never use the old folder names (`ZolexoraMarketplace`, `TheTextileCare`, `apps/platform-core/...`): every product lives at `Applications/<Product>/`.
+Always use the canonical product names, descriptions, and paths listed here. Every product lives at `Applications/<Product>/`.
 
 ## Product Reference Table
 
@@ -8,7 +8,7 @@ Always use these canonical names, descriptions and paths. FleetCores is the cano
 | --- | --- | --- |
 | Zolexora Shop | Ecom marketplace app | `Applications/ShopCraft/` |
 | The Textile Care | Laundry app | `Applications/CleanWave/` |
-| Zolexora Fleetcores | Transport management | `Applications/FleetCores/` |
+| Zolexora FleetCores | Fleet management | `Applications/FleetCores/` |
 | Zolexora IMS | Inventory management | `Applications/POSLedger/` |
 | Zolexora ERP | ERP on Frappe/ERPNext | `Applications/ERPengine/` |
 | Zolexora IronClub | Gym management | `Applications/CoreOrbit/` |
