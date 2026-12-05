@@ -1297,7 +1297,7 @@ importers:
         version: link:../../../../../WorkSpace/utils
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
+        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.8.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
       fastify:
         specifier: ^5.4.0
         version: 5.12.7
@@ -1581,10 +1581,10 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
+        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
       drizzle-zod:
         specifier: ^0.8.3
-        version: 0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0))(zod@4.6.7)
+        version: 0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0))(zod@4.6.7)
       pg:
         specifier: ^8.22.0
         version: 8.23.1
@@ -1621,7 +1621,7 @@ importers:
         version: 2.8.6
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
+        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -2650,10 +2650,10 @@ importers:
     dependencies:
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
+        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
       drizzle-zod:
         specifier: ^0.8.3
-        version: 0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0))(zod@4.6.7)
+        version: 0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0))(zod@4.6.7)
       pg:
         specifier: ^8.20.0
         version: 8.23.1
@@ -2687,7 +2687,7 @@ importers:
         version: 2.8.6
       drizzle-orm:
         specifier: 'catalog:'
-        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
+        version: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
       express:
         specifier: ^5.2.1
         version: 5.2.1(supports-color@10.2.2)
@@ -3039,8 +3039,8 @@ importers:
         specifier: ^11.1.24
         version: 11.1.24(@nestjs/common@11.1.24(class-transformer@0.5.1)(class-validator@0.14.4)(reflect-metadata@0.2.2)(rxjs@7.8.2)(supports-color@10.2.2))(@nestjs/core@11.1.24)(@nestjs/platform-socket.io@11.1.24)(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@prisma/client':
-        specifier: ^5.14.0
-        version: 5.22.0(prisma@5.22.0)
+        specifier: ^7.10.1
+        version: 7.10.1(prisma@5.22.0)(typescript@5.9.3)
       '@sendgrid/mail':
         specifier: ^8.1.3
         version: 8.1.6(debug@4.4.3(supports-color@10.2.2))(supports-color@10.2.2)
@@ -8026,13 +8026,19 @@ packages:
   '@poppinss/exception@1.2.3':
     resolution: {integrity: sha512-dCED+QRChTVatE9ibtoaxc+WkdzOSjYTKi/+uacHWIsfodVfpsueo3+DKpgU5Px8qXjgmXkSvhXvSCz3fnP9lw==}
 
-  '@prisma/client@5.22.0':
-    resolution: {integrity: sha512-M0SVXfyHnQREBKxCgyo7sffrKttwE6R8PMq330MIUF0pTwjUhLbW84pFDlf06B27XyCR++VtjugEnIHdr07SVA==}
-    engines: {node: '>=16.13'}
+  '@prisma/client-runtime-utils@7.10.1':
+    resolution: {integrity: sha512-AzoATVIgmO3lcZfM443+9SI7+cyLMW2+Psw4op8WQHpHvHCX//CKxv8fwhiL0yGWF8DjdQrFewxrZo5McBdB8g==}
+
+  '@prisma/client@7.10.1':
+    resolution: {integrity: sha512-5tgAbFGh//zVOC6WPNVgziOErJHYkUE+wmqCwbIyq6IrTXUYtv9y2iBFGh/Owo99Mx0+cr0j1FOrxkYBMuyhaQ==}
+    engines: {node: ^20.19 || ^22.12 || >=24.0}
     peerDependencies:
       prisma: '*'
+      typescript: '>=5.4.0'
     peerDependenciesMeta:
       prisma:
+        optional: true
+      typescript:
         optional: true
 
   '@prisma/debug@5.22.0':
@@ -24978,9 +24984,22 @@ snapshots:
 
   '@poppinss/exception@1.2.3': {}
 
-  '@prisma/client@5.22.0(prisma@5.22.0)':
+  '@prisma/client-runtime-utils@7.10.1': {}
+
+  '@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.8.3)':
+    dependencies:
+      '@prisma/client-runtime-utils': 7.10.1
     optionalDependencies:
       prisma: 5.22.0
+      typescript: 5.8.3
+    optional: true
+
+  '@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3)':
+    dependencies:
+      '@prisma/client-runtime-utils': 7.10.1
+    optionalDependencies:
+      prisma: 5.22.0
+      typescript: 5.9.3
 
   '@prisma/debug@5.22.0': {}
 
@@ -30770,19 +30789,29 @@ snapshots:
       esbuild: 0.28.2
       tsx: 4.23.15
 
-  drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0):
+  drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.8.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0):
     optionalDependencies:
       '@cloudflare/workers-types': 5.20261202.1
       '@electric-sql/pglite': 0.5.15
       '@opentelemetry/api': 1.9.1
-      '@prisma/client': 5.22.0(prisma@5.22.0)
+      '@prisma/client': 7.10.1(prisma@5.22.0)(typescript@5.8.3)
       '@types/pg': 8.23.1
       pg: 8.23.1
       prisma: 5.22.0
 
-  drizzle-zod@0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0))(zod@4.6.7):
+  drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0):
+    optionalDependencies:
+      '@cloudflare/workers-types': 5.20261202.1
+      '@electric-sql/pglite': 0.5.15
+      '@opentelemetry/api': 1.9.1
+      '@prisma/client': 7.10.1(prisma@5.22.0)(typescript@5.9.3)
+      '@types/pg': 8.23.1
+      pg: 8.23.1
+      prisma: 5.22.0
+
+  drizzle-zod@0.8.3(drizzle-orm@0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0))(zod@4.6.7):
     dependencies:
-      drizzle-orm: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@5.22.0(prisma@5.22.0))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
+      drizzle-orm: 0.45.4(@cloudflare/workers-types@5.20261202.1)(@electric-sql/pglite@0.5.15)(@opentelemetry/api@1.9.1)(@prisma/client@7.10.1(prisma@5.22.0)(typescript@5.9.3))(@types/pg@8.23.1)(pg@8.23.1)(prisma@5.22.0)
       zod: 4.6.7
 
   dunder-proto@1.0.1:
@@ -33676,7 +33705,7 @@ snapshots:
 
   happy-dom@21.0.4:
     dependencies:
-      '@types/node': 22.20.5
+      '@types/node': 26.6.4
       '@types/whatwg-mimetype': 3.0.2
       '@types/ws': 8.18.2
       buffer-image-size: 0.6.4
