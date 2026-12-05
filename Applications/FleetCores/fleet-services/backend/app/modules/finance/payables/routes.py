@@ -3,11 +3,16 @@ import uuid
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_user, get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import (
+    AuthenticatedUser,
+    get_current_user,
+    require_any_permission,
+    require_permission,
+)
 from app.modules.finance.payables.schemas import (
     PayableCreateRequest, PayableResponse,
     SettlementCreateRequest, SettlementResponse
@@ -19,23 +24,56 @@ from app.core.storage import upload_document_to_r2
 from app.modules.identity.organisations.models import Organisation
 from app.modules.crm.vendors.models import Vendor
 from app.modules.fleet.drivers.models import Driver
+from app.modules.operations.duties.models import Duty
 
 
 router = APIRouter(prefix="/payables", tags=["Payables"])
+
+_PAYABLE_VIEW_DEP = require_any_permission("finance.vendor_payments.view", "reports.finance.view")
+_PAYABLE_WRITE_DEP = require_permission("finance.vendor_payments.process")
 
 
 @router.post("", response_model=PayableResponse, status_code=status.HTTP_201_CREATED)
 async def create_payable(
     request: PayableCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
     Create a Payable to a Vendor or Driver.
     """
-    if not request.vendor_id and not request.driver_id:
-        raise HTTPException(status_code=400, detail="Must specify either vendor_id or driver_id")
+    if bool(request.vendor_id) == bool(request.driver_id):
+        raise HTTPException(status_code=400, detail="Specify exactly one of vendor_id or driver_id")
+
+    if request.vendor_id:
+        vendor_exists = await db.scalar(
+            select(Vendor.id).where(
+                Vendor.id == request.vendor_id,
+                Vendor.organisation_id == current_org_user.organisation_id,
+            )
+        )
+        if vendor_exists is None:
+            raise HTTPException(status_code=404, detail="Vendor not found in organisation")
+    else:
+        driver_exists = await db.scalar(
+            select(Driver.id).where(
+                Driver.id == request.driver_id,
+                Driver.organisation_id == current_org_user.organisation_id,
+            )
+        )
+        if driver_exists is None:
+            raise HTTPException(status_code=404, detail="Driver not found in organisation")
+
+    if request.duty_id:
+        duty_exists = await db.scalar(
+            select(Duty.id).where(
+                Duty.id == request.duty_id,
+                Duty.organisation_id == current_org_user.organisation_id,
+            )
+        )
+        if duty_exists is None:
+            raise HTTPException(status_code=404, detail="Duty not found in organisation")
         
     payable = Payable(
         organisation_id=current_org_user.organisation_id,
@@ -84,7 +122,7 @@ async def list_payables(
     skip: int = 0,
     limit: int = 100,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
     query = await db.execute(
         select(Payable)
@@ -101,7 +139,7 @@ async def list_payables(
 async def get_payable(
     payable_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
     query = await db.execute(
         select(Payable)
@@ -118,7 +156,7 @@ async def get_payable(
 async def approve_payable(
     payable_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
 ):
     query = await db.execute(
         select(Payable).where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
@@ -141,7 +179,7 @@ async def create_settlement(
     payable_id: uuid.UUID,
     request: SettlementCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
@@ -170,10 +208,10 @@ async def create_settlement(
     db.add(settlement)
     
     # Auto-update payable status if fully settled
-    settlements_query = await db.execute(select(Settlement).where(Settlement.payable_id == payable.id))
-    existing_settlements = settlements_query.scalars().all()
-    
-    total_settled = sum((s.amount for s in existing_settlements), request.amount)
+    settled_total = await db.scalar(
+        select(func.coalesce(func.sum(Settlement.amount), 0)).where(Settlement.payable_id == payable.id)
+    )
+    total_settled = (settled_total or 0) + request.amount
     if total_settled >= payable.grand_total:
         payable.status = PayableStatus.SETTLED
         
@@ -187,7 +225,7 @@ async def create_settlement(
 async def list_settlements_for_payable(
     payable_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
     # Verify ownership
     query = await db.execute(
@@ -208,7 +246,7 @@ async def list_settlements_for_payable(
 async def generate_payable_pdf(
     payable_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
     query = await db.execute(
         select(Payable).options(selectinload(Payable.lines))
@@ -224,11 +262,21 @@ async def generate_payable_pdf(
     
     vendor = None
     if payable.vendor_id:
-        v_query = await db.execute(select(Vendor).where(Vendor.id == payable.vendor_id))
+        v_query = await db.execute(
+            select(Vendor).where(
+                Vendor.id == payable.vendor_id,
+                Vendor.organisation_id == current_org_user.organisation_id,
+            )
+        )
         vendor = v_query.scalar_one_or_none()
     elif payable.driver_id:
         # Fallback to driver
-        d_query = await db.execute(select(Driver).where(Driver.id == payable.driver_id))
+        d_query = await db.execute(
+            select(Driver).where(
+                Driver.id == payable.driver_id,
+                Driver.organisation_id == current_org_user.organisation_id,
+            )
+        )
         driver = d_query.scalar_one_or_none()
         if driver:
             # The PDF only needs a payee name

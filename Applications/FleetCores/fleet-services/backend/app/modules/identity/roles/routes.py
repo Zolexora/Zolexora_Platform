@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
     AuthenticatedUser,
-    get_current_user,
     get_current_active_organisation,
     invalidate_auth_caches,
     require_permission,
@@ -23,7 +22,6 @@ from app.modules.identity.roles.schemas import (
     OverrideCreateRequest,
     OverrideResponse,
     PlatformTemplateResponse,
-    RoleAssignmentResponse,
     RoleCreateRequest,
     RoleResponse,
     RoleUpdateRequest,
@@ -33,7 +31,6 @@ from app.modules.identity.roles.service import (
     archive_role,
     assign_role_to_member,
     create_role,
-    get_platform_template,
     get_role,
     list_members_with_roles,
     list_platform_templates,

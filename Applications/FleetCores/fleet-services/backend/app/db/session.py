@@ -1,9 +1,12 @@
 from contextlib import asynccontextmanager
+import logging
 from typing import AsyncGenerator
 from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 connect_args = {"statement_cache_size": 0}
 # Enable SSL for remote Postgres instances (Render, Supabase, Neon, etc.)
@@ -13,7 +16,8 @@ if "localhost" not in settings.DATABASE_URL and "127.0.0.1" not in settings.DATA
 engine = create_async_engine(
     settings.ASYNC_DATABASE_URL,
     echo=settings.DEBUG,
-    pool_pre_ping=False,
+    # Detect connections dropped by managed Postgres before handing them to a request.
+    pool_pre_ping=True,
     pool_recycle=120,
     pool_size=15,
     max_overflow=20,
@@ -55,8 +59,17 @@ async def rls_bypass(db: AsyncSession):
     (a user's own memberships). Keep the block to the lookup itself; on error the
     rollback discards the setting."""
     await db.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
-    yield
-    await db.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
+    try:
+        yield
+    finally:
+        # A failed statement leaves the transaction unusable; the outer request
+        # handler will roll it back. Do not mask the original exception while
+        # still clearing the setting whenever the transaction is healthy.
+        if db.in_transaction():
+            try:
+                await db.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
+            except Exception as exc:
+                logger.debug("RLS bypass cleanup deferred to transaction rollback: %s", exc)
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:

@@ -3,6 +3,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -745,8 +746,8 @@ async def get_master_sheet(
                 if isinstance(item, dict):
                     try:
                         saved_merged.append(MasterSheetMergedColumn.model_validate(item))
-                    except Exception:
-                        pass
+                    except ValidationError:
+                        continue
 
     order_index = {key: pos for pos, key in enumerate(saved_col_order)}
     ordered_specs = [

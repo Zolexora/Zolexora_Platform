@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import joinedload, selectinload
+from sqlalchemy.orm import joinedload
 
 from app.core.tenant import TenantContext
 from app.core.config import settings
@@ -212,7 +212,7 @@ async def resolve_membership(
         if identity.zolexora_org_id:
             row = (await db.execute(
                 text(
-                    f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "
+                    f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                     "JOIN public.organisations o ON o.id = m.organisation_id "
                     "WHERE m.user_id = :u AND o.zolexora_org_id = :z "
                     "AND o.status = 'ACTIVE' AND m.status = 'ACTIVE' LIMIT 1"
@@ -241,21 +241,21 @@ async def resolve_membership(
                 {"id": uuid.uuid4(), "o": org, "u": identity.id},
             )
             query, params = (
-                f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "
+                f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "
                 "WHERE m.user_id = :u AND m.organisation_id = :o AND m.status = 'ACTIVE'",
                 {"u": identity.id, "o": org},
             )
         elif requested_org_id:
             query, params = (
-                f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "
+                f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "
                 "WHERE m.user_id = :u AND m.organisation_id = :o AND m.status = 'ACTIVE'",
                 {"u": identity.id, "o": requested_org_id},
             )
         else:
             query, params = (
-                f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "
+                f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "
                 "WHERE m.user_id = :u AND m.status = 'ACTIVE' ORDER BY m.created_at ASC LIMIT 1",
                 {"u": identity.id},

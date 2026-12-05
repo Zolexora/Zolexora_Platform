@@ -7,13 +7,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_user, get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import (
+    AuthenticatedUser,
+    get_current_user,
+    require_any_permission,
+    require_permission,
+)
 from app.modules.finance.invoices.schemas import InvoiceCreateRequest, InvoiceResponse
-from app.modules.finance.invoices.models import Invoice, InvoiceLine, InvoiceTaxLine, InvoiceStatus
-from app.modules.finance.billing.models import BillingRecord, BillingStatus, FinancialSnapshot, FinancialSnapshotLine
+from app.modules.finance.invoices.models import Invoice, InvoiceLine, InvoiceStatus
+from app.modules.finance.billing.models import BillingRecord, BillingStatus, FinancialSnapshot
 import datetime
 
-from fastapi import BackgroundTasks
 from app.modules.finance.invoices.pdf_service import generate_invoice_pdf_bytes
 from app.core.storage import upload_document_to_r2
 from app.modules.crm.customers.models import Customer
@@ -26,6 +30,9 @@ from app.modules.fleet.drivers.models import Driver
 
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
+
+_BILLING_VIEW_DEP = require_any_permission("finance.billing.view", "reports.finance.view")
+_BILLING_WRITE_DEP = require_permission("finance.billing.generate")
 
 def _generate_invoice_number(db) -> str:
     # In a real app, use a sequence or robust generator. Using UUID prefix for simplicity.
@@ -281,7 +288,7 @@ async def auto_generate_trip_invoice(
 async def create_invoice(
     request: InvoiceCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_WRITE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
@@ -336,7 +343,7 @@ async def list_invoices(
     skip: int = 0,
     limit: int = 100,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_VIEW_DEP),
 ):
     query = await db.execute(
         select(Invoice)
@@ -352,7 +359,7 @@ async def list_invoices(
 async def get_invoice(
     invoice_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_VIEW_DEP),
 ):
     query = await db.execute(
         select(Invoice)
@@ -369,7 +376,7 @@ async def get_invoice(
 async def finalize_invoice(
     invoice_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_WRITE_DEP),
 ):
     query = await db.execute(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
@@ -386,13 +393,14 @@ async def finalize_invoice(
     invoice.finalized_at = datetime.datetime.now(datetime.timezone.utc)
     
     # Lock snapshots (if not already locked)
-    br_query = await db.execute(select(BillingRecord).where(BillingRecord.invoice_id == invoice.id))
+    br_query = await db.execute(
+        select(BillingRecord)
+        .options(selectinload(BillingRecord.snapshot))
+        .where(BillingRecord.invoice_id == invoice.id)
+    )
     for br in br_query.scalars().all():
-        if br.snapshot_id:
-            snap_query = await db.execute(select(FinancialSnapshot).where(FinancialSnapshot.id == br.snapshot_id))
-            snap = snap_query.scalar_one_or_none()
-            if snap:
-                snap.is_finalized = True
+        if br.snapshot:
+            br.snapshot.is_finalized = True
                 
     await db.commit()
     return {"message": "Invoice finalized successfully"}
@@ -402,7 +410,7 @@ async def finalize_invoice(
 async def generate_invoice_pdf(
     invoice_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_VIEW_DEP),
 ):
     query = await db.execute(
         select(Invoice).options(selectinload(Invoice.lines), selectinload(Invoice.tax_lines))
@@ -450,7 +458,7 @@ async def cancel_invoice(
     invoice_id: uuid.UUID,
     reason: str,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_WRITE_DEP),
 ):
     query = await db.execute(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
@@ -467,13 +475,14 @@ async def cancel_invoice(
     invoice.cancellation_reason = reason
     
     # Also unlock the financial snapshots
-    br_query = await db.execute(select(BillingRecord).where(BillingRecord.invoice_id == invoice.id))
+    br_query = await db.execute(
+        select(BillingRecord)
+        .options(selectinload(BillingRecord.snapshot))
+        .where(BillingRecord.invoice_id == invoice.id)
+    )
     for br in br_query.scalars().all():
-        if br.snapshot_id:
-            snap_query = await db.execute(select(FinancialSnapshot).where(FinancialSnapshot.id == br.snapshot_id))
-            snap = snap_query.scalar_one_or_none()
-            if snap:
-                snap.is_finalized = False
+        if br.snapshot:
+            br.snapshot.is_finalized = False
         # Optional: unlink the billing record or set its status back to PENDING?
         br.status = BillingStatus.PENDING
         br.invoice_id = None
@@ -484,7 +493,7 @@ async def cancel_invoice(
 @router.get("/reports/receivables-ageing")
 async def get_receivables_ageing(
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_BILLING_VIEW_DEP),
 ):
     """
     Calculate Receivables Ageing Buckets for outstanding invoices using SQL aggregation.

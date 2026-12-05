@@ -13,7 +13,7 @@ const createCustomerSchema = z.object({
   gender: z.string().optional(),
   notes: z.string().max(2000).optional(),
   tags: z.array(z.string()).optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 
 export async function customerRoutes(server: FastifyInstance) {

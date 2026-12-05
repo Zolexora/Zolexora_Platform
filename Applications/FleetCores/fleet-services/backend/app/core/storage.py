@@ -12,6 +12,8 @@ from app.core.config import settings
 
 logger = logging.getLogger("zolexora.storage")
 
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
 
 class StorageError(RuntimeError):
     """Raised when an upload cannot be completed."""

@@ -2,8 +2,8 @@ import uuid
 import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
-from sqlalchemy import or_, and_
-from typing import Optional, List, Dict
+from sqlalchemy import or_
+from typing import Optional
 from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceStatus, ComplianceEntityType
 from app.modules.core.compliance.schemas import ComplianceEvaluation, ComplianceIssue
 

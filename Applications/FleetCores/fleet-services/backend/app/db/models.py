@@ -1,3 +1,5 @@
+# These imports deliberately register every declarative model in Base.metadata.
+# ruff: noqa: F401
 from app.db.base import Base
 from app.modules.core.platform.models import (
     TenantDatabaseRegistry,

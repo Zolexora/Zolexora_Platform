@@ -356,6 +356,22 @@ async def generate_duties_from_roster(
     created_ids: List[uuid.UUID] = []
     skipped = 0
 
+    candidate_markers = {
+        f"ROSTER:{roster.id}:{(base_date + datetime.timedelta(days=offset)).isoformat()}"
+        for offset in range(req.days_ahead)
+        if (base_date + datetime.timedelta(days=offset)).weekday() in allowed_days
+    }
+    existing_markers = set(
+        (
+            await ctx.db.execute(
+                select(Duty.notes).where(
+                    Duty.organisation_id == ctx.organisation_id,
+                    Duty.notes.in_(candidate_markers),
+                )
+            )
+        ).scalars().all()
+    )
+
     for offset in range(req.days_ahead):
         day = base_date + datetime.timedelta(days=offset)
         if day.weekday() not in allowed_days:
@@ -365,16 +381,8 @@ async def generate_duties_from_roster(
         sched_end = sched_start + datetime.timedelta(minutes=duration)
         marker = f"ROSTER:{roster.id}:{day.isoformat()}"
 
-        # Idempotent: skip if already generated for this roster + day
-        existing = (
-            await ctx.db.execute(
-                select(Duty.id).where(
-                    Duty.organisation_id == ctx.organisation_id,
-                    Duty.notes == marker,
-                ).limit(1)
-            )
-        ).first()
-        if existing:
+        # Idempotent: skip if already generated for this roster + day.
+        if marker in existing_markers:
             skipped += 1
             continue
 
@@ -484,6 +492,17 @@ async def import_rosters_csv(
     total_stops = 0
     roster_ids: List[uuid.UUID] = []
 
+    existing_templates = (
+        await ctx.db.execute(
+            select(Booking).where(
+                Booking.service_provider_id == ctx.organisation_id,
+                Booking.is_template.is_(True),
+                Booking.route_code.in_(list(grouped)),
+            )
+        )
+    ).scalars().all()
+    existing_by_route = {booking.route_code: booking for booking in existing_templates}
+
     for route_code, rows in grouped.items():
         first = rows[0]
         shift_time = first.get("shift_time") or "09:00"
@@ -538,15 +557,7 @@ async def import_rosters_csv(
             route_code=route_code,
         )
 
-        existing = (
-            await ctx.db.execute(
-                select(Booking).where(
-                    Booking.service_provider_id == ctx.organisation_id,
-                    Booking.is_template.is_(True),
-                    Booking.route_code == route_code,
-                )
-            )
-        ).scalars().first()
+        existing = existing_by_route.get(route_code)
 
         if existing:
             if not req.update_existing:

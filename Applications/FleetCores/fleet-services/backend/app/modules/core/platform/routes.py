@@ -1,5 +1,4 @@
 import uuid
-from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -8,7 +7,6 @@ from app.db.session import get_db, rls_bypass
 from app.auth.dependencies import AuthenticatedUser, require_platform_admin
 
 from app.services.tenant_migration.service import TenantMigrationService
-from .models import TenantMigrationJob
 
 from .models import (
     TenantDatabaseRegistry,
@@ -17,8 +15,7 @@ from .models import (
     OrganisationMongodbAssignment,
     OrganisationStorageAssignment,
     PlatformAuditLog,
-    RegistryStatus, MigrationStatus,
-    ProviderType
+    RegistryStatus, MigrationStatus
 )
 from .schemas import (
     TenantDatabaseRegistryResponse,

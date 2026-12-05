@@ -1,9 +1,8 @@
 import uuid
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from typing import List, Dict, Any, Tuple
+from typing import Dict, Any, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
 from fastapi import HTTPException, status
 
 from app.modules.operations.bookings.models import Booking

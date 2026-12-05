@@ -3,7 +3,7 @@ from decimal import Decimal
 import json
 from uuid import UUID
 from enum import Enum
-from typing import Any, Dict
+from typing import Any
 
 class TenantDataTransformer:
     """

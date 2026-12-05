@@ -1,6 +1,6 @@
 from decimal import Decimal
 from typing import Any, Dict, List
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .exporter import build_tenant_table_query
@@ -24,8 +24,9 @@ class TenantDataReconciler:
             pg_query = text(build_tenant_table_query(table, "COUNT(*)"))
             pg_count = (await self.pg_db.execute(pg_query, {"org_id": self.org_id})).scalar()
 
+            sqlite_table = self.importer.get_table(table)
             with self.importer.engine.connect() as conn:
-                sqlite_count = conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+                sqlite_count = conn.execute(select(func.count()).select_from(sqlite_table)).scalar_one()
 
             matches = pg_count == sqlite_count
             if not matches:
@@ -42,9 +43,10 @@ class TenantDataReconciler:
                 pg_sum_q = text("SELECT SUM(grand_total) FROM public.invoices WHERE organisation_id = :org_id")
                 pg_sum = (await self.pg_db.execute(pg_sum_q, {"org_id": self.org_id})).scalar() or 0
 
+                invoices_table = self.importer.get_table("invoices")
                 with self.importer.engine.connect() as conn:
-                    d1_rows = conn.execute(text("SELECT grand_total FROM invoices")).fetchall()
-                    d1_sum = sum(Decimal(row[0]) for row in d1_rows if row[0] is not None)
+                    d1_values = conn.execute(select(invoices_table.c.grand_total)).scalars()
+                    d1_sum = sum(Decimal(value) for value in d1_values if value is not None)
 
                 if Decimal(str(pg_sum)) != d1_sum:
                     result["financials_match"] = False

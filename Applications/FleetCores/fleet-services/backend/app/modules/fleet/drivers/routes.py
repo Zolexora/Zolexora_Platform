@@ -10,6 +10,7 @@ from app.auth.dependencies import (
     require_any_permission,
 )
 from app.db.session import get_db
+from app.core.storage import MAX_UPLOAD_BYTES
 from app.modules.fleet.drivers.models import Driver, DriverStatus, DriverType
 from app.modules.fleet.drivers.schemas import (
     DriverBulkCreateRequest,
@@ -170,7 +171,9 @@ async def upload_avatar(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Avatar exceeds the 10 MB limit")
     url = await service.upload_driver_avatar(
         org_id=ctx.organisation_id,
         driver_id=driver_id,
@@ -188,7 +191,9 @@ async def upload_document(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Document exceeds the 10 MB limit")
     url = await service.upload_driver_doc(
         org_id=ctx.organisation_id,
         driver_id=driver_id,

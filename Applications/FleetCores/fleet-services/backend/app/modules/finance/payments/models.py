@@ -24,7 +24,8 @@ class Payment(Base):
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payments_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_payments'),
         Index('ix_payments_customer_id', 'customer_id'),
-        Index('ix_payments_organisation_id', 'organisation_id')
+        Index('ix_payments_organisation_id', 'organisation_id'),
+        Index('ix_payments_org_provider_reconciled', 'organisation_id', 'provider_transaction_id', 'reconciled_at')
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

@@ -849,6 +849,22 @@ async def import_rate_card_csv(
 
     customer_rules: list[RuleIn] = []
     vendor_rules: dict[uuid.UUID, list[RuleIn]] = {}
+    vendor_names = {
+        row.get("vendor_name", "").strip().lower()
+        for row in rows
+        if row.get("side", "").upper() == "VENDOR" and row.get("vendor_name", "").strip()
+    }
+    vendor_matches_by_name: dict[str, list[uuid.UUID]] = {}
+    if vendor_names:
+        vendor_rows_result = await ctx.db.execute(
+            select(Vendor.id, Vendor.name).where(
+                Vendor.organisation_id == ctx.organisation_id,
+                func.lower(func.trim(Vendor.name)).in_(vendor_names),
+            )
+        )
+        for vendor_id, vendor_name in vendor_rows_result.all():
+            vendor_matches_by_name.setdefault(vendor_name.strip().lower(), []).append(vendor_id)
+
     for row_number, row in enumerate(rows, start=2):
         side = row.get("side", "").upper()
         if side not in ("CUSTOMER", "VENDOR"):
@@ -892,12 +908,7 @@ async def import_rate_card_csv(
             vendor_name = row.get("vendor_name", "").strip()
             if not vendor_name:
                 raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor_name is required for vendor rules")
-            vendor_matches = (await ctx.db.execute(
-                select(Vendor.id).where(
-                    Vendor.organisation_id == ctx.organisation_id,
-                    func.lower(func.trim(Vendor.name)) == vendor_name.lower(),
-                )
-            )).scalars().all()
+            vendor_matches = vendor_matches_by_name.get(vendor_name.lower(), [])
             if len(vendor_matches) != 1:
                 detail = "not found" if not vendor_matches else "ambiguous"
                 raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor '{vendor_name}' is {detail}")

@@ -15,7 +15,7 @@ const createAppointmentSchema = z.object({
   endAt: z.string().datetime({ offset: true }),
   channel: z.enum(["walk_in", "phone", "online", "app", "reception"]).default("online"),
   notes: z.string().max(1000).optional(),
-  customFields: z.record(z.unknown()).optional(),
+  customFields: z.record(z.string(), z.unknown()).optional(),
 });
 
 const listQuerySchema = z.object({

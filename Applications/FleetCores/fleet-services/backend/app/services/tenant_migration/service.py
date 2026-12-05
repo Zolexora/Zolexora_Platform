@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 import os
+import tempfile
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -44,9 +45,8 @@ class TenantMigrationService:
             await self.db.commit()
             
             # Using a local sqlite file for D1 adapter representation
-            db_path = f"/tmp/pilot_{org_id}.db"
-            if os.path.exists(db_path):
-                os.remove(db_path)
+            fd, db_path = tempfile.mkstemp(prefix=f"pilot_{org_id}_", suffix=".db")
+            os.close(fd)
             importer = TenantDataImporter(db_path)
 
             # 3. SCHEMA PREPARATION

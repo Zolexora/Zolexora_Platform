@@ -1,4 +1,5 @@
 import datetime
+import logging
 import secrets
 import uuid
 from typing import Any, Optional
@@ -32,6 +33,7 @@ from app.modules.operations.bookings.schemas import (
 from app.modules.finance.billing.selection import select_rate_card_version
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+logger = logging.getLogger(__name__)
 
 
 async def next_booking_number(db: AsyncSession, service_provider_id: uuid.UUID) -> str:
@@ -976,7 +978,7 @@ async def _notify_eway_bill_alert(
                 hours_left=hours_left,
             )
     except Exception:
-        pass
+        logger.debug("Unable to send e-way bill alert push", exc_info=True)
 
 
 async def update_eway_bill(

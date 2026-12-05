@@ -1,5 +1,5 @@
 import datetime
-from decimal import Decimal
+import logging
 import secrets
 import uuid
 from typing import Optional
@@ -29,6 +29,8 @@ from app.modules.operations.trips.schemas import (
     TripResponse,
     TripStartRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _extract_coords(location: object) -> tuple[Optional[float], Optional[float]]:
@@ -95,6 +97,43 @@ async def _ensure_trip_tracking_read_access(
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
         detail="Insufficient permissions: 'operations.tracking.view' required",
+    )
+
+
+async def ensure_trip_operator_access(
+    ctx: CurrentUserContext,
+    db: AsyncSession,
+    *,
+    trip_id: uuid.UUID | None = None,
+    duty_id: uuid.UUID | None = None,
+) -> None:
+    """Authorize trip mutations for operations staff or the assigned driver."""
+    await _ensure_loaded_permissions(ctx, db)
+    if ctx.has_permission("operations.duties.edit") or ctx.has_permission("operations.dispatch.assign"):
+        return
+
+    if trip_id is not None:
+        driver_id = (
+            await db.execute(
+                select(Trip.driver_id).where(Trip.id == trip_id, Trip.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+    elif duty_id is not None:
+        driver_id = (
+            await db.execute(
+                select(Duty.driver_id).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+    else:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A trip or duty is required")
+
+    if driver_id and (ctx.email or ctx.phone_number):
+        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
+        if driver and driver.id == driver_id:
+            return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Only the assigned driver or an operations dispatcher may modify this trip",
     )
 
 
@@ -487,7 +526,7 @@ async def _notify_ops_trip_exception(
                 notes=event.notes,
             )
     except Exception:
-        pass
+        logger.debug("Unable to send trip exception push", exc_info=True)
 
 
 async def list_trip_events(

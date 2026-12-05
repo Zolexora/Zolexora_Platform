@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class PayableLineCreate(BaseModel):
     description: str
-    amount: Decimal
+    amount: Decimal = Field(gt=0)
     is_deduction: bool = False
 
 
@@ -48,11 +48,11 @@ class PayableResponse(BaseModel):
     status: str
     notes: Optional[str]
     created_at: datetime.datetime
-    lines: List[PayableLineResponse] = []
+    lines: List[PayableLineResponse] = Field(default_factory=list)
 
 
 class SettlementCreateRequest(BaseModel):
-    amount: Decimal
+    amount: Decimal = Field(gt=0)
     settlement_date: datetime.date = Field(default_factory=datetime.date.today)
     payment_reference: Optional[str] = None
     notes: Optional[str] = None

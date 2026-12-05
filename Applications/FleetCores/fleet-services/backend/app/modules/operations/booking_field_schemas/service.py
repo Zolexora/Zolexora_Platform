@@ -2,6 +2,7 @@ import uuid
 from typing import Any, Dict, List, Optional
 
 from fastapi import HTTPException, status
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -63,7 +64,7 @@ def _parse_custom_fields(raw_list: Optional[List[Dict[str, Any]]], *, locked: bo
         try:
             cf = CustomFieldDefinition.model_validate({**item, "locked": locked})
             parsed.append(cf)
-        except Exception:
+        except ValidationError:
             continue
     return parsed
 

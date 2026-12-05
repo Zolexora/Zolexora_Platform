@@ -17,7 +17,6 @@ from app.core.config import settings
 from app.db.session import get_db, rls_bypass
 from app.modules.identity.organisations.models import Organisation
 from app.modules.identity.organisations.schemas import (
-    InvitationResponse,
     MemberInviteRequest,
     MemberResponse,
     OnboardingRequest,

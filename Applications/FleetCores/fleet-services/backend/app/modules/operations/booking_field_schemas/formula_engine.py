@@ -10,7 +10,7 @@ from dataclasses import dataclass
 import datetime
 import math
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 
 class FormulaError(ValueError):

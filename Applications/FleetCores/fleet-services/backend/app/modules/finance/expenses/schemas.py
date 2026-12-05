@@ -11,7 +11,7 @@ class ExpenseCreateRequest(BaseModel):
     vehicle_id: Optional[uuid.UUID] = None
     driver_id: Optional[uuid.UUID] = None
     category: str
-    amount: Decimal
+    amount: Decimal = Field(gt=0)
     currency: str = "INR"
     expense_date: datetime.date = Field(default_factory=datetime.date.today)
     attachment_url: Optional[str] = None

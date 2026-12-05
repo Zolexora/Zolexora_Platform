@@ -75,8 +75,10 @@ def build_tenant_table_query(table_name: str, projection: str = "t.*") -> str:
     """Build a tenant-scoped SELECT SQL statement for a whitelisted tenant table."""
     if table_name not in TENANT_TABLE_QUERIES:
         raise ValueError(f"Table {table_name} is not a valid tenant table.")
+    if projection not in {"t.*", "COUNT(*)"}:
+        raise ValueError("Unsupported tenant table projection")
     from_clause, where_clause = TENANT_TABLE_QUERIES[table_name]
-    return f"SELECT {projection} FROM {from_clause} WHERE {where_clause}"
+    return f"SELECT {projection} FROM {from_clause} WHERE {where_clause}"  # nosec B608
 
 
 class TenantDataExporter:

@@ -27,7 +27,6 @@ from app.modules.identity.organisations.membership_models import OrganisationMem
 from app.modules.identity.organisations.schemas import OrganisationResponse
 from app.modules.identity.roles.schemas import EffectivePermissionsResponse
 from app.modules.identity.roles.service import _build_structured, resolve_effective_permissions
-from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 

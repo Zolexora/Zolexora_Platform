@@ -22,7 +22,7 @@ from sqlalchemy.future import select
 
 from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
 from app.db.session import get_db, rls_bypass, set_tenant_context
-from app.modules.operations.trips.models import Trip, TripStatus
+from app.modules.operations.trips.models import Trip
 
 share_router = APIRouter(tags=["Tracking"])
 public_router = APIRouter(tags=["Public Tracking"])

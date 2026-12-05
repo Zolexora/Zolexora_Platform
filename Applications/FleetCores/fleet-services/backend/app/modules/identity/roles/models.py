@@ -22,7 +22,7 @@ from sqlalchemy import (
     Boolean, DateTime, Enum, ForeignKey, Integer,
     String, Text, UniqueConstraint, Index,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, TimestampMixin

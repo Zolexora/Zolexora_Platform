@@ -10,7 +10,7 @@ import './index.css';
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <ZolexoraAuthProvider authUrl={AUTH_SERVICE_PUBLIC_URL()} myAccountUrl={MYACCOUNT_PUBLIC_URL()} product={IMS_PRODUCT}>
-      <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <BrowserRouter>
         <AuthProvider>
           <App />
         </AuthProvider>

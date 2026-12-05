@@ -5,14 +5,21 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_user, get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import (
+    AuthenticatedUser,
+    get_current_user,
+    require_any_permission,
+    require_permission,
+)
 from app.modules.finance.invoices.models import FinancialAdjustmentNote, FinancialAdjustmentNoteLine, FinancialAdjustmentNoteTaxLine, NoteStatus, NoteType, Invoice
 from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreateRequest, AdjustmentNoteResponse
 
 router = APIRouter(prefix="/adjustments", tags=["Adjustments"])
+
+_ADJUSTMENT_VIEW_DEP = require_any_permission("finance.billing.view", "reports.finance.view")
+_ADJUSTMENT_WRITE_DEP = require_permission("finance.billing.generate")
 
 def _generate_note_number(note_type: NoteType) -> str:
     prefix = "CN" if note_type == NoteType.CREDIT else "DN"
@@ -22,7 +29,7 @@ def _generate_note_number(note_type: NoteType) -> str:
 async def create_adjustment_note(
     request: AdjustmentNoteCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_ADJUSTMENT_WRITE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     # Verify invoice
@@ -35,6 +42,8 @@ async def create_adjustment_note(
     invoice = invoice_query.scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.customer_id != request.customer_id:
+        raise HTTPException(status_code=400, detail="Adjustment customer must match the invoice customer")
         
     note = FinancialAdjustmentNote(
         organisation_id=current_org_user.organisation_id,
@@ -72,7 +81,7 @@ async def create_adjustment_note(
 async def list_adjustment_notes(
     note_type: NoteType = None,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_ADJUSTMENT_VIEW_DEP),
 ):
     stmt = select(FinancialAdjustmentNote).where(FinancialAdjustmentNote.organisation_id == current_org_user.organisation_id)
     if note_type:

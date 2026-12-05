@@ -14,7 +14,7 @@ import uuid
 from typing import Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, func, delete, tuple_
+from sqlalchemy import select, func, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
 
@@ -25,7 +25,6 @@ from app.modules.identity.roles.models import (
     OrganisationRoleVersion,
     OrganisationRolePermission,
     PlatformRoleTemplate,
-    PlatformRoleTemplatePermission,
     RoleAssignment,
     UserPermissionOverride,
     RoleStatus,

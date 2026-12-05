@@ -6,23 +6,37 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.db.session import get_db
-from app.auth.dependencies import get_current_user, get_current_active_organisation, AuthenticatedUser
+from app.auth.dependencies import (
+    AuthenticatedUser,
+    get_current_user,
+    require_any_permission,
+    require_permission,
+)
 from app.modules.finance.payments.schemas import PaymentCreateRequest, PaymentResponse
 from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentStatus
 from app.modules.finance.invoices.models import Invoice, InvoiceStatus
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
+MAX_BANK_STATEMENT_BYTES = 5 * 1024 * 1024
+MAX_BANK_STATEMENT_ROWS = 10_000
+_PAYMENT_VIEW_DEP = require_any_permission("finance.vendor_payments.view", "reports.finance.view")
+_PAYMENT_WRITE_DEP = require_permission("finance.vendor_payments.process")
+
 @router.post("", response_model=PaymentResponse, status_code=status.HTTP_201_CREATED)
 async def create_payment(
     request: PaymentCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_WRITE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
     Record an incoming payment and allocate it against one or more invoices.
     """
+    invoice_ids = [alloc.invoice_id for alloc in request.allocations]
+    if len(invoice_ids) != len(set(invoice_ids)):
+        raise HTTPException(status_code=400, detail="Each invoice may appear only once in an allocation")
+
     total_allocated = sum(alloc.amount_allocated for alloc in request.allocations)
     if total_allocated > request.amount:
         raise HTTPException(status_code=400, detail="Total allocated amount cannot exceed payment amount")
@@ -45,15 +59,19 @@ async def create_payment(
     db.add(payment)
     await db.flush() # Get payment.id
     
-    # Process allocations and update invoices
-    for alloc in request.allocations:
-        inv_query = await db.execute(
+    invoice_by_id = {}
+    if invoice_ids:
+        invoice_query = await db.execute(
             select(Invoice).where(
-                Invoice.id == alloc.invoice_id,
-                Invoice.organisation_id == current_org_user.organisation_id
+                Invoice.id.in_(invoice_ids),
+                Invoice.organisation_id == current_org_user.organisation_id,
             )
         )
-        invoice = inv_query.scalar_one_or_none()
+        invoice_by_id = {invoice.id: invoice for invoice in invoice_query.scalars().all()}
+
+    # Process allocations and update invoices without one query per allocation.
+    for alloc in request.allocations:
+        invoice = invoice_by_id.get(alloc.invoice_id)
         if not invoice:
             raise HTTPException(status_code=404, detail=f"Invoice {alloc.invoice_id} not found")
             
@@ -90,14 +108,18 @@ async def create_payment(
 
 @router.get("", response_model=List[PaymentResponse])
 async def list_payments(
+    skip: int = 0,
+    limit: int = 100,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_VIEW_DEP),
 ):
     query = await db.execute(
         select(Payment)
         .options(selectinload(Payment.allocations))
         .where(Payment.organisation_id == current_org_user.organisation_id)
         .order_by(Payment.created_at.desc())
+        .offset(max(skip, 0))
+        .limit(min(max(limit, 1), 500))
     )
     return query.scalars().all()
 
@@ -105,7 +127,7 @@ async def list_payments(
 async def get_payment(
     payment_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_VIEW_DEP),
 ):
     query = await db.execute(
         select(Payment)
@@ -126,7 +148,7 @@ from fastapi import UploadFile, File
 async def reconcile_bank_statement(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(get_current_active_organisation),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_WRITE_DEP),
 ):
     """
     Upload a CSV bank statement to automatically reconcile payments.
@@ -135,31 +157,52 @@ async def reconcile_bank_statement(
     if not file.filename.endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are supported")
         
-    contents = await file.read()
-    decoded = contents.decode("utf-8")
+    contents = await file.read(MAX_BANK_STATEMENT_BYTES + 1)
+    if len(contents) > MAX_BANK_STATEMENT_BYTES:
+        raise HTTPException(status_code=413, detail="Bank statement exceeds the 5 MB limit")
+    try:
+        decoded = contents.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="Bank statement must be UTF-8 encoded CSV") from exc
     reader = csv.DictReader(io.StringIO(decoded))
+    parsed_rows = list(reader)
+    if len(parsed_rows) > MAX_BANK_STATEMENT_ROWS:
+        raise HTTPException(status_code=413, detail="Bank statement contains too many rows")
+
+    references = {
+        row.get("reference_number", "").strip()
+        for row in parsed_rows
+        if row.get("reference_number", "").strip()
+    }
+    pending_by_reference = {}
+    if references:
+        pending_query = await db.execute(
+            select(Payment).where(
+                Payment.provider_transaction_id.in_(references),
+                Payment.organisation_id == current_org_user.organisation_id,
+                Payment.reconciled_at.is_(None),
+            )
+        )
+        pending_by_reference = {
+            payment.provider_transaction_id: payment
+            for payment in pending_query.scalars().all()
+            if payment.provider_transaction_id
+        }
     
     matched_count = 0
     unmatched_count = 0
     errors = []
     
-    for row_idx, row in enumerate(reader, start=2):
+    for row_idx, row in enumerate(parsed_rows, start=2):
         ref_num = row.get("reference_number", "").strip()
         if not ref_num:
             unmatched_count += 1
             errors.append(f"Row {row_idx}: Missing reference_number")
             continue
             
-        # Try to find a matching payment that isn't reconciled yet
-        query = await db.execute(
-            select(Payment)
-            .where(
-                Payment.provider_transaction_id == ref_num,
-                Payment.organisation_id == current_org_user.organisation_id,
-                Payment.reconciled_at.is_(None)
-            )
-        )
-        payment = query.scalar_one_or_none()
+        # Consume a matching pending payment once; all references were loaded in
+        # one query above instead of issuing one query per CSV row.
+        payment = pending_by_reference.pop(ref_num, None)
         
         if payment:
             # We found a match, reconcile it

@@ -1,4 +1,3 @@
-import sqlite3
 from sqlalchemy import Table, MetaData, Column, String, Integer, Float, Text, create_engine
 from sqlalchemy.schema import CreateTable
 from typing import List, Dict, Any
@@ -11,6 +10,7 @@ class TenantDataImporter:
         # We use sqlite directly or SQLAlchemy sync engine to represent D1
         self.db_path = db_path
         self.engine = create_engine(f"sqlite:///{db_path}")
+        self._sqlite_tables: Dict[str, Table] = {}
 
     def prepare_schema(self, tables: Dict[str, Table]):
         """
@@ -18,6 +18,7 @@ class TenantDataImporter:
         Postgres-specific types are ignored or cast to generic variants by SQLite dialect.
         """
         metadata = MetaData()
+        self._sqlite_tables.clear()
         
         with self.engine.begin() as conn:
             for name, table in tables.items():
@@ -41,6 +42,14 @@ class TenantDataImporter:
                     
                 sqlite_table = Table(name, metadata, *columns)
                 conn.execute(CreateTable(sqlite_table))
+                self._sqlite_tables[name] = sqlite_table
+
+    def get_table(self, table_name: str) -> Table:
+        """Return a prepared destination table, rejecting unknown identifiers."""
+        try:
+            return self._sqlite_tables[table_name]
+        except KeyError as exc:
+            raise ValueError(f"Table {table_name!r} was not prepared for import") from exc
 
     def import_table(self, table_name: str, rows: List[Dict[str, Any]]):
         """
@@ -48,16 +57,27 @@ class TenantDataImporter:
         """
         if not rows:
             return
-            
+
+        sqlite_table = self.get_table(table_name)
+        columns = list(rows[0].keys())
+        allowed_columns = {column.name for column in sqlite_table.columns}
+        row_columns = set().union(*(row.keys() for row in rows))
+        unexpected_columns = row_columns - allowed_columns
+        if unexpected_columns:
+            raise ValueError(
+                f"Rows for {table_name!r} contain unknown columns: {sorted(unexpected_columns)}"
+            )
+        if any(set(row) != set(columns) for row in rows):
+            raise ValueError(f"Rows for {table_name!r} do not have a consistent column set")
+
+        # Exported rows normally contain every column. Normalize missing nullable
+        # values so SQLAlchemy can safely execute one executemany statement.
+        normalized_rows = [
+            {column: row.get(column) for column in columns}
+            for row in rows
+        ]
+
         with self.engine.begin() as conn:
-            # Build insert statement
-            columns = rows[0].keys()
-            placeholders = ", ".join([f":{col}" for col in columns])
-            columns_str = ", ".join(columns)
-            
-            stmt = f"INSERT INTO {table_name} ({columns_str}) VALUES ({placeholders})"
-            
-            # Executemany
-            conn.execute(text(stmt), rows)
-            
-from sqlalchemy import text
+            # Table.insert() binds values and quotes identifiers. Never build an
+            # INSERT string from table or column names supplied by a caller.
+            conn.execute(sqlite_table.insert(), normalized_rows)

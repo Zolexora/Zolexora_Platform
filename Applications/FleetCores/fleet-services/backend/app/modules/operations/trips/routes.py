@@ -2,9 +2,9 @@ import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.future import select
 
 from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
+from app.core.storage import MAX_UPLOAD_BYTES
 from app.db.session import get_db
 from app.modules.operations.trips.schemas import (
     TripCompleteRequest,
@@ -15,7 +15,6 @@ from app.modules.operations.trips.schemas import (
     TripStartRequest,
 )
 from app.modules.operations.trips import service
-from app.modules.operations.trips.models import Trip, TripStatus
 
 router = APIRouter(prefix="/api/v1/trips", tags=["Trips"])
 
@@ -27,6 +26,7 @@ async def start_trip(
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
+    await service.ensure_trip_operator_access(ctx, db, duty_id=duty_id)
     return await service.start_trip(
         org_id=ctx.organisation_id,
         duty_id=duty_id,
@@ -43,6 +43,7 @@ async def complete_trip(
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
+    await service.ensure_trip_operator_access(ctx, db, trip_id=trip_id)
     return await service.complete_trip(
         org_id=ctx.organisation_id,
         trip_id=trip_id,
@@ -59,6 +60,7 @@ async def add_trip_receipt(
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
+    await service.ensure_trip_operator_access(ctx, db, trip_id=trip_id)
     return await service.add_trip_receipt(
         org_id=ctx.organisation_id,
         trip_id=trip_id,
@@ -76,7 +78,10 @@ async def upload_pod(
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    content = await file.read()
+    await service.ensure_trip_operator_access(ctx, db, trip_id=trip_id)
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Proof-of-delivery file exceeds the 10 MB limit")
     url = await service.upload_pod(
         org_id=ctx.organisation_id,
         trip_id=trip_id,

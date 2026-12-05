@@ -38,7 +38,7 @@ const schema = z.object({
   SWAGGER_ENABLED: z
     .string()
     .transform((v) => v === "true")
-    .default("true"),
+    .default(true),
 });
 
 function parseEnv() {

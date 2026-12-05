@@ -15,7 +15,6 @@ from app.modules.core.platform.models import (
     ProviderType,
     PlatformAuditLog,
 )
-from sqlalchemy import update
 
 from sqlalchemy.ext.asyncio import AsyncSession
 

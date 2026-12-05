@@ -1,5 +1,5 @@
 import uuid
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.modules.core.platform.models import ProviderType
 
 class TenantContext(BaseModel):
@@ -13,4 +13,4 @@ class TenantContext(BaseModel):
     r2_prefix: str
     user_id: uuid.UUID
     role_code: str | None = None
-    permissions: list[str] = []
+    permissions: list[str] = Field(default_factory=list)

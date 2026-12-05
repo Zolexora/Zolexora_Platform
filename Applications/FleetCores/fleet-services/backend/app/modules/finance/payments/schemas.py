@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class PaymentAllocationCreate(BaseModel):
     invoice_id: uuid.UUID
-    amount_allocated: Decimal
+    amount_allocated: Decimal = Field(gt=0)
 
 
 class PaymentCreateRequest(BaseModel):
@@ -15,11 +15,11 @@ class PaymentCreateRequest(BaseModel):
     provider: str
     provider_transaction_id: Optional[str] = None
     payment_method: Optional[str] = None
-    amount: Decimal
+    amount: Decimal = Field(gt=0)
     currency: str = "INR"
     payment_date: datetime.date = Field(default_factory=datetime.date.today)
     notes: Optional[str] = None
-    allocations: List[PaymentAllocationCreate] = []
+    allocations: List[PaymentAllocationCreate] = Field(default_factory=list)
 
 
 class PaymentAllocationResponse(BaseModel):
@@ -45,4 +45,4 @@ class PaymentResponse(BaseModel):
     payment_date: datetime.datetime
     status: str
     notes: Optional[str]
-    allocations: List[PaymentAllocationResponse] = []
+    allocations: List[PaymentAllocationResponse] = Field(default_factory=list)

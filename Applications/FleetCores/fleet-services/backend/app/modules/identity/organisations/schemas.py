@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 import uuid
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field
 from app.modules.identity.organisations.models import OrganisationStatus, OrganisationType, WorkspaceType
 from app.modules.identity.organisations.membership_models import MemberStatus
 

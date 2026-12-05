@@ -1,5 +1,5 @@
 import uuid
-from typing import Optional, List
+from typing import Optional
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
 

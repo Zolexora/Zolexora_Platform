@@ -26,10 +26,8 @@ from app.modules.core.compliance.models import (
 )
 from app.modules.core.compliance.schemas import (
     ComplianceRequirementCreate,
-    ComplianceRequirementUpdate,
     ComplianceRequirementResponse,
     ComplianceRecordCreate,
-    ComplianceRecordUpdate,
     ComplianceRecordResponse, ComplianceWaiveRequest,
     ComplianceEvaluation,
 )

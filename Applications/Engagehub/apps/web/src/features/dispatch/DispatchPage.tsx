@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { AlertCircle, ArrowUpRight, Bell, Check, CheckCircle2, ChevronDown, ClipboardCheck, CloudUpload, Download, FileSpreadsheet, Filter, Info, LayoutDashboard, LogOut, Menu, MessageCircle, PanelLeftClose, PanelLeftOpen, Pencil, RefreshCw, Search, Send, Sparkles, Upload, Users, X, XCircle } from 'lucide-react';
-import * as XLSX from 'xlsx';
+import * as ExcelJS from 'exceljs';
 import { supabase } from '@/lib/Supabase';
 import { getWhatsAppMessageStatuses, sendWhatsAppMessage } from '@zolexora/engage-api-client-react';
 
@@ -30,6 +30,14 @@ function normalizeKey(value: unknown) {
 
 function formatNumber(value: number) {
   return new Intl.NumberFormat('en-IN').format(value);
+}
+
+function cellText(value: ExcelJS.CellValue): string {
+  if (value && typeof value === 'object') {
+    if ('text' in value && typeof value.text === 'string') return value.text;
+    if ('result' in value) return String(value.result ?? '');
+  }
+  return String(value ?? '');
 }
 
 export function DispatchPage() {
@@ -118,13 +126,17 @@ export function DispatchPage() {
       .replaceAll('{{Pending Duty Count}}', String(record.duties));
   }
 
-  function downloadTemplate() {
-    const worksheet = XLSX.utils.json_to_sheet([], {
-      header: ['Vehicle Number', 'Driver Name', 'Mobile Number', 'Pending Duty Count'],
-    });
-    const workbook = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(workbook, worksheet, 'Duty Sheet');
-    XLSX.writeFile(workbook, 'fleetrelay-duty-sheet-template.xlsx');
+  async function downloadTemplate() {
+    const workbook = new ExcelJS.Workbook();
+    const worksheet = workbook.addWorksheet('Duty Sheet');
+    worksheet.addRow(['Vehicle Number', 'Driver Name', 'Mobile Number', 'Pending Duty Count']);
+    const buffer = await workbook.xlsx.writeBuffer();
+    const url = URL.createObjectURL(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'fleetrelay-duty-sheet-template.xlsx';
+    link.click();
+    URL.revokeObjectURL(url);
     setActivity('Blank duty sheet template downloaded.');
   }
 
@@ -139,9 +151,24 @@ export function DispatchPage() {
     if (!file) return;
     setFileName(file.name);
     try {
-      const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: '' });
+      const workbook = new ExcelJS.Workbook();
+      const extension = file.name.toLowerCase().split('.').pop();
+      if (extension === 'csv') {
+        await workbook.csv.load(await file.text());
+      } else if (extension === 'xlsx') {
+        await workbook.xlsx.load(await file.arrayBuffer());
+      } else {
+        throw new Error('Legacy .xls files are not supported. Save the file as .xlsx or .csv and try again.');
+      }
+      const sheet = workbook.worksheets[0];
+      if (!sheet) throw new Error('The file contains no worksheets.');
+      const headerValues = (sheet.getRow(1).values as ExcelJS.CellValue[]).slice(1).map(cellText);
+      const rows: Array<Record<string, unknown>> = [];
+      sheet.eachRow((row, rowNumber) => {
+        if (rowNumber === 1) return;
+        const values = headerValues.map((header, index) => [header, cellText(row.getCell(index + 1).value)] as const);
+        if (values.some(([, value]) => value.trim())) rows.push(Object.fromEntries(values));
+      });
       if (!rows.length) throw new Error('The file contains no data rows.');
       const headers = Object.keys(rows[0]).map(normalizeKey);
       const requiredColumns = [
@@ -278,7 +305,7 @@ export function DispatchPage() {
               <button data-testid="button-download-template" onClick={downloadTemplate} className="hidden items-center justify-center gap-2 rounded-xl border border-border bg-card px-3.5 py-3 text-xs font-bold text-foreground transition hover:bg-muted sm:inline-flex"><Download size={15} /> Download template</button>
               <button data-testid="button-upload-sheet" onClick={() => fileInputRef.current?.click()} className="group inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-bold text-primary-foreground shadow-sm transition hover:-translate-y-0.5 hover:bg-primary/90"><Upload size={16} /> Import duty sheet <ArrowUpRight size={15} className="transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" /></button>
             </div>
-            <input ref={fileInputRef} data-testid="input-duty-sheet" onChange={handleUpload} className="hidden" type="file" accept=".xlsx,.xls,.csv" />
+            <input ref={fileInputRef} data-testid="input-duty-sheet" onChange={handleUpload} className="hidden" type="file" accept=".xlsx,.csv" />
           </section>
 
           <section className="mt-7 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -366,5 +393,5 @@ function EmptySearch({ query, onClear }: { query: string; onClear: () => void })
 }
 
 function EmptyWorkspace({ onDownload, onUpload }: { onDownload: () => void; onUpload: () => void }) {
-  return <div data-testid="empty-workspace" className="flex min-h-[310px] flex-col items-center justify-center px-6 text-center"><div className="relative grid h-14 w-14 place-items-center rounded-2xl bg-[#fff0bc] text-primary"><FileSpreadsheet size={24} /><span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-[#dff1ed] text-[#246b5e]"><CloudUpload size={12} /></span></div><h3 className="mt-5 font-display text-xl font-bold">Your duty sheet starts here</h3><p className="mt-2 max-w-sm text-xs leading-5 text-muted-foreground">Upload the Excel or CSV export containing vehicle number, driver name, mobile number, and pending duty count.</p><div className="mt-5 flex flex-wrap justify-center gap-2"><button data-testid="button-empty-download-template" onClick={onDownload} className="inline-flex items-center gap-2 rounded-xl bg-secondary px-3.5 py-2.5 text-xs font-bold text-secondary-foreground transition hover:-translate-y-0.5"><Download size={14} /> Download template</button><button data-testid="button-empty-upload" onClick={onUpload} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold transition hover:bg-muted"><Upload size={14} /> Choose a file</button></div><p className="mt-4 font-mono-app text-[10px] text-muted-foreground">.xlsx · .xls · .csv</p></div>;
+  return <div data-testid="empty-workspace" className="flex min-h-[310px] flex-col items-center justify-center px-6 text-center"><div className="relative grid h-14 w-14 place-items-center rounded-2xl bg-[#fff0bc] text-primary"><FileSpreadsheet size={24} /><span className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-[#dff1ed] text-[#246b5e]"><CloudUpload size={12} /></span></div><h3 className="mt-5 font-display text-xl font-bold">Your duty sheet starts here</h3><p className="mt-2 max-w-sm text-xs leading-5 text-muted-foreground">Upload the Excel or CSV export containing vehicle number, driver name, mobile number, and pending duty count.</p><div className="mt-5 flex flex-wrap justify-center gap-2"><button data-testid="button-empty-download-template" onClick={onDownload} className="inline-flex items-center gap-2 rounded-xl bg-secondary px-3.5 py-2.5 text-xs font-bold text-secondary-foreground transition hover:-translate-y-0.5"><Download size={14} /> Download template</button><button data-testid="button-empty-upload" onClick={onUpload} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-bold transition hover:bg-muted"><Upload size={14} /> Choose a file</button></div><p className="mt-4 font-mono-app text-[10px] text-muted-foreground">.xlsx · .csv</p></div>;
 }

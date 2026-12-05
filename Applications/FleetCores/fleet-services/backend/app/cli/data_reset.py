@@ -1,11 +1,13 @@
 import argparse
 import asyncio
-import os
-import glob
+import logging
+from pathlib import Path
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import text
 from app.db.session import AsyncSessionLocal
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 def get_tenant_tables():
     return [
@@ -48,13 +50,14 @@ async def audit_postgres(session: AsyncSession):
     
     for table in tables:
         try:
-            res = await session.execute(text(f"SELECT COUNT(*) FROM public.{table}"))
+            # `table` is drawn only from the hardcoded allow-list above.
+            res = await session.execute(text(f"SELECT COUNT(*) FROM public.{table}"))  # nosec B608
             count = res.scalar() or 0
             if count > 0:
                 report.append((table, count))
                 total_rows += count
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("Skipping unavailable table %s during audit: %s", table, exc)
             
     return {"total_rows": total_rows, "tables": report}
 
@@ -62,7 +65,7 @@ async def clean_postgres(session: AsyncSession):
     tables = get_tenant_tables()
     for table in tables: # already in correct foreign key deletion order (children first)
         try:
-            await session.execute(text(f"TRUNCATE TABLE public.{table} CASCADE;"))
+            await session.execute(text(f"TRUNCATE TABLE public.{table} CASCADE;"))  # nosec B608
         except Exception as e:
             print(f"Skipping table {table}: {e}")
             
@@ -75,13 +78,13 @@ async def clean_postgres(session: AsyncSession):
     await session.commit()
 
 def audit_d1():
-    files = glob.glob("/tmp/pilot_*.db")
+    files = [path for path in Path("/tmp").glob("pilot_*.db") if path.is_file() and not path.is_symlink()]  # nosec B108
     return {"count": len(files), "files": files}
 
 def clean_d1():
-    files = glob.glob("/tmp/pilot_*.db")
-    for f in files:
-        os.remove(f)
+    files = [path for path in Path("/tmp").glob("pilot_*.db") if path.is_file() and not path.is_symlink()]  # nosec B108
+    for path in files:
+        path.unlink()
     return len(files)
 
 async def run_audit():

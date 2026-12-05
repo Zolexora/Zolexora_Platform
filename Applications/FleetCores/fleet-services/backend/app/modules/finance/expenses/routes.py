@@ -6,9 +6,13 @@ from sqlalchemy import select
 
 from app.db.session import get_db
 from app.auth.dependencies import AuthenticatedUser, require_any_permission, require_permission
-from app.core.storage import upload_document_to_r2
+from app.core.storage import MAX_UPLOAD_BYTES, upload_document_to_r2
 from app.modules.finance.expenses.schemas import ExpenseCreateRequest, ExpenseResponse
 from app.modules.finance.expenses.models import Expense, ExpenseCategory
+from app.modules.operations.duties.models import Duty
+from app.modules.operations.trips.models import Trip
+from app.modules.fleet.drivers.models import Driver
+from app.modules.fleet.vehicles.models import Vehicle
 
 router = APIRouter(prefix="/expenses", tags=["Expenses"])
 
@@ -18,7 +22,9 @@ async def upload_expense_receipt(
     file: UploadFile = File(...),
     current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.expenses.create", "operations.duties.edit")),
 ):
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Receipt exceeds the 10 MB limit")
     url = await upload_document_to_r2(
         file_bytes=content,
         file_name=file.filename or "receipt.jpg",
@@ -37,6 +43,23 @@ async def create_expense(
         category_enum = ExpenseCategory(request.category)
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid expense category: {request.category}")
+
+    references = (
+        (request.duty_id, Duty, "Duty"),
+        (request.trip_id, Trip, "Trip"),
+        (request.vehicle_id, Vehicle, "Vehicle"),
+        (request.driver_id, Driver, "Driver"),
+    )
+    for reference_id, model, label in references:
+        if reference_id is None:
+            continue
+        if await db.scalar(
+            select(model.id).where(
+                model.id == reference_id,
+                model.organisation_id == current_org_user.organisation_id,
+            )
+        ) is None:
+            raise HTTPException(status_code=404, detail=f"{label} not found in organisation")
         
     expense = Expense(
         organisation_id=current_org_user.organisation_id,

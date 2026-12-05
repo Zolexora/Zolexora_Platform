@@ -1,6 +1,6 @@
 from collections import OrderedDict
 import time
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, text
 from fastapi import HTTPException
@@ -18,7 +18,6 @@ from .models import (
     ApplicationWorkflow,
     ApplicationRule,
     ApplicationForm,
-    ApplicationReport,
     ApplicationApproval,
     ConfigType
 )

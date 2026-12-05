@@ -1,8 +1,6 @@
 import io
-from decimal import Decimal
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
-from reportlab.lib.units import inch
 from app.modules.finance.invoices.models import Invoice
 
 def generate_invoice_pdf_bytes(invoice: Invoice, organisation, customer) -> bytes:

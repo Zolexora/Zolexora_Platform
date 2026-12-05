@@ -11,6 +11,7 @@ from app.auth.dependencies import (
 )
 from app.core.tenant import TenantContext
 from app.db.session import get_db
+from app.core.storage import MAX_UPLOAD_BYTES
 from app.modules.fleet.vehicles.schemas import (
     VehicleBulkCreateRequest,
     VehicleBulkResult,
@@ -129,7 +130,9 @@ async def upload_document(
     tenant_ctx: TenantContext = Depends(get_tenant_context),
     db: AsyncSession = Depends(get_db),
 ):
-    content = await file.read()
+    content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail="Document exceeds the 10 MB limit")
     url = await service.upload_vehicle_doc(
         org_id=ctx.organisation_id,
         vehicle_id=vehicle_id,
