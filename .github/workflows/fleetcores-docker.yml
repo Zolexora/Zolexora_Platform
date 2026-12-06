@@ -69,9 +69,9 @@ jobs:
           environment: staging
       - name: Trigger Render image deploys
         env:
-          RENDER_FLEETCORES_WEB_SERVICE_ID: srv-dbh41a08v5cc73ebrqeg
-          RENDER_FLEETCORES_ADMIN_SERVICE_ID: srv-dbh41e7lk1mc73eva6i0
-          RENDER_FLEETCORES_BACKEND_SERVICE_ID: srv-dbh40l2fngtc73fb8vv0
+          RENDER_FLEETCORES_WEB_SERVICE_ID: srv-dcaguk7lk1mc73a84bs0
+          RENDER_FLEETCORES_ADMIN_SERVICE_ID: srv-dcagvc3rjlhs739vi6v0
+          RENDER_FLEETCORES_BACKEND_SERVICE_ID: srv-dcagsqh7lnhs73bgii20
           IMAGE_TAG: ${{ github.sha }}
         shell: bash
         run: |
