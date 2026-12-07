@@ -67,6 +67,24 @@ export async function track3AdminRoutes(
     return parsed.toString();
   };
 
+  // Validate the exact redirect before MyAccount displays its password form.
+  // The result reveals only whether this callback is allowed, not the allowlist.
+  app.post(
+    "/api/v1/auth/admin/oauth/validate",
+    { schema: { description: "Validate an Admincore callback before administrator sign-in", tags } },
+    async (req) => {
+      const b = parse(
+        z.object({
+          product: z.literal(ADMINCORE_PRODUCT),
+          redirect_uri: z.string().url().max(1000),
+        }).strict(),
+        req.body,
+      );
+      assertAdmincoreRedirect(b.redirect_uri);
+      return { success: true };
+    },
+  );
+
   // 1. Platform admin login (DB-backed lockout across replicas)
   app.post<{ Body: AdminLoginBody }>(
     "/api/v1/auth/admin/login",

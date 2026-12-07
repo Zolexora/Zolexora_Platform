@@ -29,6 +29,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: Admincore's test-email UI now waits beyond the API's 30-second provider failover deadline, avoiding false client-side timeouts (`17.67`).
 > - **Resolved in follow-up review**: AuthGuard OTP codes no longer appear in email subjects retained by Admincore's delivery logs (`17.68`).
 > - **Resolved in follow-up review**: Admincore health reports the validated Infisical environment instead of defaulting to `development` (`17.69`).
+> - **Resolved in follow-up review**: MyAccount validates the Admincore callback with AuthService's exact origin allowlist before enabling administrator credentials (`17.70`).
 > - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
 > - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles, durable backup/restore, and product-email idempotency), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
@@ -54,7 +55,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 69 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 70 |
 | 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
@@ -1071,6 +1072,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `Applications/Admincore/backend/app/{auth.py,routers/health.py}`
 - **Issue**: The unauthenticated liveness response used `ENVIRONMENT` with a `development` fallback while security decisions used validated `INFISICAL_ENV`. A missing or inconsistent runtime value could therefore mislabel staging or production.
 - **Resolution**: Auth configuration exports its validated Infisical environment, and the health response reports that same value without a fallback.
+
+### 17.70 MyAccount Admin Sign-in Could Solicit Credentials for an Invalid Callback (`Resolved`)
+- **Location**: `Applications/AuthGuard/Myaccount/src/pages/AdminAuthentication.tsx`, `Applications/AuthGuard/Authservice/src/routes/auth/track3-admin.routes.ts`
+- **Issue**: The page enabled credential submission for any non-empty `redirect_uri`; AuthService only rejected non-callback paths, query/fragment data, or unapproved origins after the administrator had entered a password.
+- **Resolution**: AuthService now exposes a side-effect-free callback validation endpoint that checks the exact configured origin and `/auth/callback` path. MyAccount also checks callback structure locally and keeps the credential form disabled unless the AuthService preflight succeeds.
 
 ## Admincore Architecture Follow-up Decisions
 

@@ -1,8 +1,8 @@
-import { FormEvent, useRef, useState } from 'react';
+import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Shield } from 'lucide-react';
 import { TurnstileWidget, type TurnstileWidgetRef } from '@zolexora/auth-client/turnstile';
-import { apiRequest } from '../lib/api';
+import { ApiError, apiRequest } from '../lib/api';
 import { getTurnstileSiteKey } from '../lib/env';
 import { safeReturnTo } from '../lib/returnTo';
 import { ThemeToggle } from '../components/ThemeToggle';
@@ -25,12 +25,42 @@ export function AdminAuthentication() {
   const [turnstileToken, setTurnstileToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const requestValid = product === ADMINCORE_PRODUCT && Boolean(redirectUri) &&
-    /^[A-Za-z0-9_-]{16,128}$/.test(state) &&
-    /^[A-Za-z0-9_-]{43,128}$/.test(codeChallenge) && codeChallengeMethod === 'S256';
+  const [callbackStatus, setCallbackStatus] = useState<'checking' | 'valid' | 'invalid' | 'unavailable'>('checking');
   const safeCallback = typeof window === 'undefined'
     ? null
     : safeReturnTo(redirectUri, window.location.origin);
+  let validCallback = false;
+  if (safeCallback) {
+    try {
+      const callback = new URL(safeCallback, window.location.origin);
+      validCallback = callback.pathname === '/auth/callback' && !callback.search && !callback.hash;
+    } catch {
+      validCallback = false;
+    }
+  }
+  const parametersValid = product === ADMINCORE_PRODUCT && validCallback &&
+    /^[A-Za-z0-9_-]{16,128}$/.test(state) &&
+    /^[A-Za-z0-9_-]{43,128}$/.test(codeChallenge) && codeChallengeMethod === 'S256';
+  const requestValid = parametersValid && callbackStatus === 'valid';
+
+  useEffect(() => {
+    if (!parametersValid) {
+      setCallbackStatus('invalid');
+      return;
+    }
+    let active = true;
+    setCallbackStatus('checking');
+    void apiRequest<{ success: boolean }>('/api/v1/auth/admin/oauth/validate', {
+      method: 'POST',
+      auth: false,
+      body: { product, redirect_uri: redirectUri },
+    }).then((result) => {
+      if (active) setCallbackStatus(result.success ? 'valid' : 'invalid');
+    }).catch((cause: unknown) => {
+      if (active) setCallbackStatus(cause instanceof ApiError && cause.status === 400 ? 'invalid' : 'unavailable');
+    });
+    return () => { active = false; };
+  }, [parametersValid, product, redirectUri]);
   let backTarget = '/';
   if (safeCallback) {
     try {
@@ -124,7 +154,10 @@ export function AdminAuthentication() {
             <p className="mt-2 text-sm text-[var(--muted)]">Use your isolated Zolexora platform administrator credentials.</p>
           </div>
 
-          {!requestValid && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">This Admincore sign-in request is invalid. Start again from Admincore.</p>}
+          {!parametersValid && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">This Admincore sign-in request is invalid. Start again from Admincore.</p>}
+          {parametersValid && callbackStatus === 'checking' && <p role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface-soft)] p-3 text-sm text-[var(--muted)]">Verifying the Admincore callback…</p>}
+          {parametersValid && callbackStatus === 'invalid' && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">This Admincore callback is not allowed. Start again from Admincore.</p>}
+          {parametersValid && callbackStatus === 'unavailable' && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">The Admincore callback could not be verified. Check the AuthService connection and reload this page.</p>}
           {!siteKey && <p role="alert" className="rounded-xl border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]">MyAccount Turnstile is not configured. Contact the platform administrator.</p>}
 
           <label className="block text-sm font-medium text-[var(--ink)]">
