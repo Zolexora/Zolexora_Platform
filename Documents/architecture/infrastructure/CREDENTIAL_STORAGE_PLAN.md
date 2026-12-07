@@ -15,7 +15,7 @@ zolexora-platform (Infisical Project)
 ├── /shared/                           ← Global platform-wide shared services
 │   ├── /firebase-pool/                ← Dynamic multi-account Firebase pool
 │   └── /database-pool/                ← Clustered PostgreSQL / Supabase URLs
-├── /platform-admin/                   ← Superadmin credentials & cluster registry
+├── /AdminCore/                   ← Superadmin credentials & cluster registry
 ├── /FleetCores/                        ← FleetCores-specific production variables
 ├── /zolexora-ims/                      ← IMS-specific production variables
 ├── /zolexora-shop/              ← Marketplace-specific production variables
@@ -85,7 +85,7 @@ Stored in `/shared` and referenced by the Admin Control Plane:
 
 ## 5. Missing Credential Diagnostic Protocol
 
-If a product backend or the Platform Admin boots up and a required secret is absent:
+If a product backend or the Admincore boots up and a required secret is absent:
 
 1. **Terminal & Log Output:**
    ```text

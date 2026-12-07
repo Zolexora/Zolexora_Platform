@@ -2,11 +2,10 @@
 
 import React, { FormEvent, useState } from 'react';
 import { ZolexoraAuthProvider, useAuth } from '@zolexora/auth-client/react';
-import { TurnstileWidget, type TurnstileWidgetProps } from '@zolexora/auth-client/turnstile';
+import { TurnstileWidget } from '@zolexora/auth-client/turnstile';
 import AppShell from './AppShell';
 
-// auth-client ships React 19 typings; this app is on React 18 (same runtime API for this component).
-const Turnstile = TurnstileWidget as unknown as React.ComponentType<TurnstileWidgetProps>;
+const Turnstile = TurnstileWidget;
 
 interface AuthGateProps {
   authUrl: string;
@@ -14,7 +13,7 @@ interface AuthGateProps {
   children: React.ReactNode;
 }
 
-/** Signs platform admins in through the Zolexora auth service (Track 3) before showing the console. */
+/** Signs authorized administrators in through AuthGuard before showing Admincore. */
 export default function AuthGate({ authUrl, turnstileSiteKey, children }: AuthGateProps) {
   if (!authUrl || !turnstileSiteKey) {
     return (
@@ -26,7 +25,7 @@ export default function AuthGate({ authUrl, turnstileSiteKey, children }: AuthGa
     );
   }
   return (
-    <ZolexoraAuthProvider authUrl={authUrl} product="zolexora-platform-admin">
+    <ZolexoraAuthProvider authUrl={authUrl} product="zolexora-admincore">
       <Gate turnstileSiteKey={turnstileSiteKey}>{children}</Gate>
     </ZolexoraAuthProvider>
   );
@@ -67,8 +66,8 @@ function LoginForm({ turnstileSiteKey }: { turnstileSiteKey: string }) {
     <Centered>
       <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-xl border border-slate-800 bg-slate-900 p-8">
         <div>
-          <h1 className="text-lg font-bold text-white">Zolexora Platform Admin</h1>
-          <p className="text-xs text-slate-400">Platform administrators only.</p>
+          <h1 className="text-lg font-bold text-white">Zolexora Admincore</h1>
+          <p className="text-xs text-slate-400">Authorized Admincore administrators only.</p>
         </div>
         <label className="block text-xs text-slate-400">
           Email or username

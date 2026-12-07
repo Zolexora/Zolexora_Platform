@@ -76,3 +76,8 @@ hellomr
 .env.example
 .env.*.example
 apps/platform-admin/backend/app/connections.json
+Applications/Admincore/.data/
+Applications/Admincore/backend/app/connections.json
+Applications/Admincore/backend/app/email_usage.sqlite3*
+Applications/Admincore/backend/app/connections.tmp
+Applications/Admincore/backend/app/admin_audit.sqlite3*

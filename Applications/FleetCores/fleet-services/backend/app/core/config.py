@@ -1,7 +1,7 @@
 import json
 from typing import Annotated, List, Optional
-from urllib.parse import quote_plus
-from pydantic import AliasChoices, BeforeValidator, Field, computed_field
+from urllib.parse import quote_plus, urlsplit
+from pydantic import AliasChoices, BeforeValidator, Field, computed_field, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -112,8 +112,25 @@ class Settings(BaseSettings):
     CLOUDINARY_CLOUD_NAME: Optional[str] = Field(default=None, validation_alias="CLOUDINARY_CLOUD_NAME")
     CLOUDINARY_URL: Optional[str] = Field(default=None, validation_alias="CLOUDINARY_URL")
 
-    # Email (Resend)
+    # Transactional email: Admincore is preferred when its product credentials are configured.
+    ADMINCORE_EMAIL_ROUTER_URL: Optional[str] = Field(default=None, validation_alias="ADMINCORE_EMAIL_ROUTER_URL")
+    ADMINCORE_EMAIL_PRODUCT_KEY: Optional[str] = Field(default=None, validation_alias="ADMINCORE_EMAIL_PRODUCT_KEY")
     RESEND_API_KEY: Optional[str] = Field(default=None, validation_alias="RESEND_API_KEY")
+    RESEND_FROM_EMAIL: Optional[str] = Field(default=None, validation_alias="RESEND_FROM_EMAIL")
+
+    @model_validator(mode="after")
+    def validate_email_transport(self):
+        has_router = bool(self.ADMINCORE_EMAIL_ROUTER_URL)
+        has_product_key = bool(self.ADMINCORE_EMAIL_PRODUCT_KEY)
+        if has_router != has_product_key:
+            raise ValueError("ADMINCORE_EMAIL_ROUTER_URL and ADMINCORE_EMAIL_PRODUCT_KEY must be configured together")
+        if has_router:
+            parsed = urlsplit(self.ADMINCORE_EMAIL_ROUTER_URL or "")
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+                raise ValueError("ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials")
+        elif self.RESEND_API_KEY and not self.RESEND_FROM_EMAIL:
+            raise ValueError("RESEND_FROM_EMAIL is required when direct Resend email is configured")
+        return self
 
     # Background Tasks (Redis & Dramatiq)
     REDIS_URL_OVERRIDE: Optional[str] = Field(default=None, validation_alias="REDIS_URL")
@@ -142,9 +159,6 @@ class Settings(BaseSettings):
 
     # Observability (Sentry) — accepts both FLEETCORES_SENTRY_DSN and SENTRY_DSN
     SENTRY_DSN: Optional[str] = Field(default=None, validation_alias=AliasChoices("FLEETCORES_SENTRY_DSN", "SENTRY_DSN"))
-
-    # Email sender address (Resend)
-    RESEND_FROM_EMAIL: Optional[str] = Field(default=None, validation_alias="RESEND_FROM_EMAIL")
 
     # Passenger notifications
     PASSENGER_NOTIFY_WEBHOOK_URL: Optional[str] = Field(default=None, validation_alias="PASSENGER_NOTIFY_WEBHOOK_URL")

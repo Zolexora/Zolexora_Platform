@@ -35,8 +35,8 @@ infisical login                           # required: Infisical is the only secr
 Per-product commands are in root `package.json`, e.g.:
 
 ```bash
-pnpm docker:fleetcores:start      # start|stop|restart|build|pull|logs|status
-# same for: suite (AppSuite), admin (Platform Admin), ai, clarityfi, engage, erp, ims,
+pnpm docker:fleetcores:start      # start|stop|restart|pull|logs|status
+# same for: suite (AppSuite), admincore, ai, clarityfi, engage, erp, ims,
 #           ironclub, shop, maunkavach, rentoeasy, ttc (The Textile Care)
 pnpm dev:fleetcores               # dev server without Docker
 pnpm docker:clean          # safe cleanup; pnpm docker:prune for deep cleanup (keeps devcontainer)

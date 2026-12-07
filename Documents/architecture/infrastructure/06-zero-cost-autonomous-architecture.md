@@ -32,12 +32,12 @@ MongoDB Atlas restricts users to one free M0 cluster (512MB) per Project.
 
 *   **The Scaling Strategy:** A single MongoDB *Organization* can contain up to 250 *Projects*. This effectively provides **128 GB of free NoSQL storage** (250 × 512MB) per Organization.
 *   **Data Classification:** MongoDB is strictly used for flexible JSON data (Zolexora AI chat logs, FleetCores tracking streams, Engage email logs). **No files are ever stored in MongoDB** (GridFS is banned) to protect the 512MB limits.
-*   **Routing:** The Platform Admin router dynamically maps products to different MongoDB URIs to balance the load across the multiple free clusters.
+*   **Routing:** The Admincore router dynamically maps products to different MongoDB URIs to balance the load across the multiple free clusters.
 
 ---
 
 ## 4. The Zolexora Control Plane (Autonomous Scaling)
-Because free tier Postgres databases are hard-capped at 500MB, relying on humans to monitor them is risky. We are building a custom Control Plane inside `platform-admin` to manage this fleet autonomously.
+Because free tier Postgres databases are hard-capped at 500MB, relying on humans to monitor them is risky. We are building a custom Control Plane inside `admincore` to manage this fleet autonomously.
 
 ### The Problem with Relational Scaling
 If a tightly coupled table (like `order_items`) hits 500MB, moving just that table to a new database breaks SQL `JOIN`s and crashes the backend. 
@@ -113,14 +113,14 @@ Resend keeps logs for **1 day only**. SendGrid keeps them for **3 days only**. I
 | **SendGrid** | 100 | 3,000 | 10 | **30,000** |
 | **Grand Total** | | | | **150,000/month** |
 
-### The Email Router (Platform Admin FastAPI)
-A central routing layer in Platform Admin automatically selects the correct provider account based on daily usage. When Account 1 hits 90% of its daily limit, all new emails are transparently routed to Account 2 — no manual intervention required.
+### The Email Router (Admincore FastAPI)
+A central routing layer in Admincore automatically selects the correct provider account based on daily usage. When Account 1 hits 90% of its daily limit, all new emails are transparently routed to Account 2 — no manual intervention required.
 
 ```
 All 11 Products
      │
      ▼
-Platform Admin Email Router
+Admincore Email Router
      ├── Resend Account 1  (87/100 today) → Full, skip
      ├── Resend Account 2  (23/100 today) → ✅ Send here
      ├── Brevo Account 1   (0/300 today)  → Fallback
@@ -150,8 +150,8 @@ Each saved document captures:
 }
 ```
 
-### The Email Control Center UI (Platform Admin Dashboard)
-The Platform Admin Next.js frontend exposes a dedicated **Email Control Center** tab:
+### The Email Control Center UI (Admincore Dashboard)
+The Admincore Next.js frontend exposes a dedicated **Email Control Center** tab:
 
 1. **Live Usage Gauges:** Real-time progress bars showing daily limit consumption per provider account. Turns red at 90%.
 2. **Delivery Health Table:** Per-product breakdown of sent, delivered, bounced, and open rates — aggregated from MongoDB.

@@ -21,12 +21,28 @@ export interface DatabaseTargetHealth {
 }
 
 export interface DatabaseHealthReport {
-  overall_status: 'healthy' | 'degraded' | 'unhealthy';
+  overall_status: 'healthy' | 'degraded' | 'unhealthy' | 'unconfigured';
   targets: Record<string, DatabaseTargetHealth>;
   timestamp: string;
 }
 
-export type AccountStatus = 'ACTIVE' | 'DRAINING' | 'DISCONNECTED' | 'QUOTA_THROTTLED';
+export interface AdminAuditEvent {
+  id: string;
+  actor_id: string;
+  action: string;
+  resource: string;
+  status_code: number;
+  occurred_at: string;
+}
+
+export interface AdminAuditResponse {
+  events: AdminAuditEvent[];
+  total: number;
+  page: number;
+  limit: number;
+}
+
+export type AccountStatus = 'ACTIVE' | 'DRAINING' | 'DEGRADED' | 'DISCONNECTED' | 'QUOTA_THROTTLED';
 export type ProviderType = 'firebase' | 'cloudflare' | 'supabase' | 'mongodb' | 'r2' | 'resend' | 'brevo' | 'sendgrid';
 
 export interface DiscoveredAccount {
@@ -41,6 +57,7 @@ export interface DiscoveredAccount {
   daily_quota_used?: number | null;
   quota_percentage: number;
   latency_ms?: number | null;
+  health_detail?: string | null;
   last_synced_at: string;
 }
 
@@ -48,7 +65,8 @@ export interface AccountDiagnosticAlert {
   event: string;
   severity: 'INFO' | 'WARNING' | 'CRITICAL';
   provider: string;
-  target_product: string;
+  connection_id: string;
+  connection_alias: string;
   expected_secret: string;
   infisical_path: string;
   message: string;
@@ -60,6 +78,7 @@ export interface AccountSyncResponse {
   discovered_count: number;
   active_count: number;
   throttled_count: number;
+  degraded_count: number;
   disconnected_count: number;
   diagnostics: string[];
   timestamp: string;
@@ -70,6 +89,7 @@ export interface AccountsListResponse {
   total_count: number;
   active_count: number;
   throttled_count: number;
+  degraded_count: number;
   alerts: AccountDiagnosticAlert[];
 }
 
@@ -80,7 +100,9 @@ export interface HotTableMetric {
   row_count_estimate: number;
   total_bytes: number;
   total_size_pretty: string;
-  read_activity_score?: number | null;
+  scan_count?: number;
+  inserted_rows?: number;
+  stats_reset_at?: string | null;
   is_pinned?: boolean;
 }
 
@@ -88,7 +110,7 @@ export interface StorageQuotaMetric {
   connection_id: string;
   service: string;
   project_or_cluster: string;
-  free_tier_limit_bytes: number;
+  reference_limit_bytes: number;
   used_bytes: number;
   used_pretty: string;
   usage_percentage: number;
@@ -114,13 +136,56 @@ export interface ArchivePreviewResponse {
   database: string;
   current_usage_bytes: number;
   target_usage_bytes: number;
-  estimated_rows_to_archive: number;
+  estimated_row_equivalent: number;
+  pinned_tables_not_subtracted: string[];
+}
+
+export interface ArchiveDateColumn {
+  name: string;
+  data_type: 'date' | 'timestamp' | 'timestamptz';
+}
+
+export interface ArchiveDateColumnsResponse {
+  database: string;
+  schema_name: string;
+  table_name: string;
+  columns: ArchiveDateColumn[];
+}
+
+export interface DateArchivePreviewResponse {
+  database: string;
+  schema_name: string;
+  table_name: string;
+  date_column: string;
   cutoff_date: string;
-  pinned_tables_skipped: string[];
+  table_bytes: number;
+  estimated_table_rows: number | null;
+  estimated_date_match_rows: number | null;
+  estimated_archive_candidate_rows: number | null;
+  estimated_archive_candidate_bytes: number | null;
+  is_pinned: boolean;
+  statistics_available: boolean;
 }
 
 export interface ArchiveExclusionsResponse {
   pinned_tables: string[];
+}
+
+export interface ArchiveTarget {
+  id: string;
+  name: string;
+  key_ref: string;
+}
+
+export interface ArchiveTargetInput {
+  name: string;
+  key_ref: string;
+}
+
+export interface ArchiveTargetProbe {
+  status: 'healthy' | 'degraded';
+  detail: string;
+  latency_ms?: number | null;
 }
 
 export type EmailProviderName = 'resend' | 'brevo' | 'sendgrid';
@@ -136,8 +201,18 @@ export interface ProviderQuotaMetric {
   is_throttled: boolean;
 }
 
+export interface ProductQuotaMetric {
+  product: string;
+  daily_limit: number;
+  daily_used: number;
+  remaining_today: number;
+  usage_percentage: number;
+  is_throttled: boolean;
+}
+
 export interface EmailQuotasResponse {
   providers: ProviderQuotaMetric[];
+  products: ProductQuotaMetric[];
   timestamp: string;
 }
 
@@ -148,11 +223,18 @@ export interface EmailLogRecord {
   account: string;
   product: string;
   recipient: string;
+  recipient_count?: number;
   subject: string;
-  status: 'queued' | 'sent' | 'delivered' | 'bounced' | 'failed';
+  status: 'queued' | 'sent' | 'delayed' | 'delivered' | 'bounced' | 'partially_delivered' | 'complained' | 'suppressed' | 'failed' | 'unknown';
   sent_at: string;
   bounce_reason?: string | null;
+  outcome_note?: string | null;
   opened?: boolean;
+  clicked?: boolean;
+  delivered_count?: number;
+  bounced_count?: number;
+  complained_count?: number;
+  suppressed_count?: number;
 }
 
 export interface EmailLogsResponse {
@@ -160,6 +242,39 @@ export interface EmailLogsResponse {
   total: number;
   page: number;
   limit: number;
+  source: 'mongodb_mirror' | 'local_retained';
+  mirror_pending_count: number;
+}
+
+export interface EmailAlertRules {
+  bounce_rate_thresholds: Record<string, number>;
+  provider_usage_threshold_percent: number;
+}
+
+export interface EmailProductHealth {
+  product: string;
+  messages_sent: number;
+  messages_failed: number;
+  messages_unknown: number;
+  delivered_recipients: number;
+  bounced_recipients: number;
+  complained_recipients: number;
+  suppressed_recipients: number;
+  delivery_rate_percent: number | null;
+  bounce_rate_percent: number | null;
+  delivered_messages: number;
+  opened_messages: number;
+  clicked_messages: number;
+  open_rate_percent: number | null;
+  click_rate_percent: number | null;
+}
+
+export interface EmailDeliveryHealthResponse {
+  products: EmailProductHealth[];
+  retained_log_count: number;
+  source: 'mongodb_mirror' | 'local_retained';
+  mirror_pending_count: number;
+  timestamp: string;
 }
 
 export interface EmailSendRequest {
@@ -178,9 +293,10 @@ export interface EmailSendResponse {
   message_id: string;
   provider_used: EmailProviderName | null;
   account_used: string;
-  status: 'queued' | 'sent' | 'failed';
+  status: 'queued' | 'sent' | 'failed' | 'unknown';
   attempt_count: number;
   timestamp: string;
+  detail?: string | null;
 }
 
 export interface FleetService {
@@ -207,7 +323,7 @@ export interface FleetResponse {
 }
 
 // -------------------------------------------------------------
-// Connections (provider accounts added in the panel, stored in Infisical)
+// Provider metadata lives in Admincore storage; secret values are resolved from Infisical.
 // -------------------------------------------------------------
 
 export interface ConnectionField {

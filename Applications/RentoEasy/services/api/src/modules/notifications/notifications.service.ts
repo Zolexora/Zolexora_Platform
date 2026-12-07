@@ -18,10 +18,32 @@ export type NotifType =
   | 'maintenance_update' | 'agreement_ready'
   | 'kyc_verified'    | 'kyc_rejected' | 'payout_done'
 
+type EmailTransport =
+  | { kind: 'admincore'; url: string; productKey: string }
+  | { kind: 'sendgrid'; fromEmail: string }
+  | { kind: 'disabled' }
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[char]!)
+}
+
+function safeEmailLink(value?: string): string | undefined {
+  if (!value) return undefined
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : undefined
+  } catch {
+    return undefined
+  }
+}
+
 @Injectable()
 export class NotificationsService {
   private readonly logger = new Logger(NotificationsService.name)
   private fbApp: admin.app.App | null = null
+  private readonly emailTransport: EmailTransport
 
   constructor(
     @InjectQueue('notifications') private queue: Queue,
@@ -29,6 +51,28 @@ export class NotificationsService {
     private config:  ConfigService,
     private msg91:   MSG91Service,
   ) {
+    const admincoreUrl = config.get<string>('ADMINCORE_EMAIL_ROUTER_URL')?.trim()
+    const admincoreProductKey = config.get<string>('ADMINCORE_EMAIL_PRODUCT_KEY')?.trim()
+    const sendgridApiKey = config.get<string>('SENDGRID_API_KEY')?.trim()
+    const sendgridFromEmail = config.get<string>('SENDGRID_FROM_EMAIL')?.trim()
+    const hasAdmincoreConfig = Boolean(admincoreUrl || admincoreProductKey)
+
+    if (hasAdmincoreConfig && (!admincoreUrl || !admincoreProductKey)) {
+      throw new Error('Admincore email routing requires both router URL and product key')
+    }
+    if (admincoreUrl && admincoreProductKey) {
+      this.emailTransport = { kind: 'admincore', url: admincoreUrl, productKey: admincoreProductKey }
+    } else if (sendgridApiKey || sendgridFromEmail) {
+      if (!sendgridApiKey || !sendgridFromEmail) {
+        throw new Error('Direct SendGrid email requires both SENDGRID_API_KEY and SENDGRID_FROM_EMAIL')
+      }
+      this.emailTransport = { kind: 'sendgrid', fromEmail: sendgridFromEmail }
+      sgMail.setApiKey(sendgridApiKey)
+    } else {
+      this.emailTransport = { kind: 'disabled' }
+      this.logger.warn('Email delivery is disabled; configure the Admincore email pair or both SendGrid keys in Infisical')
+    }
+
     // Init Firebase Admin
     try {
       this.fbApp = admin.initializeApp({
@@ -40,8 +84,6 @@ export class NotificationsService {
       })
     } catch { /* already initialised */ }
 
-    // Init SendGrid
-    sgMail.setApiKey(config.get('SENDGRID_API_KEY') ?? '')
   }
 
   // ─── QUEUE NOTIFICATION (non-blocking) ───────────────────────────────────────
@@ -112,24 +154,68 @@ export class NotificationsService {
   // ─── SEND EMAIL ───────────────────────────────────────────────────────────────
 
   private async sendEmail(to: string, name: string, subject: string, body: string, payload: Record<string, string>) {
+    if (this.emailTransport.kind === 'disabled') return
+    const receiptUrl = safeEmailLink(payload.receipt_url)
+    const signingUrl = safeEmailLink(payload.signing_url)
+    const safeName = escapeHtml(name)
+    const safeBody = escapeHtml(body)
+    const links = [
+      receiptUrl ? `Download Receipt: ${receiptUrl}` : undefined,
+      signingUrl ? `Sign Agreement: ${signingUrl}` : undefined,
+    ].filter((link): link is string => Boolean(link))
+    const text = [`Hi ${name},`, '', body, ...links, '', 'Rent & Stay · www.rentandstay.in · support@rentandstay.in'].join('\n')
+    const html = `
+      <div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px">
+        <h2 style="color:#0F6E56">Rent &amp; Stay</h2>
+        <p>Hi ${safeName},</p>
+        <p>${safeBody}</p>
+        ${receiptUrl ? `<p><a href="${escapeHtml(receiptUrl)}" style="background:#0F6E56;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none">Download Receipt</a></p>` : ''}
+        ${signingUrl ? `<p><a href="${escapeHtml(signingUrl)}" style="background:#0F6E56;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none">Sign Agreement</a></p>` : ''}
+        <hr style="margin:20px 0;border:none;border-top:1px solid #eee">
+        <p style="font-size:12px;color:#aaa">Rent &amp; Stay · www.rentandstay.in · support@rentandstay.in</p>
+      </div>`
+
+    if (this.emailTransport.kind === 'admincore') {
+      try {
+        const response = await fetch(this.emailTransport.url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Product-Key': this.emailTransport.productKey,
+          },
+          body: JSON.stringify({
+            product: 'rentoeasy',
+            to: [to],
+            subject,
+            html_content: html,
+            text_content: text,
+          }),
+          signal: AbortSignal.timeout(35_000),
+        })
+        const result = response.ok
+          ? await response.json().catch(() => null) as { success?: unknown; status?: unknown } | null
+          : null
+        if (response.ok && result?.success === true && result.status === 'sent') {
+          this.logger.log('Email accepted by Admincore product=rentoeasy')
+        } else {
+          this.logger.warn(`Admincore email outcome status=${response.status} result=${String(result?.status ?? 'unconfirmed')}; no automatic retry`)
+        }
+      } catch (err: unknown) {
+        this.logger.warn(`Admincore email request outcome is unknown error_type=${err instanceof Error ? err.name : 'unknown'}; no automatic retry`)
+      }
+      return
+    }
+
     try {
       await sgMail.send({
         to,
-        from: { email: this.config.get('SENDGRID_FROM_EMAIL') ?? 'noreply@rentandstay.in', name: 'Rent & Stay' },
+        from: { email: this.emailTransport.fromEmail, name: 'Rent & Stay' },
         subject,
-        html: `
-          <div style="font-family:sans-serif;max-width:500px;margin:0 auto;padding:20px">
-            <h2 style="color:#0F6E56">Rent & Stay</h2>
-            <p>Hi ${name},</p>
-            <p>${body}</p>
-            ${payload.receipt_url ? `<p><a href="${payload.receipt_url}" style="background:#0F6E56;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none">Download Receipt</a></p>` : ''}
-            ${payload.signing_url ? `<p><a href="${payload.signing_url}" style="background:#0F6E56;color:#fff;padding:10px 20px;border-radius:6px;text-decoration:none">Sign Agreement</a></p>` : ''}
-            <hr style="margin:20px 0;border:none;border-top:1px solid #eee">
-            <p style="font-size:12px;color:#aaa">Rent & Stay · www.rentandstay.in · support@rentandstay.in</p>
-          </div>`,
+        html,
+        text,
       })
-    } catch (err: any) {
-      this.logger.warn(`SendGrid failed: ${err?.message}`)
+    } catch (err: unknown) {
+      this.logger.warn(`SendGrid email failed error_type=${err instanceof Error ? err.name : 'unknown'}`)
     }
   }
 

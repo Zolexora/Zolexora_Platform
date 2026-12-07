@@ -7,9 +7,9 @@ export { SESSION_COOKIE_NAME }
 
 // Required env vars (set in Infisical):
 //   ZOLEXORA_AUTHENTICATION_DATABASE_URL
-//   ZOLEXORA_PRODUCTION_RESEND_API_KEY
-//   AUTH_FROM_EMAIL
 //   APP_SUITE_AUTH_APP_URL
+// Email: ADMINCORE_EMAIL_ROUTER_URL + ADMINCORE_EMAIL_PRODUCT_KEY, or
+//        ZOLEXORA_PRODUCTION_RESEND_API_KEY + AUTH_FROM_EMAIL.
 const globalForAuth = globalThis as unknown as {
   zolexoraAuth?: ReturnType<typeof createZolexoraAuth>
 }

@@ -40,7 +40,7 @@ area:auth-service:
       - any-glob-to-any-file:
           - 'Applications/AuthGuard/**'
           - 'WorkSpace/auth-client/**'
-area:platform-admin:
+area:admincore:
   - changed-files:
       - any-glob-to-any-file:
           - 'Applications/Admincore/**'

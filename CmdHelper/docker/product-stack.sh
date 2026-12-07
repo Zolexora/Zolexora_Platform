@@ -29,8 +29,15 @@ pull_images() {
 start_stack() {
   echo "🚀 Starting ${NAME} (images from GHCR)"
   pull_images "$@"
+  stop_legacy_project
   run_compose up -d "$@"
   run_compose ps
+}
+
+stop_legacy_project() {
+  if [ -n "${PRODUCT_STACK_LEGACY_PROJECT:-}" ]; then
+    run_compose -p "$PRODUCT_STACK_LEGACY_PROJECT" down --remove-orphans
+  fi
 }
 
 ACTION="${1:-}"
@@ -51,8 +58,14 @@ fi
 
 case "$ACTION" in
   start|up) start_stack "$@" ;;
-  stop|down) run_compose down "$@" ;;
-  restart) run_compose down; start_stack "$@" ;;
+  stop|down) run_compose down "$@"; stop_legacy_project ;;
+  restart)
+    pull_images "$@"
+    run_compose down
+    stop_legacy_project
+    run_compose up -d "$@"
+    run_compose ps
+    ;;
   pull) pull_images "$@" ;;
   status|ps) run_compose ps "$@" ;;
   logs) run_compose logs -f "$@" ;;
@@ -60,5 +73,5 @@ case "$ACTION" in
     echo "Images are built only in GitHub CI and pulled from GHCR. Use: pull, then start."
     exit 1
     ;;
-  *) echo "Usage: docker-start.sh {start|stop|restart|pull|status|logs} [services...]"; exit 1 ;;
+  *) echo "Usage: product-stack.sh <product-dir> {start|stop|restart|pull|status|logs} [services...]"; exit 1 ;;
 esac

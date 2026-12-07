@@ -1,6 +1,6 @@
-name: Platform Admin — Docker images
+name: Admincore Docker images
 
-# Builds every image in Applications/Admincore/compose.yaml and pushes ghcr.io/zolexora/zolexora-platform-admin-<service>:{latest,<sha>}.
+# Builds every image in Applications/Admincore/compose.yaml and pushes ghcr.io/zolexora/zolexora-admincore-<service>:{latest,<sha>}.
 on:
   push:
     branches: [main]
@@ -9,7 +9,7 @@ on:
       - 'WorkSpace/**'
       - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
-      - '.github/workflows/zolexora-platform-admin-docker.yml'
+      - '.github/workflows/admincore-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
       - '.github/actions/docker-login/**'
   workflow_dispatch:
@@ -26,7 +26,7 @@ jobs:
   images:
     uses: ./.github/workflows/reusable-docker-ghcr.yml
     with:
-      product: platform-admin
+      product: admincore
       services: |
         [
           {
@@ -42,12 +42,3 @@ jobs:
             "file": "Applications/Admincore/Dockerfile.nginx"
           }
         ]
-
-  deploy-staging:
-    name: Mark staging deployment
-    needs: images
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    environment: Platform-Admin-Staging
-    steps:
-      - run: echo "Platform Admin images deployed to GHCR ✓"

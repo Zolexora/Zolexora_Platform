@@ -46,7 +46,6 @@ def store(monkeypatch, tmp_path):
     connections.forget_values()
     monkeypatch.setenv("ADMIN_DATA_DIR", str(tmp_path))
     email.reset_daily_usage()
-    email._fallback_logs.clear()
     return fake
 
 

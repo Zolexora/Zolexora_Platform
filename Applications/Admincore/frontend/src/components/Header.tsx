@@ -7,7 +7,7 @@ import { fetchSystemHealth, fetchDatabaseHealth } from '@/lib/api';
 
 export default function Header() {
   const pathname = usePathname();
-  const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'unhealthy'>('healthy');
+  const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'unhealthy' | 'unconfigured'>('healthy');
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const loadHealth = async () => {
@@ -19,6 +19,10 @@ export default function Header() {
       ]);
       if (sysHealth.status === 'ok' && dbHealth.overall_status === 'healthy') {
         setHealthStatus('healthy');
+      } else if (sysHealth.status === 'ok' && dbHealth.overall_status === 'unconfigured') {
+        setHealthStatus('unconfigured');
+      } else if (dbHealth.overall_status === 'unhealthy') {
+        setHealthStatus('unhealthy');
       } else {
         setHealthStatus('degraded');
       }
@@ -40,6 +44,7 @@ export default function Header() {
     { href: '/databases', label: 'Database & Storage Capacity' },
     { href: '/accounts', label: 'Dynamic Account Manager' },
     { href: '/email', label: 'Email Operations Panel' },
+    { href: '/admin-audit', label: 'Admin Activity Audit' },
   ];
 
   return (
@@ -59,7 +64,7 @@ export default function Header() {
                     CONTROL PLANE
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">Platform Admin • Port 3082</p>
+                <p className="text-xs text-slate-400">Admincore • Web Entry 3095</p>
               </div>
             </Link>
           </div>
@@ -79,15 +84,33 @@ export default function Header() {
               className={`flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-medium transition-all ${
                 healthStatus === 'healthy'
                   ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60'
+                  : healthStatus === 'unconfigured'
+                  ? 'bg-slate-800 text-slate-400 border border-slate-700'
+                  : healthStatus === 'unhealthy'
+                  ? 'bg-rose-950/70 text-rose-300 border border-rose-800/80'
                   : 'bg-amber-950/80 text-amber-300 border border-amber-700/60'
               }`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${
-                  healthStatus === 'healthy' ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'
+                  healthStatus === 'healthy'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : healthStatus === 'unconfigured'
+                    ? 'bg-slate-400'
+                    : healthStatus === 'unhealthy'
+                    ? 'bg-rose-400'
+                    : 'bg-amber-400'
                 }`}
               />
-              <span>{healthStatus === 'healthy' ? 'Operational' : 'Degraded'}</span>
+              <span>
+                {healthStatus === 'healthy'
+                  ? 'Operational'
+                  : healthStatus === 'unconfigured'
+                  ? 'No databases'
+                  : healthStatus === 'unhealthy'
+                  ? 'Database unavailable'
+                  : 'Degraded'}
+              </span>
               {isRefreshing && <span className="text-[10px] opacity-75">↻</span>}
             </button>
           </div>

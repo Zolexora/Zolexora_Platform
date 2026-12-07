@@ -44,8 +44,8 @@ async def test_connection(data: ConnectionInput):
 
 @router.post("", status_code=201)
 async def create_connection(data: ConnectionInput):
-    """Saves the connection (key names only) to Infisical <admin path>/connections.
-    Fails with 422 if a named key is not in Infisical."""
+    """Stores connection metadata and Infisical key names in Admincore's data volume.
+    Secret values remain in Infisical; fails with 422 if a referenced key is missing."""
     try:
         return public_view(await add_connection(data))
     except ValueError as e:

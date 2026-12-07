@@ -8,7 +8,7 @@ export interface AdminSignInProps {
   onSignedIn?: () => void;
 }
 
-/** Track 3: Zolexora platform admins (created and managed in platform-admin). */
+/** Track 3: Zolexora platform admins (created and managed in Admincore). */
 export function AdminSignIn({ turnstileSiteKey, accent = "#111827", onSignedIn }: AdminSignInProps) {
   const { adminSignIn } = useAuth();
   const [email, setEmail] = useState("");

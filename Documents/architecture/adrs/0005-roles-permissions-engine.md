@@ -26,9 +26,9 @@ The auth service is the **only** place where roles, permissions and their assign
 - **No sharing:** two products can never register or use the same key. A product's roles may contain only its own keys and `common:…` keys.
 - **Registration by API:** each product calls `PUT /api/v1/catalog/{product}` with its permission list, using its own product credential from Infisical.
   - **Prefix rule:** a product may register only keys under its own prefix. Anything else is rejected.
-  - **Versions:** every registration is stored as a version with its diff, and can be rolled back in platform-admin.
+  - **Versions:** every registration is stored as a version with its diff, and can be rolled back in Admincore.
   - **Additions** go live at once.
-  - **Removals** (anything that takes access away) wait in platform-admin until a platform admin approves them. A removed key is **retired**, never deleted, so roles and history that used it stay readable.
+  - **Removals** (anything that takes access away) wait in Admincore until a platform admin approves them. A removed key is **retired**, never deleted, so roles and history that used it stay readable.
 
 ### 3. What a person can do in a business
 ```

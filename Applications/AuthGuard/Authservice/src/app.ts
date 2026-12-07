@@ -9,7 +9,7 @@ import { TokenService } from "./services/token.service.js";
 import { StorageService } from "./services/storage.service.js";
 import { KycStorageService } from "./services/kyc-storage.service.js";
 import { OtpService } from "./services/otp.service.js";
-import { MailService } from "./services/mail.service.js";
+import { MailService, type MailConfig } from "./services/mail.service.js";
 import { FirebaseService } from "./services/firebase.service.js";
 import { SignupTicketService } from "./services/signup-ticket.service.js";
 import { env } from "./config/env.js";
@@ -90,12 +90,18 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     ttlSeconds: env.OTP_TTL_SECONDS,
     maxAttempts: env.OTP_MAX_ATTEMPTS,
   });
-  const mail =
-    opts.mail ??
-    new MailService(
-      { apiUrl: env.RESEND_API_URL, apiKey: env.RESEND_API_KEY, from: env.AUTH_FROM_EMAIL },
-      (m) => app.log.error(m),
-    );
+  let mailConfig: MailConfig;
+  if (env.ADMINCORE_EMAIL_ROUTER_URL && env.ADMINCORE_EMAIL_PRODUCT_KEY) {
+    mailConfig = {
+      admincoreUrl: env.ADMINCORE_EMAIL_ROUTER_URL,
+      productKey: env.ADMINCORE_EMAIL_PRODUCT_KEY,
+    };
+  } else if (env.RESEND_API_URL && env.RESEND_API_KEY && env.AUTH_FROM_EMAIL) {
+    mailConfig = { apiUrl: env.RESEND_API_URL, apiKey: env.RESEND_API_KEY, from: env.AUTH_FROM_EMAIL };
+  } else {
+    throw new Error("Configure one AuthGuard email transport in Infisical.");
+  }
+  const mail = opts.mail ?? new MailService(mailConfig, (m) => app.log.error(m));
   const storage = new StorageService({
     cloudName: env.CLOUDINARY_CLOUD_NAME,
     apiKey: env.CLOUDINARY_API_KEY,

@@ -1,7 +1,9 @@
 """Clients and health probes for connections (cached per connection id)."""
 import asyncio
+import logging
 import time
-from typing import Any, Literal, Optional
+from contextlib import asynccontextmanager
+from typing import Any, AsyncIterator, Literal, Optional
 
 import asyncpg
 import boto3
@@ -15,12 +17,38 @@ from .connections import Connection
 # connection id -> (fingerprint of resolved values, client). A changed value in Infisical
 # (e.g. a rotated password) gives a new fingerprint, so the client is rebuilt.
 _pg: dict[str, tuple[int, asyncpg.Pool]] = {}
+_pg_locks: dict[str, tuple[asyncio.Lock, int]] = {}
+_pg_locks_guard = asyncio.Lock()
 _mongo: dict[str, tuple[int, AsyncIOMotorClient]] = {}
 _r2: dict[str, tuple[int, Any]] = {}
+_probe_cache: dict[str, tuple[int, float, "Probe"]] = {}
+_probe_cache_lock = asyncio.Lock()
+PROBE_CACHE_SECONDS = 15
+PG_QUERY_TIMEOUT_SECONDS = 3.0
+MONGO_QUERY_TIMEOUT_SECONDS = 5.0
+logger = logging.getLogger("admincore.clients")
 
 
 def _fp(conn: Connection) -> int:
     return hash(tuple(sorted(conn.config.items())))
+
+
+@asynccontextmanager
+async def _pg_lock_for(connection_id: str) -> AsyncIterator[None]:
+    async with _pg_locks_guard:
+        entry = _pg_locks.get(connection_id)
+        lock, users = entry if entry is not None else (asyncio.Lock(), 0)
+        _pg_locks[connection_id] = (lock, users + 1)
+    try:
+        async with lock:
+            yield
+    finally:
+        async with _pg_locks_guard:
+            lock, users = _pg_locks[connection_id]
+            if users == 1:
+                _pg_locks.pop(connection_id)
+            else:
+                _pg_locks[connection_id] = (lock, users - 1)
 
 
 async def pg_pool(conn: Connection) -> Optional[asyncpg.Pool]:
@@ -28,21 +56,31 @@ async def pg_pool(conn: Connection) -> Optional[asyncpg.Pool]:
     dsn = conn.config.get("pg_url")
     if not dsn:
         return None
-    if conn.id in _pg and _pg[conn.id][0] != _fp(conn):
-        await close(conn.id)
-    if conn.id not in _pg:
-        try:
-            _pg[conn.id] = (_fp(conn), await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=3, timeout=5.0))
-        except Exception:
-            return None
-    return _pg[conn.id][1]
+    fingerprint = _fp(conn)
+    async with _pg_lock_for(conn.id):
+        existing = _pg.get(conn.id)
+        if existing and existing[0] != fingerprint:
+            _pg.pop(conn.id, None)
+            await existing[1].close()
+            existing = None
+        if existing is None:
+            try:
+                pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=3, timeout=5.0)
+            except Exception as exc:
+                logger.warning("Could not create Postgres pool connection_id=%s error_type=%s", conn.id, type(exc).__name__)
+                return None
+            _pg[conn.id] = (fingerprint, pool)
+        return _pg[conn.id][1]
 
 
 def mongo_db(conn: Connection) -> AsyncIOMotorDatabase:
     if conn.id in _mongo and _mongo[conn.id][0] != _fp(conn):
         _mongo.pop(conn.id)[1].close()
     if conn.id not in _mongo:
-        _mongo[conn.id] = (_fp(conn), AsyncIOMotorClient(conn.config["uri"], serverSelectionTimeoutMS=5000))
+        _mongo[conn.id] = (_fp(conn), AsyncIOMotorClient(
+            conn.config["uri"], serverSelectionTimeoutMS=5000,
+            connectTimeoutMS=5000, socketTimeoutMS=5000,
+        ))
     return _mongo[conn.id][1][conn.config["database"]]
 
 
@@ -62,8 +100,10 @@ def r2_client(conn: Connection) -> Any:
 
 
 async def close(conn_id: str) -> None:
-    if (entry := _pg.pop(conn_id, None)) is not None:
-        await entry[1].close()
+    async with _pg_lock_for(conn_id):
+        entry = _pg.pop(conn_id, None)
+        if entry is not None:
+            await entry[1].close()
     if (entry := _mongo.pop(conn_id, None)) is not None:
         entry[1].close()
     _r2.pop(conn_id, None)
@@ -139,11 +179,48 @@ async def probe(conn: Connection) -> Probe:
     start = time.monotonic()
     try:
         ok, detail = await _check(conn)
-    except Exception as e:
-        return Probe(status="degraded", detail=f"unreachable: {type(e).__name__}: {e}"[:300])
+    except Exception as exc:
+        logger.warning("Connection probe failed connection_id=%s error_type=%s", conn.id, type(exc).__name__)
+        return Probe(status="degraded", detail=f"unreachable: {type(exc).__name__}")
     latency = max(1, int((time.monotonic() - start) * 1000))
     return Probe(status="healthy" if ok else "degraded", latency_ms=latency, detail=detail)
 
 
 async def probe_all(conns: list[Connection]) -> list[Probe]:
-    return list(await asyncio.gather(*(probe(c) for c in conns)))
+    async with _probe_cache_lock:
+        now = time.monotonic()
+        for stale_id, (_, checked_at, _) in list(_probe_cache.items()):
+            if now - checked_at >= PROBE_CACHE_SECONDS:
+                _probe_cache.pop(stale_id, None)
+
+        pending = []
+        results: dict[str, Probe] = {}
+        for conn in conns:
+            # Resolution errors are refreshed independently of provider config. Never
+            # let a previous healthy probe mask a key that is now missing in Infisical.
+            if conn.error:
+                results[conn.id] = Probe(status="degraded", detail=conn.error)
+                continue
+            cached = _probe_cache.get(conn.id)
+            if cached is None or cached[0] != _fp(conn) or now - cached[1] >= PROBE_CACHE_SECONDS:
+                pending.append(conn)
+            else:
+                results[conn.id] = cached[2]
+
+    # Keep the cache lock out of provider I/O so a slow check does not block
+    # unrelated requests. Simultaneous cold requests may duplicate safe probes.
+    if pending:
+        semaphore = asyncio.Semaphore(8)
+
+        async def limited_probe(conn: Connection) -> Probe:
+            async with semaphore:
+                return await probe(conn)
+
+        probe_results = await asyncio.gather(*(limited_probe(conn) for conn in pending))
+        checked_at = time.monotonic()
+        async with _probe_cache_lock:
+            for conn, result in zip(pending, probe_results):
+                _probe_cache[conn.id] = (_fp(conn), checked_at, result)
+                results[conn.id] = result
+
+    return [results[conn.id] for conn in conns]

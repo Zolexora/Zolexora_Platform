@@ -40,7 +40,7 @@ User → Cloudflare Worker (per product)
 
 | Product | Frontend | Backend | CF Account |
 | :--- | :--- | :--- | :--- |
-| Platform Admin | Vercel | Fly.io VM 1 | CF Account 1 |
+| Admincore | Vercel | Fly.io VM 1 | CF Account 1 |
 | Zolexora IMS | Vercel | Fly.io VM 2 | CF Account 2 |
 | Zolexora Shop | Vercel | Fly.io VM 2 | CF Account 3 |
 | Zolexora FleetCores | Vercel | Fly.io VM 3 | CF Account 4 |
@@ -57,7 +57,7 @@ User → Cloudflare Worker (per product)
 ### Fly.io VM Packing Strategy
 ```
 Fly.io VM 1 (256MB RAM — Always On)
-  ├── Platform Admin FastAPI  :8000
+  ├── Admincore FastAPI  :8000
   ├── GitHub self-hosted runner
   └── GitLab self-hosted runner
 
@@ -177,9 +177,9 @@ Build Docker image → push to ghcr.io (free)
 
 ---
 
-## The Unified Monitoring Panel (Platform Admin Dashboard)
+## The Unified Monitoring Panel (Admincore Dashboard)
 
-The Platform Admin Next.js dashboard has a dedicated **Infrastructure Monitor** tab that gives a single-pane-of-glass view of both production environments.
+The Admincore Next.js dashboard has a dedicated **Infrastructure Monitor** tab that gives a single-pane-of-glass view of both production environments.
 
 ### Monitor Tab 1 — Service Health (All 11 Products)
 Real-time health status of every service in both environments:
@@ -191,12 +191,12 @@ Real-time health status of every service in both environments:
 │  ✅ IMS Backend         (Fly.io)         Healthy    Healthy      │
 │  ✅ Marketplace Frontend (Vercel)        Healthy    Healthy      │
 │  ⚠️  Engage Backend     (Render)         Slow 340ms Healthy      │
-│  ✅ Platform Admin      (Fly.io)         Healthy    Healthy      │
+│  ✅ Admincore      (Fly.io)         Healthy    Healthy      │
 └─────────────────────────────────────────────────────────────────┘
 ```
 
 ### Monitor Tab 2 — Resource Usage (K3s Grafana Embedded)
-The Grafana dashboard from Production-2 is embedded directly inside the Platform Admin UI via iframe. Shows:
+The Grafana dashboard from Production-2 is embedded directly inside the Admincore UI via iframe. Shows:
 - CPU usage per container
 - RAM usage per container
 - Request rate per second per service
@@ -218,7 +218,7 @@ A log of every deployment made to both environments — who deployed, what versi
 All monitoring alerts are dispatched via:
 - **Email** (via the Email Router we built)
 - **Webhook** (Slack, Discord, or any HTTP endpoint)
-- **Platform Admin Dashboard** (red badge on the Monitor tab)
+- **Admincore Dashboard** (red badge on the Monitor tab)
 
 ---
 

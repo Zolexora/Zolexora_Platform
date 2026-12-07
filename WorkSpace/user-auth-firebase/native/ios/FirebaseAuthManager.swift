@@ -60,14 +60,18 @@ public class FirebaseAuthManager: NSObject {
             }
 
             // Start registration attempt bound to Google UID
+            let firebaseIdToken = try await user.getIDToken(forcingRefresh: true)
             let startRes = try await postJson(endpoint: "/registration/start", body: [
                 "signupMethod": "google",
                 "platform": "ios",
                 "email": user.email ?? "",
-                "uid": user.uid
+                "uid": user.uid,
+                "idToken": firebaseIdToken
             ])
 
-            if let attemptId = startRes["attemptId"] as? String {
+            if let data = startRes["data"] as? [String: Any],
+               let attemptId = data["attemptId"] as? String,
+               !attemptId.isEmpty {
                 return .pendingVerification(
                     attemptId: attemptId,
                     step: "collect_phone",

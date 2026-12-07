@@ -21,7 +21,7 @@ body:
         - ClarityFi
         - Maun Kavach
         - Auth Service
-        - Platform Admin
+        - Admincore
         - Shared packages / platform
         - CI / Docker / infrastructure
     validations:

@@ -56,7 +56,7 @@
 - name: "area:auth-service"
   color: "bfd4f2"
   description: "Applications/AuthGuard"
-- name: "area:platform-admin"
+- name: "area:admincore"
   color: "bfd4f2"
   description: "Applications/Admincore"
 - name: "area:platform"

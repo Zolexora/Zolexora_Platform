@@ -1,12 +1,12 @@
 FROM node:22-alpine AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
-RUN corepack enable && corepack prepare pnpm@9.12.3 --activate
+RUN corepack enable && corepack prepare pnpm@12.23.0 --activate
 
 FROM base AS builder
 WORKDIR /app
 COPY . .
-RUN pnpm dlx turbo prune @zolexora/platform-admin-frontend --docker
+RUN pnpm dlx turbo prune @zolexora/admincore-frontend --docker
 
 FROM base AS installer
 WORKDIR /app
@@ -18,7 +18,7 @@ COPY --from=builder /app/out/full/ .
 COPY turbo.json turbo.json
 # turbo builds workspace deps (@zolexora/auth-client) first. The API is same-origin via nginx,
 # and sign-in config is read at runtime, so nothing environment-specific is baked in.
-RUN pnpm turbo run build --filter=@zolexora/platform-admin-frontend
+RUN pnpm turbo run build --filter=@zolexora/admincore-frontend
 
 FROM node:22-alpine AS runner
 WORKDIR /app

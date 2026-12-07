@@ -12,6 +12,7 @@ import {
 } from '../lib/api';
 import { getTurnstileSiteKey } from '../lib/env';
 import { isFirebaseReady, sendPhoneSmsCode, signInGoogleIdToken } from '../lib/firebase';
+import { safeReturnTo } from '../lib/returnTo';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useTheme } from '../components/ThemeContext';
 
@@ -127,28 +128,10 @@ export function AuthPage() {
   }, [zolexoraHandle, step]);
 
   const backTarget = useMemo(() => {
-    const sanitizeUrl = (raw: string): string => {
-      const trimmed = raw.trim();
-      if (!trimmed) return '/';
-      if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
-      try {
-        const parsed = new URL(trimmed);
-        if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '/';
-        const host = parsed.hostname.toLowerCase();
-        const isAllowed =
-          host === 'localhost' ||
-          host === '127.0.0.1' ||
-          host === 'zolexora.com' ||
-          host.endsWith('.zolexora.com');
-        return isAllowed ? parsed.toString() : '/';
-      } catch {
-        return '/';
-      }
-    };
-    if (returnTo) return sanitizeUrl(returnTo);
+    if (returnTo) return safeReturnTo(returnTo, window.location.origin) || '/';
     if (redirectUri) {
-      const safe = sanitizeUrl(redirectUri);
-      if (safe !== '/') {
+      const safe = safeReturnTo(redirectUri, window.location.origin);
+      if (safe && !safe.startsWith('/')) {
         try {
           return new URL(safe).origin;
         } catch {

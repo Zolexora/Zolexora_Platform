@@ -11,7 +11,6 @@ function getAuth() {
   if (!authInstance) {
     authInstance = createZolexoraAuth({
       appUrl: process.env.APP_SUITE_AUTH_APP_URL || 'http://localhost:3070',
-      resendApiKey: process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY || '',
     })
   }
   return authInstance

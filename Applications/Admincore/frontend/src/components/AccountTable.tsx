@@ -33,6 +33,7 @@ export default function AccountTable({
         discovered_count: accounts.length,
         active_count: accounts.filter((a) => a.status === 'ACTIVE').length,
         throttled_count: accounts.filter((a) => a.status === 'QUOTA_THROTTLED').length,
+        degraded_count: accounts.filter((a) => a.status === 'DEGRADED').length,
         disconnected_count: accounts.filter((a) => a.status === 'DISCONNECTED').length,
         diagnostics: [`Sync request failed: ${e instanceof Error ? e.message : String(e)}`],
         timestamp: new Date().toISOString(),
@@ -79,6 +80,12 @@ export default function AccountTable({
         return (
           <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800">
             DRAINING
+          </span>
+        );
+      case 'DEGRADED':
+        return (
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800">
+            DEGRADED
           </span>
         );
       case 'QUOTA_THROTTLED':
@@ -130,7 +137,7 @@ export default function AccountTable({
         <div>
           <h3 className="text-base font-bold text-white">Connections</h3>
           <p className="text-xs text-slate-400">
-            DISCONNECTED means a named key is missing in Infisical. Draining connections are skipped by email routing and storage.
+            DISCONNECTED means a named key is missing in Infisical. DEGRADED means its provider probe failed. Draining connections are skipped by email routing and storage.
           </p>
         </div>
 
@@ -175,7 +182,8 @@ export default function AccountTable({
               Sync Status: {syncResult.status}
             </span>
             Loaded {syncResult.discovered_count} connections ({syncResult.active_count} active,{' '}
-            {syncResult.throttled_count} throttled).
+            {syncResult.throttled_count} throttled, {syncResult.degraded_count} degraded,{' '}
+            {syncResult.disconnected_count} disconnected).
             {syncResult.diagnostics.length > 0 && (
               <p className="mt-1 text-[11px] opacity-90">{syncResult.diagnostics.join(' • ')}</p>
             )}
@@ -230,6 +238,11 @@ export default function AccountTable({
                     </td>
                     <td className="px-4 py-3">
                       {getStatusBadge(account.status)}
+                      {account.health_detail && (
+                        <p className="mt-1 max-w-56 text-[10px] text-amber-300" title={account.health_detail}>
+                          {account.health_detail}
+                        </p>
+                      )}
                     </td>
                     <td className="px-4 py-3 min-w-[180px]">
                       <div className="space-y-1">

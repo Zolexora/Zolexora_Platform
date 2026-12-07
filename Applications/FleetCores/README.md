@@ -38,7 +38,7 @@ If Infisical isn't installed or authenticated, the wrapper exits with an error. 
 
 ### Authentication (Zolexora auth service)
 
-FleetCores has no auth of its own: every app signs in through `Applications/AuthGuard/Authservice`, like platform-admin.
+FleetCores has no auth of its own: every app signs in through `Applications/AuthGuard/Authservice`, like Admincore.
 
 | App | Login | Vault keys |
 |---|---|---|

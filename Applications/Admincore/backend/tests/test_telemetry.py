@@ -51,8 +51,8 @@ def test_mongo_capacity_and_overall_alert(client, post_conn):
 
 def test_hot_tables(client, post_conn):
     conn_id = add(post_conn, PG)
-    table = {"schemaname": "tms", "tablename": "shipments", "row_count": 1200, "total_bytes": 4 * 1024 * 1024}
-    toggle_table_pin("tms.shipments", True)
+    table = {"schemaname": "fleetcores", "tablename": "shipments", "row_count": 1200, "total_bytes": 4 * 1024 * 1024}
+    toggle_table_pin("fleetcores.shipments", True)
     with patch("app.services.telemetry.clients.pg_pool", AsyncMock(return_value=fake_pg_pool(10, [table]))):
         t = client.get("/api/telemetry/capacity").json()["hot_tables"][0]
     assert t["connection_id"] == conn_id and t["total_size_pretty"] == "4.0 MB" and t["is_pinned"] is True
@@ -61,11 +61,11 @@ def test_hot_tables(client, post_conn):
 def test_archive_preview(client, post_conn):
     conn_id = add(post_conn, PG)
     used = int(POSTGRES_FREE_LIMIT_BYTES * 0.6)
-    table = {"schemaname": "tms", "tablename": "events", "row_count": 1000, "total_bytes": 2048 * 1000}
+    table = {"schemaname": "fleetcores", "tablename": "events", "row_count": 1000, "total_bytes": 2048 * 1000}
     with patch("app.services.telemetry.clients.pg_pool", AsyncMock(return_value=fake_pg_pool(used, [table]))):
         data = client.post("/api/telemetry/archive/preview", json={"database": conn_id, "target_capacity_percent": 40}).json()
     assert data["current_usage_bytes"] == used
-    assert data["estimated_rows_to_archive"] == (used - int(POSTGRES_FREE_LIMIT_BYTES * 0.4)) // 2048
+    assert data["estimated_row_equivalent"] == (used - int(POSTGRES_FREE_LIMIT_BYTES * 0.4)) // 2048
 
 
 def test_archive_preview_rejects_non_database(client, post_conn):

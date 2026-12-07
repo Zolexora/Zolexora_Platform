@@ -469,15 +469,7 @@ CLOUDINARY_API_SECRET=...
 
 ### SendGrid
 
-SendGrid is used for email notifications.
-
-Required variables:
-
-```env
-SENDGRID_API_KEY=...
-SENDGRID_FROM_EMAIL=...
-SENDGRID_FROM_NAME=...
-```
+Email notifications can use Admincore's product-authenticated email route. Configure `ADMINCORE_EMAIL_ROUTER_URL` and `ADMINCORE_EMAIL_PRODUCT_KEY` together in the `/RentoEasy` Infisical path, and add the matching `rentoeasy=key:daily_limit` entry to Admincore's `EMAIL_PRODUCT_KEYS`. The key stays server-side. Until central delivery is provisioned, the legacy SendGrid transport requires `SENDGRID_API_KEY` and `SENDGRID_FROM_EMAIL`. The client does not fall back between transports for an individual send.
 
 ## Storage
 

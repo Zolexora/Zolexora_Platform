@@ -8,16 +8,20 @@ when it needs them (cached 5 minutes).
 The records themselves hold key names only (no secrets), so they live in the admin's data
 volume: `$ADMIN_DATA_DIR/connections.json` = {id: {"provider", "name", "status", "keys"}}.
 """
+import asyncio
 import json
+import logging
 import os
 import re
 import time
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Literal, Optional
+from typing import AsyncIterator, Literal, Optional
+from urllib.parse import urlsplit
 
 import httpx
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 # --- Provider catalogue: drives validation and the "add connection" form -------------------
 
@@ -61,7 +65,10 @@ PROVIDERS: dict[str, ProviderSpec] = {p.provider: p for p in [
         _f("access_key_id", "Access key ID", "R2_ACCESS_KEY_ID"),
         _f("secret_access_key", "Secret access key", "R2_SECRET_ACCESS_KEY"),
     ], hint="Use an R2 token scoped to this bucket."),
-    ProviderSpec(provider="resend", label="Resend", category="email", fields=_email("RESEND", 100)),
+    ProviderSpec(provider="resend", label="Resend", category="email", fields=[
+        *_email("RESEND", 100),
+        _f("webhook_secret", "Webhook signing secret", "RESEND_WEBHOOK_SECRET", required=False),
+    ]),
     ProviderSpec(provider="brevo", label="Brevo", category="email", fields=_email("BREVO", 300)),
     ProviderSpec(provider="sendgrid", label="SendGrid", category="email", fields=_email("SENDGRID", 100)),
     ProviderSpec(provider="cloudflare", label="Cloudflare", category="edge", fields=[
@@ -77,6 +84,25 @@ PROVIDERS: dict[str, ProviderSpec] = {p.provider: p for p in [
 ProviderName = Literal["supabase", "mongodb", "r2", "resend", "brevo", "sendgrid", "cloudflare", "firebase"]
 ConnectionStatus = Literal["ACTIVE", "DRAINING"]
 KEY_REF = re.compile(r"^(?:[A-Za-z0-9_\-]+/)*[A-Za-z0-9_\-.]+$")  # KEY or sub/folder/KEY
+logger = logging.getLogger("admincore.connections")
+
+
+def _valid_key_ref(ref: str) -> bool:
+    return (
+        len(ref) <= 255
+        and KEY_REF.fullmatch(ref) is not None
+        and all(part not in {".", ".."} for part in ref.split("/"))
+    )
+
+
+def admin_data_dir() -> Path:
+    configured = os.environ.get("ADMIN_DATA_DIR")
+    path = Path(configured) if configured else Path(__file__).resolve().parents[2] / ".data"
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    # mkdir's mode only applies to a newly created directory. Tighten an existing
+    # bind mount or local directory too, because it stores connection metadata and logs.
+    path.chmod(0o700)
+    return path
 
 class Connection(BaseModel):
     id: str
@@ -86,6 +112,18 @@ class Connection(BaseModel):
     keys: dict[str, str]                                     # stored: field -> Infisical key name
     config: dict[str, str] = Field(default_factory=dict, exclude=True)  # runtime: resolved values
     error: Optional[str] = Field(default=None, exclude=True)            # runtime: e.g. key not found
+
+    @model_validator(mode="after")
+    def validate_key_references(self):
+        fields = PROVIDERS[self.provider].fields
+        allowed = {field.name for field in fields}
+        if set(self.keys) - allowed:
+            raise ValueError("Connection contains an unknown provider field")
+        if any(field.required and not self.keys.get(field.name) for field in fields):
+            raise ValueError("Connection is missing a required provider key reference")
+        if any(not _valid_key_ref(ref) for ref in self.keys.values()):
+            raise ValueError("Connection contains an invalid Infisical key reference")
+        return self
 
 class ConnectionInput(BaseModel):
     provider: ProviderName
@@ -99,7 +137,7 @@ def validate_input(data: ConnectionInput) -> dict[str, str]:
     missing = [f.label for f in spec.fields if f.required and not keys[f.name]]
     if missing:
         raise ValueError(f"Missing: {', '.join(missing)}")
-    bad = [k for k in keys.values() if k and not KEY_REF.match(k)]
+    bad = [key for key in keys.values() if key and not _valid_key_ref(key)]
     if bad:
         raise ValueError(f"Not an Infisical key name: {', '.join(bad)} (use KEY or sub/folder/KEY)")
     return {k: v for k, v in keys.items() if v}
@@ -113,42 +151,85 @@ def public_view(conn: Connection) -> dict:
 class InfisicalError(RuntimeError):
     pass
 
+
+def _infisical_site_url(raw: str) -> str:
+    try:
+        parsed = urlsplit(raw.strip())
+        parsed.port  # validate port syntax before any credentials are sent
+    except ValueError:
+        raise InfisicalError("INFISICAL_SITE_URL is invalid") from None
+    hostname = (parsed.hostname or "").lower()
+    loopback = hostname in {"localhost", "127.0.0.1", "::1"}
+    if (
+        not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in {"", "/"}
+        or not (parsed.scheme == "https" or (parsed.scheme == "http" and loopback))
+    ):
+        raise InfisicalError("INFISICAL_SITE_URL must use HTTPS (HTTP is allowed only for loopback development)")
+    return f"{parsed.scheme}://{parsed.netloc}"
+
+
 def _project_config() -> dict:
     path = Path(os.environ.get("INFISICAL_CONFIG", Path(__file__).resolve().parents[2] / ".infisical.json"))
     try:
-        return json.loads(path.read_text())
+        config = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         raise InfisicalError(f"Cannot read {path}: {e}")
+    if not isinstance(config, dict):
+        raise InfisicalError(f"{path} must contain a JSON object")
+    return config
 
 class InfisicalStore:
     """Reads key values with a read-only machine identity (Universal Auth, project role Viewer)."""
 
     def __init__(self):
         cfg = _project_config()
-        self.site = os.environ.get("INFISICAL_SITE_URL", "https://app.infisical.com").rstrip("/")
+        self.site = _infisical_site_url(os.environ.get("INFISICAL_SITE_URL", "https://app.infisical.com"))
         self.project = cfg.get("workspaceId", "")
         self.env = os.environ.get("INFISICAL_ENV") or cfg.get("defaultEnvironment", "dev")
         self.parent = "/" + (cfg.get("secretsPath") or "/").strip("/")
         self._token: Optional[str] = None
+        self._auth_lock = asyncio.Lock()
 
     async def _auth(self, client: httpx.AsyncClient) -> dict:
         if not self._token:
-            cid, secret = os.environ.get("INFISICAL_CLIENT_ID"), os.environ.get("INFISICAL_CLIENT_SECRET")
-            if not (cid and secret and self.project):
-                raise InfisicalError("INFISICAL_CLIENT_ID / INFISICAL_CLIENT_SECRET are not set (machine identity)")
-            res = await client.post(f"{self.site}/api/v1/auth/universal-auth/login",
-                                    json={"clientId": cid, "clientSecret": secret})
-            if res.status_code != 200:
-                raise InfisicalError(f"Infisical login failed (HTTP {res.status_code})")
-            self._token = res.json()["accessToken"]
+            async with self._auth_lock:
+                if not self._token:
+                    cid, secret = os.environ.get("INFISICAL_CLIENT_ID"), os.environ.get("INFISICAL_CLIENT_SECRET")
+                    if not (cid and secret and self.project):
+                        raise InfisicalError("INFISICAL_CLIENT_ID / INFISICAL_CLIENT_SECRET are not set (machine identity)")
+                    try:
+                        res = await client.post(f"{self.site}/api/v1/auth/universal-auth/login",
+                                                json={"clientId": cid, "clientSecret": secret})
+                    except httpx.HTTPError as exc:
+                        raise InfisicalError(f"Infisical login request failed ({type(exc).__name__})") from None
+                    if res.status_code != 200:
+                        raise InfisicalError(f"Infisical login failed (HTTP {res.status_code})")
+                    try:
+                        token = res.json()["accessToken"]
+                    except (ValueError, KeyError, TypeError):
+                        raise InfisicalError("Infisical login returned an invalid response") from None
+                    if not isinstance(token, str) or not token:
+                        raise InfisicalError("Infisical login returned an invalid response")
+                    self._token = token
         return {"Authorization": f"Bearer {self._token}"}
 
     async def _call(self, method: str, url: str, **kw) -> httpx.Response:
         async with httpx.AsyncClient(timeout=10.0) as client:
             for attempt in (1, 2):
-                res = await client.request(method, f"{self.site}{url}", headers=await self._auth(client), **kw)
+                headers = await self._auth(client)
+                try:
+                    res = await client.request(method, f"{self.site}{url}", headers=headers, **kw)
+                except httpx.HTTPError as exc:
+                    raise InfisicalError(f"Infisical request failed ({type(exc).__name__})") from None
                 if res.status_code == 401 and attempt == 1:
-                    self._token = None  # token expired: log in again once
+                    async with self._auth_lock:
+                        if headers["Authorization"] == f"Bearer {self._token}":
+                            self._token = None  # clear only the token that received the 401
                     continue
                 return res
         return res
@@ -163,7 +244,17 @@ class InfisicalStore:
             return {}
         if res.status_code != 200:
             raise InfisicalError(f"Infisical read of {path} failed (HTTP {res.status_code})")
-        return {s["secretKey"]: s.get("secretValue", "") for s in res.json().get("secrets", []) if s.get("secretKey")}
+        try:
+            secrets = res.json().get("secrets", [])
+        except (ValueError, AttributeError):
+            raise InfisicalError("Infisical returned an invalid secrets response") from None
+        if not isinstance(secrets, list):
+            raise InfisicalError("Infisical returned an invalid secrets response")
+        return {
+            item["secretKey"]: item.get("secretValue", "")
+            for item in secrets
+            if isinstance(item, dict) and item.get("secretKey")
+        }
 
 
 # --- Connection records (key names only) in the data volume ---------------------------------
@@ -171,45 +262,83 @@ class InfisicalStore:
 class RecordFile:
     """connections.json in ADMIN_DATA_DIR (a persistent volume in Docker)."""
 
+    def __init__(self):
+        self._lock = asyncio.Lock()
+
     def path(self) -> Path:
-        return Path(os.environ.get("ADMIN_DATA_DIR", Path(__file__).resolve().parent)) / "connections.json"
+        return admin_data_dir() / "connections.json"
 
     def _read(self) -> dict:
         try:
-            return json.loads(self.path().read_text())
+            data = json.loads(self.path().read_text())
         except FileNotFoundError:
             return {}
         except ValueError as e:
             raise InfisicalError(f"{self.path()} is not valid JSON: {e}")
+        if not isinstance(data, dict):
+            raise InfisicalError(f"{self.path()} must contain a JSON object")
+        return data
 
     def _write(self, data: dict) -> None:
-        tmp = self.path().with_suffix(".tmp")
+        path = self.path()
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=2))
-        os.replace(tmp, self.path())  # atomic: never a half-written file
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)  # atomic: never a half-written file
 
     async def list(self) -> list[Connection]:
-        out = []
-        for conn_id, record in self._read().items():
-            try:
-                out.append(Connection(id=conn_id, **record))
-            except Exception:
-                pass  # a hand-edited, malformed record is skipped rather than breaking the panel
-        return out
+        async with self._lock:
+            out = []
+            for conn_id, record in self._read().items():
+                if not isinstance(record, dict) or "id" in record:
+                    logger.warning("Skipping invalid connection record id=%s error_type=invalid_record_shape", conn_id)
+                    continue
+                try:
+                    out.append(Connection(id=conn_id, **record))
+                except ValidationError as exc:
+                    logger.warning("Skipping invalid connection record id=%s error_type=%s", conn_id, type(exc).__name__)
+                    continue  # a hand-edited, malformed record is skipped rather than breaking the panel
+            return out
 
     async def put(self, conn: Connection, create: bool) -> None:
-        data = self._read()
-        data[conn.id] = conn.model_dump(exclude={"id"})
-        self._write(data)
+        async with self._lock:
+            data = self._read()
+            data[conn.id] = conn.model_dump(exclude={"id"})
+            self._write(data)
 
     async def delete(self, conn_id: str) -> None:
-        data = self._read()
-        data.pop(conn_id, None)
-        self._write(data)
+        async with self._lock:
+            data = self._read()
+            data.pop(conn_id, None)
+            self._write(data)
 
 # --- Resolving key names to values ------------------------------------------------------------
 
 VALUES_TTL_SECONDS = 300
+RESOLVE_CONCURRENCY = 8
 _values: dict[str, tuple[float, dict[str, str]]] = {}  # folder path -> (fetched_at, {KEY: value})
+_values_generation = 0
+_values_locks: dict[str, tuple[asyncio.Lock, int]] = {}
+_values_locks_guard = asyncio.Lock()
+
+
+@asynccontextmanager
+async def _values_lock_for(path: str) -> AsyncIterator[None]:
+    async with _values_locks_guard:
+        entry = _values_locks.get(path)
+        lock, users = entry if entry is not None else (asyncio.Lock(), 0)
+        _values_locks[path] = (lock, users + 1)
+    try:
+        async with lock:
+            yield
+    finally:
+        async with _values_locks_guard:
+            lock, users = _values_locks[path]
+            if users == 1:
+                _values_locks.pop(path)
+            else:
+                _values_locks[path] = (lock, users - 1)
 
 def _split(ref: str) -> tuple[str, str]:
     """'KEY' -> (admin folder, KEY); 'sub/dir/KEY' -> (admin folder/sub/dir, KEY)."""
@@ -218,12 +347,17 @@ def _split(ref: str) -> tuple[str, str]:
     return (f"{parent}/{folder}" if folder else (parent or "/")), key
 
 async def _folder_values(path: str) -> dict[str, str]:
-    hit = _values.get(path)
-    if hit and time.monotonic() - hit[0] < VALUES_TTL_SECONDS:
-        return hit[1]
-    values = await store().read_folder(path)
-    _values[path] = (time.monotonic(), values)
-    return values
+    async with _values_lock_for(path):
+        while True:
+            hit = _values.get(path)
+            if hit and time.monotonic() - hit[0] < VALUES_TTL_SECONDS:
+                return hit[1]
+            generation = _values_generation
+            values = await store().read_folder(path)
+            if generation != _values_generation:
+                continue
+            _values[path] = (time.monotonic(), values)
+            return values
 
 async def resolve(conn: Connection) -> Connection:
     """Fills conn.config from Infisical; sets conn.error (and leaves config empty) if a key is missing."""
@@ -239,14 +373,35 @@ async def resolve(conn: Connection) -> Connection:
         return conn.model_copy(update={"config": {}, "error": f"Not found in Infisical: {', '.join(missing)}"})
     return conn.model_copy(update={"config": config, "error": None})
 
+
+async def resolve_secret_ref(ref: str) -> Optional[str]:
+    """Resolve one Infisical key reference without persisting or logging its value."""
+    if not _valid_key_ref(ref):
+        raise ValueError("Not an Infisical key name (use KEY or sub/folder/KEY)")
+    path, key = _split(ref)
+    return (await _folder_values(path)).get(key) or None
+
 def forget_values() -> None:
+    global _values_generation
+    _values_generation += 1
     _values.clear()
+
+
+async def _resolve_many(connections: list[Connection]) -> list[Connection]:
+    semaphore = asyncio.Semaphore(RESOLVE_CONCURRENCY)
+
+    async def bounded_resolve(conn: Connection) -> Connection:
+        async with semaphore:
+            return await resolve(conn)
+
+    return await asyncio.gather(*(bounded_resolve(conn) for conn in connections))
 
 # --- Cached registry used by the rest of the app --------------------------------------------
 
 _store: Optional[InfisicalStore] = None          # values (read-only)
 _record_store: RecordFile = RecordFile()          # records (key names only)
 _cache: Optional[dict[str, Connection]] = None
+_registry_lock = asyncio.Lock()
 
 def store() -> InfisicalStore:
     global _store
@@ -257,21 +412,29 @@ def store() -> InfisicalStore:
 async def reload() -> list[Connection]:
     """Re-reads records and drops cached values (picks up value changes made in Infisical)."""
     global _cache
-    forget_values()
-    _cache = {c.id: c for c in await _record_store.list()}
-    return [await resolve(c) for c in _cache.values()]
+    async with _registry_lock:
+        forget_values()
+        _cache = {c.id: c for c in await _record_store.list()}
+        records = list(_cache.values())
+    return await _resolve_many(records)
+
+async def _records_locked() -> dict[str, Connection]:
+    global _cache
+    if _cache is None:
+        _cache = {c.id: c for c in await _record_store.list()}
+    return _cache
 
 async def _records() -> dict[str, Connection]:
-    if _cache is None:
-        await reload()
-    return _cache
+    async with _registry_lock:
+        return dict(await _records_locked())
 
 async def list_connections(provider: Optional[str] = None, category: Optional[str] = None) -> list[Connection]:
     """Resolved connections (config filled, or error set)."""
     conns = sorted((await _records()).values(), key=lambda c: (c.provider, c.name.lower()))
-    return [await resolve(c) for c in conns
-            if (provider is None or c.provider == provider)
-            and (category is None or PROVIDERS[c.provider].category == category)]
+    selected = [c for c in conns
+                if (provider is None or c.provider == provider)
+                and (category is None or PROVIDERS[c.provider].category == category)]
+    return await _resolve_many(selected)
 
 async def get_connection(conn_id: str) -> Optional[Connection]:
     conn = (await _records()).get(conn_id)
@@ -288,25 +451,28 @@ async def check_input(data: ConnectionInput) -> Connection:
 
 async def add_connection(data: ConnectionInput) -> Connection:
     candidate = await check_input(data)
-    records = await _records()
     conn = candidate.model_copy(update={"id": uuid.uuid4().hex[:12]})
-    await _record_store.put(conn, create=True)
-    records[conn.id] = conn.model_copy(update={"config": {}, "error": None})
+    async with _registry_lock:
+        records = await _records_locked()
+        await _record_store.put(conn, create=True)
+        records[conn.id] = conn.model_copy(update={"config": {}, "error": None})
     return conn
 
 async def set_status(conn_id: str, status: ConnectionStatus) -> Optional[Connection]:
-    records = await _records()
-    if conn_id not in records:
-        return None
-    updated = records[conn_id].model_copy(update={"status": status})
-    await _record_store.put(updated, create=False)
-    records[conn_id] = updated
+    async with _registry_lock:
+        records = await _records_locked()
+        if conn_id not in records:
+            return None
+        updated = records[conn_id].model_copy(update={"status": status})
+        await _record_store.put(updated, create=False)
+        records[conn_id] = updated
     return await resolve(updated)
 
 async def delete_connection(conn_id: str) -> bool:
-    records = await _records()
-    if conn_id not in records:
-        return False
-    await _record_store.delete(conn_id)
-    records.pop(conn_id, None)
-    return True
+    async with _registry_lock:
+        records = await _records_locked()
+        if conn_id not in records:
+            return False
+        await _record_store.delete(conn_id)
+        records.pop(conn_id, None)
+        return True

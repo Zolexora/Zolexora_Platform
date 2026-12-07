@@ -14,7 +14,9 @@ export default function DiagnosticBanner({
 }: DiagnosticBannerProps) {
   const [dismissed, setDismissed] = useState<Record<string, boolean>>({});
 
-  const activeAlerts = alerts.filter((a, idx) => !dismissed[`${a.event}-${a.target_product}-${idx}`]);
+  const alertKey = (alert: AccountDiagnosticAlert) =>
+    `${alert.event}-${alert.connection_id}-${alert.expected_secret}`;
+  const activeAlerts = alerts.filter((alert) => !dismissed[alertKey(alert)]);
 
   if (activeAlerts.length === 0 && !overallThresholdAlert) {
     return null;
@@ -33,10 +35,9 @@ export default function DiagnosticBanner({
             <span className="text-xl sm:text-2xl">🚨</span>
             <div>
               <span className="font-semibold text-rose-100">
-                Critical Storage Threshold Exceeded (≥90% Free Tier):
+                Critical Reference Capacity Threshold Reached (≥90%):
               </span>{' '}
-              One or more PostgreSQL/MongoDB clusters have surpassed safe capacity limits.{' '}
-              <span className="underline font-medium">Autonomous archival recommended</span> to prevent connection throttling.
+              One or more databases reached 90% of the displayed reference limit. Review the actual provider plan and retention policy with its owner.
             </div>
           </div>
           <button
@@ -49,8 +50,8 @@ export default function DiagnosticBanner({
       )}
 
       {/* Account Missing Credential / Degraded Diagnostics */}
-      {activeAlerts.map((alert, idx) => {
-        const key = `${alert.event}-${alert.target_product}-${idx}`;
+      {activeAlerts.map((alert) => {
+        const key = alertKey(alert);
         const isCritical = alert.severity === 'CRITICAL';
         return (
           <div
@@ -68,7 +69,7 @@ export default function DiagnosticBanner({
                   {alert.event}
                 </span>
                 <span className="font-semibold">
-                  Product: {alert.target_product} ({alert.provider})
+                  Connection: {alert.connection_alias} ({alert.provider})
                 </span>
                 <p className="mt-0.5 text-xs text-slate-300">
                   {alert.message} — Expected Secret:{' '}

@@ -81,18 +81,17 @@ stateDiagram-v2
 6. `expired`: Attempt exceeds 1-hour TTL.
 7. `cancelled`: Registration aborted by user.
 
+Google registration attempts require a verified Firebase ID token. The backend derives the UID and verified email from its claims; a UID supplied by the client is only checked for consistency and is never trusted as proof of ownership.
+
 ---
 
 ## 4. Android Phone Verification (Firebase PNV)
 
-On compatible native Android devices, **Firebase Phone Number Verification (PNV)** is the preferred method:
+**Current state:** `FirebasePnvManager` returns placeholder strings instead of calling Firebase PNV. The trusted registration endpoint rejects those strings and the client falls back to Firebase SMS OTP. No phone number is marked verified by the placeholder path.
 
-1. **Eligibility Check:** The Android client checks for physical SIM readiness (`TelephonyManager.SIM_STATE_READY`) and cellular network connectivity.
-2. **Carrier Assertion:** The client requests a carrier-backed assertion token.
-3. **Trusted Verification:** The token is sent to the backend `/registration/pnv/verify`.
-4. **Fallback Mechanism:**
-   - If the device is on Wi-Fi without active cellular data, lacks a supported carrier, or if the user cancels, the system automatically transitions to standard **Firebase Authentication SMS OTP** (`PhoneAuthProvider.verifyPhoneNumber()`).
-   - The user experience is uninterrupted and safe across all devices.
+**Target flow:** On supported Android devices, Firebase PNV obtains a carrier-verified number and a signed token. The client must use the Firebase PNV SDK, obtain a single-use nonce from the backend, and submit the resulting token. The backend must validate the token signature and project claims, verify and consume the nonce, and derive the phone number from the signed token before updating registration state. See [Firebase's token verification guide](https://firebase.google.com/docs/phone-number-verification/android/custom-flow#verifying-the-firebase-pnv-token).
+
+Until that flow is implemented, Firebase SMS OTP (`PhoneAuthProvider.verifyPhoneNumber()`) remains the working phone-verification path.
 
 ---
 

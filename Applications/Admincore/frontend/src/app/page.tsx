@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import FleetGrid from '@/components/FleetGrid';
 import DiagnosticBanner from '@/components/DiagnosticBanner';
 import { fetchFleetOverview, fetchAccounts } from '@/lib/api';
@@ -10,19 +10,33 @@ export default function FleetOverviewPage() {
   const [services, setServices] = useState<FleetService[]>([]);
   const [alerts, setAlerts] = useState<AccountDiagnosticAlert[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [fleetError, setFleetError] = useState<string | null>(null);
+  const [accountsError, setAccountsError] = useState<string | null>(null);
+  const loadingRef = useRef(false);
 
   const loadData = async () => {
+    if (loadingRef.current) return;
+    loadingRef.current = true;
     setIsLoading(true);
+    setFleetError(null);
+    setAccountsError(null);
     try {
-      const [fleet, accountsRes] = await Promise.all([
+      const [fleetResult, accountsResult] = await Promise.allSettled([
         fetchFleetOverview(),
         fetchAccounts(),
       ]);
-      setServices(fleet);
-      setAlerts(accountsRes.alerts);
-    } catch (e) {
-      console.error('Failed to load fleet overview data:', e);
+      if (fleetResult.status === 'fulfilled') {
+        setServices(fleetResult.value);
+      } else {
+        setFleetError(fleetResult.reason instanceof Error ? fleetResult.reason.message : 'Fleet overview is unavailable.');
+      }
+      if (accountsResult.status === 'fulfilled') {
+        setAlerts(accountsResult.value.alerts);
+      } else {
+        setAccountsError(accountsResult.reason instanceof Error ? accountsResult.reason.message : 'Connection diagnostics are unavailable.');
+      }
     } finally {
+      loadingRef.current = false;
       setIsLoading(false);
     }
   };
@@ -33,6 +47,10 @@ export default function FleetOverviewPage() {
     return () => clearInterval(interval);
   }, []);
 
+  const degradedApps = services.filter((service) =>
+    service.environment === 'Platform Apps' && (service.status === 'degraded' || service.status === 'critical')
+  );
+
   return (
     <div className="space-y-6">
       <div className="border-b border-slate-800 pb-4">
@@ -40,10 +58,21 @@ export default function FleetOverviewPage() {
           Command Center Fleet Overview
         </h1>
         <p className="text-sm text-slate-400 mt-1">
-          Unified operational telemetry and live health monitoring across Platform Control Plane, Cloud Database Clusters, and Services configured via Infisical.
+          Live health checks for product gateways, routed web apps, documented backend routes, shared AuthGuard services, Admincore, and provider connections.
         </p>
       </div>
 
+      {fleetError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">Latest fleet check failed; showing the last successful results if available: {fleetError}</p>}
+      {accountsError && <p role="alert" className="rounded border border-amber-800 bg-amber-950/50 p-3 text-sm text-amber-200">Connection diagnostics refresh failed; prior alerts may be stale: {accountsError}</p>}
+      {degradedApps.length > 0 && (
+        <section role="alert" aria-live="polite" className="rounded border border-rose-800 bg-rose-950/50 p-4 text-sm text-rose-200">
+          <p className="font-semibold">{degradedApps.length} product health checks need attention</p>
+          <p className="mt-1 text-rose-200/80">
+            {degradedApps.slice(0, 5).map((service) => service.name).join(', ')}
+            {degradedApps.length > 5 ? `, and ${degradedApps.length - 5} more` : ''}
+          </p>
+        </section>
+      )}
       <DiagnosticBanner alerts={alerts} />
 
       <FleetGrid

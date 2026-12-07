@@ -33,7 +33,7 @@ Production-ready, lightweight API Security, Edge CORS Termination, and Rate Limi
         |                             |                             |
         v                             v                             v
 +------------------+         +------------------+         +------------------+
-| FleetCores FastAPI      |         | Marketplace API  |         | Platform Admin   |
+| FleetCores FastAPI      |         | Marketplace API  |         | Admincore        |
 | (127.0.0.1:4030) |         | (127.0.0.1:8000) |         | (127.0.0.1:4000) |
 +------------------+         +------------------+         +------------------+
 ```

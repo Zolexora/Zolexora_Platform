@@ -10,6 +10,7 @@ export type StoredZolexoraUser = ZolexoraUser & {
 };
 
 export type ZolexoraTokenPurpose = "verify-email" | "reset-password";
+export type EmailOtpResult = "verified" | "invalid" | "expired" | "locked" | "missing";
 
 /** Implement these methods with your database. Email uniqueness and token consumption must be atomic. */
 export type ZolexoraAuthStore = {
@@ -17,6 +18,9 @@ export type ZolexoraAuthStore = {
   findUserByZolexoraId?(zolexoraId: string): Promise<StoredZolexoraUser | null>;
   createUser(input: { email: string; passwordHash: string; zolexoraId?: string }): Promise<StoredZolexoraUser>;
   setEmailVerified(userId: string, verifiedAt: Date): Promise<void>;
+  saveEmailOtp(input: { userId: string; tokenHash: string; expiresAt: Date }): Promise<void>;
+  /** Atomically verify, consume, or count an email OTP attempt for one user. */
+  verifyEmailOtp(input: { userId: string; tokenHash: string; now: Date; maxAttempts: number }): Promise<EmailOtpResult>;
   /** Update the password and invalidate existing sessions where your app stores them. */
   updatePassword(userId: string, passwordHash: string): Promise<void>;
   createSession(input: { userId: string; tokenHash: string; expiresAt: Date }): Promise<void>;
@@ -42,6 +46,8 @@ export type ZolexoraAuthOptions = {
   databaseUrl?: string;
   resendApiKey?: string;
   from?: string;
+  admincoreEmailRouterUrl?: string;
+  admincoreEmailProductKey?: string;
   appUrl?: string;
   verificationPath?: string;
   passwordResetPath?: string;

@@ -12,20 +12,26 @@ interface AppShellProps {
 export default function AppShell({ children }: AppShellProps) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
 
   // Initialize from localStorage after mounting on client
   useEffect(() => {
-    setMounted(true);
-    const saved = localStorage.getItem('zolexora_admin_sidebar_collapsed');
-    if (saved !== null) {
-      setIsCollapsed(saved === 'true');
+    try {
+      const saved = localStorage.getItem('zolexora_admin_sidebar_collapsed');
+      if (saved !== null) {
+        setIsCollapsed(saved === 'true');
+      }
+    } catch {
+      // Sidebar preference remains session-only when browser storage is unavailable.
     }
   }, []);
 
   const handleToggleCollapse = (collapsed: boolean) => {
     setIsCollapsed(collapsed);
-    localStorage.setItem('zolexora_admin_sidebar_collapsed', String(collapsed));
+    try {
+      localStorage.setItem('zolexora_admin_sidebar_collapsed', String(collapsed));
+    } catch {
+      // Keep the collapsed state in React for this session.
+    }
   };
 
   return (
@@ -91,7 +97,7 @@ export default function AppShell({ children }: AppShellProps) {
         </main>
 
         <footer className="border-t border-slate-900 bg-slate-950/80 py-4 text-center text-xs text-slate-500">
-          Zolexora Platform Admin Control Plane • Nginx Gateway on Port 3095 • Next.js 14 App Router
+          Zolexora Admincore Control Plane • Web Entry on Port 3095 • Next.js 15 App Router
         </footer>
       </div>
     </div>

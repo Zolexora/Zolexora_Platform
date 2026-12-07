@@ -5,6 +5,10 @@ CREATE TABLE IF NOT EXISTS public.zolexora_auth_users (
   email TEXT NOT NULL UNIQUE CHECK (email = lower(email)),
   password_hash TEXT NOT NULL,
   email_verified_at TIMESTAMPTZ,
+  email_otp_hash TEXT,
+  email_otp_expires_at TIMESTAMPTZ,
+  email_otp_attempts INTEGER NOT NULL DEFAULT 0
+    CONSTRAINT zolexora_auth_users_email_otp_attempts_check CHECK (email_otp_attempts >= 0),
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS zolexora_auth_users_zx_id_idx ON public.zolexora_auth_users(zolexora_id);

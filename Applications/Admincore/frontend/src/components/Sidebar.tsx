@@ -36,7 +36,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       label: 'Databases & Storage',
       shortLabel: 'Databases',
       icon: DatabaseIcon,
-      badge: '500MB Cap',
+      badge: 'Benchmarks',
       badgeColor: 'bg-amber-950 text-amber-300 border-amber-800',
     },
     {
@@ -86,6 +86,14 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       icon: ShieldIcon,
       badge: 'RBAC',
       badgeColor: 'bg-violet-950 text-violet-300 border-violet-800',
+    },
+    {
+      href: '/admin-audit',
+      label: 'Admin audit',
+      shortLabel: 'Audit',
+      icon: ShieldIcon,
+      badge: '10k',
+      badgeColor: 'bg-slate-800 text-slate-300 border-slate-700',
     },
   ];
 
@@ -206,13 +214,10 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
         {!isCollapsed && (
           <div className="mb-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800/80 text-[11px] text-slate-400 space-y-1">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-300">Local Platform</span>
-              <span className="text-emerald-400 flex items-center space-x-1">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                <span>Docker Live</span>
-              </span>
+              <span className="font-semibold text-slate-300">Admincore</span>
+              <span className="text-slate-400">Web</span>
             </div>
-            <div className="text-[10px] text-slate-500">Port 3095 Nginx Gateway</div>
+            <div className="text-[10px] text-slate-500">Web entry • Port 3095</div>
           </div>
         )}
 

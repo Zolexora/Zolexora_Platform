@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { RegistrationStateMachine, RegistrationAttemptData } from "../src/state-machine";
+import { RegistrationStateMachine, RegistrationAttemptData } from "../../auth-functions/src/state-machine";
 
 describe("Unified Firebase Authentication State Machine", () => {
   const createMockAttempt = (overrides: Partial<RegistrationAttemptData> = {}): RegistrationAttemptData => ({

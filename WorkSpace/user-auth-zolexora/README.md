@@ -4,7 +4,7 @@ Independent server-side email/password auth for Zolexora apps. The module connec
 
 ## Configure once
 
-Apply [`schema.sql`](./schema.sql) to the dedicated authentication database. Configure these server environment variables in **Infisical** (never in `.env` files) and run via `bash CmdHelper/setup/with-infisical.sh <product-dir> <command>`:
+Apply [`schema.sql`](./schema.sql) to a new dedicated authentication database. For an existing database, apply [`migrations/001_email_otp.sql`](./migrations/001_email_otp.sql) before deploying this version. Configure these server environment variables in **Infisical** (never in `.env` files) and run via `bash CmdHelper/setup/with-infisical.sh <product-dir> <command>`:
 
 ```text
 ZOLEXORA_AUTHENTICATION_DATABASE_URL=postgresql://...
@@ -41,3 +41,5 @@ await auth.resendVerification(email)
 Your app provides the sign-in page and verification/reset routes. Those routes call the matching auth methods. The default email paths are `/verify-email` and `/reset-password`; configure `verificationPath` or `passwordResetPath` if your app uses different routes. Set `maxDbConnections` if your deployment needs a smaller pool.
 
 Passwords use scrypt; session and email tokens are random, while only their SHA-256 hashes are stored. Rate-limit sign-up, sign-in, verification, and reset endpoints at your app or edge layer. Use a Node.js server runtime, not Edge Runtime.
+
+Email OTP guesses are counted atomically per account and the active code is invalidated after five failed attempts. Sending a fresh verification email resets the counter and replaces the active OTP.

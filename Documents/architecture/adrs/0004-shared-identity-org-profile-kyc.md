@@ -53,7 +53,7 @@ The auth service is the single owner of **who** someone is and **which business*
 - An edit made in FleetCores shows up in the marketplace, and the other way round.
 
 ### 2a. What the business does
-- **Activity groups:** a short list of about 25 groups (Textiles & Apparel, Retail, Logistics & Transport, Healthcare…), held in `zolexora_activity_groups` and **editable in platform-admin**. Groups are hidden, never deleted, so existing businesses keep theirs.
+- **Activity groups:** a short list of about 25 groups (Textiles & Apparel, Retail, Logistics & Transport, Healthcare…), held in `zolexora_activity_groups` and **editable in Admincore**. Groups are hidden, never deleted, so existing businesses keep theirs.
 - **Choice:** each business picks **one main group** (shown first, used in reports) plus **up to 4 more**.
 - **Official codes:** when GST or Udyam is given, the official activities are saved automatically at no cost: GST "nature of business activities" and the Udyam NIC codes. They are used for reports and risk rules, not shown as the main label.
 - This is display and reporting data. It is not verified.
@@ -110,7 +110,7 @@ The owner's `identity` is needed for every type.
 | A/B, society or association | ✓ | registration certificate | ✓ office-bearer named in the certificate | ✓ | if given |
 | G/L/J, public body | ✓ | none | ✓ authorisation letter on letterhead + official email OTP (`@gov.in`, `@nic.in`) | ✓ | if given |
 
-The *documents accepted* for each check (name, official download link, instructions) live in `zolexora_verification_document_types` and are **editable in platform-admin**. The checks themselves change only through code.
+The *documents accepted* for each check (name, official download link, instructions) live in `zolexora_verification_document_types` and are **editable in Admincore**. The checks themselves change only through code.
 
 #### 4.3 Providers: one setting per check, in Infisical
 Each setting is `false` (the check is not required and cannot be submitted), or a comma-separated list of providers tried in order. `manual` (admin review) can sit last as the fallback.
@@ -142,7 +142,7 @@ The service refuses to start when a chosen provider's keys are missing: `DIGIO_*
   - `gstin`: verified for free when the GST check is verified and the GSTIN contains this PAN.
   - `cashfree` and `digio`: provider lookups that work for any PAN.
 - **gst**: a ClearTax or Cashfree GSTIN lookup. It must be active, and the legal name must match.
-- **registration** and **authority**: the user uploads the authentic PDFs listed for the check. The admin opens them from platform-admin with a 15-minute download link, next to a **"Verify on official portal"** link (Udyam verification, MCA master data). Both portals are free.
+- **registration** and **authority**: the user uploads the authentic PDFs listed for the check. The admin opens them from Admincore with a 15-minute download link, next to a **"Verify on official portal"** link (Udyam verification, MCA master data). Both portals are free.
 - **bank**
   - An organisation can have **several payout accounts** (`zolexora_payout_accounts`): a bank account (holder, number, IFSC) or a UPI ID.
   - Each account is verified on its own, by the first method in `BANK_VERIFICATION_METHODS` that fits it:
@@ -158,7 +158,7 @@ The service refuses to start when a chosen provider's keys are missing: `DIGIO_*
 - **Statuses:** `not_submitted`, `not_required` (provider `false`), `pending`, `verified`, `rejected` or `needs_revision`, each with the time and who decided.
 - **Name check:** when a source returns a name (bank, GSTN, PAN lookup, DigiLocker, UIDAI) that does not match the organisation's legal or trade name, or the person's identity name for P, the check stays `pending` and goes to **admin review**.
 - **Edits after verification:** editing a field resets only the checks that depend on it to `pending` for review. Changing the legal or trade name resets PAN, GST, registration, authority and bank; editing a payout account re-verifies only that account.
-- **Admin decisions:** platform admins approve, reject or request a revision with a reason, in platform-admin. Every decision is audit-logged.
+- **Admin decisions:** platform admins approve, reject or request a revision with a reason, in Admincore. Every decision is audit-logged.
 - **Reads:**
   - `GET /api/v1/organizations/{org}/verification` returns each check with its status, the checks the rulebook requires for this type, and last-4 digits only.
   - `GET /api/v1/me/verification` returns the caller's identity check.
@@ -179,10 +179,10 @@ The service refuses to start when a chosen provider's keys are missing: `DIGIO_*
   - FleetCores: product settings.
 - A product decides which checks it requires, for example marketplace selling needs `identity`, `pan`, `registration`, `authority` and one verified `bank`.
 
-### 6. Platform-admin
+### 6. Admincore
 - **Verifications:** the queue (filter by status, check and type), full values, "Download original", "Verify on official portal", and approve, reject or request a revision with a reason.
 - **Accepted documents:** edit each document's name, official download link and instructions. Every app's upload screen shows the same list.
-- The platform-admin backend forwards these calls to the auth-service admin endpoints with the admin's own session.
+- The Admincore backend forwards these calls to the auth-service admin endpoints with the admin's own session.
 
 ## Consequences
 

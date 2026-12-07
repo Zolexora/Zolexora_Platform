@@ -1,6 +1,6 @@
 # Host Port Registry
 
-Source of truth: the `ports:` entries in each `compose.yaml` (verified 2026-10-31). Update this table in the same PR that changes a port.
+Source of truth: the `ports:` entries in each Compose file (verified 2026-12-07). Update this table in the same PR that changes a port.
 
 ## Rules
 
@@ -24,7 +24,7 @@ Source of truth: the `ports:` entries in each `compose.yaml` (verified 2026-10-3
 | Zolexora MyAccount | `3082` (`MYACCOUNT_PORT`) | — | — | — | `Applications/AuthGuard/compose.yaml` |
 | FleetCores | `3090` (`FLEETCORES_PORT`) | `4031` (`FLEETCORES_BACKEND_PORT`) | — | — | `Applications/FleetCores/compose.yaml` |
 | Zolexora AI | `3091` | `4090` | — | — | `Applications/Shreemati/compose.yaml` |
-| Platform Admin | `3095` (`PLATFORM_ADMIN_GATEWAY_PORT`; `pnpm dev:admin` uses it too), frontend `3092` (localhost only) | `4041` (localhost only) | — (Supabase) | — | `Applications/Admincore/compose.yaml` |
+| Admincore | `3095` (Compose: `ADMINCORE_GATEWAY_PORT`; local `pnpm dev:admincore` and `pnpm start:admincore` use fixed port `3095`), frontend `3092` (localhost only) | `4041` (localhost only) | — (Supabase) | — | `Applications/Admincore/compose.yaml` |
 | ClarityFi | `3110` (`CLARITYFI_PORT`) | — | — | — | `Applications/MoneyCore/compose.yaml` |
 | Zolexora IronClub | `8085` | `4060` | `5452` (`IRONCLUB_POSTGRES_PORT`) | Redis `6382` | `Applications/CoreOrbit/compose.yaml` |
 | Zolexora ERP | `8080` / `8443` (`HTTP_PORT`/`HTTPS_PORT`) | Frappe `8000` (`FRAPPE_PORT`) | — | — | `Applications/ERPengine/compose.yaml` (secrets from Infisical `Zolexora_ERP`) |
@@ -34,7 +34,6 @@ Gateways not listed expose no other host ports; their APIs and databases are rea
 ## Known problems
 
 - IronClub hardcodes `4060` and `8085` instead of env-overridable offsets.
-- `.devcontainer/devcontainer.json` `forwardPorts` is out of date with this table.
 
 ## Free gateway ports
 

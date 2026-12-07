@@ -95,9 +95,17 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
   }, [id]);
 
   const open = async (documentId: string) => {
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      setError('Allow pop-ups for Admincore to open the verification document.');
+      return;
+    }
+    tab.opener = null;
     try {
-      window.open((await documentUrl(documentId)).signed_url, '_blank', 'noopener,noreferrer');
+      const { signed_url } = await documentUrl(documentId);
+      tab.location.replace(signed_url);
     } catch (e) {
+      tab.close();
       setError((e as Error).message);
     }
   };
@@ -130,13 +138,13 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
           <dt className="text-slate-500">Legal name</dt><dd className="text-slate-200">{d.organization.legal_name ?? '—'}</dd>
           <dt className="text-slate-500">Trade name</dt><dd className="text-slate-200">{d.organization.trade_name ?? '—'}</dd>
           <dt className="text-slate-500">Type</dt><dd className="text-slate-200">{d.organization.business_kind}</dd>
-          <dt className="text-slate-500">PAN</dt><dd className="font-mono text-slate-200">{d.organization.pan}</dd>
+          <dt className="text-slate-500">PAN (masked)</dt><dd className="font-mono text-slate-200">{d.organization.pan}</dd>
           <dt className="text-slate-500">Owner identity</dt><dd className="text-slate-200">{d.organization.owner_identity_names.join(', ') || 'not verified'}</dd>
         </dl>
       )}
 
       <dl className="grid grid-cols-[9rem_1fr] gap-y-1">
-        <dt className="text-slate-500">Submitted value</dt>
+        <dt className="text-slate-500">Submitted value (masked)</dt>
         <dd className="font-mono text-slate-200 break-all">{d.value === null ? '—' : typeof d.value === 'string' ? d.value : JSON.stringify(d.value)}</dd>
         <dt className="text-slate-500">Name from source</dt><dd className="text-slate-200">{v.registered_name ?? '—'}</dd>
         {Object.entries(v.details ?? {}).filter(([, x]) => x !== null && x !== '').map(([k, x]) => (

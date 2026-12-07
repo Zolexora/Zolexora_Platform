@@ -1,12 +1,11 @@
 import { AppError } from "../plugins/error-handler.js";
 
-export interface MailConfig {
-  apiUrl: string;
-  apiKey: string;
-  from: string;
-}
+export type MailConfig =
+  | { apiUrl: string; apiKey: string; from: string }
+  | { admincoreUrl: string; productKey: string };
+type AdmincoreMailConfig = Extract<MailConfig, { admincoreUrl: string }>;
 
-/** Sends transactional email through the Resend HTTP API. */
+/** Sends transactional email through the configured direct provider or Admincore gateway. */
 export class MailService {
   constructor(
     private readonly config: MailConfig,
@@ -14,6 +13,10 @@ export class MailService {
   ) {}
 
   public async send(to: string, subject: string, text: string): Promise<void> {
+    if ("admincoreUrl" in this.config) {
+      return this.sendThroughAdmincore(this.config, to, subject, text);
+    }
+
     let res: Response;
     try {
       res = await fetch(this.config.apiUrl, {
@@ -29,6 +32,40 @@ export class MailService {
     if (!res.ok) {
       const body = await res.text().catch(() => "");
       this.log(`[mail] Resend rejected email status=${res.status} body=${body.slice(0, 500)}`);
+      throw new AppError({ statusCode: 502, code: "AUTH_EMAIL_DELIVERY_FAILED", message: "Could not send email." });
+    }
+  }
+
+  private async sendThroughAdmincore(
+    config: AdmincoreMailConfig,
+    to: string,
+    subject: string,
+    text: string,
+  ): Promise<void> {
+    let res: Response;
+    try {
+      res = await fetch(config.admincoreUrl, {
+        method: "POST",
+        headers: { "X-Product-Key": config.productKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ product: "authguard", to: [to], subject, text_content: text }),
+        signal: AbortSignal.timeout(45_000),
+      });
+    } catch (err: unknown) {
+      const errorType = err instanceof Error ? err.name : "unknown";
+      this.log(`[mail] Admincore request failed error_type=${errorType}`);
+      throw new AppError({ statusCode: 502, code: "AUTH_EMAIL_DELIVERY_FAILED", message: "Could not send email." });
+    }
+
+    let result: { success?: unknown; status?: unknown } | null = null;
+    if (res.ok) {
+      try {
+        result = await res.json() as { success?: unknown; status?: unknown };
+      } catch {
+        // An invalid success response may follow an accepted send; do not retry through another provider.
+      }
+    }
+    if (!res.ok || result?.success !== true || result.status !== "sent") {
+      this.log(`[mail] Admincore rejected or could not confirm email status=${res.status}`);
       throw new AppError({ statusCode: 502, code: "AUTH_EMAIL_DELIVERY_FAILED", message: "Could not send email." });
     }
   }

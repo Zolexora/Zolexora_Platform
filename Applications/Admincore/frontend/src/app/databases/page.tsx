@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import CapacityGauge from '@/components/CapacityGauge';
 import HotTableTable from '@/components/HotTableTable';
 import DiagnosticBanner from '@/components/DiagnosticBanner';
+import ArchiveTargetManager from '@/components/ArchiveTargetManager';
 import { fetchCapacityTelemetry } from '@/lib/api';
 import { StorageQuotaMetric, HotTableMetric } from '@/lib/types';
 
@@ -12,9 +13,11 @@ export default function DatabasesCapacityPage() {
   const [hotTables, setHotTables] = useState<HotTableMetric[]>([]);
   const [overallThresholdAlert, setOverallThresholdAlert] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [telemetryError, setTelemetryError] = useState<string | null>(null);
 
   const loadTelemetry = async () => {
     setIsLoading(true);
+    setTelemetryError(null);
     try {
       const data = await fetchCapacityTelemetry();
       setDatabases(data.databases);
@@ -22,6 +25,7 @@ export default function DatabasesCapacityPage() {
       setOverallThresholdAlert(data.overall_threshold_alert);
     } catch (e) {
       console.error('Failed to load capacity telemetry:', e);
+      setTelemetryError((e as Error).message || 'Capacity telemetry is unavailable.');
     } finally {
       setIsLoading(false);
     }
@@ -41,7 +45,7 @@ export default function DatabasesCapacityPage() {
             Database & Storage Capacity Monitoring
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Real-time telemetry tracking against 500MB PostgreSQL (Cloud Supabase Clusters) and 512MB MongoDB Atlas free limits via Infisical. Local setups are excluded.
+            Live database sizes compared with 500 MB PostgreSQL and 512 MB MongoDB reference limits. These benchmarks assume free-tier plans; configured provider plan limits are not detected. Local databases are excluded.
           </p>
         </div>
         <button
@@ -53,17 +57,20 @@ export default function DatabasesCapacityPage() {
         </button>
       </div>
 
+      {telemetryError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">Capacity telemetry unavailable: {telemetryError}</p>}
+      <ArchiveTargetManager />
       <DiagnosticBanner alerts={[]} overallThresholdAlert={overallThresholdAlert} />
 
       <section className="space-y-4">
         <h2 className="text-lg font-bold text-white flex items-center space-x-2">
           <span>Cluster Storage Quotas</span>
           <span className="text-xs font-normal text-slate-400">
-            (&lt;70% Green • 70-89% Amber • ≥90% Red Critical)
+            (under 70% Green • 70–89% Amber • 90%+ Red, against reference limits)
           </span>
         </h2>
         <CapacityGauge
           databases={databases}
+          tables={hotTables}
           overallThresholdAlert={overallThresholdAlert}
         />
       </section>

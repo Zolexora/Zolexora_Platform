@@ -1,4 +1,4 @@
-// The rulebook (ADR 0004 §4.2). Fixed in code; the accepted documents' names and links are editable in platform-admin.
+// The rulebook (ADR 0004 §4.2). Fixed in code; the accepted documents' names and links are editable in Admincore.
 import { BusinessKind, CIN_RE, LLPIN_RE, UDYAM_RE } from "../business/identifiers.js";
 
 export type CheckType = "identity" | "pan" | "gst" | "registration" | "authority" | "bank";

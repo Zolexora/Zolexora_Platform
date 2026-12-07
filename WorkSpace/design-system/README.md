@@ -10,8 +10,9 @@ Web applications must import the tokens before their app CSS:
 ```
 
 Use the semantic variables (`--page-bg`, `--surface`, `--ink`, `--muted`,
-`--border`, `--accent`, `--accent-soft`, and `--ring`) instead of app-specific
-hex values. `ThemeProvider` implementations must toggle the `dark` class and
+`--border`, `--accent`, `--accent-ink`, `--accent-soft`, `--ring`, and the
+`--success`, `--warning`, and `--danger` roles) instead of app-specific hex values.
+`ThemeProvider` implementations must toggle the `dark` class and
 `data-theme="dark"` on `<html>` so the same light/dark contract works everywhere.
 
 To change the Zolexora palette, edit `src/tokens.css` once and then validate all

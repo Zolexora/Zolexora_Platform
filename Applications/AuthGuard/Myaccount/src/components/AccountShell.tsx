@@ -11,6 +11,7 @@ import {
   BadgeCheck,
 } from 'lucide-react';
 import { apiRequest, clearSession, type StoredSession } from '../lib/api';
+import { safeReturnTo } from '../lib/returnTo';
 import { ThemeToggle } from './ThemeToggle';
 
 interface Props {
@@ -43,7 +44,10 @@ export function AccountShell({ session, children }: Props) {
     { to: '/security', label: 'Security & Sessions', icon: ShieldCheck },
   ];
 
-  const backHref = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('return_to') : null;
+  const returnTo = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('return_to') : null;
+  const backHref = returnTo && typeof window !== 'undefined'
+    ? safeReturnTo(returnTo, window.location.origin)
+    : null;
 
   return (
     <div className="app-shell min-h-screen flex flex-col">

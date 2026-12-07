@@ -1,4 +1,3 @@
-from datetime import date
 from unittest.mock import MagicMock, patch
 import pytest
 from app.services import email
@@ -6,7 +5,7 @@ from app.services.email import get_daily_usage, set_daily_usage
 
 pytestmark = pytest.mark.usefixtures("email_http_ok")
 
-MSG = {"product": "zolexora-tms", "to": ["a@example.com"], "subject": "Hi", "text_content": "x"}
+MSG = {"product": "zolexora-fleetcores", "to": ["a@example.com"], "subject": "Hi", "text_content": "x", "sender_email": "ops@zolexora.com"}
 
 
 def add(post_conn, provider, name=None, **config):
@@ -45,7 +44,7 @@ def test_draining_connection_is_skipped(client, post_conn):
     assert client.post("/api/email/send", json=MSG).json()["account_used"] == br
 
 
-def test_provider_error_fails_over_without_counting(client, post_conn):
+def test_ambiguous_provider_error_stops_failover_and_counts_quota(client, post_conn):
     rs, br = add(post_conn, "resend"), add(post_conn, "brevo")
 
     async def post(url, *args, **kwargs):
@@ -56,26 +55,28 @@ def test_provider_error_fails_over_without_counting(client, post_conn):
 
     with patch("app.services.email.httpx.AsyncClient.post", side_effect=post):
         data = client.post("/api/email/send", json=MSG).json()
-    assert data["account_used"] == br and data["attempt_count"] == 2
-    assert get_daily_usage(rs) == 0
+    assert data["status"] == "unknown" and data["provider_used"] == "resend"
+    assert data["account_used"] == rs and data["attempt_count"] == 1
+    assert get_daily_usage(rs) == 1 and get_daily_usage(br) == 0
 
 
 def test_sender_from_connection_used_by_default(client, email_http_ok, post_conn):
     add(post_conn, "resend", sender_email="ops@zolexora.com")
-    client.post("/api/email/send", json=MSG)
+    client.post("/api/email/send", json={key: value for key, value in MSG.items() if key != "sender_email"})
     assert email_http_ok.call_args.kwargs["json"]["from"] == "ops@zolexora.com"
 
 
-def test_usage_resets_on_new_utc_day():
+def test_daily_usage_reset_clears_persisted_counts():
     set_daily_usage("x", 95)
-    email._usage_day = date(2000, 1, 1)
+    assert get_daily_usage("x") == 95
+    email.reset_daily_usage()
     assert get_daily_usage("x") == 0
 
 
-def test_logs_kept_in_memory_without_mongo(client, post_conn):
+def test_logs_persist_without_mongo(client, post_conn):
     add(post_conn, "resend")
     client.post("/api/email/send", json={**MSG, "subject": "Audit"})
-    logs = client.get("/api/email/logs?product=zolexora-tms").json()
+    logs = client.get("/api/email/logs?product=zolexora-fleetcores").json()
     assert logs["total"] == 1 and logs["logs"][0]["subject"] == "Audit"
 
 

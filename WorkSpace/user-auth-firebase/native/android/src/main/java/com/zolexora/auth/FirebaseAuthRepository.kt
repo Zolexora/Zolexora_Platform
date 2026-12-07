@@ -67,15 +67,21 @@ class FirebaseAuthRepository(
             }
 
             // New or incomplete user: start registration attempt bound to this UID
+            val firebaseIdToken = firebaseUser.getIdToken(true).await().token
+                ?: return@withContext AuthResult.Error("AUTH_TOKEN_UNAVAILABLE", "Could not verify the signed-in account")
             val startRes = startRegistrationAttempt(
                 signupMethod = "google",
                 platform = "android",
                 email = firebaseUser.email,
-                uid = firebaseUser.uid
+                uid = firebaseUser.uid,
+                idToken = firebaseIdToken
             )
+            val attemptId = startRes.optJSONObject("data")?.optString("attemptId")
+                ?.takeIf { !it.isNullOrBlank() && it != "null" }
+                ?: return@withContext AuthResult.Error("AUTH_START_FAILED", "Registration service did not return an attempt ID")
 
             AuthResult.PendingVerification(
-                attemptId = startRes.optString("attemptId"),
+                attemptId = attemptId,
                 step = "collect_phone",
                 message = "Please verify your mobile number to complete registration"
             )
@@ -164,7 +170,8 @@ class FirebaseAuthRepository(
         platform: String,
         email: String? = null,
         phoneNumber: String? = null,
-        uid: String? = null
+        uid: String? = null,
+        idToken: String? = null
     ): JSONObject = withContext(Dispatchers.IO) {
         val payload = JSONObject().apply {
             put("signupMethod", signupMethod)
@@ -172,6 +179,7 @@ class FirebaseAuthRepository(
             if (email != null) put("email", email)
             if (phoneNumber != null) put("phoneNumber", phoneNumber)
             if (uid != null) put("uid", uid)
+            if (idToken != null) put("idToken", idToken)
         }
         postJson("/registration/start", payload)
     }

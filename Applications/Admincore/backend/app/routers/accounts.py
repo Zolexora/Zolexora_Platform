@@ -24,4 +24,4 @@ async def change_account_status(account_id: str, request: AccountStatusUpdateReq
     conn = await set_status(account_id, request.status)
     if conn is None:
         raise HTTPException(status_code=404, detail=f"Account '{account_id}' not found.")
-    return to_account(conn)
+    return await to_account(conn)

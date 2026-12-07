@@ -1,5 +1,6 @@
-from pydantic import BaseModel, Field
+from datetime import date
 from typing import List, Optional, Literal
+from pydantic import BaseModel, Field
 
 class HotTableMetric(BaseModel):
     connection_id: Optional[str] = None
@@ -8,14 +9,16 @@ class HotTableMetric(BaseModel):
     row_count_estimate: int
     total_bytes: int
     total_size_pretty: str
-    read_activity_score: Optional[int] = None
+    scan_count: int = 0
+    inserted_rows: int = 0
+    stats_reset_at: Optional[str] = None
     is_pinned: bool = False
 
 class StorageQuotaMetric(BaseModel):
     connection_id: str
     service: str
     project_or_cluster: str
-    free_tier_limit_bytes: int
+    reference_limit_bytes: int
     used_bytes: int
     used_pretty: str
     usage_percentage: float
@@ -38,12 +41,44 @@ class ArchivePreviewResponse(BaseModel):
     database: str
     current_usage_bytes: int
     target_usage_bytes: int
-    estimated_rows_to_archive: int
-    cutoff_date: str
-    pinned_tables_skipped: List[str] = []
+    estimated_row_equivalent: int
+    pinned_tables_not_subtracted: List[str] = Field(default_factory=list)
+
+class ArchiveDateColumnsRequest(BaseModel):
+    database: str
+    schema_name: str = Field(min_length=1, max_length=63)
+    table_name: str = Field(min_length=1, max_length=63)
+
+class ArchiveDateColumn(BaseModel):
+    name: str
+    data_type: Literal["date", "timestamp", "timestamptz"]
+
+class ArchiveDateColumnsResponse(BaseModel):
+    database: str
+    schema_name: str
+    table_name: str
+    columns: List[ArchiveDateColumn]
+
+class DateArchivePreviewRequest(ArchiveDateColumnsRequest):
+    date_column: str = Field(min_length=1, max_length=63)
+    cutoff_date: date
+
+class DateArchivePreviewResponse(BaseModel):
+    database: str
+    schema_name: str
+    table_name: str
+    date_column: str
+    cutoff_date: date
+    table_bytes: int
+    estimated_table_rows: Optional[int] = None
+    estimated_date_match_rows: Optional[int] = None
+    estimated_archive_candidate_rows: Optional[int] = None
+    estimated_archive_candidate_bytes: Optional[int] = None
+    is_pinned: bool
+    statistics_available: bool
 
 class ArchiveExclusionToggleRequest(BaseModel):
-    table_name: str
+    table_name: str = Field(min_length=3, max_length=257)
     pinned: bool
 
 class ArchiveExclusionsResponse(BaseModel):

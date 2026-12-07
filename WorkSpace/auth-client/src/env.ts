@@ -26,9 +26,9 @@ export function getRuntimeEnv(key: string): string | undefined {
 
   // 3. Priority 3: import.meta.env (Vite client bundler)
   try {
-    const meta = typeof import.meta !== "undefined" ? (import.meta as any) : undefined;
-    if (meta?.env && meta.env[key] !== undefined && meta.env[key] !== "") {
-      return String(meta.env[key]);
+    const metaEnv = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+    if (metaEnv && metaEnv[key] !== undefined && metaEnv[key] !== "") {
+      return String(metaEnv[key]);
     }
   } catch {}
 

@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { AdminSignIn } from "@zolexora/shop-sign-in";
 import { runtimeConfig } from "@/lib/runtime";
 
-/** Marketplace admins are Zolexora platform admins (managed in platform-admin). */
+/** Marketplace admins are Zolexora platform admins (managed in Admincore). */
 export default function AdminAuthPage() {
   const router = useRouter();
   return (

@@ -1,68 +1,23 @@
-import { randomBytes, randomInt, scrypt as scryptCallback, timingSafeEqual, createHash } from "node:crypto";
+import { createHash, randomBytes, randomInt } from "node:crypto";
 import { Pool } from "pg";
 import { Resend } from "resend";
+import { hashPasswordScrypt, verifyPasswordScrypt } from "@zolexora/utils";
+import { normalizeEmail, validatePassword } from "@zolexora/utils/validation";
 import { createPostgresAuthStore } from "./postgres";
 import type { StoredZolexoraUser, ZolexoraAuthOptions, ZolexoraUser } from "./types";
 import { generateZolexoraId, isValidZolexoraId, normalizeZolexoraId } from "./zolexora-id";
 
-export type { StoredZolexoraUser, ZolexoraAuthOptions, ZolexoraAuthStore, ZolexoraTokenPurpose, ZolexoraUser } from "./types";
+export type { EmailOtpResult, StoredZolexoraUser, ZolexoraAuthOptions, ZolexoraAuthStore, ZolexoraTokenPurpose, ZolexoraUser } from "./types";
 export { createPostgresAuthStore } from "./postgres";
 export { generateZolexoraId, isValidZolexoraId, normalizeZolexoraId } from "./zolexora-id";
 
-const scrypt = (password: string, salt: Buffer, keyLength: number, options: { N: number; r: number; p: number; maxmem: number }) =>
-  new Promise<Buffer>((resolve, reject) => {
-    scryptCallback(password, salt, keyLength, options, (error, key) => error ? reject(error) : resolve(key as Buffer));
-  });
-const SCRYPT_N = 1 << 15;
-const SCRYPT_R = 8;
-const SCRYPT_P = 3;
-const KEY_LENGTH = 64;
 const TOKEN_BYTES = 32;
 const DEFAULT_VERIFY_TTL = 24 * 60 * 60 * 1000;
 const DEFAULT_RESET_TTL = 60 * 60 * 1000;
 const DEFAULT_SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
-
-function normalizeEmail(email: string): string {
-  const normalized = email.trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) throw new Error("Enter a valid email address.");
-  return normalized;
-}
-
-function validatePassword(password: string): void {
-  const length = Buffer.byteLength(password, "utf8");
-  if (length < 12) throw new Error("Password must be at least 12 characters.");
-  if (length > 1024) throw new Error("Password is too long.");
-}
-
-async function hashPassword(password: string): Promise<string> {
-  validatePassword(password);
-  const salt = randomBytes(16);
-  const key = await scrypt(password, salt, KEY_LENGTH, {
-    N: SCRYPT_N,
-    r: SCRYPT_R,
-    p: SCRYPT_P,
-    maxmem: 64 * 1024 * 1024,
-  });
-  return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString("hex")}$${key.toString("hex")}`;
-}
-
-async function verifyPassword(password: string, encoded: string): Promise<boolean> {
-  const [algorithm, n, r, p, saltHex, keyHex] = encoded.split("$");
-  if (Buffer.byteLength(password, "utf8") > 1024 || algorithm !== "scrypt" || Number(n) !== SCRYPT_N || Number(r) !== SCRYPT_R || Number(p) !== SCRYPT_P || !/^[a-f0-9]{32}$/i.test(saltHex ?? "") || !keyHex) return false;
-  const expected = Buffer.from(keyHex, "hex");
-  if (expected.length !== KEY_LENGTH) return false;
-  try {
-    const actual = await scrypt(password, Buffer.from(saltHex, "hex"), expected.length, {
-      N: Number(n),
-      r: Number(r),
-      p: Number(p),
-      maxmem: 64 * 1024 * 1024,
-    });
-    return timingSafeEqual(actual, expected);
-  } catch {
-    return false;
-  }
-}
+type EmailTransport =
+  | { kind: "admincore"; url: string; productKey: string }
+  | { kind: "resend"; client: Resend; from: string };
 
 function publicUser(user: StoredZolexoraUser): ZolexoraUser {
   return { id: user.id, zolexoraId: user.zolexoraId, email: user.email, emailVerifiedAt: user.emailVerifiedAt };
@@ -70,6 +25,11 @@ function publicUser(user: StoredZolexoraUser): ZolexoraUser {
 
 function digestToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
+}
+
+async function verifyPassword(password: string, encodedHash: string): Promise<boolean> {
+  if (!/^scrypt\$32768\$8\$3\$[a-f0-9]{32}\$[a-f0-9]{128}$/i.test(encodedHash)) return false;
+  return verifyPasswordScrypt(password, encodedHash);
 }
 
 function escapeHtml(value: string): string {
@@ -80,10 +40,32 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
   const databaseUrl = options.databaseUrl ?? process.env.ZOLEXORA_AUTHENTICATION_DATABASE_URL;
   if (!options.store && !databaseUrl) throw new Error("Set ZOLEXORA_AUTHENTICATION_DATABASE_URL.");
 
-  const resendApiKey = options.resendApiKey ?? process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY;
-  if (!resendApiKey) throw new Error("Set ZOLEXORA_PRODUCTION_RESEND_API_KEY.");
+  const admincoreUrl = options.admincoreEmailRouterUrl ?? process.env.ADMINCORE_EMAIL_ROUTER_URL;
+  const admincoreProductKey = options.admincoreEmailProductKey ?? process.env.ADMINCORE_EMAIL_PRODUCT_KEY;
+  if (Boolean(admincoreUrl) !== Boolean(admincoreProductKey)) {
+    throw new Error("Set both ADMINCORE_EMAIL_ROUTER_URL and ADMINCORE_EMAIL_PRODUCT_KEY.");
+  }
+  let emailTransport: EmailTransport;
+  if (admincoreUrl && admincoreProductKey) {
+    let parsedEmailUrl: URL;
+    try {
+      parsedEmailUrl = new URL(admincoreUrl);
+    } catch {
+      throw new Error("ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials.");
+    }
+    if (!["http:", "https:"].includes(parsedEmailUrl.protocol) || parsedEmailUrl.username || parsedEmailUrl.password) {
+      throw new Error("ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials.");
+    }
+    emailTransport = { kind: "admincore", url: parsedEmailUrl.toString(), productKey: admincoreProductKey };
+  } else {
+    const resendApiKey = options.resendApiKey ?? process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY;
+    const from = options.from ?? process.env.AUTH_FROM_EMAIL;
+    if (!resendApiKey || !from) {
+      throw new Error("Configure the Admincore email pair or both ZOLEXORA_PRODUCTION_RESEND_API_KEY and AUTH_FROM_EMAIL in Infisical.");
+    }
+    emailTransport = { kind: "resend", client: new Resend(resendApiKey), from };
+  }
 
-  const from = options.from ?? process.env.AUTH_FROM_EMAIL ?? "Zolexora <auth@zolexora.com>";
   const configuredAppUrl = options.appUrl ?? process.env.AUTH_APP_URL ?? "https://auth.zolexora.com";
   const appUrl = new URL(configuredAppUrl);
   if (appUrl.protocol !== "https:" && appUrl.hostname !== "localhost" && appUrl.hostname !== "127.0.0.1") {
@@ -111,7 +93,6 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
     });
   })();
   const store = options.store ?? createPostgresAuthStore(pool!);
-  const resend = new Resend(resendApiKey);
   const verificationTtl = options.verificationTokenTtlMs ?? DEFAULT_VERIFY_TTL;
   const resetTtl = options.passwordResetTokenTtlMs ?? DEFAULT_RESET_TTL;
   const sessionTtl = options.sessionTtlMs ?? DEFAULT_SESSION_TTL;
@@ -132,12 +113,11 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       expiresAt: new Date(Date.now() + ttl),
     });
 
-    // Save user-scoped 6-digit OTP token if verify-email (prevents PK collisions and cross-user deletion)
+    // Store the OTP separately so failed guesses can be counted atomically per account.
     if (otp) {
-      await store.createToken({
+      await store.saveEmailOtp({
         userId: user.id,
         tokenHash: digestToken(`${user.id}:${otp}`),
-        purpose: "verify-email",
         expiresAt: new Date(Date.now() + Math.min(ttl, 15 * 60 * 1000)), // 15 min OTP TTL
       });
     }
@@ -157,11 +137,7 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       <p style="text-align: center; color: #71717a; font-size: 14px;">— OR —</p>
     ` : "";
 
-    const { error } = await resend.emails.send({
-      from,
-      to: [user.email],
-      subject,
-      html: `
+    const html = `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto;">
           <h2>${subject}</h2>
           <p>Your Zolexora ID: <strong>${escapeHtml(user.zolexoraId)}</strong></p>
@@ -170,9 +146,43 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
           <p><a href="${escapeHtml(link.toString())}" style="display: inline-block; padding: 10px 20px; background-color: #4f46e5; color: #fff; text-decoration: none; border-radius: 6px;">${action}</a></p>
           <p style="font-size: 12px; color: #71717a; margin-top: 24px;">If you did not request this, please ignore this email.</p>
         </div>
-      `,
+      `;
+    const text = [
+      subject,
+      `Your Zolexora ID: ${user.zolexoraId}`,
+      otp ? `Your 6-digit verification code is ${otp}. It is valid for 15 minutes.` : "",
+      `${action}: ${link.toString()}`,
+      "If you did not request this, please ignore this email.",
+    ].filter(Boolean).join("\n\n");
+
+    if (emailTransport.kind === "admincore") {
+      let response: Response;
+      try {
+        response = await fetch(emailTransport.url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Product-Key": emailTransport.productKey },
+          body: JSON.stringify({ product: "launchpad", to: [user.email], subject, html_content: html, text_content: text }),
+          signal: AbortSignal.timeout(35_000),
+        });
+      } catch {
+        throw new Error("Could not confirm authentication email delivery.");
+      }
+      const result = response.ok
+        ? await response.json().catch(() => null) as { success?: unknown; status?: unknown } | null
+        : null;
+      if (!response.ok || result?.success !== true || result.status !== "sent") {
+        throw new Error("Could not confirm authentication email delivery.");
+      }
+      return;
+    }
+
+    const { error } = await emailTransport.client.emails.send({
+      from: emailTransport.from,
+      to: [user.email],
+      subject,
+      html,
     }, { idempotencyKey: `${purpose}/${user.id}/${digestToken(token).slice(0, 24)}` });
-    if (error) throw new Error(`Could not send authentication email: ${error.message}`);
+    if (error) throw new Error("Could not send authentication email.");
   }
 
   return {
@@ -180,7 +190,7 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       const zolexoraId = generateZolexoraId();
       const user = await store.createUser({
         email: normalizeEmail(email),
-        passwordHash: await hashPassword(password),
+        passwordHash: await hashPasswordScrypt(password),
         zolexoraId,
       });
       await sendLink(user, "verify-email", verificationTtl);
@@ -198,13 +208,14 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       const user = await store.findUserByEmail(normalized);
       if (!user) throw new Error("No account found with this email.");
       const cleanOtp = otp.trim();
-      const userId = await store.consumeToken({
+      const result = await store.verifyEmailOtp({
+        userId: user.id,
         tokenHash: digestToken(`${user.id}:${cleanOtp}`),
-        purpose: "verify-email",
         now: new Date(),
+        maxAttempts: 5,
       });
-      if (!userId || userId !== user.id) throw new Error("Invalid or expired 6-digit OTP code.");
-      await store.setEmailVerified(userId, new Date());
+      if (result === "locked") throw new Error("Too many invalid codes. Request a new verification email.");
+      if (result !== "verified") throw new Error("Invalid or expired 6-digit OTP code.");
     },
 
     async resendVerification(email: string): Promise<void> {
@@ -246,7 +257,7 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
       validatePassword(newPassword);
       const userId = await store.consumeToken({ tokenHash: digestToken(token), purpose: "reset-password", now: new Date() });
       if (!userId) throw new Error("Password reset link is invalid or expired.");
-      await store.updatePassword(userId, await hashPassword(newPassword));
+      await store.updatePassword(userId, await hashPasswordScrypt(newPassword));
     },
 
     async close(): Promise<void> {

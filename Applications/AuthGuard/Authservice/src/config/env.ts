@@ -81,9 +81,11 @@ const envSchema = z.object({
   KYC_STORAGE_SECRET_ACCESS_KEY: str,
   KYC_SIGNED_URL_DEFAULT_TTL: int,
 
-  RESEND_API_KEY: str,
-  RESEND_API_URL: z.string().url(),
-  AUTH_FROM_EMAIL: str,
+  RESEND_API_KEY: unsetIfEmpty(str),
+  RESEND_API_URL: unsetIfEmpty(z.string().url()),
+  AUTH_FROM_EMAIL: unsetIfEmpty(str),
+  ADMINCORE_EMAIL_ROUTER_URL: unsetIfEmpty(z.string().url()),
+  ADMINCORE_EMAIL_PRODUCT_KEY: unsetIfEmpty(z.string().regex(/^[A-Za-z0-9_-]{32,256}$/)),
 
   // Track 1 sign-in through Firebase Authentication (Google, phone SMS code).
   FIREBASE_PROJECT_ID: str, // ID token audience
@@ -129,6 +131,17 @@ const envSchema = z.object({
   const need = (when: boolean, keys: (keyof typeof e)[], why: string) => {
     for (const k of keys) if (when && e[k] === undefined) ctx.addIssue({ code: "custom", path: [k], message: `required when ${why}` });
   };
+  const hasAdmincoreEmail = e.ADMINCORE_EMAIL_ROUTER_URL !== undefined || e.ADMINCORE_EMAIL_PRODUCT_KEY !== undefined;
+  const hasResendEmail = e.RESEND_API_KEY !== undefined || e.RESEND_API_URL !== undefined || e.AUTH_FROM_EMAIL !== undefined;
+  const completeAdmincoreEmail = e.ADMINCORE_EMAIL_ROUTER_URL !== undefined && e.ADMINCORE_EMAIL_PRODUCT_KEY !== undefined;
+  const completeResendEmail = e.RESEND_API_KEY !== undefined && e.RESEND_API_URL !== undefined && e.AUTH_FROM_EMAIL !== undefined;
+  need(hasAdmincoreEmail && !completeAdmincoreEmail,
+    ["ADMINCORE_EMAIL_ROUTER_URL", "ADMINCORE_EMAIL_PRODUCT_KEY"], "central email routing is configured");
+  if (!hasAdmincoreEmail && hasResendEmail && !completeResendEmail) {
+    need(true, ["RESEND_API_KEY", "RESEND_API_URL", "AUTH_FROM_EMAIL"], "direct Resend email is configured");
+  } else if (!hasAdmincoreEmail && !completeResendEmail) {
+    ctx.addIssue({ code: "custom", path: ["ADMINCORE_EMAIL_ROUTER_URL"], message: "configure central routing or all three direct Resend values" });
+  }
   const uses = (p: string) => [e.IDENTITY_VERIFICATION_PROVIDER, e.PAN_VERIFICATION_PROVIDER, e.GST_VERIFICATION_PROVIDER]
     .some((list) => (list as string[]).includes(p)) || e.BANK_VERIFICATION_PROVIDER === p;
   if (Buffer.from(e.AUTH_ENCRYPTION_KEY, "base64").length !== 32) {

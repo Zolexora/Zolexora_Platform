@@ -1,1 +1,1 @@
-# Test package for platform-admin backend
+# Test package for Admincore backend

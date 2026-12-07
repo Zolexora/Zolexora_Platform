@@ -1,13 +1,21 @@
 import type {
   SystemHealthResponse,
   DatabaseHealthReport,
+  AdminAuditResponse,
   AccountsListResponse,
   AccountSyncResponse,
   DiscoveredAccount,
   AccountStatus,
   CapacityTelemetryResponse,
   ArchivePreviewResponse,
+  ArchiveDateColumnsResponse,
+  DateArchivePreviewResponse,
   ArchiveExclusionsResponse,
+  ArchiveTarget,
+  ArchiveTargetInput,
+  ArchiveTargetProbe,
+  EmailDeliveryHealthResponse,
+  EmailAlertRules,
   EmailQuotasResponse,
   EmailLogsResponse,
   EmailSendRequest,
@@ -24,7 +32,7 @@ import { SESSION_EXPIRED_EVENT, SESSION_STORAGE_KEY } from '@zolexora/auth-clien
 // Browser: same origin, through the nginx gateway (/api -> backend). Set NEXT_PUBLIC_API_URL only for `next dev`.
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? '';
 
-/** Bearer token of the signed-in platform admin (stored by @zolexora/auth-client). */
+/** Bearer token of the signed-in Admincore administrator (stored by @zolexora/auth-client). */
 function authHeader(): Record<string, string> {
   if (typeof window === 'undefined') return {};
   try {
@@ -61,14 +69,16 @@ export async function fetchJson<T>(endpoint: string, options?: RequestInit): Pro
       try {
         const parsed = JSON.parse(errorText).detail;
         detail = typeof parsed === 'string' ? parsed : JSON.stringify(parsed);
-      } catch {}
+      } catch {
+        // Non-JSON error bodies are shown as raw text below.
+      }
       throw new Error(detail || `API error ${res.status} on ${endpoint}`);
     }
 
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   } catch (error) {
-    console.warn(`[Platform Admin API] Request to ${endpoint} failed:`, error);
+    console.warn(`[Admincore API] Request to ${endpoint} failed:`, error);
     throw error;
   }
 }
@@ -83,7 +93,7 @@ export async function fetchSystemHealth(): Promise<SystemHealthResponse> {
   } catch {
     return {
       status: 'degraded',
-      service: 'platform-admin-backend',
+      service: 'admincore-backend',
       version: '1.0.0',
       environment: 'development (offline)',
       timestamp: new Date().toISOString(),
@@ -103,34 +113,19 @@ export async function fetchDatabaseHealth(): Promise<DatabaseHealthReport> {
   }
 }
 
+export async function fetchAdminAudit(params: { page?: number; limit?: number } = {}): Promise<AdminAuditResponse> {
+  const query = new URLSearchParams();
+  if (params.page) query.set('page', String(params.page));
+  if (params.limit) query.set('limit', String(params.limit));
+  return fetchJson<AdminAuditResponse>(`/api/audit/events${query.size ? `?${query}` : ''}`);
+}
+
 // -------------------------------------------------------------
 // Accounts & Infisical Sync
 // -------------------------------------------------------------
 
 export async function fetchAccounts(): Promise<AccountsListResponse> {
-  try {
-    return await fetchJson<AccountsListResponse>('/api/accounts');
-  } catch (error) {
-    console.error('Failed to fetch accounts from API:', error);
-    return {
-      accounts: [],
-      total_count: 0,
-      active_count: 0,
-      throttled_count: 0,
-      alerts: [
-        {
-          event: 'CONTROL_PLANE_OFFLINE',
-          severity: 'CRITICAL',
-          provider: 'system',
-          target_product: 'platform-admin',
-          expected_secret: 'BACKEND_API_URL',
-          infisical_path: '/platform-admin',
-          message: 'Unable to connect to Platform Admin control plane API.',
-          timestamp: new Date().toISOString(),
-        },
-      ],
-    };
-  }
+  return fetchJson<AccountsListResponse>('/api/accounts');
 }
 
 export async function syncAccounts(): Promise<AccountSyncResponse> {
@@ -151,17 +146,7 @@ export async function updateAccountStatus(accountId: string, status: AccountStat
 // -------------------------------------------------------------
 
 export async function fetchCapacityTelemetry(): Promise<CapacityTelemetryResponse> {
-  try {
-    return await fetchJson<CapacityTelemetryResponse>('/api/telemetry/capacity');
-  } catch (error) {
-    console.error('Failed to fetch capacity telemetry:', error);
-    return {
-      databases: [],
-      overall_threshold_alert: false,
-      hot_tables: [],
-      timestamp: new Date().toISOString(),
-    };
-  }
+  return fetchJson<CapacityTelemetryResponse>('/api/telemetry/capacity');
 }
 
 export async function previewArchive(database: string, targetCapacityPercent = 40): Promise<ArchivePreviewResponse> {
@@ -174,12 +159,32 @@ export async function previewArchive(database: string, targetCapacityPercent = 4
   });
 }
 
+export async function fetchArchiveDateColumns(
+  database: string, schemaName: string, tableName: string,
+): Promise<ArchiveDateColumnsResponse> {
+  return fetchJson<ArchiveDateColumnsResponse>('/api/telemetry/archive/date-columns', {
+    method: 'POST',
+    body: JSON.stringify({ database, schema_name: schemaName, table_name: tableName }),
+  });
+}
+
+export async function previewArchiveByDate(
+  database: string, schemaName: string, tableName: string, dateColumn: string, cutoffDate: string,
+): Promise<DateArchivePreviewResponse> {
+  return fetchJson<DateArchivePreviewResponse>('/api/telemetry/archive/date-preview', {
+    method: 'POST',
+    body: JSON.stringify({
+      database,
+      schema_name: schemaName,
+      table_name: tableName,
+      date_column: dateColumn,
+      cutoff_date: cutoffDate,
+    }),
+  });
+}
+
 export async function fetchArchiveExclusions(): Promise<ArchiveExclusionsResponse> {
-  try {
-    return await fetchJson<ArchiveExclusionsResponse>('/api/telemetry/archive/exclusions');
-  } catch {
-    return { pinned_tables: [] };
-  }
+  return fetchJson<ArchiveExclusionsResponse>('/api/telemetry/archive/exclusions');
 }
 
 export async function toggleArchiveExclusion(tableName: string, pinned: boolean): Promise<ArchiveExclusionsResponse> {
@@ -192,26 +197,52 @@ export async function toggleArchiveExclusion(tableName: string, pinned: boolean)
   });
 }
 
+export const fetchArchiveTargets = () =>
+  fetchJson<ArchiveTarget[]>('/api/telemetry/archive/targets');
+
+export const testArchiveTarget = (input: ArchiveTargetInput) =>
+  fetchJson<ArchiveTargetProbe>('/api/telemetry/archive/targets/test', {
+    method: 'POST', body: JSON.stringify(input),
+  });
+
+export const createArchiveTarget = (input: ArchiveTargetInput) =>
+  fetchJson<ArchiveTarget>('/api/telemetry/archive/targets', {
+    method: 'POST', body: JSON.stringify(input),
+  });
+
+export const deleteArchiveTarget = (id: string) =>
+  fetchJson<void>(`/api/telemetry/archive/targets/${id}`, { method: 'DELETE' });
+
 // -------------------------------------------------------------
 // Email Operations & Quotas
 // -------------------------------------------------------------
 
 export async function fetchEmailQuotas(): Promise<EmailQuotasResponse> {
-  try {
-    return await fetchJson<EmailQuotasResponse>('/api/email/quotas');
-  } catch (error) {
-    console.error('Failed to fetch email quotas:', error);
-    return {
-      providers: [],
-      timestamp: new Date().toISOString(),
-    };
-  }
+  return fetchJson<EmailQuotasResponse>('/api/email/quotas');
+}
+
+export async function fetchEmailDeliveryHealth(): Promise<EmailDeliveryHealthResponse> {
+  return fetchJson<EmailDeliveryHealthResponse>('/api/email/delivery-health');
+}
+
+export async function fetchEmailAlertRules(): Promise<EmailAlertRules> {
+  return fetchJson<EmailAlertRules>('/api/email/alert-rules');
+}
+
+export async function updateEmailAlertRules(rules: EmailAlertRules): Promise<EmailAlertRules> {
+  return fetchJson<EmailAlertRules>('/api/email/alert-rules', {
+    method: 'PUT',
+    body: JSON.stringify(rules),
+  });
 }
 
 export async function fetchEmailLogs(params?: {
   product?: string;
   provider?: string;
   status?: string;
+  search?: string;
+  from_date?: string;
+  to_date?: string;
   page?: number;
   limit?: number;
 }): Promise<EmailLogsResponse> {
@@ -219,22 +250,15 @@ export async function fetchEmailLogs(params?: {
   if (params?.product) query.append('product', params.product);
   if (params?.provider) query.append('provider', params.provider);
   if (params?.status) query.append('status', params.status);
+  if (params?.search) query.append('search', params.search);
+  if (params?.from_date) query.append('from_date', params.from_date);
+  if (params?.to_date) query.append('to_date', params.to_date);
   if (params?.page) query.append('page', params.page.toString());
   if (params?.limit) query.append('limit', params.limit.toString());
 
   const queryString = query.toString() ? `?${query.toString()}` : '';
 
-  try {
-    return await fetchJson<EmailLogsResponse>(`/api/email/logs${queryString}`);
-  } catch (error) {
-    console.error('Failed to fetch email logs:', error);
-    return {
-      logs: [],
-      total: 0,
-      page: params?.page || 1,
-      limit: params?.limit || 50,
-    };
-  }
+  return fetchJson<EmailLogsResponse>(`/api/email/logs${queryString}`);
 }
 
 export async function sendTestEmail(request: EmailSendRequest): Promise<EmailSendResponse> {
@@ -249,13 +273,8 @@ export async function sendTestEmail(request: EmailSendRequest): Promise<EmailSen
 // -------------------------------------------------------------
 
 export async function fetchFleetOverview(): Promise<FleetService[]> {
-  try {
-    const res = await fetchJson<FleetResponse>('/api/telemetry/fleet');
-    return res.services || [];
-  } catch (error) {
-    console.error('Failed to fetch live fleet telemetry:', error);
-    return [];
-  }
+  const res = await fetchJson<FleetResponse>('/api/telemetry/fleet');
+  return res.services;
 }
 
 // -------------------------------------------------------------

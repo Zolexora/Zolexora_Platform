@@ -1,23 +1,54 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 from ..connections import get_connection
+from ..schemas.archive import ArchiveTarget, ArchiveTargetInput, ArchiveTargetProbe
 from ..schemas.telemetry import (
-    ArchiveExclusionToggleRequest, ArchiveExclusionsResponse, ArchivePreviewRequest, ArchivePreviewResponse,
-    CapacityTelemetryResponse, FleetResponse,
+    ArchiveDateColumnsRequest, ArchiveDateColumnsResponse, ArchiveExclusionToggleRequest,
+    ArchiveExclusionsResponse, ArchivePreviewRequest, ArchivePreviewResponse,
+    CapacityTelemetryResponse, DateArchivePreviewRequest, DateArchivePreviewResponse, FleetResponse,
 )
-from ..services import telemetry
+from ..services import archive_targets, telemetry
 
 router = APIRouter(prefix="/api/telemetry", tags=["Telemetry"])
 
 
+@router.get("/archive/targets", response_model=list[ArchiveTarget])
+async def list_archive_targets() -> list[ArchiveTarget]:
+    return await archive_targets.list_targets()
+
+
+@router.post("/archive/targets/test", response_model=ArchiveTargetProbe)
+async def test_archive_target(request: ArchiveTargetInput) -> ArchiveTargetProbe:
+    try:
+        return await archive_targets.probe_target(request.key_ref.strip().strip("/"))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.post("/archive/targets", response_model=ArchiveTarget, status_code=201)
+async def create_archive_target(request: ArchiveTargetInput) -> ArchiveTarget:
+    key_ref = request.key_ref.strip().strip("/")
+    try:
+        return await archive_targets.save_target(request.model_copy(update={"key_ref": key_ref}))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@router.delete("/archive/targets/{target_id}", status_code=204)
+async def remove_archive_target(target_id: str) -> Response:
+    if not await archive_targets.delete_target(target_id):
+        raise HTTPException(404, "Archive destination not found")
+    return Response(status_code=204)
+
+
 @router.get("/fleet", response_model=FleetResponse)
 async def get_fleet_telemetry() -> FleetResponse:
-    """Admin stack plus a live probe of every connection."""
+    """Admincore, platform application entrypoints, and configured provider connections."""
     return await telemetry.fleet()
 
 
 @router.get("/capacity", response_model=CapacityTelemetryResponse)
 async def get_capacity() -> CapacityTelemetryResponse:
-    """Storage used vs free-tier limits for database connections, plus the largest tables."""
+    """Storage used vs reference limits for database connections, plus the largest tables."""
     return await telemetry.capacity()
 
 
@@ -26,7 +57,38 @@ async def preview_archive(request: ArchivePreviewRequest) -> ArchivePreviewRespo
     conn = await get_connection(request.database)
     if conn is None or conn.provider not in ("supabase", "mongodb"):
         raise HTTPException(422, f"'{request.database}' is not a database connection.")
-    return await telemetry.archive_preview(conn, request.target_capacity_percent)
+    try:
+        return await telemetry.archive_preview(conn, request.target_capacity_percent)
+    except ConnectionError:
+        raise HTTPException(503, "Database size is unavailable for this estimate.") from None
+
+
+@router.post("/archive/date-columns", response_model=ArchiveDateColumnsResponse)
+async def list_archive_date_columns(request: ArchiveDateColumnsRequest) -> ArchiveDateColumnsResponse:
+    conn = await get_connection(request.database)
+    if conn is None or conn.provider != "supabase":
+        raise HTTPException(422, "Date-based estimates require a PostgreSQL database connection.")
+    try:
+        return await telemetry.archive_date_columns(conn, request.schema_name, request.table_name)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except ConnectionError:
+        raise HTTPException(503, "Date columns are unavailable for this table.") from None
+
+
+@router.post("/archive/date-preview", response_model=DateArchivePreviewResponse)
+async def preview_archive_by_date(request: DateArchivePreviewRequest) -> DateArchivePreviewResponse:
+    conn = await get_connection(request.database)
+    if conn is None or conn.provider != "supabase":
+        raise HTTPException(422, "Date-based estimates require a PostgreSQL database connection.")
+    try:
+        return await telemetry.archive_date_preview(
+            conn, request.schema_name, request.table_name, request.date_column, request.cutoff_date,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    except ConnectionError:
+        raise HTTPException(503, "Date-based estimate is unavailable for this table.") from None
 
 
 @router.get("/archive/exclusions", response_model=ArchiveExclusionsResponse)

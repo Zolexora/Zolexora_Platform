@@ -1,12 +1,16 @@
 # Codebase Deep-Scan Issue Ledger
 
-Generated: `2026-12-03`  
+Generated: `2026-12-07`
 Scope: Multi-pass static scan across `Applications/`, `WorkSpace/`, `CmdHelper/`, `SystemOps/`, `TestRunner/`, `Documents/`, `.github/`, `.agents/`, and root configuration.  
 Purpose: Track **every verified issue—from critical security/CI defects down to minor config, naming, and doc drift**—for systematic remediation.
 
-> **Remediation Status (2026-12-03)**:
-> - **Resolved**: Critical auth/security bypasses (`16.1–16.4`, `20.1`, `20.2`, `22.1–22.3`, `23.1`, `23.2`, `24.3`), High security/runtime bugs (`1.1`, `9.1`, `9.2`, `14.1`, `14.5`, `14.6`, `15.1`, `15.2`, `16.6`, `17.1`, `23.3`, `23.4`, `24.1`), Repo-rename & doc drift (`2.1`, `2.2`, `2.3`, `2.4`, `2.5`, `2.10`, `4.1`, `4.2`, `4.3`, `4.4`, `4.6`, `4.7` partial, `8.1`, `8.2`, `8.3`, `8.4`, `8.6`), Compose ports (`3.1`, `3.2`), Metro monorepo exclusion (`3.10`), Medium/Low hardening (`1.2`, `1.3` partial, `1.4`, `1.5`, `1.6` partial, `6.3`, `6.6`, `9.3`, `10.4`, `11.2`, `11.3`, `12.1` partial, `12.2` partial, `13.1` for Node/Python app Dockerfiles, `13.2`, `13.3`, `14.4`, `14.7`, `14.10`, `15.7`, `16.7`, `16.8`, `17.2`, `18.1`, `18.2`, `19.1`, `19.2`, `19.3`, `20.4`, `21.1`, `23.5`, `24.4`, `24.6`, `25.3`), Dockerfile multi-stage/`pnpm` upgrades (`3.4`, `3.5` for CoreOrbit, Maunguard, POSLedger, Shreemati), and baseline unit tests for `api-contracts`, `user-auth-zolexora`, `auth-functions`, and `AuthGuard/Myaccount` (`7.1` partial).
-> - **Remaining / Tracking**: Architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
+> **Remediation Status (2026-12-07)**:
+> - **Resolved**: Critical auth/security bypasses (`16.1–16.4`, `20.1`, `20.2`, `22.1–22.3`, `23.1`, `23.2`, `24.3`), High security/runtime bugs (`1.1`, `9.1`, `9.2`, `14.1`, `14.5`, `14.6`, `15.1`, `15.2`, `16.6`, `16.13`, `17.1`, `23.3`, `23.4`, `24.1`), Repo-rename & doc drift (`2.1`, `2.2`, `2.3`, `2.4`, `2.5`, `2.10`, `4.1`, `4.2`, `4.3`, `4.4`, `4.6`, `4.7` partial, `8.1`, `8.2`, `8.3`, `8.4`, `8.6`), Compose ports (`3.1`, `3.2`), Dev Container port registry (`3.8`), Metro monorepo exclusion (`3.10`), Medium/Low hardening (`1.2`, `1.3` partial, `1.4`, `1.5`, `1.6` partial, `6.2` for Admincore, `6.3`, `6.6`, `9.3`, `10.4`, `10.5`, `11.2`, `11.3`, `12.1` partial, `12.2` partial, `13.1` for Node/Python app Dockerfiles, `13.2`, `13.3`, `14.4`, `14.7`, `14.10`, `15.7`, `16.5`, `16.7`, `16.8`, `16.9`, `16.10`, `16.11`, `16.12`, `16.15`, `17.2`, `17.3`, `17.4`, `17.5`, `17.6`, `17.7`, `17.8`, `17.9`, `17.10`, `17.11`, `17.12`, `17.13`, `17.14`, `17.15`, `17.16`, `17.17`, `17.18`, `17.19`, `17.20`, `17.21`, `17.22`, `17.23`, `17.24`, `17.25`, `17.26`, `17.27`, `17.28`, `17.29`, `17.30`, `17.31`, `17.32`, `17.33`, `17.34`, `17.35`, `17.36`, `17.37`, `17.38`, `17.39`, `17.40`, `17.41`, `17.42`, `17.43`, `17.44`, `17.45`, `17.46`, `17.47`, `18.1`, `18.2`, `18.3`, `19.1`, `19.2`, `19.3`, `20.4`, `21.1`, `23.5`, `23.6`, `24.4`, `24.6`, `25.3`), Dockerfile multi-stage/`pnpm` upgrades (`3.4`, `3.5` for CoreOrbit, Maunguard, POSLedger, Shreemati), and baseline unit tests for `api-contracts`, `user-auth-zolexora`, `auth-functions`, and `AuthGuard/Myaccount` (`7.1` partial).
+> - **Resolved in follow-up review**: Admincore dashboard now describes port `3095` as the web entry point in both local and Compose modes, without claiming Docker is live during local development (`17.48`).
+> - **Resolved in follow-up review**: Admincore now bootstraps local and container Python environments with hash-pinned pip `26.2` before installing application dependencies (`17.49`).
+> - **Resolved in follow-up review**: Admincore's sensitive verification proxy now suppresses malformed and error response bodies before they can bypass identifier redaction (`17.50`).
+> - **Resolved in follow-up review**: Admincore rejects non-HTTPS Infisical endpoints except loopback development URLs before sending machine-identity credentials (`17.51`).
+> - **Remaining / Tracking**: Architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
 ---
 
@@ -23,20 +27,20 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 7. Test Coverage Gaps | 2 |
 | 8. Documentation & Registry Drift | 6 |
 | 9. Deep Security & Auth Boundary Scan (Pass 2) | 3 |
-| 10. Dead Code, Duplication & Orphan Files (Pass 2) | 4 |
+| 10. Dead Code, Duplication & Orphan Files (Pass 2) | 5 |
 | 11. Database, Migrations & Data Integrity (Pass 2) | 3 |
 | 12. Frontend & Backend Hygiene (Pass 2) | 3 |
 | 13. Container, Nginx & CI/CD Hardening (Pass 2) | 3 |
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
-| 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 12 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 2 |
-| 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 2 |
+| 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 51 |
+| 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
 | 21. Phase 6 Line-by-Line: `Applications/{POSLedger,ERPengine}` | 3 |
 | 22. Phase 7 Line-by-Line: `Applications/{Shreemati,CoreOrbit}` | 6 |
-| 23. Phase 8 Line-by-Line: `Applications/{RentoEasy,LaunchPad}` | 5 |
+| 23. Phase 8 Line-by-Line: `Applications/{RentoEasy,LaunchPad}` | 6 |
 | 24. Phase 9 Line-by-Line: `Applications/{Maunguard,MoneyCore,Engagehub,Postcread}` | 6 |
 | 25. Phase 10 Line-by-Line: `CmdHelper/`, `SystemOps/`, `.github/` | 3 |
 
@@ -217,9 +221,10 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `Applications/CoreOrbit/orbit/services/api/src/config/env.ts:34`
 - **Issue**: Defaults CORS origins to `"http://localhost:3082,http://localhost:3083,http://localhost:3084"`, while `:3082` is registered to `Myaccount` in `Documents/ports.md`.
 
-### 3.8 `.devcontainer/devcontainer.json` `forwardPorts` Out of Sync with `Documents/ports.md` (`Low`)
+### 3.8 `.devcontainer/devcontainer.json` `forwardPorts` Out of Sync with `Documents/ports.md` (`Resolved`)
 - **Location**: `.devcontainer/devcontainer.json` vs `Documents/ports.md`
-- **Issue**: Missing forwards for `3091` (Zolexora AI), `3110` (ClarityFi), `8085` (IronClub), `5452` (IronClub Postgres), `6382` (IronClub Redis), `5434` (ShopCraft test Postgres).
+- **Issue**: Admincore's `3092` frontend and `4041` API, plus `3091`, `3110`, `8085`, `5452`, `6382`, and `5434` from the host port registry, were not forwarded. Port `3082` was mislabeled as Admincore even though it belongs to MyAccount; PostgreSQL labels also assigned free ports to unrelated products.
+- **Resolution**: Added the missing forwards and labels, corrected the MyAccount, AppSuite, and ShopCraft test-database labels, marked free PostgreSQL offsets unassigned, and removed the stale Dev Container warning from `Documents/ports.md`.
 
 ### 3.9 Root `node_modules` / `.venv` Not Bootstrapped in Fresh DevContainer (`Info`)
 - **Location**: Root `/workspaces/Zolexora_Platform`
@@ -237,10 +242,10 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `package.json:7`
 - **Issue**: `"test": "vitest run WorkSpace/api-shield WorkSpace/auth-functions WorkSpace/user-auth-firebase WorkSpace/user-auth-zolexora"` omits `WorkSpace/auth-client` (9 test files) and `WorkSpace/utils` (4 test files), while targeting `auth-functions` and `user-auth-zolexora` which have 0 test files.
 
-### 4.2 Root `package.json` `build`/`lint`/`typecheck` Filter `./Applications/Admincore*` Misses `Admincore/frontend` (`Medium`)
+### 4.2 Root `package.json` `build`/`lint`/`typecheck` Filter Missed `Admincore/frontend` (`Resolved`)
 - **Location**: `package.json:6,8,9`
-- **Issue**: `--filter='./Applications/Admincore*'` only matches depth-2 directory `Applications/Admincore` (which has no `package.json`), missing `@zolexora/platform-admin-frontend` at `Applications/Admincore/frontend/package.json`.
-- **Fix**: Change filter to `./Applications/Admincore/frontend` (or `./Applications/Admincore/**`).
+- **Issue**: `--filter='./Applications/Admincore*'` only matches depth-2 directory `Applications/Admincore` (which has no `package.json`), missing `@zolexora/admincore-frontend` at `Applications/Admincore/frontend/package.json`.
+- **Resolution**: Root scripts now target `./Applications/Admincore/frontend`.
 
 ### 4.3 `WorkSpace/auth-client` Missing from Root `tsconfig.json` References (`Low`)
 - **Location**: `tsconfig.json:9-22`
@@ -253,10 +258,10 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 ### 4.5 React Version Drift Across 17 Packages vs `pnpm-workspace.yaml` Override (`Low–Medium`)
 - **Location**: `pnpm-workspace.yaml:36` (`overrides: react: 19.1.0, react-dom: 19.1.0`) vs package manifests:
   - `18.2.0` in `Applications/CleanWave/apps/{driver-mobile,marketplace-mobile,seller-mobile}/package.json`
-  - `18.3.0` / `^18.3.0` / `^18.3.1` in `Applications/Admincore/frontend`, `Applications/CleanWave/apps/{admin-web,marketplace-web,seller-web}`, `Applications/CleanWave/packages/ui`, `Applications/CoreOrbit/apps/{manager-mobile,member-mobile}`, `Applications/RentoEasy/apps/{web-admin,web-owner,web-tenant}`, `Applications/Shreemati/apps/web`
+  - `18.3.0` / `^18.3.0` / `^18.3.1` in `Applications/CleanWave/apps/{admin-web,marketplace-web,seller-web}`, `Applications/CleanWave/packages/ui`, `Applications/CoreOrbit/apps/{manager-mobile,member-mobile}`, `Applications/RentoEasy/apps/{web-admin,web-owner,web-tenant}`, `Applications/Shreemati/apps/web`
   - `19.0.0` in `Applications/ShopCraft/apps/admin/package.json`
   - `^19.1.0` in `Applications/LaunchPad/apps/{client,dev-team}/package.json`
-- **Issue**: Root override forces React `19.1.0` across packages built/typed against React 18 APIs & `@types/react@18` (notably `Admincore/frontend` Next 14 and Expo SDK 52 apps).
+- **Issue**: Root override forces React `19.1.0` across packages built/typed against React 18 APIs & `@types/react@18` (notably Expo SDK 52 apps).
 
 ### 4.6 5 `tsconfig.json` Files Do Not Extend `@zolexora/tsconfig/base.json` (`Low`)
 - **Locations**:
@@ -273,8 +278,8 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `WorkSpace/auth-functions/package.json` (no `typecheck` or `test` script)
 
 ### 4.8 Root `package.json` `dev:*` Python Scripts Point to Uncreated Local `.venv` Paths (`Info`)
-- **Locations**: `package.json:32-33,109,123-124,128` (`Applications/FleetCores/fleet-services/backend/.venv/bin/python`, `Applications/CoreOrbit/services/backend/.venv/bin/python`, `Applications/Admincore/backend/.venv/bin/uvicorn`).
-- **Issue**: Only `Admincore` has `setup:admin:api` in root `package.json`; FleetCores and IronClub lack root `setup:*:api` scripts to create those venvs.
+- **Locations**: `package.json:32-33,109,123-124,128` (`Applications/FleetCores/fleet-services/backend/.venv/bin/python`, `Applications/CoreOrbit/services/backend/.venv/bin/python`).
+- **Issue**: FleetCores and IronClub lack root `setup:*:api` scripts to create their venvs. Admincore's `dev:admincore:api` now delegates to `scripts/local-start.sh`, which prepares Python 3.12 and installs pinned requirements.
 
 ---
 
@@ -310,15 +315,15 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ## 6. Code Quality & Static Smells
 
-### 6.1 83 Empty JS/TS `catch {}` Blocks Swallowing Errors (`Medium`)
-- **Breakdown**:
+### 6.1 82 Empty JS/TS `catch {}` Blocks Swallowing Errors (`Medium`)
+- **Breakdown** (after resolved Admincore catch):
   - `Applications/POSLedger`: 27 (heavy concentration in `apps/ims-user/frontend/src/pages/{pos-pages,inv-pages,cmd-panal-pages}/`)
   - `WorkSpace/auth-client`: 16
   - `Applications/ShopCraft`: 15
   - `Applications/MoneyCore`: 11
   - `WorkSpace/user-auth-firebase`: 8
   - `Applications/RentoEasy`: 3
-  - `Applications/FleetCores`, `Applications/Admincore`, `Applications/CoreOrbit`: 1 each
+  - `Applications/FleetCores`, `Applications/CoreOrbit`: 1 each
 - **Fix**: Log/report unexpected failures or annotate intentional fallback catches (e.g., `localStorage` unavailable in SSR).
 
 ### 6.2 31 Python `except ...: pass` Silent Exception Handlers (`Medium`)
@@ -329,7 +334,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
   - `Applications/FleetCores/fleet-services/backend/app/modules/operations/trips/service.py:489`
   - `Applications/FleetCores/fleet-services/backend/app/modules/operations/booking_field_schemas/master_sheet.py:748`
   - `Applications/FleetCores/fleet-services/backend/app/modules/operations/bookings/service.py:652,661,969`
-  - `Applications/Admincore/backend/app/{connections.py:195, services/telemetry.py:204, services/email.py:94,161}`
+  - `Applications/Admincore/backend/app/{connections.py, services/telemetry.py, services/email.py}` (resolved: malformed records are skipped with safe logging, and unexpected failures are surfaced)
   - `Applications/CleanWave/services/backend/app/services/{pickup.py:315, priority_engine.py:221, driver_assignment.py:106}`
   - `Applications/Shreemati/services/api/backend/{celery_app.py:163, memory/session_store.py:84, memory/compressor.py:258, project_history/store.py:65}`
 - **Fix**: Catch specific exceptions and log at `warning`/`debug` level.
@@ -467,6 +472,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `CmdHelper/db/auth-service-upgrade-users.ARCHIVED.sql`
 - **Issue**: Archived migration script kept in active `CmdHelper/db/` directory.
 
+### 10.5 Unused Archive Exclusions JSON Copied into the Admincore Image (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/archive_exclusions.json`
+- **Issue**: The file duplicated the default table pin already defined in telemetry code, but runtime reads and writes pins only under `ADMIN_DATA_DIR`; the Dockerfile copied the unused file into the image.
+- **Resolution**: Removed the duplicate artifact. Runtime defaults and persisted pins continue to use the data directory.
+
 ---
 
 ## 11. Database, Migrations & Data Integrity (Pass 2)
@@ -521,7 +531,7 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ### 13.2 Missing `server_tokens off` and `X-Content-Type-Options` in Nginx Configs (`Low`)
 - **Missing `server_tokens off` (`nginx.conf`)**: `CleanWave`, `CoreOrbit`, `Engagehub`, `Maunguard`, `Myaccount`, `RentoEasy`, `ShopCraft`, `Shreemati`.
-- **Missing `X-Content-Type-Options` (`nginx-conf.d/default.conf`)**: `Admincore`, `CleanWave`, `Engagehub`, `FleetCores`, `Maunguard`, `RentoEasy`, `ShopCraft`, `Shreemati`.
+- **Missing `X-Content-Type-Options` (`nginx-conf.d/default.conf`)**: `CleanWave`, `Engagehub`, `FleetCores`, `Maunguard`, `RentoEasy`, `ShopCraft`, `Shreemati`. Admincore is resolved.
 
 ### 13.3 All 38 GitHub Actions Workflows Lack `concurrency:` Groups (`Low`)
 - **Location**: `.github/workflows/*.yml` (38/38 workflows)
@@ -613,70 +623,341 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 
 ## 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}`
 
-### 16.1 `/login/mobile-password` Never Verifies the Password (`Critical`)
-- **Location**: `WorkSpace/auth-functions/src/index.ts:490-531`
-- **Issue**: Checks that `phoneNumber` and `password` are truthy, looks up the Firebase user by `phoneNumber`, checks Firestore `status === "active"`, and immediately issues `auth.createCustomToken(userRecord.uid)` **without verifying `password`**. Anyone knowing a registered phone number can sign in with any dummy password string.
-- **Fix**: Verify the password against a stored hash (or Firebase Auth REST `signInWithPassword` on the user's linked email) before issuing a custom token, or retire this legacy Cloud Function.
+### 16.1 `/login/mobile-password` Never Verified the Password (`Critical`, Resolved)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: The original route issued a custom token after looking up the phone number and active profile, without checking the submitted password.
+- **Resolution**: The route now checks the password with Firebase Identity Toolkit using the account's linked email and issues a custom token only after a successful credential response. It fails closed when the account email or Firebase API key is unavailable.
 
-### 16.2 `/registration/pnv/verify` Accepts Spoofed PNV Tokens (`Critical`)
-- **Location**: `WorkSpace/auth-functions/src/index.ts:282`
-- **Issue**: `const isPnvValid = pnvToken.startsWith("pnv_") || pnvToken.length >= 32;` accepts any arbitrary string starting with `pnv_` or `>= 32` characters as a valid carrier Phone Number Verification token, allowing unverified phone takeover.
+### 16.2 `/registration/pnv/verify` Accepted Unverified PNV Tokens (`Critical`, Resolved)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: The original check accepted any arbitrary string starting with `pnv_` or at least 32 characters as a valid carrier Phone Number Verification token, allowing unverified phone takeover.
+- **Resolution**: The backend now verifies the supplied token as a Firebase Auth ID token and requires its verified `phone_number` claim to exactly match the requested number. Fabricated PNV strings fail verification. The Android PNV client remains a separate tracked feature gap because it currently supplies placeholders and safely falls back to SMS.
 
-### 16.3 `/registration/email/verify-otp` Has No Max-Attempt Lockout (`High`)
-- **Location**: `WorkSpace/auth-functions/src/index.ts:220-225`
-- **Issue**: Tracks `emailOtpAttempts` in Firestore on wrong guesses but never enforces a retry cap (e.g., 5 attempts), permitting unlimited 6-digit OTP brute-force attempts within the 10-minute window.
+### 16.3 `/registration/email/verify-otp` Had a Raceable OTP Attempt Lockout (`High`, Resolved)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: The original retry cap read and rewrote the counter outside a transaction, so parallel guesses could overwrite increments and avoid the five-attempt lockout.
+- **Resolution**: Verification and counter updates now run in a Firestore transaction. Invalid inputs count toward the five-attempt cap, and the active OTP hash is deleted when the cap is reached; a locked-out attempt must request a new code.
 
-### 16.4 `/registration/finalize` Allows Existing Phone Account Linking Without Ownership Proof (`High`)
-- **Location**: `WorkSpace/auth-functions/src/index.ts:413-425`
-- **Issue**: On `auth/phone-number-already-exists` (and `auth/email-already-exists`), `/registration/finalize` binds `canonicalUid` to the existing Firebase user and issues a `customToken` for that account. Combined with 16.2, this enables account takeover.
+### 16.4 Registration Could Bind a Caller-Supplied UID Without Ownership Proof (`High`, Resolved)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`, `WorkSpace/user-auth-firebase/native/{android,ios}`
+- **Issue**: Google registration trusted a UID from the request body, loaded that user's verified email, and later finalized the attempt as that user. A caller could target a victim UID, verify a phone they control, set a password, and receive a custom token. The prior collision handler also attempted to bind existing Firebase accounts.
+- **Resolution**: Google registration now requires a non-revoked Firebase ID token with the `google.com` sign-in provider and a verified email; the server derives UID and email from the token and rejects a mismatched supplied UID. Android and iOS clients send the Firebase token. Email/phone conflicts return `409` instead of binding to an existing account.
 
-### 16.5 `auth-functions` Password Min Length Mismatch & Silent Resend Failures (`Low–Medium`)
-- **Locations**: `WorkSpace/auth-functions/src/index.ts:153-173,547`
-- **Issue**: `/account/setup-password` enforces `password.length < 8` instead of the platform standard `12` (`@zolexora/utils`), and `fetch("https://api.resend.com/emails", ...)` swallows non-2xx responses and network errors while still returning HTTP `200` (`Verification code sent`).
+### 16.5 `auth-functions` Password Policy Mismatch & Silent Email Failures (`Low–Medium`, Resolved)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: Password setup allowed fewer than the platform's minimum 12 characters, and email delivery failures were swallowed while returning success.
+- **Resolution**: Password setup now enforces a 12-character minimum and 1024-byte maximum. Email sends require a configured sender, and provider rejection, network failure, or unconfirmed delivery returns an error.
 
-### 16.6 `user-auth-zolexora` OTP Hash Collision & Cross-User OTP Deletion (`High`)
+### 16.6 `user-auth-zolexora` Email OTP Collision, Cross-User Deletion & Brute Force (`High`, Resolved)
 - **Locations**: `WorkSpace/user-auth-zolexora/src/index.ts:128-136,189-197`, `WorkSpace/user-auth-zolexora/schema.sql:13`, `WorkSpace/user-auth-zolexora/src/postgres.ts:109-117`
 - **Issue**:
-  - `sendLink` inserts `sha256(6-digit otp)` as `token_hash` into `zolexora_auth_tokens` where `token_hash` is `PRIMARY KEY`—a 6-digit OTP collision between two users within 15 minutes causes an `INSERT` primary key failure.
-  - `verifyEmailOtp(email, otp)` calls `consumeToken({ tokenHash: digestToken(cleanOtp), ... })` which executes `DELETE FROM zolexora_auth_tokens WHERE token_hash = $1 ...` *without* filtering by `user_id`, so guessing another user's OTP deletes their token before checking `userId !== user.id`.
-  - No failed-attempt limit on `verifyEmailOtp`.
+  - OTP hashes shared the token table's global primary key and could collide across users.
+  - OTP verification deleted by hash without scoping the operation to the account.
+  - No failed-attempt limit existed on `verifyEmailOtp`.
+- **Resolution**: OTP hashes now live on the owning user row, replacing the active code on resend. Verification locks that row in a short Postgres transaction, increments failures atomically, invalidates the code after five guesses, and marks the account verified only when the hash matches. Existing databases must apply `WorkSpace/user-auth-zolexora/migrations/001_email_otp.sql` before rollout.
 
-### 16.7 `user-auth-zolexora` Email Template Missing `escapeHtml` on `zolexoraId` (`Low`)
+### 16.7 `user-auth-zolexora` Email Template Omitted HTML Escaping (`Low`, Resolved)
 - **Location**: `WorkSpace/user-auth-zolexora/src/index.ts:160`
-- **Issue**: Interpolates `${user.zolexoraId}` without `escapeHtml()` (while `link` on line 163 uses `escapeHtml`).
+- **Issue**: The original email HTML interpolated the account's Zolexora ID without escaping it.
+- **Resolution**: The displayed ID and generated action URL are HTML-escaped before insertion into the template.
 
-### 16.8 `user-auth-zolexora` `generateOtp()` Modulo Bias & Localhost IP Rejection (`Low`)
+### 16.8 `user-auth-zolexora` OTP Modulo Bias & Localhost Rejection (`Low`, Resolved)
 - **Location**: `WorkSpace/user-auth-zolexora/src/index.ts:89,112`
-- **Issue**: `randomBytes(4).readUInt32BE(0) % 1000000` has slight modulo bias (`crypto.randomInt` is exact), and `appUrl.hostname !== "localhost"` rejects `http://127.0.0.1` in local dev.
+- **Issue**: OTP generation used modulo reduction, and the app URL check rejected the loopback IP address in local development.
+- **Resolution**: OTPs use `crypto.randomInt`; HTTP is allowed only for `localhost` and `127.0.0.1`.
 
-### 16.9 `user-auth-zolexora` Duplicates Password/Scrypt/Email Logic from `@zolexora/utils` (`Low`)
-- **Location**: `WorkSpace/user-auth-zolexora/src/index.ts:25-65`
-- **Issue**: Reimplements `normalizeEmail`, `validatePassword`, `hashPassword`, and `verifyPassword` locally instead of using `@zolexora/utils`.
+### 16.9 `user-auth-zolexora` Duplicated Password/Scrypt/Email Logic (`Low`, Resolved)
+- **Location**: `WorkSpace/user-auth-zolexora/src/index.ts`
+- **Issue**: The module reimplemented email normalization, password validation, and Scrypt hashing locally instead of using `@zolexora/utils`.
+- **Resolution**: It now uses the shared normalization, password policy, Scrypt hashing, and verification helpers. A small format guard preserves this package's existing persisted Scrypt parameters.
 
-### 16.10 `user-auth-firebase/src/state-machine.ts` Duplicates `auth-functions` & Imports Node `crypto` (`Medium`)
-- **Location**: `WorkSpace/user-auth-firebase/src/state-machine.ts:1-95` vs `WorkSpace/auth-functions/src/state-machine.ts:1-95`
-- **Issue**: Exact 95-line duplicate of `RegistrationStateMachine` that imports Node-only `"crypto"` inside a browser/React Native SDK package.
+### 16.10 `user-auth-firebase` Duplicated the Server Registration State Machine (`Medium`, Resolved)
+- **Location**: `WorkSpace/user-auth-firebase/src/state-machine.ts`, `WorkSpace/user-auth-firebase/tests/unified-auth-state-machine.test.ts`
+- **Issue**: A duplicate server state machine imported Node-only `crypto` inside the browser/React Native package.
+- **Resolution**: Removed the unused client copy; its unit test now imports the canonical server implementation directly. The public client entrypoints do not import the server-only state machine.
 
-### 16.11 `user-auth-firebase/src/client.ts` URL Check & Extra `RequestInit` Properties (`Low`)
-- **Location**: `WorkSpace/user-auth-firebase/src/client.ts:26,56-69`
-- **Issue**: `!input.startsWith("http")` skips `baseUrl` for relative paths starting with `http` (e.g. `http-logs`); spreads `organisationId`/`zolexoraId`/`skipAuth` onto `fetch` `RequestInit`.
+### 16.11 `user-auth-firebase/src/client.ts` URL Check & Extra `RequestInit` Properties (`Low`, Resolved)
+- **Location**: `WorkSpace/user-auth-firebase/src/client.ts`
+- **Issue**: `!input.startsWith("http")` skipped `baseUrl` for relative paths starting with `http` (e.g. `http-logs`); custom auth options were spread onto `fetch` `RequestInit`.
+- **Resolution**: The client now recognizes absolute HTTP(S) URLs by scheme and strips its custom options before passing the remaining request settings to `fetch`.
 
-### 16.12 `auth-functions` `generateZolexoraId()` Duplicates `@zolexora/utils` (`Low`)
-- **Location**: `WorkSpace/auth-functions/src/index.ts:20-25`
-- **Issue**: Uses `Math.random()` and `ZX-XXXX-XXXX-XXXX` legacy format instead of `@zolexora/utils` handles.
+### 16.12 `auth-functions` Zolexora ID Generation (`Low`, Resolved)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: The original generator used non-cryptographic randomness. The suggested `@zolexora/utils` handle format does not match the canonical `ZX-XXXX-XXXX-XXXX` ID documented for Firebase profiles.
+- **Resolution**: The generator now uses `crypto.randomInt` for each character and preserves the documented canonical profile ID format.
+
+### 16.13 Registration OTP Was Printed to Function Logs Without a Mail Provider (`High`, `Resolved`)
+- **Location**: `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: When Resend was unconfigured, the function logged the recipient's six-digit OTP and returned success, allowing anyone with log access to bypass email verification.
+- **Resolution**: The function no longer logs OTPs or reports a send when delivery is unavailable. It supports the `authguard`-scoped Admincore route, requires a complete central pair or a complete direct Resend pair, and returns `503` before creating an OTP when configuration is missing. Runtime product-key provisioning remains required before centralized delivery is usable.
+
+### 16.14 Android Firebase PNV Client Uses Placeholder Tokens (`Medium`)
+- **Location**: `WorkSpace/user-auth-firebase/native/android/src/main/java/com/zolexora/auth/FirebasePnvManager.kt`
+- **Issue**: The test and production branches return fabricated strings instead of invoking the Firebase Phone Number Verification SDK. The trusted backend rejects these values, so this path always falls back to Firebase SMS OTP; it does not perform carrier-backed verification.
+- **Fix**: Integrate the Firebase PNV Android flow and verify its signed, project-scoped token on the backend with replay protection, or remove the PNV option until that integration is ready.
+
+### 16.15 Native Clients Read `attemptId` at the Wrong Response Level (`Medium`, Resolved)
+- **Location**: `WorkSpace/user-auth-firebase/native/{android,ios}`
+- **Issue**: Registration start returns `data.attemptId`, but both native clients looked for a root-level `attemptId`, leaving Google signup with an empty registration identifier.
+- **Resolution**: Android and iOS now read and validate `data.attemptId` before entering the pending-verification state.
 
 ---
 
 ## 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}`
 
-### 17.1 Unvalidated `return_to` Query Param Allows `javascript:` XSS & Open Redirect in `Myaccount` (`High`)
-- **Location**: `Applications/AuthGuard/Myaccount/src/pages/SignInPage.tsx`
-- **Issue**: `returnTo = searchParams.get('return_to') || ''` is returned verbatim by `backTarget` and bound directly to `<a href={backTarget}>`. An attacker can craft `/authentication?return_to=javascript:...` (stored/reflected XSS on click) or `/authentication?return_to=https://evil.example` (open redirect).
-- **Fix**: Validate `return_to` with `new URL(...)` allowing only `https:`/`http:` protocols and `*.zolexora.com` / `localhost` origins (or relative `/` paths starting with a single `/`), falling back to `'/'`.
+### 17.1 Unvalidated `return_to` Query Param Allows `javascript:` XSS & Open Redirect in `Myaccount` (`Resolved`)
+- **Location**: `Applications/AuthGuard/Myaccount/src/pages/AuthPage.tsx`, `src/components/AccountShell.tsx`
+- **Issue**: The sign-in back link and authenticated account shell could bind attacker-controlled `return_to` values directly to an anchor `href`, enabling script-scheme execution or an external redirect.
+- **Resolution**: Both surfaces use a shared validator that allows same-origin single-slash paths and HTTP(S) URLs only on approved Zolexora/localhost hosts, rejecting protocol-relative and external destinations.
 
-### 17.2 `Admincore` CORS Middleware Missing `allow_credentials` & `PATCH` Method (`Low`)
+### 17.2 `Admincore` CORS Middleware Missing `allow_credentials` & `PATCH` Method (`Resolved`)
 - **Location**: `Applications/Admincore/backend/app/main.py:45-51`
-- **Issue**: `allow_methods` lists `["GET", "POST", "PUT", "DELETE"]` (omitting `PATCH` / `OPTIONS`) when `CORS_ORIGINS` is set for local `next dev`.
+- **Resolution**: Explicit origins enable credentialed CORS for GET/POST/PUT/PATCH/DELETE/OPTIONS; wildcard origins fail at startup.
+
+### 17.3 Mail Gateway Fails Over After Ambiguous Provider Outcomes (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/email.py`
+- **Issue**: Timeouts, malformed success responses, and server errors were treated as definite failures, so the same email could be sent through another provider after the first provider had accepted it.
+- **Resolution**: Definite rejections and connection-establishment failures may fail over. A timeout after submission, HTTP 408/5xx, or malformed success response is recorded as `unknown`, consumes quota conservatively, and stops failover with instructions to check provider activity before retrying.
+
+### 17.4 Existing Admincore Data Directories Could Keep Broad Permissions (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`, `Applications/Admincore/backend/Dockerfile`, and `Applications/Admincore/scripts/local-start.sh`
+- **Issue**: `mkdir(..., mode=0o700, exist_ok=True)` does not tighten permissions on an existing local directory or mounted volume, which stores Admincore connection metadata and operational logs.
+- **Resolution**: The shared data-directory helper enforces mode `0700`; local startup and the container image also create the directory with restrictive permissions.
+
+### 17.5 Resend Webhook Size Limit Was Checked After Buffering (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/email.py`
+- **Issue**: Requests without a `Content-Length` header were fully buffered before the 1 MB limit was checked.
+- **Resolution**: The handler now counts streamed bytes and stops as soon as the limit is exceeded; the gateway also keeps its matching request-size limit.
+
+### 17.6 Email Log Viewer Did Not Apply Background Refreshes (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/components/EmailLogViewer.tsx`
+- **Issue**: The parent refreshed email logs, but the viewer retained only its initial props and could show stale results.
+- **Resolution**: The viewer syncs refreshed props while on its unfiltered first page and preserves filtered or paginated results.
+
+### 17.7 Account Latency Column Was Never Populated (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/accounts.py` and `Applications/Admincore/frontend/src/components/AccountTable.tsx`
+- **Issue**: Account rows exposed a latency column but the API never probed providers or populated it, and provider failures remained labeled `ACTIVE`.
+- **Resolution**: Account list and sync responses now reuse provider probes, report latency, classify failed probes as `DEGRADED`, and show safe failure details. Explicit draining and missing-key states retain precedence.
+
+### 17.8 Verification Detail Proxy Could Expose Full Financial Identifiers (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/identity.py`
+- **Issue**: AuthGuard's platform-admin detail response includes decrypted verification and payout values. Forwarding that response unchanged exposed full identifiers in the Admincore browser.
+- **Resolution**: The proxy now masks sensitive identifiers recursively, including PAN, GSTIN, Aadhaar, bank-account, IFSC, card, IBAN, tax, and UPI values, while retaining last-four fields; verification responses are marked `private, no-store`.
+
+### 17.9 Capacity UI Referenced a Stale Infisical Secret Path (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/components/HotTableTable.tsx`
+- **Issue**: The empty state instructed operators to configure `/shared/database-pool/SUPABASE_*_URL`, which did not match Admincore's configured Infisical scope or its connection key-reference model.
+- **Resolution**: The guidance now explains that the Supabase connection's optional PostgreSQL URL key is configured in Infisical and that Admincore stores only its key name.
+
+### 17.10 Admincore Fleet Probes Used Stale Local Ports (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`
+- **Issue**: Local fleet telemetry probed the old host backend port `8000`, a frontend port that is not used by the local start helper, and Docker-only service names. A healthy local Admincore instance could therefore appear degraded.
+- **Resolution**: Local mode now probes ports `3095` and `4041`; Docker mode uses Admincore's Compose service names and container ports.
+
+### 17.11 Concurrent Capacity Requests Could Leak Postgres Pools (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/clients.py`
+- **Issue**: Concurrent requests could race while creating a pool for the same connection, overwrite one pool in the cache, and leave the overwritten pool open.
+- **Resolution**: Postgres pool creation, credential-change replacement, and close now use a shared async lock per process.
+
+### 17.12 Expired Email Quota Reservations Could Free Ambiguous Sends (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/email.py`
+- **Issue**: A process crash after provider submission but before quota finalization could leave a reservation that was deleted after five minutes, allowing the same daily quota slots to be reused.
+- **Resolution**: Expired reservations for the current UTC day now count as accepted usage before they are removed; reservations from prior days are discarded with the daily reset.
+
+### 17.13 Admincore Fleet View Omitted Product Applications (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`, `Applications/Admincore/compose.yaml`
+- **Issue**: The fleet view showed Admincore and manually registered provider connections, but did not report availability for the platform's product entrypoints or shared AuthGuard services.
+- **Resolution**: The dashboard probes all published product entrypoints, distinct routed frontends, and backend health routes documented by product Compose checks, plus both AuthGuard services. It shows unfinished Postcread as unconfigured. Optional full health URLs in Admincore's Infisical path support deployments on other hosts. Private workers and credential bindings for other services remain separate capabilities; AuthGuard, RentoEasy, FleetCores, and LaunchPad now have email dispatch client support, pending per-product Infisical provisioning.
+
+### 17.14 Connection Docs Misstated Where Provider Metadata Is Stored (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/connections.py`, `Applications/Admincore/backend/app/services/accounts.py`, `Applications/Admincore/frontend/src/lib/types.ts`
+- **Issue**: API comments described connection records as being saved to Infisical, even though Admincore persists key names and connection metadata in its protected data volume and only reads secret values from Infisical.
+- **Resolution**: Backend and frontend comments now describe the actual storage boundary.
+
+### 17.15 Fleet Health Probes Buffered Full Responses (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`
+- **Issue**: Fleet checks downloaded the entire response body from each application entrypoint just to read its HTTP status, allowing a faulty endpoint to consume unnecessary memory.
+- **Resolution**: Health checks now stream and close responses after receiving headers.
+
+### 17.16 Fleet Dashboard Coupled Health and Connection Diagnostics (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/app/page.tsx`
+- **Issue**: `Promise.all` made the whole fleet overview fail when either the product-health endpoint or the Infisical-backed account diagnostics endpoint failed. The 30-second refresh could also overlap a slow previous request.
+- **Resolution**: Each result now updates independently, each failure has a separate message, and the page skips a refresh while one is already in flight. Fleet summary cards also count degraded services as degraded/offline instead of hiding them in the unconfigured total.
+
+### 17.17 Provider Probe Cache Lock Covered Network I/O (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/clients.py`
+- **Issue**: The shared probe-cache lock was held while provider network checks ran, so one slow provider could make unrelated concurrent requests wait.
+- **Resolution**: Cache reads, pruning, and writes now hold the lock briefly; probes run outside it. Simultaneous cold requests may duplicate safe health checks.
+
+### 17.18 Fleet Dashboard Had No Aggregate Product Health Alert (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/app/page.tsx`
+- **Issue**: Degraded product checks appeared in individual cards and counts but did not produce a top-level in-app warning.
+- **Resolution**: The overview now summarizes degraded product checks and names the first five affected targets. External notifications remain dependent on a configured destination and delivery policy.
+
+### 17.19 Connection Registry Could Hide Unexpected Errors as Malformed Records (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: Registry loading caught every exception while constructing a connection, so programming errors could be silently treated like hand-edited invalid records. A valid JSON value with a non-object top level could also fail later with an unhandled attribute error.
+- **Resolution**: The registry now rejects a non-object root with a clear `InfisicalError`, validates record shapes explicitly, and catches only Pydantic validation errors for malformed records.
+
+### 17.20 Admin Activity Audit Did Not Identify Identity Actions or Targets (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/main.py`, `Applications/Admincore/backend/app/routers/identity.py`
+- **Issue**: The audit recorded only HTTP methods and generic route templates, so verification decisions, permission-catalog actions, and signed-document URL issuance could not be distinguished or tied to their target.
+- **Resolution**: Identity mutations now record an allowlisted target path and safe action label. Decision reasons, request bodies, and verification values remain excluded.
+
+### 17.21 Email and Audit Pagination Accepted Unbounded Page Numbers (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/{email.py,auditlog.py}`
+- **Issue**: Positive page numbers had no upper bound; an extremely large page could overflow SQLite's signed integer offset parameter and return an internal error.
+- **Resolution**: Page numbers are now bounded by the maximum retained records for each log.
+
+### 17.22 Local Launcher Could Leave Next.js Running After Shutdown (`Resolved`)
+- **Location**: `Applications/Admincore/scripts/local-start.sh`
+- **Issue**: Launching Next.js through `pnpm exec` created nested process groups outside the launcher's tracked group. Ctrl+C stopped the API but could leave the frontend and launcher waiting.
+- **Resolution**: The launcher now runs the installed Next.js binary directly from the frontend directory inside its managed process group. Runtime verification confirmed both services stop on Ctrl+C.
+
+### 17.23 PostgreSQL Pool Setup Serialized Unrelated Connections (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/clients.py`
+- **Issue**: A single global lock covered pool creation and close operations. A slow or unreachable database could hold it for up to five seconds and delay pool setup for every other connection.
+- **Resolution**: Pool creation, credential rotation, and close now serialize per connection ID. The short global lock only manages keyed-lock references and removes idle entries afterward.
+
+### 17.24 Concurrent Registry Mutations Could Restore Deleted Connections (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: The record file serialized each write, but create/status/delete operations updated the shared cache after separate awaits. A status update racing a delete could therefore write a stale record after the delete and restore it in memory and on disk.
+- **Resolution**: Registry reloads and mutations now share a lock across the file write and cache update; connection secret resolution stays outside that critical section.
+
+### 17.25 Fleet Telemetry Referenced Missing `asyncio` and Had Unbounded/Serial Database Work (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`
+- **Issue**: `fleet()` called `asyncio.gather` without importing `asyncio`, so the fleet endpoint failed at runtime. App health checks also launched in one unbounded wave, while capacity and table metrics queried databases serially.
+- **Resolution**: Imported `asyncio` and bounded fleet probes and database telemetry to eight concurrent operations, allowing telemetry to scale across the registered app suite without overwhelming local resources.
+
+### 17.26 Fleet Refresh Could Exceed the Frontend Request Timeout (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`, `Applications/Admincore/backend/app/clients.py`
+- **Issue**: Product, Admincore, and provider probes ran in serial phases; the frontend aborts API requests after 10 seconds. A suite-wide outage or a large connection registry could make a valid fleet refresh time out.
+- **Resolution**: Admincore, product, and connection probes now run concurrently. Product endpoint checks are capped at 16 concurrent requests, and provider checks are capped at eight; database telemetry remains capped at eight.
+
+### 17.27 An In-Flight Infisical Read Could Undo a Secret Cache Reload (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: `reload()` clears the five-minute secret cache, but an older folder read already in flight could complete afterward and repopulate it with stale values. Concurrent cache misses could also race for the same folder.
+- **Resolution**: Infisical reads now serialize per folder and recheck the cache after acquiring the lock. Cache invalidation advances a generation; reads started before invalidation retry instead of writing stale values.
+
+### 17.28 PostgreSQL Telemetry Could Wait Indefinitely for a Query (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`, `Applications/Admincore/backend/app/clients.py`
+- **Issue**: Pool creation had a connection timeout, but capacity, table metrics, and archive-preview queries had no acquisition or execution deadline. A stalled database could leave those admin requests waiting indefinitely.
+- **Resolution**: PostgreSQL pool acquisition and telemetry queries now use a shared three-second deadline; existing error handling reports unreachable telemetry or an unavailable estimate.
+
+### 17.29 Admincore App Shell Set Unused Mount State (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/components/AppShell.tsx`
+- **Issue**: The shell set `mounted` to true after hydration but never read the value, causing an unnecessary state update and render.
+- **Resolution**: Removed the unused state and update; sidebar preferences still load after mount.
+
+### 17.30 Email Control Center Had No Per-Product Delivery Health Summary (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{routers/email.py,services/email.py,schemas/email.py}`, `Applications/Admincore/frontend/src/{app/email/page.tsx,components/EmailStats.tsx}`
+- **Issue**: Delivery, bounce, open, and click data existed in email logs, but operators could only see aggregate rates for the latest 20 records and had no product-level summary.
+- **Resolution**: Added an authenticated endpoint that aggregates the configured MongoDB mirror by product, with a clearly labeled fallback over locally retained logs. It displays sent/failed/unknown counts, provider-reported recipient outcomes, and delivery/open/click rates.
+
+### 17.31 Database Capacity Refresh Serialized Independent Work and Mongo Stats Had No Deadline (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/telemetry.py`, `Applications/Admincore/backend/app/clients.py`
+- **Issue**: Capacity metrics completed before table profiling began, increasing response time. MongoDB server selection was bounded, but database stats commands and established socket reads could wait indefinitely.
+- **Resolution**: Capacity metrics and table profiling now run concurrently. MongoDB clients use five-second connect/socket timeouts, and `dbStats` has a five-second operation deadline.
+
+### 17.32 Resend Events Stopped Updating MongoDB After Local Log Eviction (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/email.py`
+- **Issue**: The local webhook handler returns no log record when a message has aged out of the 10,000-row SQLite window, so its delivery, bounce, open, or click event was never applied to the longer-lived MongoDB mirror.
+- **Resolution**: MongoDB webhook updates now apply independently of local row presence, record event IDs for idempotency, and use version checks to avoid losing concurrent event updates. Events received before or during initial log mirroring are reconciled from the local event ledger.
+
+### 17.33 MongoDB Email Mirror Failures Could Lose Logs After SQLite Retention (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/email.py`, `frontend/src/components/EmailStats.tsx`
+- **Issue**: A failed initial MongoDB mirror write was logged and forgotten. After the corresponding SQLite log aged out, delivery analytics could permanently omit it; webhook mirror failures could also leave stale history.
+- **Resolution**: Added a transactional SQLite outbox for configured mirror writes and locally applied webhook updates. The mirror retries queued changes on new writes and health refreshes, uses compare-and-set updates to avoid overwriting concurrent webhook changes, and exposes the pending count in the Email Control Center.
+
+### 17.34 Email Log Search Could Not Reach MongoDB History (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/services/email.py`, `frontend/src/{app/email/page.tsx,components/EmailLogViewer.tsx}`
+- **Issue**: Search, filters, and pagination queried SQLite first, limiting operators to the latest 10,000 logs even when an all-history MongoDB mirror was configured.
+- **Resolution**: Search now uses the configured MongoDB mirror with bounded query deadlines and the existing escaped text/date/product/provider/status filters. If MongoDB is unavailable, the API falls back to local retention and returns the source and pending mirror count for the UI.
+
+### 17.35 Email Provider and Product Alert Thresholds Were Not Configurable (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{routers/email.py,schemas/email.py,services/email_alerts.py}`, `frontend/src/components/EmailAlertSettings.tsx`
+- **Issue**: The Email Control Center showed quota and delivery metrics but did not let platform admins set alert thresholds for provider usage or product bounce rates.
+- **Resolution**: Added admin-only read/update endpoints and a validated settings panel. Rules are atomically persisted with restrictive permissions in Admincore's data directory and active alerts are calculated from the already-loaded provider quota and delivery-health metrics.
+
+### 17.36 Central Email Dispatch Had No Product-Scoped Machine Authentication (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{mailkeys.py,routers/email.py,main.py}`, `Applications/AuthGuard/Authservice/src/services/mail.service.ts`, `Applications/RentoEasy/services/api/src/modules/notifications/notifications.service.ts`, `Applications/FleetCores/fleet-services/backend/app/core/passenger_notify.py`, `Applications/LaunchPad/services/backend/src/routes/auth.ts`, `WorkSpace/user-auth-zolexora/src/index.ts`, `WorkSpace/auth-functions/src/index.ts`
+- **Issue**: The email gateway's send endpoint was available only to platform admins, so product backends could not use it without receiving broad admin access or provider credentials.
+- **Resolution**: Added `POST /api/email/dispatch` with a dedicated per-product key and daily recipient cap from Infisical, constant-time comparison, product-to-key matching, provider-configured sender identity, and content-free service audit records. AuthGuard and its registration functions share the `authguard` slug; RentoEasy, FleetCores, and LaunchPad use their own slugs. Product key provisioning and live delivery cutover remain open. Product caps reserve atomically and appear in the Email Control Center. Admincore provider attempts have a 30-second deadline, with timeout recorded as an ambiguous send. AuthGuard catalog keys are not reused.
+
+### 17.37 Admincore Frontend Image Activated a Different pnpm Version (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/Dockerfile`
+- **Issue**: The image activated pnpm 9.12.3 while the repository declares pnpm 12.23.0, so the image build relied on Corepack automatically switching package-manager versions before installing the root workspace lockfile.
+- **Resolution**: The image now activates the exact pnpm version declared by the root package manifest.
+
+### 17.38 Infisical Connection Values Were Resolved Sequentially (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: Startup reloads and connection listings resolved every record one at a time. Distinct Infisical folders can each require a network request, so a larger registry could add one request timeout per connection to admin refreshes.
+- **Resolution**: Reloads and listings now resolve records concurrently with an eight-operation limit. Existing per-folder locking and value caching remain in effect.
+
+### 17.39 Connection Registry Reads Could Race with Mutations (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: Create, delete, and status changes mutate the in-memory registry under `_registry_lock`, but initialized-cache reads returned the live dictionary without the lock. A concurrent list or read could see a stale value or fail while iterating a dictionary changed by another request.
+- **Resolution**: Registry reads now use the same short lock and return a shallow snapshot before sorting or resolving connection records.
+
+### 17.40 Verification Document Popup Could Be Blocked (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/app/verifications/page.tsx`
+- **Issue**: The verification queue requested a signed document URL and only then opened a new browser tab. Popup blockers may reject a tab opened after the asynchronous request returns.
+- **Resolution**: The click handler now opens an empty tab immediately, removes its opener reference, and navigates it after the signed URL arrives. It reports blocked popups and closes the temporary tab if the request fails.
+
+### 17.41 Product Email Keys Could Be Reused Across Product Slugs (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/mailkeys.py`
+- **Issue**: The environment parser rejected duplicate product slugs but allowed the same machine key to be assigned to multiple slugs. A service holding that key could then authenticate as any of those products by changing the request's `product` field.
+- **Resolution**: Startup now rejects repeated key values across product entries without printing the key.
+
+### 17.42 Admincore Docker Commands Used Inconsistent Product Names (`Resolved`)
+- **Location**: `package.json`, `Applications/Admincore/compose.yaml`, `.github/workflows/admincore-docker.yml`, `Documents/secrets.md`
+- **Issue**: Root Docker commands were duplicated across `admin`, `platform-admin`, and `admincore` aliases, making the canonical product command unclear.
+- **Resolution**: The product now uses only `docker:admincore:{start,stop,restart,pull,logs,status}` commands, matching its folder and GHCR image namespace.
+
+### 17.43 `pnpm start:admincore` Could Leave Services Running After Ctrl+C (`Resolved`)
+- **Location**: `package.json`, `Applications/Admincore/scripts/local-start.sh`
+- **Issue**: When started through pnpm and stopped with Ctrl+C, the package-manager shell exited while the launcher and its detached API/frontend process groups survived, leaving ports 3095 and 4041 occupied.
+- **Resolution**: `pnpm start:admincore` uses `exec`, and the launcher treats hangup as a shutdown signal so Infisical/pnpm wrapper teardown still stops both service process groups.
+
+### 17.44 Admincore Did Not Audit Access to Verification Records (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{main.py,routers/identity.py}`, `frontend/src/app/admin-audit/page.tsx`
+- **Issue**: The audit trail recorded verification decisions and signed-document URL requests, but not when an administrator opened the verification queue or a sensitive record detail.
+- **Resolution**: Admincore now records content-free `verify.queue` and `verify.detail` events with the actor, resource path, response status, and timestamp. No verification values or response bodies are stored.
+
+### 17.45 Concurrent Infisical Reads Could Duplicate Login and Invalidate a Fresh Token (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: Concurrent folder misses could all request Universal Auth tokens, and a late 401 response from an older token could clear a token refreshed by another request.
+- **Resolution**: Token acquisition is serialized with a per-store lock, and a 401 clears the cached token only when it matches the token used by that request.
+
+### 17.46 Persisted Connection Records Could Bypass Infisical Key-Path Validation (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: The create endpoint rejected invalid key references, but records loaded from the local JSON registry were checked only against the basic Pydantic shape. An edited record could introduce unknown provider fields or path segments that were never accepted by the API.
+- **Resolution**: `Connection` now validates required and provider-specific fields plus every Infisical reference, including length and path traversal segments, on every construction. Invalid persisted entries are skipped by the existing validation-error handler.
+
+### 17.47 Dev Container Floated pnpm Despite the Workspace Pin (`Resolved`)
+- **Location**: `.devcontainer/devcontainer.json`, `package.json`
+- **Issue**: The workspace pins pnpm 12.23.0, but the Dev Container feature installed `latest`, allowing new containers to use a different package-manager version.
+- **Resolution**: The Dev Container now installs pnpm 12.23.0, matching the workspace and Admincore frontend image.
+
+### 17.48 Admincore Dashboard Labeled Its Local Frontend as a Docker/Nginx Gateway (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/components/{AppShell,Sidebar,TopBar,Header}.tsx`
+- **Issue**: Local startup serves Next.js directly on port 3095, while Compose serves the frontend directly on 3092 and Nginx on 3095. The dashboard described the local Next.js endpoint as a Docker/Nginx gateway and displayed a static “Docker Live” status.
+- **Resolution**: The dashboard now uses the environment-neutral “Web Entry” label and no longer claims Docker is live. Dev Container port 3092 is labeled as the Compose frontend, distinct from the local 3095 entry point.
+
+### 17.49 Admincore Python Environments Used Vulnerable pip 25.0.1 (`Resolved`)
+- **Location**: `Applications/Admincore/backend/installer.txt`, `scripts/api-setup.sh`, `backend/Dockerfile`, `package.json`
+- **Issue**: OSV matched 12 advisories against pip 25.0.1 in the Admincore virtualenv, including archive/path handling and package URL parsing vulnerabilities. The local launcher, root setup command, and Docker build all used the Python image's seeded pip before installing dependencies.
+- **Resolution**: Added a hash-pinned pip 26.2 installer requirement and bootstrap it before application dependencies in local setup and both Docker stages. Root setup uses the same API setup helper. OSV reports no advisories for pip 26.2.
+
+### 17.50 Admincore Verification Proxy Could Pass Through Unredacted Error Text (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/identity.py`
+- **Issue**: Verification detail responses contain decrypted identity and payout data. If AuthGuard returned a non-JSON body, non-object JSON, or an error response containing sensitive data, the proxy could return its raw text or payload because the field-based redactor did not cover that shape.
+- **Resolution**: Sensitive verification detail responses now redact only successful JSON objects. Malformed, non-object, and error responses return a generic status message without forwarding the upstream body.
+
+### 17.51 Infisical Credentials Could Be Sent to a Plain-HTTP Endpoint (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: `INFISICAL_SITE_URL` was used without validating its scheme, so a misconfigured remote URL could receive the Universal Auth client ID and secret over plain HTTP.
+- **Resolution**: Admincore now requires an absolute HTTPS origin for Infisical. Plain HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1`; credentials, paths, query strings, fragments, and malformed ports are rejected.
 
 ---
 
@@ -690,6 +971,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 ### 18.2 `fleet-admin` `getSessionToken()` Lacks `typeof window` Guard & Differs from `fleet-webapp` Tab-Scoped Storage (`Low`)
 - **Location**: `Applications/FleetCores/applications/fleet-admin/src/lib/session.ts:4-10` vs `Applications/FleetCores/applications/fleet-webapp/src/lib/session.ts:47-61`
 - **Issue**: `fleet-admin` reads `localStorage` directly without a `typeof window !== 'undefined'` guard (while `fleet-webapp` uses tab-scoped `sessionStorage` and purges `localStorage`).
+
+### 18.3 FleetCores Passenger Email Subject Exposed Boarding PIN in Admincore Logs (`Resolved`)
+- **Location**: `Applications/FleetCores/fleet-services/backend/app/core/passenger_notify.py`, `Applications/Admincore/backend/app/services/email.py`
+- **Issue**: Passenger email subjects contained the boarding PIN. Admincore retains email subjects in its protected local log and configured MongoDB mirror.
+- **Resolution**: FleetCores now sends a neutral subject and supports the product-authenticated Admincore route. The message body still contains the PIN for the passenger; Admincore does not store message content. The direct Resend transport remains active only when its Infisical credentials are configured.
 
 ---
 
@@ -800,6 +1086,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 ### 23.5 `RentoEasy` OTPs Stored Plaintext & Compared with `!==` (`Low–Medium`)
 - **Location**: `Applications/RentoEasy/services/api/src/modules/auth/auth.service.ts:50,84`
 - **Issue**: 6-digit OTPs are persisted in plaintext (`prisma.oTP.create`) and compared with `!==`.
+
+### 23.6 `RentoEasy` Notification Email Could Inject HTML and Active Links (`Resolved`)
+- **Location**: `Applications/RentoEasy/services/api/src/modules/notifications/notifications.service.ts`
+- **Issue**: User names, notification text, and action URLs were interpolated directly into HTML. A crafted value could add markup or an unsafe link to transaction and agreement emails.
+- **Resolution**: Text substitutions are HTML-escaped; action links are included only for valid HTTPS URLs without embedded credentials. RentoEasy can send through Admincore with a product-scoped key, records ambiguous outcomes without automatically retrying, and keeps SendGrid as a legacy transport until central keys are provisioned.
 
 ---
 

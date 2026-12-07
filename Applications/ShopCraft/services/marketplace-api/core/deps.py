@@ -167,7 +167,7 @@ async def admin_only(user=Depends(current_user)):
 
 
 def has_permission(admin: dict, permission: str) -> bool:
-    """Admin permissions come from the auth-service token (managed in platform-admin):
+    """Admin permissions come from the auth-service token (managed in Admincore):
     users:read, users:write, catalog:write, content:write, orders:write, sellers:write, audit:read."""
     perms = admin.get("permissions") or []
     return admin.get("admin_role") in {"superadmin", "super_admin"} or "*" in perms or permission in perms

@@ -99,7 +99,7 @@ Zolexora_Platform/
 │   │   ├── zolexora-ims-ci.yml
 │   │   ├── zolexora-ims-docker.yml
 │   │   ├── zolexora-myaccount-docker.yml
-│   │   ├── zolexora-platform-admin-docker.yml
+│   │   ├── admincore-docker.yml
 │   │   ├── zolexora-shop-ci.yml
 │   │   ├── zolexora-shop-docker.yml
 │   │   └── zolexora-shop-release.yml
@@ -154,7 +154,7 @@ Zolexora_Platform/
 │   │   │   ├── tsconfig.json
 │   │   │   └── vitest.config.ts
 │   │   ├── Myaccount/
-│   │   │   ├── src/  (15 files)
+│   │   │   ├── src/  (16 files)
 │   │   │   ├── docker-entrypoint-env.sh
 │   │   │   ├── Dockerfile
 │   │   │   ├── index.html
@@ -315,7 +315,7 @@ Zolexora_Platform/
 │   │   ├── applications/
 │   │   │   ├── fleet-admin/  (19 files)
 │   │   │   ├── fleet-corporate/  (55 files)
-│   │   │   ├── fleet-webapp/  (112 files)
+│   │   │   ├── fleet-webapp/  (116 files)
 │   │   │   ├── yatraago-capt/  (52 files)
 │   │   │   └── yatraago-user/  (44 files)
 │   │   ├── CmdHelper/
@@ -336,7 +336,7 @@ Zolexora_Platform/
 │   │   │   ├── database-schema-reference.md
 │   │   │   └── rbac-members-and-dashboard-plan.md
 │   │   ├── fleet-services/
-│   │   │   └── backend/  (253 files)
+│   │   │   └── backend/  (257 files)
 │   │   ├── nginx-conf.d/
 │   │   │   └── default.conf
 │   │   ├── .gitignore
@@ -555,9 +555,11 @@ Zolexora_Platform/
 │   │   └── assign-admin.py
 │   ├── db/
 │   │   ├── auth-service-admin-schema.sql
+│   │   ├── auth-service-migrate-fleetcores.sql
 │   │   ├── auth-service-schema.sql
 │   │   ├── auth-service-upgrade-identity.sql
 │   │   ├── auth-service-upgrade-track1-firebase.sql
+│   │   ├── migrate-auth-fleetcores.sh
 │   │   ├── migrate-schemas.sql
 │   │   └── stress_test_render_postgres.py
 │   ├── dev/

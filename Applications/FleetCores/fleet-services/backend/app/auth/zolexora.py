@@ -1,4 +1,4 @@
-"""Identity via the Zolexora auth service (same model as platform-admin).
+"""Identity via the Zolexora auth service (same model as Admincore).
 
 Every bearer token is checked by the auth service's /api/v1/auth/me, which verifies the
 signature, expiry and revocation. FleetCores never verifies tokens itself. Results are cached

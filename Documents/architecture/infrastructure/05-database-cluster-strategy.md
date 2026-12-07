@@ -16,7 +16,7 @@ The Zolexora Platform currently has **database sprawl** — each product was giv
 - No central visibility into which databases are up or down
 - Wasted free tier capacity (20GB+ sitting unused)
 - "Works on my machine" bugs because credentials are inconsistent
-- Zero ability to do cross-product queries (e.g. Platform Admin seeing all products)
+- Zero ability to do cross-product queries (e.g. Admincore seeing all products)
 
 ---
 
@@ -51,7 +51,7 @@ User Request
         │
         ▼
 ┌─────────────────────────────────────────────────┐
-│     Platform Admin — FastAPI Backend             │
+│     Admincore — FastAPI Backend             │
 │          (Central Connection Router)             │
 │                                                  │
 │  get_db("zolexora-ims")   ──► Supabase Project 1│
@@ -146,7 +146,7 @@ CREATE POLICY "ims_isolation" ON ims.products
 | Project | Supabase Account | Products Inside | Schemas |
 |---|---|---|---|
 | **zolexora-core** | Account A, Project 1 | IMS, Marketplace, FleetCores | `ims`, `marketplace`, `fleetcores` |
-| **zolexora-commerce** | Account A, Project 2 | Textile Care, Rento Easy, Platform Admin | `textile_care`, `rento_easy`, `platform_admin` |
+| **zolexora-commerce** | Account A, Project 2 | Textile Care, Rento Easy, Admincore | `textile_care`, `rento_easy`, `platform_admin` |
 | **zolexora-business** | Account B, Project 1 | Engage, Clarity FI, Maun Kavach | `engage`, `clarity_fi`, `maun_kavach` |
 | **zolexora-ai-erp** | Account B, Project 2 | Zolexora AI, ERP supplements | `zolexora_ai`, `erp_supplements` |
 
@@ -163,10 +163,10 @@ supabase db push --db-url "postgresql://postgres:[password]@[host]:5432/postgres
 
 ---
 
-## Part 2 — `products/platform-admin/backend/app/db/`
+## Part 2 — `products/AdminCore/backend/app/db/`
 
 ### What It Is
-A Python module inside the Platform Admin FastAPI backend that acts as a single connection router for all databases across the entire platform.
+A Python module inside the Admincore FastAPI backend that acts as a single connection router for all databases across the entire platform.
 
 ### Why You Need It
 Currently every product has its own copy of this type of code:
@@ -246,7 +246,7 @@ def get_r2_url(bucket: str, key: str, expiry_seconds: int = 3600) -> str:
 ```
 
 #### `app/db/health.py` — The Monitor
-A background task that runs every 60 seconds and checks every database connection. It powers the Platform Admin dashboard's "Database Health" panel:
+A background task that runs every 60 seconds and checks every database connection. It powers the Admincore dashboard's "Database Health" panel:
 
 ```python
 # Returns something like:
@@ -261,11 +261,11 @@ A background task that runs every 60 seconds and checks every database connectio
 ```
 
 ### How Any Product Uses It
-Instead of each product managing its own database connection, they call the Platform Admin API:
+Instead of each product managing its own database connection, they call the Admincore API:
 
 ```python
 # In any product's backend — one line, no database config needed
-response = await platform_admin_client.get("/api/db/ims/products")
+response = await admincore_client.get("/api/db/ims/products")
 
 # OR if the product has direct Supabase access (preferred for speed):
 from app.db.connections import get_supabase
@@ -275,7 +275,7 @@ data = await client.schema("ims").from_("products").select("*").execute()
 
 ---
 
-## Part 3 — Platform Admin secrets (Infisical `/Platform_Admin`)
+## Part 3 — Admincore secrets (Infisical `/AdminCore`)
 
 > Superseded 2026-10-31: there is no `.env.example`; these keys live in Infisical (names in `docs/secrets.md`).
 
@@ -307,7 +307,7 @@ SUPABASE_CORE_ANON_KEY=
 SUPABASE_CORE_SERVICE_KEY=
 
 # ── Supabase Project 2: Commerce ─────────────────────────
-# Products: Textile Care, Rento Easy, Platform Admin
+# Products: Textile Care, Rento Easy, Admincore
 # Account: account-a@zolexora.com, Project: zolexora-commerce
 SUPABASE_COMMERCE_URL=
 SUPABASE_COMMERCE_ANON_KEY=
@@ -356,11 +356,11 @@ CLOUDINARY_API_SECRET=
 ```
 
 ### How This Works with Infisical
-1. You create this file's real values in Infisical under `/platform-admin`
+1. You create this file's real values in Infisical under `/AdminCore`
 2. Every product's CI/CD pulls from Infisical using its specific path:
    - IMS pulls: `SUPABASE_CORE_URL`, `SUPABASE_CORE_SERVICE_KEY` only
    - Marketplace pulls: `SUPABASE_CORE_URL`, `SUPABASE_CORE_SERVICE_KEY` only
-   - Platform Admin pulls: everything (it's the router)
+   - Admincore pulls: everything (it's the router)
 3. Key rotation: update once in Infisical → all products updated automatically
 
 ---
@@ -380,7 +380,7 @@ Step 3: Load all keys into Infisical
         → Add the keys to Infisical (docs/secrets.md)
         → Everything in one place
 
-Step 4: Build db/ connection manager in Platform Admin
+Step 4: Build db/ connection manager in Admincore
         → All products share one connection library
         → No more copy-paste database code
 
@@ -415,9 +415,9 @@ infisical login
 | File | Location | Size |
 |---|---|---|
 | `migrate-schemas.sql` | `scripts/db/` | ~300 lines SQL |
-| `config.py` | `products/platform-admin/backend/app/db/` | ~80 lines Python |
-| `connections.py` | `products/platform-admin/backend/app/db/` | ~120 lines Python |
-| `health.py` | `products/platform-admin/backend/app/db/` | ~60 lines Python |
-| Platform Admin keys | Infisical `/Platform_Admin` | — |
+| `config.py` | `products/AdminCore/backend/app/db/` | ~80 lines Python |
+| `connections.py` | `products/AdminCore/backend/app/db/` | ~120 lines Python |
+| `health.py` | `products/AdminCore/backend/app/db/` | ~60 lines Python |
+| Admincore keys | Infisical `/AdminCore` | — |
 
 **Nothing is built yet. Read this report and confirm when ready.**

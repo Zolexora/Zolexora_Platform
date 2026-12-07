@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { HotTableMetric } from '@/lib/types';
 import { toggleArchiveExclusion } from '@/lib/api';
 
@@ -19,6 +19,14 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
   });
 
   const [togglingTable, setTogglingTable] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setPinnedMap(Object.fromEntries(tables.map((table) => [
+      `${table.schema_name}.${table.table_name}`,
+      !!table.is_pinned,
+    ])));
+  }, [tables]);
 
   const handleTogglePin = async (schema: string, table: string) => {
     const fullName = `${schema}.${table}`;
@@ -27,12 +35,14 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
 
     // Optimistic update
     setPinnedMap((prev) => ({ ...prev, [fullName]: nextState }));
+    setActionError(null);
 
     try {
       await toggleArchiveExclusion(fullName, nextState);
       if (onPinChange) onPinChange();
     } catch (e) {
       console.error(`Failed to toggle pin for ${fullName}:`, e);
+      setActionError((e as Error).message || `Could not update the pin for ${fullName}.`);
       // Revert on error
       setPinnedMap((prev) => ({ ...prev, [fullName]: !nextState }));
     } finally {
@@ -45,17 +55,19 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
       <div className="p-4 border-b border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div>
           <h3 className="text-base font-bold text-white">
-            Hot Data Profiling & Table Pinning
+            Largest & Most Active Tables
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            Profiles largest cross-product tables, row estimates, read activity, and archival exclusions.
+            Shows the 50 largest tables and 50 with the most scan activity per database. Counters are cumulative since the reset time shown below each table.
           </p>
         </div>
         <div className="flex items-center space-x-2 text-xs text-slate-400">
           <span className="inline-block w-2.5 h-2.5 rounded-full bg-amber-400"></span>
-          <span>Pinned tables are protected from automated 90% pruning.</span>
+          <span>Pins are review notes only. The estimate does not apply them and no automatic archival runs.</span>
         </div>
       </div>
+
+      {actionError && <p role="alert" className="border-b border-rose-800 bg-rose-950/50 p-3 text-xs text-rose-200">{actionError}</p>}
 
       <div className="overflow-x-auto">
         <table className="w-full text-left text-xs">
@@ -65,8 +77,9 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
               <th className="px-4 py-3">Table</th>
               <th className="px-4 py-3">Est. Row Count</th>
               <th className="px-4 py-3">Total Size</th>
-              <th className="px-4 py-3">Read Activity Score</th>
-              <th className="px-4 py-3 text-right">Hot Storage Pin</th>
+              <th className="px-4 py-3 text-right">Scans</th>
+              <th className="px-4 py-3 text-right">Rows Inserted</th>
+              <th className="px-4 py-3 text-right">Policy Pin</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/80">
@@ -74,8 +87,6 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
               const fullName = `${tbl.schema_name}.${tbl.table_name}`;
               const isPinned = pinnedMap[fullName] ?? !!tbl.is_pinned;
               const isToggling = togglingTable === fullName;
-              const activityScore = tbl.read_activity_score || 50;
-
               return (
                 <tr key={`${tbl.connection_id}-${fullName}`} className="hover:bg-slate-800/40 transition-colors">
                   <td className="px-4 py-3 font-mono text-indigo-300">
@@ -85,6 +96,9 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
                   </td>
                   <td className="px-4 py-3 font-semibold text-white">
                     {tbl.table_name}
+                    <span className="block pt-1 text-[10px] font-normal text-slate-500">
+                      Stats reset: {tbl.stats_reset_at ? new Date(tbl.stats_reset_at).toLocaleString() : 'not reported'}
+                    </span>
                   </td>
                   <td className="px-4 py-3 font-mono text-slate-300">
                     {tbl.row_count_estimate.toLocaleString()}
@@ -92,18 +106,17 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
                   <td className="px-4 py-3 font-mono text-emerald-400 font-semibold">
                     {tbl.total_size_pretty}
                   </td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-center space-x-2">
-                      <div className="w-20 bg-slate-950 rounded-full h-1.5 overflow-hidden">
-                        <div
-                          className="bg-indigo-500 h-full rounded-full"
-                          style={{ width: `${activityScore}%` }}
-                        />
-                      </div>
-                      <span className="text-slate-400 font-mono text-[11px]">
-                        {activityScore}/100
-                      </span>
-                    </div>
+                  <td
+                    className="px-4 py-3 text-right font-mono text-slate-300"
+                    title={tbl.stats_reset_at ? `Counters reset ${new Date(tbl.stats_reset_at).toLocaleString()}` : 'Statistics reset time unavailable'}
+                  >
+                    {(tbl.scan_count ?? 0).toLocaleString()}
+                  </td>
+                  <td
+                    className="px-4 py-3 text-right font-mono text-slate-300"
+                    title={tbl.stats_reset_at ? `Counters reset ${new Date(tbl.stats_reset_at).toLocaleString()}` : 'Statistics reset time unavailable'}
+                  >
+                    {(tbl.inserted_rows ?? 0).toLocaleString()}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button
@@ -120,8 +133,8 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
                         {isToggling
                           ? 'Updating...'
                           : isPinned
-                          ? 'Pinned to Hot Storage'
-                          : 'Pin to Hot Storage'}
+                          ? 'Pinned'
+                          : 'Pin Table'}
                       </span>
                     </button>
                   </td>
@@ -138,13 +151,10 @@ export default function HotTableTable({ tables, onPinChange }: HotTableTableProp
               </svg>
             </div>
             <div>
-              <h4 className="text-sm font-semibold text-white">No Cloud PostgreSQL Clusters Connected</h4>
+              <h4 className="text-sm font-semibold text-white">No PostgreSQL Activity Available</h4>
               <p className="text-xs text-slate-400 max-w-md mx-auto mt-1">
-                Real-time table size profiling, live row counts, and hot storage pin management require an active cloud Supabase connection via Infisical. Local PostgreSQL instances are strictly excluded.
+                Table size and activity profiling require a Supabase connection with its optional PostgreSQL URL key configured in Infisical. The connection form stores the key name; Admincore reads its value from Infisical.
               </p>
-            </div>
-            <div className="inline-block px-3 py-1 bg-slate-950 rounded text-[11px] font-mono text-indigo-300 border border-slate-800">
-              Required path: <code className="text-slate-300">/shared/database-pool/SUPABASE_*_URL</code>
             </div>
           </div>
         )}

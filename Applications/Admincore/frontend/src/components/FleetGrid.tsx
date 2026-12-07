@@ -106,6 +106,7 @@ export default function FleetGrid({ services, onRefresh, isLoading = false }: Fl
   const stoppedCount = services.filter((s) => s.status === 'stopped').length;
   const unconfiguredCount = services.filter((s) => s.status === 'unconfigured').length;
   const degradedCount = services.filter((s) => s.status === 'degraded' || s.status === 'critical').length;
+  const offlineCount = stoppedCount + degradedCount;
 
   return (
     <div className="space-y-6">
@@ -120,12 +121,12 @@ export default function FleetGrid({ services, onRefresh, isLoading = false }: Fl
           <p className="text-2xl font-bold text-emerald-400 mt-1">{operationalCount}</p>
         </div>
         <div className="bg-slate-900 border border-slate-800 rounded-lg p-4">
-          <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Stopped / Offline</p>
-          <p className="text-2xl font-bold text-slate-400 mt-1">{stoppedCount}</p>
+          <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Degraded / Offline</p>
+          <p className="text-2xl font-bold text-amber-400 mt-1">{offlineCount}</p>
         </div>
         <div className="bg-slate-900 border border-slate-800 rounded-lg p-4">
-          <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Unconfigured / Degraded</p>
-          <p className="text-2xl font-bold text-amber-400 mt-1">{unconfiguredCount + degradedCount}</p>
+          <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Unconfigured</p>
+          <p className="text-2xl font-bold text-slate-400 mt-1">{unconfiguredCount}</p>
         </div>
       </div>
 

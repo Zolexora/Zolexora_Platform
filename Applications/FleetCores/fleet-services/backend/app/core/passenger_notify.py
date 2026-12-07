@@ -123,25 +123,49 @@ async def _dispatch_external(
         except Exception as exc:
             logger.warning("Passenger notify webhook error: %s", exc)
 
-    if settings.RESEND_API_KEY:
-        from_addr = settings.RESEND_FROM_EMAIL or os.getenv("RESEND_FROM_EMAIL") or "Zolexora FleetCores <onboarding@resend.dev>"
-        email_recipients = [r for r in recipients if r.get("email")]
-        if email_recipients:
-            async with httpx.AsyncClient(timeout=8) as client:
-                for r in email_recipients:
-                    try:
-                        await client.post(
-                            "https://api.resend.com/emails",
-                            headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
-                            json={
-                                "from": from_addr,
-                                "to": [r["email"]],
-                                "subject": f"Cab Update {duty_number} — Boarding PIN {r.get('boarding_pin') or ''}".strip(),
-                                "text": r["message"],
-                            },
-                        )
-                    except Exception as exc:
-                        logger.warning("Resend passenger email error: %s", exc)
+    email_recipients = [r for r in recipients if r.get("email")]
+    if email_recipients and settings.ADMINCORE_EMAIL_ROUTER_URL and settings.ADMINCORE_EMAIL_PRODUCT_KEY:
+        async with httpx.AsyncClient(timeout=35) as client:
+            for recipient in email_recipients:
+                try:
+                    response = await client.post(
+                        settings.ADMINCORE_EMAIL_ROUTER_URL,
+                        headers={"X-Product-Key": settings.ADMINCORE_EMAIL_PRODUCT_KEY},
+                        json={
+                            "product": "fleetcores",
+                            "to": [recipient["email"]],
+                            # Subjects are retained in Admincore's log; never include the boarding PIN.
+                            "subject": f"Cab Update {duty_number}",
+                            "text_content": recipient["message"],
+                        },
+                    )
+                    result = response.json() if response.is_success else None
+                    if not response.is_success or not isinstance(result, dict) or result.get("success") is not True or result.get("status") != "sent":
+                        outcome = result.get("status", "unconfirmed") if isinstance(result, dict) else "unconfirmed"
+                        logger.warning("Admincore passenger email outcome status=%s result=%s; no automatic retry", response.status_code, outcome)
+                except Exception as exc:
+                    logger.warning("Admincore passenger email outcome is unknown error_type=%s; no automatic retry", type(exc).__name__)
+    elif email_recipients and settings.RESEND_API_KEY:
+        from_addr = settings.RESEND_FROM_EMAIL
+        async with httpx.AsyncClient(timeout=8) as client:
+            for recipient in email_recipients:
+                try:
+                    response = await client.post(
+                        "https://api.resend.com/emails",
+                        headers={"Authorization": f"Bearer {settings.RESEND_API_KEY}"},
+                        json={
+                            "from": from_addr,
+                            "to": [recipient["email"]],
+                            "subject": f"Cab Update {duty_number}",
+                            "text": recipient["message"],
+                        },
+                    )
+                    if not response.is_success:
+                        logger.warning("Resend passenger email rejected status=%s", response.status_code)
+                except Exception as exc:
+                    logger.warning("Resend passenger email error_type=%s", type(exc).__name__)
+    elif email_recipients:
+        logger.warning("Passenger email is disabled; configure the Admincore email pair or both Resend keys in Infisical")
 
     # Expo push notifications to passengers whose registered Profile phone matches
     if push_tokens_by_digits:

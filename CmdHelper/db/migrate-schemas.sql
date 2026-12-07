@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS fleetcores.shipments (
 );
 
 -- ------------------------------------------------------------------------------
--- 2. zolexora-commerce (Textile Care, Rento Easy, Platform Admin)
+-- 2. zolexora-commerce (Textile Care, Rento Easy, Admincore)
 -- ------------------------------------------------------------------------------
 CREATE SCHEMA IF NOT EXISTS textile_care;
 CREATE SCHEMA IF NOT EXISTS rento_easy;
@@ -65,7 +65,7 @@ CREATE TABLE IF NOT EXISTS rento_easy.rentals (
     created_at    TIMESTAMPTZ DEFAULT NOW()
 );
 
--- Platform Admin Tables (Central router config overrides if any)
+-- Admincore tables in the platform_admin schema (central router config overrides, if any)
 CREATE TABLE IF NOT EXISTS platform_admin.global_settings (
     key           TEXT PRIMARY KEY,
     value         JSONB,

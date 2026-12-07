@@ -1,5 +1,5 @@
 import type { Pool } from 'pg'
-import type { StoredZolexoraUser, ZolexoraAuthStore, ZolexoraTokenPurpose } from './types'
+import type { EmailOtpResult, StoredZolexoraUser, ZolexoraAuthStore, ZolexoraTokenPurpose } from './types'
 import { generateZolexoraId } from './zolexora-id'
 
 type UserRow = {
@@ -57,10 +57,79 @@ export function createPostgresAuthStore(pool: Pool): ZolexoraAuthStore {
 
     async setEmailVerified(userId, verifiedAt) {
       const { rowCount } = await pool.query(
-        'UPDATE public.zolexora_auth_users SET email_verified_at = $2 WHERE id = $1',
+        `UPDATE public.zolexora_auth_users
+         SET email_verified_at = $2, email_otp_hash = NULL, email_otp_expires_at = NULL, email_otp_attempts = 0
+         WHERE id = $1`,
         [userId, verifiedAt],
       )
       if (!rowCount) throw new Error('Account no longer exists.')
+    },
+
+    async saveEmailOtp(input) {
+      const { rowCount } = await pool.query(
+        `UPDATE public.zolexora_auth_users
+         SET email_otp_hash = $2, email_otp_expires_at = $3, email_otp_attempts = 0
+         WHERE id = $1 AND email_verified_at IS NULL`,
+        [input.userId, input.tokenHash, input.expiresAt],
+      )
+      if (!rowCount) throw new Error('Account no longer needs email verification.')
+    },
+
+    async verifyEmailOtp(input): Promise<EmailOtpResult> {
+      const client = await pool.connect()
+      let result: EmailOtpResult = 'missing'
+      try {
+        await client.query('BEGIN')
+        const { rows } = await client.query<{
+          email_verified_at: Date | null
+          email_otp_hash: string | null
+          email_otp_expires_at: Date | null
+          email_otp_attempts: number
+        }>(
+          `SELECT email_verified_at, email_otp_hash, email_otp_expires_at, email_otp_attempts
+           FROM public.zolexora_auth_users
+           WHERE id = $1
+           FOR UPDATE`,
+          [input.userId],
+        )
+        const user = rows[0]
+        if (user?.email_verified_at) {
+          result = 'verified'
+        } else if (user) {
+          const attempts = Number(user.email_otp_attempts)
+          if (attempts >= input.maxAttempts) {
+            result = 'locked'
+          } else if (!user.email_otp_hash || !user.email_otp_expires_at || user.email_otp_expires_at <= input.now) {
+            result = 'expired'
+          } else if (user.email_otp_hash === input.tokenHash) {
+            await client.query(
+              `UPDATE public.zolexora_auth_users
+               SET email_verified_at = $2, email_otp_hash = NULL, email_otp_expires_at = NULL, email_otp_attempts = 0
+               WHERE id = $1`,
+              [input.userId, input.now],
+            )
+            result = 'verified'
+          } else {
+            const nextAttempts = attempts + 1
+            await client.query(
+              `UPDATE public.zolexora_auth_users
+               SET email_otp_attempts = $2,
+                   email_otp_hash = CASE WHEN $2 >= $3 THEN NULL ELSE email_otp_hash END,
+                   email_otp_expires_at = CASE WHEN $2 >= $3 THEN NULL ELSE email_otp_expires_at END
+               WHERE id = $1`,
+              [input.userId, nextAttempts, input.maxAttempts],
+            )
+            result = nextAttempts >= input.maxAttempts ? 'locked' : 'invalid'
+          }
+        }
+        await client.query('COMMIT')
+        return result
+      } catch (error) {
+        await client.query('ROLLBACK')
+        throw error
+      } finally {
+        client.release()
+      }
     },
 
     async updatePassword(userId, passwordHash) {

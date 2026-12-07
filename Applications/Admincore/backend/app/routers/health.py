@@ -13,7 +13,7 @@ def get_system_health_status() -> SystemHealthResponse:
     """Liveness probe (no auth)."""
     return SystemHealthResponse(
         status="ok",
-        service="platform-admin-backend",
+        service="admincore-backend",
         version="1.0.0",
         environment=os.getenv("ENVIRONMENT", "development"),
         timestamp=datetime.now(timezone.utc).isoformat(),

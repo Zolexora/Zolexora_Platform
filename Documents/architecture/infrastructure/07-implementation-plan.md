@@ -11,7 +11,7 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 ## Phase 1: The Vendor-Agnostic Foundation (Routing & Secrets)
 *Goal: Decouple the codebase from proprietary SDKs and establish the central router.*
 
-- [ ] **Secrets Migration:** Map all generic URIs (`POSTGRES_CORE_URL`, `MONGO_URI`, `S3_ENDPOINT`) in the `platform-admin` Infisical vault.
+- [ ] **Secrets Migration:** Map all generic URIs (`POSTGRES_CORE_URL`, `MONGO_URI`, `S3_ENDPOINT`) in the `admincore` Infisical vault.
 - [ ] **Postgres Router:** Build `app/db/connections.py` using `asyncpg` to route traffic to the correct Postgres cluster based on the product mapping.
 - [ ] **MongoDB Router:** Implement the `motor` routing logic to distribute NoSQL traffic across multiple free-tier Atlas clusters.
 - [ ] **Media Router:** Implement the S3 (`boto3`) router to point to Cloudflare R2, decoupled from Cloudinary.
@@ -28,22 +28,24 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 
 - [ ] **Capacity Telemetry Script:** Write background tasks to query `pg_database_size()` and MongoDB `db.stats()` every 5 minutes.
 - [ ] **Hot Data Profiler Script:** Write scripts to query Postgres `pg_stat_user_tables` (tracking `idx_scan`, `seq_scan`, `n_tup_ins`) and Mongo `$indexStats` to measure exactly which tables/collections are accessed most frequently.
-- [ ] **API Layer:** Create FastAPI endpoints in `platform-admin` to expose this real-time data to the frontend.
+- [ ] **API Layer:** Create FastAPI endpoints in `admincore` to expose this real-time data to the frontend.
 
-## Phase 4: The Advanced UI (Zolexora Control Plane)
-*Goal: Build the "Command Center" dashboard in the Platform Admin Next.js frontend.*
+## Phase 4: The Advanced UI (Admincore Control Plane)
+*Goal: Build the "Command Center" dashboard in the Admincore Next.js frontend.*
 
-- [ ] **Capacity Dashboard:** Visual progress bars showing the 500MB (Postgres) and 512MB (MongoDB) limits for every routed database.
-- [ ] **Hot Data Profiler UI:** A sorted list of the most heavily used tables across the platform.
-- [ ] **Archive Exclusion Rules:** Implement the UI toggle switch (`[ 🔒 Pin to Hot Storage ]`) next to each table, which writes rules to the backend `archive_exclusions.json`.
-- [ ] **Smart Archive Calculator UI:** A manual trigger UI featuring a date-slider that calculates and previews how much space will be freed (e.g., *"Archive before 2025-08-01 to free 200MB"*).
+- [x] **Capacity Dashboard:** Visual progress bars show the 500 MB (Postgres) and 512 MB (MongoDB) reference limits for configured cloud databases; provider plan limits are not detected.
+- [x] **Hot Data Profiler UI:** The database screen lists up to 50 largest and 50 most-scanned PostgreSQL tables per connection, with cumulative scan and insert counters.
+- [x] **Archive Exclusion Review Pins:** Admins can pin tables into `ADMIN_DATA_DIR/archive_exclusions.json`. Date-based estimates show matching rows for review but exclude pinned tables from archive-candidate counts; the future archive job must enforce the same rule. No archive job currently moves data.
+- [x] **Date-Based Archive Estimate:** For PostgreSQL, admins can choose a listed table, a supported date/timestamp column, and an explicit UTC cutoff. `EXPLAIN` planner statistics estimate eligible rows and a proportional table/index/TOAST footprint without scanning, moving, or deleting records. Estimates depend on database statistics; MongoDB retains its aggregate capacity estimate.
 
 ## Phase 5: The Autonomous Archiver (Auto-Migration)
 *Goal: The background worker that prevents databases from crashing when they hit 90% capacity.*
 
-- [ ] **Threshold Monitor:** Background worker that listens for the 90% capacity alert from the Telemetry system.
-- [ ] **Exclusion Filter:** Logic to read `archive_exclusions.json` and skip any tables the admin has pinned.
-- [ ] **Dynamic Archiving Logic:** Script that calculates the target date required to drop capacity below 40%, creates the Archive DB connection, safely copies the date-filtered rows, verifies the transfer, and deletes the original rows from the Hot DB.
+- [x] **Threshold Monitor:** Admincore runs a background monitor every five minutes and logs transitions into and out of the 90% `CRITICAL` capacity state. It does not modify database data; notification routing and archival actions remain future work.
+- [x] **Archive Candidate Exclusion (planning):** The date-based planner consults the pinned-table list and excludes pinned tables from candidate counts. The future copy/delete job must enforce the filter before processing rows.
+- [x] **Archive Destination Registry:** Admins can register a separate PostgreSQL destination by Infisical key reference. Admincore stores only the reference in its protected data directory and checks reachability with `SELECT 1`; it does not write to the destination.
+- [ ] **Exclusion Filter in Archive Job:** The future copy/delete worker must recheck `archive_exclusions.json` immediately before processing each table.
+- [ ] **Dynamic Archiving Logic:** Define per-table date policies. The worker must calculate a cutoff, copy in bounded batches, record an idempotent run ledger, verify destination rows before source deletion, and recheck pins before each batch.
 
 ## Phase 6: The Hybrid CI/CD & Backup Automation System
 *Goal: Build the three-platform automation engine (GitHub + GitLab + Fly.io) for CI/CD and nightly backups.*
@@ -70,13 +72,13 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 
 
 ## Phase 7: Email Infrastructure (Router + Log Backup + UI Monitor)
-*Goal: Build the unified email sending router, the nightly log backup pipeline, and the Email Control Center in the Platform Admin UI.*
+*Goal: Build the unified email sending router, the nightly log backup pipeline, and the Email Control Center in the Admincore UI.*
 
-### 7a — Email Router (Platform Admin FastAPI)
-- [ ] Create `app/email/config.py`: Map every provider account to a pool (Resend accounts, Brevo accounts, SendGrid accounts) with daily limits.
-- [ ] Create `app/email/router.py`: Build the smart routing logic — check current daily usage per account, skip full accounts, automatically failover to the next available account.
-- [ ] Create FastAPI endpoints so all 11 products can send emails via the central router without each product needing its own email credentials.
-- [ ] Store all provider API keys in Infisical under `/platform-admin/email`.
+### 7a — Email Router (Admincore FastAPI)
+- [x] Register provider accounts as Infisical key references in Admincore; each account has a daily recipient limit and a protected usage counter.
+- [x] Route through active provider accounts, skip accounts at the configured 90% daily threshold, and fail over only after definite rejection; ambiguous outcomes stop for reconciliation.
+- [x] Add a product-authenticated `POST /api/email/dispatch` endpoint with per-product recipient caps. AuthGuard and its registration functions share the `authguard` slug; RentoEasy, FleetCores, and LaunchPad use their own slugs. Product key provisioning and delivery cutovers remain open.
+- [x] Keep provider API values in Infisical; Admincore stores only key references in its protected data directory.
 
 ### 7b — Nightly Log Backup (Fly.io GitLab Runner)
 - [ ] Add a `log-backup` stage to `.gitlab-ci.yml` scheduled at `0 1 * * *` (1:00 AM daily, before Resend's 1-day logs expire).
@@ -87,18 +89,18 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
   - Upsert all records into MongoDB `email_logs` collection.
 - [ ] Route the job to `self-hosted` (Fly.io runner, zero GitLab minutes consumed).
 
-### 7c — Email Control Center UI (Platform Admin Next.js)
-- [ ] **Live Usage Gauges:** Query the FastAPI router's usage counters and display real-time progress bars per provider account (turns red at 90%).
-- [ ] **Delivery Health Table:** Aggregate MongoDB `email_logs` by product to show sent/delivered/bounced/open rates.
-- [ ] **Permanent Log Search:** Build a searchable, paginated table over the MongoDB `email_logs` collection — filterable by product, provider, status, and date range.
-- [ ] **Alert Rules UI:** Allow admin to configure per-product bounce rate thresholds and provider usage alerts, saving rules to `email_alert_rules.json`.
+### 7c — Email Control Center UI (Admincore Next.js)
+- [x] **Live Usage Gauges:** Query the FastAPI router's usage counters and display real-time progress bars per provider account (turns red at 90%).
+- [x] **Delivery Health Table:** Aggregates sent, failed, unknown, delivery, bounce, open, and click outcomes by product from the configured MongoDB mirror, with an explicit fallback to the latest 10,000 local logs. A SQLite outbox retries failed mirror writes and webhook updates; the UI reports any backlog that remains.
+- [x] **Permanent Log Search:** Admincore searches the configured MongoDB mirror with product, provider, status, text, date, and pagination filters; when MongoDB is unavailable or unconfigured, it falls back to the latest 10,000 local logs and reports the selected source and mirror backlog.
+- [x] **Alert Rules UI:** Platform admins configure per-product bounce-rate thresholds and provider-usage alerts. Rules are validated, atomically saved as `email_alert_rules.json` in Admincore's protected data directory, and evaluated against current delivery and quota data.
 
 ## Phase 8: Dual Production Deployment & Unified Monitoring
 *Goal: Deploy all 11 products across both Production-1 and Production-2 simultaneously with automatic failover and a single monitoring panel.*
 
 ### 8a — Production-1 Setup (Free Cloud Tiers)
 - [ ] Deploy all Next.js frontends to Vercel (one project per product, auto-deploy on push).
-- [ ] Deploy Platform Admin FastAPI to Fly.io VM 1.
+- [ ] Deploy Admincore FastAPI to Fly.io VM 1.
 - [ ] Deploy IMS + Marketplace FastAPIs to Fly.io VM 2.
 - [ ] Deploy FleetCores + Zolexora AI FastAPIs to Fly.io VM 3.
 - [ ] Deploy Engage, Clarity FI, Maun Kavach, Textile Care, Rento Easy backends to Render.
@@ -126,9 +128,9 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 - [ ] Install Grafana Loki inside K3s for unified log aggregation across all containers.
 - [ ] Expose Grafana via the Nginx Ingress at `grafana.admin.zolexora.com`.
 
-### 8e — Unified Monitoring Panel (Platform Admin UI)
+### 8e — Unified Monitoring Panel (Admincore UI)
 - [ ] **Service Health Tab:** FastAPI endpoint polls Fly.io, Render, Vercel, and K3s health endpoints every 60 seconds and displays a live status grid.
-- [ ] **Grafana Embed Tab:** Embed the K3s Grafana dashboard inside Platform Admin via iframe.
+- [ ] **Grafana Embed Tab:** Embed the K3s Grafana dashboard inside Admincore via iframe.
 - [ ] **Cloudflare Traffic Tab:** Pull request and bandwidth stats from all 13 Cloudflare accounts via API.
 - [ ] **Uptime History Tab:** Pull 30-day uptime data from UptimeRobot API.
 - [ ] **Deployment History Tab:** Log every CI/CD deployment event with version, timestamp, and status.
@@ -141,7 +143,7 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 - [ ] Auto-revert to Production-1 once health checks pass again.
 
 ## Phase 9: Multi-Cloud Management System (CMS) for 39 Accounts
-*Goal: Build a centralized Cloud Management System in the Platform Admin to manage 13 Cloudflare, 13 AWS, and 13 Azure accounts.*
+*Goal: Build a centralized Cloud Management System in the Admincore to manage 13 Cloudflare, 13 AWS, and 13 Azure accounts.*
 
 ### 9a — CMS Backend (FastAPI + Pulumi/SDKs)
 - [ ] Create `app/cloud/registry.py` to securely store 39 sets of cloud provider credentials using Infisical.
@@ -149,7 +151,7 @@ This document outlines the step-by-step engineering plan to build the vendor-agn
 - [ ] Write the Automated Failover logic: If an AWS account hits 90% of its EC2/Lambda limit, programmatically spin up an Azure App Service fallback and update Cloudflare routing.
 - [ ] Expose an internal API endpoint `/api/cms/deploy-target` for GitHub Actions to dynamically request the least-utilized account for its next deploy.
 
-### 9b — CMS Frontend (Platform Admin UI)
+### 9b — CMS Frontend (Admincore UI)
 - [ ] **Fleet Dashboard:** Create a Next.js view visualizing the health and quota usage of all 39 accounts.
 - [ ] **Zero-Cost Sentinel UI:** Build the billing dashboard that aggregates costs across all accounts, triggering giant red alerts if any account exceeds $0.00.
 - [ ] **Traffic Router UI:** A drag-and-drop interface mapping products to their active deployment accounts.

@@ -1,6 +1,6 @@
 # 11 Cloud Management System (CMS) & Multi-Cloud Sharding Strategy
 
-This document outlines the architecture for the **Cloud Management System (CMS)** built into the Zolexora Platform Admin Panel. This system orchestrates deployment and resource utilization across **39 independent free-tier cloud accounts (13 Cloudflare, 13 AWS, 13 Azure)** to achieve massive scale and redundancy at zero cost.
+This document outlines the architecture for the **Cloud Management System (CMS)** built into the Zolexora Admincore Panel. This system orchestrates deployment and resource utilization across **39 independent free-tier cloud accounts (13 Cloudflare, 13 AWS, 13 Azure)** to achieve massive scale and redundancy at zero cost.
 
 ---
 
@@ -26,7 +26,7 @@ As detailed in the API Security strategy, these accounts handle DNS routing, WAF
 
 ## 2. Cloud Management System (CMS) Architecture
 
-Because managing 39 accounts manually is impossible, the **Platform Admin Panel** will feature a custom **Cloud Management System (CMS)**. 
+Because managing 39 accounts manually is impossible, the **Admincore Panel** will feature a custom **Cloud Management System (CMS)**.
 
 ### Core CMS Capabilities
 The CMS acts as the single pane of glass and control plane for all 39 accounts.
@@ -51,7 +51,7 @@ The CMS acts as the single pane of glass and control plane for all 39 accounts.
 
 ## 3. CMS Admin Panel UI Modules
 
-The Cloud Management System will be integrated into the Next.js `platform-admin` frontend with the following modules:
+The Cloud Management System will be integrated into the Next.js `admincore` frontend with the following modules:
 
 ### A. The Fleet Dashboard
 - A visual grid of all 39 accounts (13 CF, 13 AWS, 13 Azure).

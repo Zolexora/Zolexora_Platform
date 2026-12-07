@@ -66,16 +66,48 @@ async function logSecurityEvent(
 // -----------------------------------------------------------------------
 app.post("/registration/start", async (req: Request, res: Response) => {
   try {
-    const { signupMethod, platform, email, phoneNumber, uid } = req.body as {
+    const { signupMethod, platform, email: requestedEmail, phoneNumber, uid: requestedUid, idToken } = req.body as {
       signupMethod: SignupMethod;
       platform: TargetPlatform;
       email?: string;
       phoneNumber?: string;
       uid?: string;
+      idToken?: string;
     };
 
-    if (!signupMethod || !platform) {
-      return res.status(400).json({ code: "AUTH_INVALID_REQUEST", message: "Missing signupMethod or platform" });
+    if (!["google", "email", "mobile"].includes(signupMethod)
+      || !["web", "android", "ios"].includes(platform)
+      || (requestedEmail !== undefined && typeof requestedEmail !== "string")
+      || (phoneNumber !== undefined && typeof phoneNumber !== "string")
+      || (requestedUid !== undefined && typeof requestedUid !== "string")) {
+      return res.status(400).json({ code: "AUTH_INVALID_REQUEST", message: "Invalid signupMethod or platform" });
+    }
+
+    let uid: string | null = null;
+    let email = requestedEmail ? requestedEmail.trim().toLowerCase() : null;
+    let emailVerified = false;
+    if (signupMethod === "google") {
+      if (typeof idToken !== "string" || !idToken) {
+        return res.status(401).json({ code: "AUTH_UNAUTHORIZED", message: "A valid Firebase sign-in token is required." });
+      }
+      let decoded: admin.auth.DecodedIdToken;
+      try {
+        decoded = await auth.verifyIdToken(idToken, true);
+      } catch {
+        return res.status(401).json({ code: "AUTH_UNAUTHORIZED", message: "A valid Firebase sign-in token is required." });
+      }
+      const firebaseClaims = decoded.firebase as { sign_in_provider?: string } | undefined;
+      if (firebaseClaims?.sign_in_provider !== "google.com" || decoded.email_verified !== true || !decoded.email) {
+        return res.status(403).json({ code: "AUTH_GOOGLE_IDENTITY_REQUIRED", message: "Sign in with a verified Google account to continue." });
+      }
+      if (requestedUid && requestedUid !== decoded.uid) {
+        return res.status(403).json({ code: "AUTH_IDENTITY_MISMATCH", message: "The supplied identity does not match the signed-in account." });
+      }
+      uid = decoded.uid;
+      email = decoded.email.toLowerCase();
+      emailVerified = true;
+    } else if (requestedUid) {
+      return res.status(400).json({ code: "AUTH_INVALID_REQUEST", message: "UID cannot be supplied for this signup method." });
     }
 
     const attemptId = `reg_${crypto.randomUUID()}`;
@@ -84,27 +116,18 @@ app.post("/registration/start", async (req: Request, res: Response) => {
 
     const attemptData: RegistrationAttemptData = {
       attemptId,
-      uid: uid || null,
+      uid,
       signupMethod,
       platform,
       status: "contact_verification",
-      email: email ? email.trim().toLowerCase() : null,
-      emailVerified: false,
+      email,
+      emailVerified,
       phoneNumber: phoneNumber ? phoneNumber.trim() : null,
       phoneVerified: false,
       createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
       expiresAt,
     };
-
-    // If starting with Google and UID is already verified by Google
-    if (signupMethod === "google" && uid) {
-      const userRecord = await auth.getUser(uid);
-      if (userRecord.email && userRecord.emailVerified) {
-        attemptData.email = userRecord.email.toLowerCase();
-        attemptData.emailVerified = true;
-      }
-    }
 
     await db.collection("registrationAttempts").doc(attemptId).set(attemptData);
     await logSecurityEvent("signup_started", platform, uid, { signupMethod, attemptId });
@@ -146,6 +169,30 @@ app.post("/registration/email/send-otp", async (req: Request, res: Response) => 
       return res.status(410).json({ code: "AUTH_REGISTRATION_EXPIRED", message: "Registration attempt has expired" });
     }
 
+    const admincoreUrl = process.env.ADMINCORE_EMAIL_ROUTER_URL;
+    const admincoreProductKey = process.env.ADMINCORE_EMAIL_PRODUCT_KEY;
+    const resendKey = process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY || process.env.RESEND_API_KEY;
+    const resendFrom = process.env.AUTH_FROM_EMAIL;
+    if (Boolean(admincoreUrl) !== Boolean(admincoreProductKey)) {
+      console.error("Email OTP disabled: configure both ADMINCORE_EMAIL_ROUTER_URL and ADMINCORE_EMAIL_PRODUCT_KEY.");
+      return res.status(503).json({ code: "AUTH_EMAIL_DELIVERY_UNAVAILABLE", message: "Email delivery is not configured." });
+    }
+    if (admincoreUrl) {
+      try {
+        const parsedUrl = new URL(admincoreUrl);
+        if (!["http:", "https:"].includes(parsedUrl.protocol) || !parsedUrl.hostname || parsedUrl.username || parsedUrl.password) {
+          throw new Error("invalid URL");
+        }
+      } catch {
+        console.error("Email OTP disabled: ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials.");
+        return res.status(503).json({ code: "AUTH_EMAIL_DELIVERY_UNAVAILABLE", message: "Email delivery is not configured." });
+      }
+    }
+    if (!admincoreUrl && (!resendKey || !resendFrom)) {
+      console.error("Email OTP disabled: configure the Admincore email pair or both Resend key and AUTH_FROM_EMAIL.");
+      return res.status(503).json({ code: "AUTH_EMAIL_DELIVERY_UNAVAILABLE", message: "Email delivery is not configured." });
+    }
+
     const normalizedEmail = email.trim().toLowerCase();
     const otp = RegistrationStateMachine.generateOtp();
     const salt = crypto.randomBytes(16).toString("hex");
@@ -161,33 +208,42 @@ app.post("/registration/email/send-otp", async (req: Request, res: Response) => 
       updatedAt: new Date().toISOString(),
     });
 
-    // In production with Resend API key:
-    const resendKey = process.env.ZOLEXORA_PRODUCTION_RESEND_API_KEY || process.env.RESEND_API_KEY;
-    if (resendKey) {
-      try {
-        await fetch("https://api.resend.com/emails", {
+    const subject = "Your Zolexora Verification Code";
+    const html = `<div style="font-family:sans-serif;padding:24px;background:#090d16;color:#ffffff;border-radius:8px;">
+      <h2 style="color:#6366f1;">Zolexora Platform Identity</h2>
+      <p>Your one-time email verification code is:</p>
+      <h1 style="font-size:36px;letter-spacing:6px;color:#38bdf8;">${otp}</h1>
+      <p style="color:#94a3b8;font-size:14px;">This code expires in 10 minutes. If you did not request this, please ignore this email.</p>
+    </div>`;
+    const text = `Your Zolexora verification code is ${otp}. It expires in 10 minutes. If you did not request this, please ignore this email.`;
+
+    try {
+      let response: globalThis.Response;
+      if (admincoreUrl && admincoreProductKey) {
+        response = await fetch(admincoreUrl, {
           method: "POST",
-          headers: {
-            "Authorization": `Bearer ${resendKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            from: "Zolexora Identity <auth@zolexora.com>",
-            to: [normalizedEmail],
-            subject: "Your Zolexora Verification Code",
-            html: `<div style="font-family:sans-serif;padding:24px;background:#090d16;color:#ffffff;border-radius:8px;">
-              <h2 style="color:#6366f1;">Zolexora Platform Identity</h2>
-              <p>Your one-time email verification code is:</p>
-              <h1 style="font-size:36px;letter-spacing:6px;color:#38bdf8;">${otp}</h1>
-              <p style="color:#94a3b8;font-size:14px;">This code expires in 10 minutes. If you did not request this, please ignore this email.</p>
-            </div>`,
-          }),
+          headers: { "Content-Type": "application/json", "X-Product-Key": admincoreProductKey },
+          body: JSON.stringify({ product: "authguard", to: [normalizedEmail], subject, html_content: html, text_content: text }),
+          signal: AbortSignal.timeout(35_000),
         });
-      } catch (emailErr) {
-        console.error("Failed to deliver email via Resend:", emailErr);
+        const result = response.ok
+          ? await response.json().catch(() => null) as { success?: unknown; status?: unknown } | null
+          : null;
+        if (!response.ok || result?.success !== true || result.status !== "sent") {
+          throw new Error("Central email delivery was not confirmed.");
+        }
+      } else {
+        response = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: { "Authorization": `Bearer ${resendKey}`, "Content-Type": "application/json" },
+          body: JSON.stringify({ from: resendFrom, to: [normalizedEmail], subject, html, text }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        if (!response.ok) throw new Error("Resend rejected email delivery.");
       }
-    } else {
-      console.log(`[DEV EMAIL OTP] For ${normalizedEmail}: ${otp}`);
+    } catch {
+      console.error("Email OTP delivery failed or was not confirmed.");
+      return res.status(502).json({ code: "AUTH_EMAIL_DELIVERY_FAILED", message: "Could not confirm email delivery." });
     }
 
     await logSecurityEvent("email_otp_sent", attempt.platform, attempt.uid, { attemptId, email: normalizedEmail });
@@ -209,66 +265,80 @@ app.post("/registration/email/send-otp", async (req: Request, res: Response) => 
 app.post("/registration/email/verify-otp", async (req: Request, res: Response) => {
   try {
     const { attemptId, otp } = req.body as { attemptId: string; otp: string };
-    if (!attemptId || !otp) {
+    if (typeof attemptId !== "string" || !attemptId || typeof otp !== "string" || !otp) {
       return res.status(400).json({ code: "AUTH_INVALID_REQUEST", message: "Missing attemptId or otp" });
     }
 
     const attemptRef = db.collection("registrationAttempts").doc(attemptId);
-    const snap = await attemptRef.get();
-    if (!snap.exists) {
-      return res.status(404).json({ code: "AUTH_REGISTRATION_NOT_FOUND", message: "Registration attempt not found" });
-    }
-
-    const attempt = snap.data() as RegistrationAttemptData;
-    if (RegistrationStateMachine.isExpired(attempt)) {
-      return res.status(410).json({ code: "AUTH_REGISTRATION_EXPIRED", message: "Registration attempt expired" });
-    }
-
-    if (!attempt.emailOtpHash || !attempt.emailOtpSalt || !attempt.emailOtpExpiresAt) {
-      return res.status(400).json({ code: "AUTH_OTP_NOT_REQUESTED", message: "No active verification code found" });
-    }
-
-    if (new Date().toISOString() > attempt.emailOtpExpiresAt) {
-      return res.status(400).json({ code: "AUTH_OTP_INVALID_OR_EXPIRED", message: "Verification code expired" });
-    }
-
     const MAX_OTP_ATTEMPTS = 5;
-    if ((attempt.emailOtpAttempts || 0) >= MAX_OTP_ATTEMPTS) {
-      return res.status(429).json({ code: "AUTH_OTP_LOCKED", message: "Too many invalid verification attempts. Please request a new code." });
-    }
+    const verification = await db.runTransaction<
+      | { httpStatus: 200; attempt: RegistrationAttemptData; data: { emailVerified: true; phoneVerified: boolean; status: string } }
+      | { httpStatus: 400 | 404 | 410 | 429; code: string; message: string }
+    >(async (transaction) => {
+      const snap = await transaction.get(attemptRef);
+      if (!snap.exists) return { httpStatus: 404, code: "AUTH_REGISTRATION_NOT_FOUND", message: "Registration attempt not found" };
 
-    const isValid = RegistrationStateMachine.verifyOtp(otp.trim(), attempt.emailOtpSalt, attempt.emailOtpHash);
-    if (!isValid) {
-      const attempts = (attempt.emailOtpAttempts || 0) + 1;
-      const updateData: Record<string, unknown> = { emailOtpAttempts: attempts };
-      if (attempts >= MAX_OTP_ATTEMPTS) {
-        updateData.emailOtpHash = admin.firestore.FieldValue.delete();
-        updateData.emailOtpSalt = admin.firestore.FieldValue.delete();
-        updateData.emailOtpExpiresAt = admin.firestore.FieldValue.delete();
+      const attempt = snap.data() as RegistrationAttemptData;
+      if (RegistrationStateMachine.isExpired(attempt)) {
+        return { httpStatus: 410, code: "AUTH_REGISTRATION_EXPIRED", message: "Registration attempt expired" };
       }
-      await attemptRef.update(updateData);
-      return res.status(400).json({ code: "AUTH_OTP_INVALID_OR_EXPIRED", message: "Invalid verification code" });
-    }
+      if (!attempt.emailOtpHash || !attempt.emailOtpSalt || !attempt.emailOtpExpiresAt) {
+        return { httpStatus: 400, code: "AUTH_OTP_NOT_REQUESTED", message: "No active verification code found" };
+      }
+      if (Date.now() > Date.parse(attempt.emailOtpExpiresAt)) {
+        return { httpStatus: 400, code: "AUTH_OTP_INVALID_OR_EXPIRED", message: "Verification code expired" };
+      }
 
-    // Success! Update attempt state
-    const nextStatus = attempt.phoneVerified ? "profile_pending" : "contact_verification";
-    await attemptRef.update({
-      emailVerified: true,
-      status: nextStatus,
-      emailOtpHash: admin.firestore.FieldValue.delete(),
-      emailOtpSalt: admin.firestore.FieldValue.delete(),
-      updatedAt: new Date().toISOString(),
+      const attempts = Number.isInteger(attempt.emailOtpAttempts) && (attempt.emailOtpAttempts ?? 0) >= 0
+        ? attempt.emailOtpAttempts ?? 0
+        : 0;
+      if (attempts >= MAX_OTP_ATTEMPTS) {
+        return { httpStatus: 429, code: "AUTH_OTP_LOCKED", message: "Too many invalid verification attempts. Please request a new code." };
+      }
+
+      const cleanOtp = otp.trim();
+      const isValid = /^\d{6}$/.test(cleanOtp)
+        && RegistrationStateMachine.verifyOtp(cleanOtp, attempt.emailOtpSalt, attempt.emailOtpHash);
+      if (!isValid) {
+        const nextAttempts = attempts + 1;
+        const updateData: Record<string, unknown> = { emailOtpAttempts: nextAttempts };
+        if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+          updateData.emailOtpHash = admin.firestore.FieldValue.delete();
+          updateData.emailOtpSalt = admin.firestore.FieldValue.delete();
+          updateData.emailOtpExpiresAt = admin.firestore.FieldValue.delete();
+        }
+        transaction.update(attemptRef, updateData);
+        return nextAttempts >= MAX_OTP_ATTEMPTS
+          ? { httpStatus: 429, code: "AUTH_OTP_LOCKED", message: "Too many invalid verification attempts. Please request a new code." }
+          : { httpStatus: 400, code: "AUTH_OTP_INVALID_OR_EXPIRED", message: "Invalid verification code" };
+      }
+
+      const nextStatus = attempt.phoneVerified ? "profile_pending" : "contact_verification";
+      transaction.update(attemptRef, {
+        emailVerified: true,
+        status: nextStatus,
+        emailOtpHash: admin.firestore.FieldValue.delete(),
+        emailOtpSalt: admin.firestore.FieldValue.delete(),
+        emailOtpExpiresAt: admin.firestore.FieldValue.delete(),
+        emailOtpAttempts: admin.firestore.FieldValue.delete(),
+        updatedAt: new Date().toISOString(),
+      });
+      return {
+        httpStatus: 200,
+        attempt,
+        data: { emailVerified: true, phoneVerified: attempt.phoneVerified, status: nextStatus },
+      };
     });
 
-    await logSecurityEvent("email_otp_verified", attempt.platform, attempt.uid, { attemptId });
+    if (verification.httpStatus !== 200) {
+      return res.status(verification.httpStatus).json({ code: verification.code, message: verification.message });
+    }
+
+    await logSecurityEvent("email_otp_verified", verification.attempt.platform, verification.attempt.uid, { attemptId });
 
     return res.status(200).json({
       success: true,
-      data: {
-        emailVerified: true,
-        phoneVerified: attempt.phoneVerified,
-        status: nextStatus,
-      },
+      data: verification.data,
     });
   } catch (err: any) {
     console.error("Error verifying email OTP:", err);
@@ -589,10 +659,10 @@ app.post("/account/setup-password", async (req: Request, res: Response) => {
     const decoded = await auth.verifyIdToken(idToken);
     const { password } = req.body as { password: string };
 
-    if (!password || password.length < 8) {
+    if (typeof password !== "string" || password.length < 12 || Buffer.byteLength(password, "utf8") > 1024) {
       return res.status(400).json({
         code: "AUTH_PASSWORD_POLICY_VIOLATION",
-        message: "Password must be at least 8 characters long",
+        message: "Password must be at least 12 characters and no more than 1024 bytes.",
       });
     }
 
