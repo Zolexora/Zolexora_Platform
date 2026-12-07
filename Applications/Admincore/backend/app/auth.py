@@ -50,10 +50,10 @@ def local_auth_url(url: str, in_docker: bool, environment: str) -> str:
 _AUTH_SERVICE_URL = os.environ.get("AUTH_SERVICE_URL")
 if not _AUTH_SERVICE_URL:
     raise RuntimeError("AUTH_SERVICE_URL is not set in Infisical for Admincore")
-_INFISICAL_ENV = os.environ.get("INFISICAL_ENV", "").strip()
-if _INFISICAL_ENV not in {"dev", "staging", "prod"}:
+INFISICAL_ENV = os.environ.get("INFISICAL_ENV", "").strip()
+if INFISICAL_ENV not in {"dev", "staging", "prod"}:
     raise RuntimeError("INFISICAL_ENV is missing or invalid; select dev, staging, or prod")
-AUTH_SERVICE_URL = local_auth_url(_AUTH_SERVICE_URL, os.environ.get("ADMINCORE_IN_DOCKER") == "1", _INFISICAL_ENV)
+AUTH_SERVICE_URL = local_auth_url(_AUTH_SERVICE_URL, os.environ.get("ADMINCORE_IN_DOCKER") == "1", INFISICAL_ENV)
 
 
 async def require_platform_admin(request: Request, authorization: str = Header("")) -> dict:

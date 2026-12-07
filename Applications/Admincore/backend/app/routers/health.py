@@ -1,7 +1,6 @@
-import os
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends
-from ..auth import require_platform_admin
+from ..auth import INFISICAL_ENV, require_platform_admin
 from ..schemas.health import SystemHealthResponse, DatabaseHealthReport
 from ..services.telemetry import database_health
 
@@ -15,7 +14,7 @@ def get_system_health_status() -> SystemHealthResponse:
         status="ok",
         service="admincore-backend",
         version="1.0.0",
-        environment=os.getenv("ENVIRONMENT", "development"),
+        environment=INFISICAL_ENV,
         timestamp=datetime.now(timezone.utc).isoformat(),
     )
 
