@@ -262,6 +262,9 @@ export async function sendTestEmail(request: EmailSendRequest): Promise<EmailSen
   return await fetchJson<EmailSendResponse>('/api/email/send', {
     method: 'POST',
     body: JSON.stringify(request),
+    // The API permits provider failover for up to 30 seconds. Keep the browser
+    // waiting long enough to receive its accepted/ambiguous outcome.
+    signal: AbortSignal.timeout(35_000),
   });
 }
 

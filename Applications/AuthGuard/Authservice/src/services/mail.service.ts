@@ -75,7 +75,7 @@ export class MailService {
     const action = purpose === "signup" ? "verify your email" : "reset your password";
     return this.send(
       to,
-      `Your Zolexora code: ${otp}`,
+      "Your Zolexora verification code",
       `Use ${otp} to ${action}. The code expires in ${minutes} minutes. If you did not request it, ignore this email.`,
     );
   }

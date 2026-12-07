@@ -26,8 +26,10 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: AuthService's existing lint command now has its declared ESLint/TypeScript tooling and local shared-config setup; typecheck passes and lint reports no errors (`17.64`).
 > - **Resolved in follow-up review**: Admincore validates and projects signed document URLs before browser navigation, and the identity proxy suppresses upstream error bodies and rejects malformed success payloads (`17.65`).
 > - **Resolved in follow-up review**: Admincore preserves administrator sessions during AuthService outages by mapping upstream failures to service errors instead of `401` (`17.66`).
+> - **Resolved in follow-up review**: Admincore's test-email UI now waits beyond the API's 30-second provider failover deadline, avoiding false client-side timeouts (`17.67`).
+> - **Resolved in follow-up review**: AuthGuard OTP codes no longer appear in email subjects retained by Admincore's delivery logs (`17.68`).
 > - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
-> - **Remaining / Tracking**: Architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), Admincore product email key provisioning and live delivery cutover (`17.36`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
+> - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles, durable backup/restore, and product-email idempotency), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
 ---
 
@@ -51,7 +53,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 66 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 68 |
 | 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
@@ -1053,6 +1055,24 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `Applications/Admincore/backend/app/auth.py`
 - **Issue**: Every non-200 response from AuthService's session-check endpoint became `401`. Admincore's frontend treats `401` as an expired session and clears the tab session, so transient AuthService errors unnecessarily forced administrators to sign in again.
 - **Resolution**: Only upstream `401` is treated as an invalid session; `403` remains an access denial, server errors and rate limits become `503`, and unexpected status codes become `502`.
+
+### 17.67 Email Control Center Could Time Out Before Provider Failover Completed (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/lib/api.ts`, `Applications/Admincore/backend/app/services/email.py`
+- **Issue**: The generic browser fetch deadline was 10 seconds, while email failover can take up to 30 seconds. The UI could report failure before Admincore returned its accepted or ambiguous result, inviting a duplicate retry.
+- **Resolution**: The test-email request now waits up to 35 seconds, allowing the backend's bounded provider attempts to finish and return their recorded outcome.
+
+### 17.68 AuthGuard OTP Was Stored in the Email Subject (`Resolved`)
+- **Location**: `Applications/AuthGuard/Authservice/src/services/mail.service.ts`
+- **Issue**: The OTP was included in the subject line. Admincore retains email subjects in its local history and optional MongoDB mirror, so centralized OTP delivery could leave a still-valid code in operational logs.
+- **Resolution**: The subject is now generic; the OTP remains only in the email body.
+
+## Admincore Architecture Follow-up Decisions
+
+These are verified capability gaps where implementation depends on operational policy or a cross-service contract:
+
+- **Fine-grained administrator roles**: `require_platform_admin` grants the same Admincore route access to every platform administrator. Define roles and an action-to-role matrix before adding least-privilege enforcement across identity review, database operations, email, and account configuration.
+- **Durable Admincore recovery**: Connections metadata, email quota state, alert rules, and content-free audit events live under one named Docker volume; the audit log has a 10,000-event cap. Define encrypted backup destination, retention, recovery point/objectives, and restore procedure before automating backups.
+- **Email dispatch idempotency**: Admincore records ambiguous provider outcomes and stops provider failover, but a product retry can still create a second message. Define a stable per-event idempotency key contract and replay/retention semantics for all product callers before adding deduplication.
 
 ---
 
