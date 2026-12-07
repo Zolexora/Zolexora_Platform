@@ -166,6 +166,21 @@ const envSchema = z.object({
   const completeResendEmail = e.RESEND_API_KEY !== undefined && e.RESEND_API_URL !== undefined && e.AUTH_FROM_EMAIL !== undefined;
   need(hasAdmincoreEmail && !completeAdmincoreEmail,
     ["ADMINCORE_EMAIL_ROUTER_URL", "ADMINCORE_EMAIL_PRODUCT_KEY"], "central email routing is configured");
+  if (e.ADMINCORE_EMAIL_ROUTER_URL) {
+    try {
+      const url = new URL(e.ADMINCORE_EMAIL_ROUTER_URL);
+      const host = url.hostname.toLowerCase();
+      const loopback = ["localhost", "127.0.0.1", "[::1]", "host.docker.internal"].includes(host) || host.endsWith(".localhost");
+      const localHttp = e.NODE_ENV === "development" && url.protocol === "http:" && loopback;
+      if ((!localHttp && url.protocol !== "https:") || url.pathname !== "/api/email/dispatch" ||
+          url.username || url.password || url.search || url.hash) {
+        ctx.addIssue({ code: "custom", path: ["ADMINCORE_EMAIL_ROUTER_URL"],
+          message: "must be the HTTPS /api/email/dispatch URL (HTTP loopback only in development), without credentials, query, or fragment" });
+      }
+    } catch {
+      // The URL schema above reports malformed values.
+    }
+  }
   if (!hasAdmincoreEmail && hasResendEmail && !completeResendEmail) {
     need(true, ["RESEND_API_KEY", "RESEND_API_URL", "AUTH_FROM_EMAIL"], "direct Resend email is configured");
   } else if (!hasAdmincoreEmail && !completeResendEmail) {

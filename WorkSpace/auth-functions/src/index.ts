@@ -180,11 +180,16 @@ app.post("/registration/email/send-otp", async (req: Request, res: Response) => 
     if (admincoreUrl) {
       try {
         const parsedUrl = new URL(admincoreUrl);
-        if (!["http:", "https:"].includes(parsedUrl.protocol) || !parsedUrl.hostname || parsedUrl.username || parsedUrl.password) {
+        const host = parsedUrl.hostname.toLowerCase();
+        const loopback = ["localhost", "127.0.0.1", "[::1]", "host.docker.internal"].includes(host) || host.endsWith(".localhost");
+        const localHttp = (process.env.NODE_ENV === "development" || process.env.FUNCTIONS_EMULATOR === "true") &&
+          parsedUrl.protocol === "http:" && loopback;
+        if ((!localHttp && parsedUrl.protocol !== "https:") || parsedUrl.pathname !== "/api/email/dispatch" ||
+            !parsedUrl.hostname || parsedUrl.username || parsedUrl.password || parsedUrl.search || parsedUrl.hash) {
           throw new Error("invalid URL");
         }
       } catch {
-        console.error("Email OTP disabled: ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials.");
+        console.error("Email OTP disabled: ADMINCORE_EMAIL_ROUTER_URL must be the secure /api/email/dispatch URL.");
         return res.status(503).json({ code: "AUTH_EMAIL_DELIVERY_UNAVAILABLE", message: "Email delivery is not configured." });
       }
     }
@@ -224,6 +229,7 @@ app.post("/registration/email/send-otp", async (req: Request, res: Response) => 
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Product-Key": admincoreProductKey },
           body: JSON.stringify({ product: "authguard", to: [normalizedEmail], subject, html_content: html, text_content: text }),
+          redirect: "error",
           signal: AbortSignal.timeout(35_000),
         });
         const result = response.ok

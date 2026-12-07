@@ -51,10 +51,14 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
     try {
       parsedEmailUrl = new URL(admincoreUrl);
     } catch {
-      throw new Error("ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials.");
+      throw new Error("ADMINCORE_EMAIL_ROUTER_URL must be the secure /api/email/dispatch URL.");
     }
-    if (!["http:", "https:"].includes(parsedEmailUrl.protocol) || parsedEmailUrl.username || parsedEmailUrl.password) {
-      throw new Error("ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials.");
+    const host = parsedEmailUrl.hostname.toLowerCase();
+    const loopback = ["localhost", "127.0.0.1", "[::1]", "host.docker.internal"].includes(host) || host.endsWith(".localhost");
+    const localHttp = process.env.NODE_ENV === "development" && parsedEmailUrl.protocol === "http:" && loopback;
+    if ((!localHttp && parsedEmailUrl.protocol !== "https:") || parsedEmailUrl.pathname !== "/api/email/dispatch" ||
+        parsedEmailUrl.username || parsedEmailUrl.password || parsedEmailUrl.search || parsedEmailUrl.hash) {
+      throw new Error("ADMINCORE_EMAIL_ROUTER_URL must be the HTTPS /api/email/dispatch URL (HTTP loopback only in development).");
     }
     emailTransport = { kind: "admincore", url: parsedEmailUrl.toString(), productKey: admincoreProductKey };
   } else {
@@ -162,6 +166,7 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Product-Key": emailTransport.productKey },
           body: JSON.stringify({ product: "launchpad", to: [user.email], subject, html_content: html, text_content: text }),
+          redirect: "error",
           signal: AbortSignal.timeout(35_000),
         });
       } catch {

@@ -23,6 +23,7 @@ export class MailService {
         method: "POST",
         headers: { Authorization: `Bearer ${this.config.apiKey}`, "Content-Type": "application/json" },
         body: JSON.stringify({ from: this.config.from, to: [to], subject, text }),
+        redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
     } catch (err: unknown) {
@@ -48,6 +49,7 @@ export class MailService {
         method: "POST",
         headers: { "X-Product-Key": config.productKey, "Content-Type": "application/json" },
         body: JSON.stringify({ product: "authguard", to: [to], subject, text_content: text }),
+        redirect: "error",
         signal: AbortSignal.timeout(45_000),
       });
     } catch (err: unknown) {

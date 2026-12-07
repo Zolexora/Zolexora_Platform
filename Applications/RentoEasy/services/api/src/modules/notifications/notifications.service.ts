@@ -61,7 +61,20 @@ export class NotificationsService {
       throw new Error('Admincore email routing requires both router URL and product key')
     }
     if (admincoreUrl && admincoreProductKey) {
-      this.emailTransport = { kind: 'admincore', url: admincoreUrl, productKey: admincoreProductKey }
+      let parsed: URL
+      try {
+        parsed = new URL(admincoreUrl)
+      } catch {
+        throw new Error('ADMINCORE_EMAIL_ROUTER_URL must be the secure Admincore dispatch endpoint')
+      }
+      const host = parsed.hostname.toLowerCase()
+      const loopback = ['localhost', '127.0.0.1', '[::1]', 'host.docker.internal'].includes(host) || host.endsWith('.localhost')
+      const localHttp = process.env.NODE_ENV === 'development' && parsed.protocol === 'http:' && loopback
+      if ((!localHttp && parsed.protocol !== 'https:') || parsed.pathname !== '/api/email/dispatch' ||
+          parsed.username || parsed.password || parsed.search || parsed.hash) {
+        throw new Error('ADMINCORE_EMAIL_ROUTER_URL must be the HTTPS /api/email/dispatch URL (HTTP loopback only in development)')
+      }
+      this.emailTransport = { kind: 'admincore', url: parsed.toString(), productKey: admincoreProductKey }
     } else if (sendgridApiKey || sendgridFromEmail) {
       if (!sendgridApiKey || !sendgridFromEmail) {
         throw new Error('Direct SendGrid email requires both SENDGRID_API_KEY and SENDGRID_FROM_EMAIL')
@@ -183,6 +196,7 @@ export class NotificationsService {
             'Content-Type': 'application/json',
             'X-Product-Key': this.emailTransport.productKey,
           },
+          redirect: 'error',
           body: JSON.stringify({
             product: 'rentoeasy',
             to: [to],

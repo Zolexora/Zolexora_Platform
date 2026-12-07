@@ -125,7 +125,7 @@ async def _dispatch_external(
 
     email_recipients = [r for r in recipients if r.get("email")]
     if email_recipients and settings.ADMINCORE_EMAIL_ROUTER_URL and settings.ADMINCORE_EMAIL_PRODUCT_KEY:
-        async with httpx.AsyncClient(timeout=35) as client:
+        async with httpx.AsyncClient(timeout=35, follow_redirects=False) as client:
             for recipient in email_recipients:
                 try:
                     response = await client.post(

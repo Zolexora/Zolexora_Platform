@@ -125,9 +125,24 @@ class Settings(BaseSettings):
         if has_router != has_product_key:
             raise ValueError("ADMINCORE_EMAIL_ROUTER_URL and ADMINCORE_EMAIL_PRODUCT_KEY must be configured together")
         if has_router:
-            parsed = urlsplit(self.ADMINCORE_EMAIL_ROUTER_URL or "")
-            if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
-                raise ValueError("ADMINCORE_EMAIL_ROUTER_URL must be a valid HTTP(S) URL without credentials")
+            try:
+                parsed = urlsplit(self.ADMINCORE_EMAIL_ROUTER_URL or "")
+                parsed.port
+            except ValueError as exc:
+                raise ValueError("ADMINCORE_EMAIL_ROUTER_URL must be a valid dispatch URL") from exc
+            host = (parsed.hostname or "").lower()
+            loopback = host in {"localhost", "127.0.0.1", "::1", "host.docker.internal"} or host.endswith(".localhost")
+            local_http = self.ENVIRONMENT == "development" and parsed.scheme == "http" and loopback
+            if (
+                (not local_http and parsed.scheme != "https")
+                or parsed.path != "/api/email/dispatch"
+                or not host
+                or parsed.username
+                or parsed.password
+                or parsed.query
+                or parsed.fragment
+            ):
+                raise ValueError("ADMINCORE_EMAIL_ROUTER_URL must be the HTTPS /api/email/dispatch URL (HTTP loopback only in development)")
         elif self.RESEND_API_KEY and not self.RESEND_FROM_EMAIL:
             raise ValueError("RESEND_FROM_EMAIL is required when direct Resend email is configured")
         return self
