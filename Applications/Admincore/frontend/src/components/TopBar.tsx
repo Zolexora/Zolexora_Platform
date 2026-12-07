@@ -72,13 +72,13 @@ export default function TopBar({
   const breadcrumb = getBreadcrumb();
 
   return (
-    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-slate-800/80 bg-slate-950/80 backdrop-blur-xl px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-30 flex h-16 w-full items-center justify-between border-b border-[var(--border)] bg-[var(--surface)] backdrop-blur-xl px-4 sm:px-6 lg:px-8">
       {/* Left: Mobile Toggle + Breadcrumb */}
       <div className="flex items-center space-x-3 sm:space-x-4">
         {/* Mobile Hamburger */}
         <button
           onClick={onMobileMenuToggle}
-          className="lg:hidden p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/60 focus:outline-none"
+          className="lg:hidden p-2 rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-soft)] focus:outline-none"
           title="Open Navigation Menu"
         >
           <MenuIcon className="w-5 h-5" />
@@ -87,7 +87,7 @@ export default function TopBar({
         {/* Desktop Collapse Toggle Shortcut */}
         <button
           onClick={onToggleSidebar}
-          className="hidden lg:flex p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors"
+          className="hidden lg:flex p-2 rounded-xl text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-soft)] transition-colors"
           title="Toggle Aside Panel"
         >
           <MenuIcon className="w-5 h-5" />
@@ -95,9 +95,9 @@ export default function TopBar({
 
         {/* Breadcrumb Display */}
         <div className="flex items-center space-x-2 text-xs sm:text-sm">
-          <span className="text-slate-500 font-medium hidden md:inline">{breadcrumb.category}</span>
-          <span className="text-slate-700 hidden md:inline">/</span>
-          <span className="font-bold text-slate-100 tracking-tight text-sm sm:text-base">
+          <span className="text-[var(--muted)] font-medium hidden md:inline">{breadcrumb.category}</span>
+          <span className="text-[var(--muted)] hidden md:inline">/</span>
+          <span className="font-bold text-[var(--ink)] tracking-tight text-sm sm:text-base">
             {breadcrumb.title}
           </span>
         </div>
@@ -109,25 +109,25 @@ export default function TopBar({
           type="button"
           onClick={toggleTheme}
           aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-          className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
+          className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] px-3 py-2 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-soft)] hover:text-[var(--ink)]"
         >
           {theme === 'dark' ? '☼ Light' : '☾ Dark'}
         </button>
 
         {/* Environment Badge */}
-        <div className="hidden md:flex items-center space-x-2 px-3 py-1 rounded-full bg-slate-900 border border-slate-800 text-xs">
-          <span className="text-slate-400">Environment:</span>
-          <span className="font-semibold text-emerald-400 capitalize">{environment}</span>
-          <span className="text-slate-600">•</span>
-          <span className="font-semibold text-sky-400">Web Entry :3095</span>
+        <div className="hidden md:flex items-center space-x-2 px-3 py-1 rounded-full bg-[var(--surface-solid)] border border-[var(--border)] text-xs">
+          <span className="text-[var(--muted)]">Environment:</span>
+          <span className="font-semibold text-[var(--success)] capitalize">{environment}</span>
+          <span className="text-[var(--muted)]">•</span>
+          <span className="font-semibold text-[var(--accent)]">Web Entry :3095</span>
         </div>
 
         {/* Refresh Trigger */}
         <button
           onClick={loadHealth}
           disabled={isRefreshing}
-          className={`flex items-center justify-center p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-400 hover:text-white transition-colors ${
-            isRefreshing ? 'animate-spin text-indigo-400' : ''
+          className={`flex items-center justify-center p-2 rounded-lg bg-[var(--surface-solid)] hover:bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--muted)] hover:text-[var(--ink)] transition-colors ${
+            isRefreshing ? 'animate-spin text-[var(--accent)]' : ''
           }`}
           title={lastCheck ? `Refreshed at ${lastCheck}` : 'Refresh health telemetry'}
         >
@@ -138,23 +138,23 @@ export default function TopBar({
         <div
           className={`flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-semibold border transition-all ${
             healthStatus === 'healthy'
-              ? 'bg-emerald-950/70 text-emerald-300 border-emerald-800/80 shadow-sm shadow-emerald-950'
+              ? 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)] shadow-sm '
               : healthStatus === 'unconfigured'
-              ? 'bg-slate-800 text-slate-400 border-slate-700'
+                ? 'bg-[var(--surface-soft)] text-[var(--muted)] border-[var(--border)]'
               : healthStatus === 'unhealthy'
-              ? 'bg-rose-950/70 text-rose-300 border-rose-800/80'
-              : 'bg-amber-950/70 text-amber-300 border-amber-800/80 shadow-sm shadow-amber-950'
+              ? 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)]'
+              : 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)] shadow-sm '
           }`}
         >
           <span
             className={`h-2 w-2 rounded-full ${
               healthStatus === 'healthy'
-                ? 'bg-emerald-400 animate-pulse'
+                ? 'bg-[var(--success)] animate-pulse'
                 : healthStatus === 'unconfigured'
-                ? 'bg-slate-400'
+                ? 'bg-[var(--muted)]'
                 : healthStatus === 'unhealthy'
-                ? 'bg-rose-400'
-                : 'bg-amber-400'
+                ? 'bg-[var(--danger)]'
+                : 'bg-[var(--warning)]'
             }`}
           />
           <span className="capitalize">
@@ -171,7 +171,7 @@ export default function TopBar({
         <button
           onClick={() => signOut()}
           title={user?.email ? `Signed in as ${user.email}` : undefined}
-          className="px-3 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 hover:text-white text-xs font-medium transition-colors"
+          className="px-3 py-1 rounded-lg bg-[var(--surface-solid)] hover:bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] hover:text-[var(--ink)] text-xs font-medium transition-colors"
         >
           Sign out
         </button>

@@ -6,9 +6,14 @@ import React, {
   type ReactNode,
 } from "react";
 import { isValidZolexoraOrgId } from "@zolexora/utils/zolexora-id";
-import { completeOAuthSignIn as completeOAuthExchange, getMyAccountUrl, startOAuthSignIn as launchOAuth } from "../oauth/index.js";
 import {
-  DEFAULT_AUTH_SERVICE_URL,
+  completeAdminOAuthSignIn as completeAdminOAuthExchange,
+  completeOAuthSignIn as completeOAuthExchange,
+  getMyAccountUrl,
+  startAdminOAuthSignIn as launchAdminOAuth,
+  startOAuthSignIn as launchOAuth,
+} from "../oauth/index.js";
+import {
   SESSION_STORAGE_KEY,
   SESSION_EXPIRED_EVENT,
   HEADER_AUTHORIZATION,
@@ -132,7 +137,14 @@ export function ZolexoraAuthProvider({
   onAuthStateChange,
 }: ZolexoraAuthProviderProps) {
   const baseUrl = useMemo(() => resolveAuthUrl(authUrl), [authUrl]);
-  const centralAccountUrl = useMemo(() => getMyAccountUrl(myAccountUrl), [myAccountUrl]);
+  const centralAccountUrl = useMemo(
+    () => (myAccountUrl?.trim() ? getMyAccountUrl(myAccountUrl) : undefined),
+    [myAccountUrl]
+  );
+  const resolveCentralAccountUrl = useCallback(
+    () => centralAccountUrl ?? getMyAccountUrl(),
+    [centralAccountUrl]
+  );
 
   const [bootSession] = useState<StoredSession | null>(() =>
     optimisticHydration && !initialSession?.user ? loadValidStoredSession(storageMode) : null
@@ -539,13 +551,13 @@ export function ZolexoraAuthProvider({
   const startOAuthSignIn = useCallback(
     (opts?: { product?: string; redirectUri?: string; returnTo?: string; mode?: "login" | "signup" }) =>
       launchOAuth({
-        myAccountUrl: centralAccountUrl,
+        myAccountUrl: resolveCentralAccountUrl(),
         product: opts?.product || product,
         redirectUri: opts?.redirectUri,
         returnTo: opts?.returnTo,
         mode: opts?.mode,
       }),
-    [centralAccountUrl, product]
+    [product, resolveCentralAccountUrl]
   );
 
   const completeOAuthSignIn = useCallback(
@@ -571,6 +583,62 @@ export function ZolexoraAuthProvider({
     [baseUrl, applySession]
   );
 
+  const startAdminOAuthSignIn = useCallback(
+    (opts?: { product?: string; redirectUri?: string }) =>
+      launchAdminOAuth({
+        myAccountUrl: resolveCentralAccountUrl(),
+        product: opts?.product || product,
+        redirectUri: opts?.redirectUri,
+      }),
+    [product, resolveCentralAccountUrl]
+  );
+
+  const completeAdminOAuthSignIn = useCallback(
+    async (code: string, state?: string | null, redirectUri?: string) => {
+      setError(null);
+      setLoading(true);
+      try {
+        const res = await completeAdminOAuthExchange({
+          authUrl: baseUrl,
+          code,
+          state,
+          redirectUri,
+        });
+        if (!res?.customToken || res?.admin?.is_platform_admin !== true || !res?.admin?.id) {
+          throw new Error("AuthGuard did not return a platform-administrator session.");
+        }
+        if (firebaseAuth?.signInWithCustomToken) {
+          await firebaseAuth.signInWithCustomToken(res.customToken);
+        }
+        const newAdmin: ZolexoraUser = {
+          uid: res.admin.id,
+          zolexora_id: res.admin.zolexora_id,
+          email: res.admin.email,
+          is_platform_admin: true,
+        };
+        setUser(newAdmin);
+        setOrg(null);
+        setRole(res.admin.role || "superadmin");
+        setToken(res.customToken);
+        saveSession({
+          token: res.customToken,
+          user: newAdmin,
+          org: null,
+          role: res.admin.role || "superadmin",
+          savedAt: Date.now(),
+        }, storageMode);
+        onAuthStateChange?.(newAdmin, null);
+        return res;
+      } catch (err: any) {
+        setError(err);
+        throw err;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [baseUrl, firebaseAuth, onAuthStateChange, storageMode]
+  );
+
   const value = useMemo<ZolexoraAuthContextValue>(
     () => ({
       user,
@@ -589,6 +657,8 @@ export function ZolexoraAuthProvider({
       myAccountUrl: centralAccountUrl,
       startOAuthSignIn,
       completeOAuthSignIn,
+      startAdminOAuthSignIn,
+      completeAdminOAuthSignIn,
       firebaseUser,
       isAuthenticated: !!user,
     }),
@@ -609,6 +679,8 @@ export function ZolexoraAuthProvider({
       centralAccountUrl,
       startOAuthSignIn,
       completeOAuthSignIn,
+      startAdminOAuthSignIn,
+      completeAdminOAuthSignIn,
       firebaseUser,
     ]
   );

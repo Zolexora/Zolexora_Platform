@@ -267,6 +267,21 @@ export class PostgresAuthRepository implements IAuthRepository {
     };
   }
 
+  public async getAdminById(id: string): Promise<PlatformAdminRecord | null> {
+    const res = await this.adminDb.query(
+      `SELECT id, zolexora_id, username, email, password_hash, role, permissions, is_platform_admin, status
+       FROM platform_admin_users WHERE id = $1::uuid LIMIT 1`,
+      [id],
+    );
+    const row = res.rows[0];
+    if (!row) return null;
+    return {
+      ...row,
+      permissions: Array.isArray(row.permissions) ? row.permissions : [],
+      is_platform_admin: Boolean(row.is_platform_admin),
+    };
+  }
+
   // Revocation
   public async revokeToken(
     targetId: string,

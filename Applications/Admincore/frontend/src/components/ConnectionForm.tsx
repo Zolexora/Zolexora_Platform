@@ -56,19 +56,19 @@ export default function ConnectionForm({ onSaved }: { onSaved: () => void }) {
   };
 
   const field =
-    'w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none';
+    'w-full rounded border border-[var(--border)] bg-[var(--page-bg)] px-2.5 py-1.5 text-xs text-[var(--ink)] placeholder-[color:var(--muted)] focus:border-[var(--border)] focus:outline-none';
 
   return (
-    <form onSubmit={submit} className="space-y-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
+    <form onSubmit={submit} className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-4">
       <div>
-        <h3 className="text-base font-bold text-white">Add connection</h3>
-        <p className="text-xs text-slate-400">
+        <h3 className="text-base font-bold text-[var(--ink)]">Add connection</h3>
+        <p className="text-xs text-[var(--muted)]">
           Add the values in Infisical first (admin folder, or <code>sub/folder/KEY</code> below it), then enter the key names here.
         </p>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="text-xs text-slate-400">
+        <label className="text-xs text-[var(--muted)]">
           Provider
           <select className={`${field} mt-1`} value={provider} onChange={(e) => pickProvider(e.target.value as ProviderType)}>
             {providers.map((p) => (
@@ -78,13 +78,13 @@ export default function ConnectionForm({ onSaved }: { onSaved: () => void }) {
             ))}
           </select>
         </label>
-        <label className="text-xs text-slate-400">
+        <label className="text-xs text-[var(--muted)]">
           Name
           <input className={`${field} mt-1`} required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Supabase Core" />
         </label>
         {spec?.fields.map((f) => (
-          <label key={f.name} className="text-xs text-slate-400">
-            {f.label} <span className="text-slate-600">– Infisical key{!f.required && ', optional'}</span>
+          <label key={f.name} className="text-xs text-[var(--muted)]">
+            {f.label} <span className="text-[var(--muted)]">– Infisical key{!f.required && ', optional'}</span>
             <input
               className={`${field} mt-1 font-mono`}
               autoComplete="off"
@@ -98,22 +98,22 @@ export default function ConnectionForm({ onSaved }: { onSaved: () => void }) {
         ))}
       </div>
 
-      {spec?.hint && <p className="text-[11px] text-slate-500">{spec.hint}</p>}
-      {result && <p className={`text-xs ${result.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{result.text}</p>}
+      {spec?.hint && <p className="text-[11px] text-[var(--muted)]">{spec.hint}</p>}
+      {result && <p className={`text-xs ${result.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>{result.text}</p>}
 
       <div className="flex gap-2">
         <button
           type="button"
           disabled={!!busy || !spec}
           onClick={() => run('test')}
-          className="rounded border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          className="rounded border border-[var(--border)] bg-[var(--surface-soft)] px-3.5 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-soft)] disabled:opacity-50"
         >
           {busy === 'test' ? 'Testing…' : 'Test'}
         </button>
         <button
           type="submit"
           disabled={!!busy || !spec}
-          className="rounded bg-indigo-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+          className="rounded bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent)] disabled:opacity-50"
         >
           {busy === 'save' ? 'Saving…' : 'Save'}
         </button>

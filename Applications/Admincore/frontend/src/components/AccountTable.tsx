@@ -72,31 +72,31 @@ export default function AccountTable({
     switch (status) {
       case 'ACTIVE':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]">
             ACTIVE
           </span>
         );
       case 'DRAINING':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]">
             DRAINING
           </span>
         );
       case 'DEGRADED':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]">
             DEGRADED
           </span>
         );
       case 'QUOTA_THROTTLED':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950 text-rose-300 border border-rose-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]">
             QUOTA_THROTTLED
           </span>
         );
       case 'DISCONNECTED':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--surface-soft)] text-[var(--muted)] border border-[var(--border)]">
             DISCONNECTED
           </span>
         );
@@ -104,22 +104,8 @@ export default function AccountTable({
   };
 
   const getProviderBadge = (provider: string) => {
-    const map: Record<string, string> = {
-      firebase: 'bg-amber-950 text-amber-300 border-amber-800',
-      cloudflare: 'bg-orange-950 text-orange-300 border-orange-800',
-      supabase: 'bg-emerald-950 text-emerald-300 border-emerald-800',
-      mongodb: 'bg-green-950 text-green-300 border-green-800',
-      r2: 'bg-orange-950 text-orange-300 border-orange-800',
-      resend: 'bg-slate-900 text-white border-slate-700',
-      brevo: 'bg-sky-950 text-sky-300 border-sky-800',
-      sendgrid: 'bg-blue-950 text-blue-300 border-blue-800',
-    };
     return (
-      <span
-        className={`px-2 py-0.5 rounded text-[11px] font-semibold uppercase border ${
-          map[provider] || 'bg-slate-800 text-slate-300 border-slate-700'
-        }`}
-      >
+      <span className="px-2 py-0.5 rounded text-[11px] font-semibold uppercase border bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]">
         {provider}
       </span>
     );
@@ -133,10 +119,10 @@ export default function AccountTable({
   return (
     <div className="space-y-4">
       {/* Top Action Bar with Sync Trigger & Filters */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-slate-900 border border-slate-800 p-4 rounded-lg">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-[var(--surface-solid)] border border-[var(--border)] p-4 rounded-lg">
         <div>
-          <h3 className="text-base font-bold text-white">Connections</h3>
-          <p className="text-xs text-slate-400">
+          <h3 className="text-base font-bold text-[var(--ink)]">Connections</h3>
+          <p className="text-xs text-[var(--muted)]">
             DISCONNECTED means a named key is missing in Infisical. DEGRADED means its provider probe failed. Draining connections are skipped by email routing and storage.
           </p>
         </div>
@@ -145,7 +131,7 @@ export default function AccountTable({
           <select
             value={filterProvider}
             onChange={(e) => setFilterProvider(e.target.value)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           >
             <option value="ALL">All Providers</option>
             <option value="supabase">Supabase</option>
@@ -161,7 +147,7 @@ export default function AccountTable({
           <button
             onClick={handleSync}
             disabled={isSyncing}
-            className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-900 disabled:opacity-60 text-white rounded text-xs font-semibold shadow flex items-center space-x-1.5 transition-colors whitespace-nowrap"
+            className="px-3.5 py-1.5 bg-[var(--accent)] hover:opacity-90 disabled:bg-[var(--accent-soft)] disabled:opacity-60 text-[var(--accent-ink)] rounded text-xs font-semibold shadow flex items-center space-x-1.5 transition-colors whitespace-nowrap"
           >
             <span>{isSyncing ? 'Reloading…' : 'Reload from Infisical'}</span>
           </button>
@@ -173,8 +159,8 @@ export default function AccountTable({
         <div
           className={`p-3 rounded-lg text-xs border flex items-center justify-between ${
             syncResult.status === 'success'
-              ? 'bg-emerald-950/80 border-emerald-800 text-emerald-200'
-              : 'bg-amber-950/80 border-amber-800 text-amber-200'
+              ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+              : 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
           }`}
         >
           <div>
@@ -190,7 +176,7 @@ export default function AccountTable({
           </div>
           <button
             onClick={() => setSyncResult(null)}
-            className="text-xs px-2 py-0.5 rounded bg-black/30 hover:bg-black/50 ml-2"
+            className="text-xs px-2 py-0.5 rounded bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] ml-2"
           >
             ✕
           </button>
@@ -198,17 +184,17 @@ export default function AccountTable({
       )}
 
       {actionError && (
-        <div className="p-3 rounded-lg text-xs border bg-rose-950/80 border-rose-800 text-rose-200 flex justify-between">
+        <div className="p-3 rounded-lg text-xs border bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)] flex justify-between">
           <span>{actionError}</span>
           <button onClick={() => setActionError(null)} className="ml-2">✕</button>
         </div>
       )}
 
       {/* Accounts Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden shadow-sm">
+      <div className="bg-[var(--surface-solid)] border border-[var(--border)] rounded-lg overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950/70 text-slate-400 uppercase font-semibold border-b border-slate-800">
+            <thead className="bg-[var(--page-bg)] text-[var(--muted)] uppercase font-semibold border-b border-[var(--border)]">
               <tr>
                 <th className="px-4 py-3">Provider</th>
                 <th className="px-4 py-3">Account Alias</th>
@@ -219,27 +205,27 @@ export default function AccountTable({
                 <th className="px-4 py-3 text-right">Operational Mode</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-[var(--border)]">
               {filteredAccounts.map((account) => {
                 const isUpdating = updatingAccountId === account.id;
                 const quotaPercent = Math.min(100, Math.max(0, account.quota_percentage || 0));
                 const isThrottled = account.status === 'QUOTA_THROTTLED' || quotaPercent >= 90;
 
                 return (
-                  <tr key={account.id} className="hover:bg-slate-800/40 transition-colors">
+                  <tr key={account.id} className="hover:bg-[var(--surface-soft)] transition-colors">
                     <td className="px-4 py-3">
                       {getProviderBadge(account.provider)}
                     </td>
-                    <td className="px-4 py-3 font-semibold text-white">
+                    <td className="px-4 py-3 font-semibold text-[var(--ink)]">
                       {account.alias}
                     </td>
-                    <td className="px-4 py-3 font-mono text-slate-300">
+                    <td className="px-4 py-3 font-mono text-[var(--ink)]">
                       {account.project_id_or_account_id}
                     </td>
                     <td className="px-4 py-3">
                       {getStatusBadge(account.status)}
                       {account.health_detail && (
-                        <p className="mt-1 max-w-56 text-[10px] text-amber-300" title={account.health_detail}>
+                        <p className="mt-1 max-w-56 text-[10px] text-[var(--warning)]" title={account.health_detail}>
                           {account.health_detail}
                         </p>
                       )}
@@ -247,7 +233,7 @@ export default function AccountTable({
                     <td className="px-4 py-3 min-w-[180px]">
                       <div className="space-y-1">
                         <div className="flex justify-between text-[11px]">
-                          <span className="text-slate-400">
+                          <span className="text-[var(--muted)]">
                             {account.daily_quota_used !== null && account.daily_quota_used !== undefined
                               ? `${account.daily_quota_used} / ${account.daily_quota_total} (day)`
                               : account.monthly_quota_used !== null && account.monthly_quota_used !== undefined
@@ -259,27 +245,27 @@ export default function AccountTable({
                           </span>
                           <span
                             className={`font-semibold ${
-                              isThrottled ? 'text-rose-400' : 'text-slate-300'
+                              isThrottled ? 'text-[var(--danger)]' : 'text-[var(--ink)]'
                             }`}
                           >
                             {quotaPercent.toFixed(1)}%
                           </span>
                         </div>
-                        <div className="w-full bg-slate-950 rounded-full h-1.5 overflow-hidden">
+                        <div className="w-full bg-[var(--page-bg)] rounded-full h-1.5 overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
                               isThrottled
-                                ? 'bg-rose-500'
+                                ? 'bg-[var(--danger)]'
                                 : quotaPercent >= 70
-                                ? 'bg-amber-500'
-                                : 'bg-emerald-500'
+                                ? 'bg-[var(--warning)]'
+                                : 'bg-[var(--success)]'
                             }`}
                             style={{ width: `${quotaPercent}%` }}
                           />
                         </div>
                       </div>
                     </td>
-                    <td className="px-4 py-3 font-mono text-slate-300">
+                    <td className="px-4 py-3 font-mono text-[var(--ink)]">
                       {account.latency_ms ? `${account.latency_ms}ms` : '—'}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
@@ -289,7 +275,7 @@ export default function AccountTable({
                         onChange={(e) =>
                           handleStatusChange(account.id, e.target.value as AccountStatus)
                         }
-                        className="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded px-2 py-1 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                        className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2 py-1 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
                       >
                         <option value="ACTIVE">ACTIVE</option>
                         <option value="DRAINING">DRAINING</option>
@@ -297,7 +283,7 @@ export default function AccountTable({
                       <button
                         onClick={() => handleRemove(account)}
                         disabled={isUpdating}
-                        className="ml-2 rounded border border-rose-900 px-2 py-1 text-xs text-rose-300 hover:bg-rose-950 disabled:opacity-50"
+                        className="ml-2 rounded border border-[var(--danger-border)] px-2 py-1 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] disabled:opacity-50"
                       >
                         Remove
                       </button>
@@ -308,7 +294,7 @@ export default function AccountTable({
             </tbody>
           </table>
           {filteredAccounts.length === 0 && (
-            <div className="text-center py-8 text-slate-400 text-xs">
+            <div className="text-center py-8 text-[var(--muted)] text-xs">
               No connections yet. Add one above.
             </div>
           )}

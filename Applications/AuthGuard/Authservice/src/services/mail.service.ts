@@ -25,13 +25,13 @@ export class MailService {
         body: JSON.stringify({ from: this.config.from, to: [to], subject, text }),
         signal: AbortSignal.timeout(10_000),
       });
-    } catch (err: any) {
-      this.log(`[mail] Resend request failed: ${err?.message ?? err}`);
+    } catch (err: unknown) {
+      const errorType = err instanceof Error ? err.name : "unknown";
+      this.log(`[mail] Resend request failed error_type=${errorType}`);
       throw new AppError({ statusCode: 502, code: "AUTH_EMAIL_DELIVERY_FAILED", message: "Could not send email." });
     }
     if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      this.log(`[mail] Resend rejected email status=${res.status} body=${body.slice(0, 500)}`);
+      this.log(`[mail] Resend rejected email status=${res.status}`);
       throw new AppError({ statusCode: 502, code: "AUTH_EMAIL_DELIVERY_FAILED", message: "Could not send email." });
     }
   }

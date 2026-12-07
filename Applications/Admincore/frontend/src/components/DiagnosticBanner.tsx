@@ -30,11 +30,11 @@ export default function DiagnosticBanner({
     <div className="space-y-2 mb-6">
       {/* 90% Database Storage Threshold Alert */}
       {overallThresholdAlert && !dismissed['db-threshold'] && (
-        <div className="flex items-center justify-between p-3 sm:p-4 rounded-lg bg-rose-950/80 border border-rose-700/60 text-rose-200 text-sm shadow-sm">
+        <div className="flex items-center justify-between p-3 sm:p-4 rounded-lg bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[var(--danger)] text-sm shadow-sm">
           <div className="flex items-start sm:items-center space-x-3">
             <span className="text-xl sm:text-2xl">🚨</span>
             <div>
-              <span className="font-semibold text-rose-100">
+              <span className="font-semibold text-[var(--danger)]">
                 Critical Reference Capacity Threshold Reached (≥90%):
               </span>{' '}
               One or more databases reached 90% of the displayed reference limit. Review the actual provider plan and retention policy with its owner.
@@ -42,7 +42,7 @@ export default function DiagnosticBanner({
           </div>
           <button
             onClick={() => dismiss('db-threshold')}
-            className="ml-3 text-rose-400 hover:text-rose-100 text-xs px-2 py-1 rounded bg-rose-900/60 hover:bg-rose-900 transition-colors"
+            className="ml-3 text-[var(--danger)] hover:opacity-80 text-xs px-2 py-1 rounded bg-[var(--danger-soft)] hover:bg-[var(--danger-border)] transition-colors"
           >
             Dismiss
           </button>
@@ -58,26 +58,26 @@ export default function DiagnosticBanner({
             key={key}
             className={`flex items-center justify-between p-3 sm:p-4 rounded-lg text-sm border shadow-sm ${
               isCritical
-                ? 'bg-rose-950/70 border-rose-800 text-rose-200'
-                : 'bg-amber-950/70 border-amber-800 text-amber-200'
+                ? 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
+                : 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
             }`}
           >
             <div className="flex items-start sm:items-center space-x-3">
               <span className="text-xl">{isCritical ? '⚠️' : '⚡'}</span>
               <div>
-                <span className="font-bold uppercase tracking-wider text-xs px-2 py-0.5 rounded bg-black/40 mr-2 border border-white/10">
+                <span className="font-bold uppercase tracking-wider text-xs px-2 py-0.5 rounded bg-[var(--surface-soft)] mr-2 border border-[var(--border)]">
                   {alert.event}
                 </span>
                 <span className="font-semibold">
                   Connection: {alert.connection_alias} ({alert.provider})
                 </span>
-                <p className="mt-0.5 text-xs text-slate-300">
+                <p className="mt-0.5 text-xs text-[var(--ink)]">
                   {alert.message} — Expected Secret:{' '}
-                  <code className="text-amber-300 font-mono bg-black/30 px-1 py-0.5 rounded">
+                  <code className="text-[var(--warning)] font-mono bg-[var(--surface-soft)] px-1 py-0.5 rounded">
                     {alert.expected_secret}
                   </code>{' '}
                   at Infisical path{' '}
-                  <code className="text-slate-300 font-mono bg-black/30 px-1 py-0.5 rounded">
+                  <code className="text-[var(--ink)] font-mono bg-[var(--surface-soft)] px-1 py-0.5 rounded">
                     {alert.infisical_path}
                   </code>
                 </p>
@@ -85,7 +85,7 @@ export default function DiagnosticBanner({
             </div>
             <button
               onClick={() => dismiss(key)}
-              className="ml-3 text-xs px-2 py-1 rounded bg-black/30 hover:bg-black/50 text-slate-300 transition-colors"
+              className="ml-3 text-xs px-2 py-1 rounded bg-[var(--surface-soft)] hover:bg-[var(--border)] text-[var(--ink)] transition-colors"
             >
               Dismiss
             </button>

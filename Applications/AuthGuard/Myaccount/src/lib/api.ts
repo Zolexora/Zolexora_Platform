@@ -100,7 +100,7 @@ async function refreshStoredSession(): Promise<StoredSession | null> {
 
 export async function apiRequest<T = any>(
   path: string,
-  opts: { method?: string; body?: unknown; auth?: boolean } = {},
+  opts: { method?: string; body?: unknown; auth?: boolean; bearerToken?: string } = {},
 ): Promise<T> {
   const base = getAuthBaseUrl();
   const useAuth = opts.auth !== false;
@@ -112,7 +112,8 @@ export async function apiRequest<T = any>(
   const doFetch = (token?: string) => {
     const headers: Record<string, string> = {};
     if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
-    if (useAuth && token) headers['Authorization'] = `Bearer ${token}`;
+    if (opts.bearerToken) headers['Authorization'] = `Bearer ${opts.bearerToken}`;
+    else if (useAuth && token) headers['Authorization'] = `Bearer ${token}`;
     return fetch(`${base}${path}`, {
       method: opts.method ?? (opts.body !== undefined ? 'POST' : 'GET'),
       headers,

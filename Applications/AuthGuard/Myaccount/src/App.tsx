@@ -9,6 +9,7 @@ import { ProfilePage } from './pages/ProfilePage';
 import { VerificationPage } from './pages/VerificationPage';
 import { SecurityPage } from './pages/SecurityPage';
 import { MembersPage } from './pages/MembersPage';
+import { AdminAuthentication } from './pages/AdminAuthentication';
 import { ThemeProvider, useTheme } from './components/ThemeContext';
 
 function ProtectedRoute({
@@ -63,6 +64,7 @@ function AppRoutes() {
       <Toaster position="top-right" richColors theme={theme} />
       <Routes>
         <Route path="/authentication" element={<AuthPage />} />
+        <Route path="/admin-authentication" element={<AdminAuthentication />} />
         <Route
           path="/"
           element={<ProtectedRoute session={session}>{(s) => <HomePage session={s} />}</ProtectedRoute>}

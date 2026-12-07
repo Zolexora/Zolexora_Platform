@@ -14,26 +14,13 @@ export function getPublicEnv(key: string): string {
 }
 
 export function getAuthBaseUrl(): string {
-  const explicit =
-    getPublicEnv('AUTH_SERVICE_PUBLIC_URL') ||
-    getPublicEnv('VITE_AUTH_SERVICE_PUBLIC_URL');
+  const explicit = getPublicEnv('AUTH_SERVICE_PUBLIC_URL');
   if (explicit) return explicit.replace(/\/+$/, '');
-  if (typeof window !== 'undefined') {
-    const { protocol, hostname } = window.location;
-    if (hostname === 'localhost' || hostname === '127.0.0.1') {
-      return `${protocol}//${hostname}:3081`;
-    }
-    return `${protocol}//auth.${hostname.replace(/^myaccount\./, '')}`;
-  }
-  return 'http://localhost:3081';
+  throw new Error('AUTH_SERVICE_PUBLIC_URL is not set in Infisical for AuthGuard.');
 }
 
 export function getTurnstileSiteKey(): string {
-  return (
-    getPublicEnv('MYACCOUNT_TURNSTILE_SITE_KEY') ||
-    getPublicEnv('TURNSTILE_SITE_KEY') ||
-    getPublicEnv('VITE_TURNSTILE_SITE_KEY')
-  );
+  return getPublicEnv('MYACCOUNT_TURNSTILE_SITE_KEY');
 }
 
 export function getFirebaseWebConfig() {

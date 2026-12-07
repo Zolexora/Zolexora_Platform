@@ -29,7 +29,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Fleet',
       icon: FleetIcon,
       badge: 'P1 / P2',
-      badgeColor: 'bg-emerald-950 text-emerald-300 border-emerald-800',
+      badgeColor: 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)]',
     },
     {
       href: '/databases',
@@ -37,7 +37,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Databases',
       icon: DatabaseIcon,
       badge: 'Benchmarks',
-      badgeColor: 'bg-amber-950 text-amber-300 border-amber-800',
+      badgeColor: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]',
     },
     {
       href: '/accounts',
@@ -45,7 +45,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Connections',
       icon: KeyIcon,
       badge: 'Infisical',
-      badgeColor: 'bg-indigo-950 text-indigo-300 border-indigo-800',
+      badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
     },
     {
       href: '/email',
@@ -53,7 +53,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Email',
       icon: EmailIcon,
       badge: 'Failover',
-      badgeColor: 'bg-sky-950 text-sky-300 border-sky-800',
+      badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
     },
     {
       href: '/verifications',
@@ -61,7 +61,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Verify',
       icon: ShieldIcon,
       badge: 'Review',
-      badgeColor: 'bg-amber-950 text-amber-300 border-amber-800',
+      badgeColor: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]',
     },
     {
       href: '/verification-documents',
@@ -69,7 +69,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Documents',
       icon: ShieldIcon,
       badge: 'KYC',
-      badgeColor: 'bg-slate-800 text-slate-300 border-slate-700',
+      badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
     {
       href: '/activity-groups',
@@ -77,7 +77,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Activities',
       icon: ShieldIcon,
       badge: 'Orgs',
-      badgeColor: 'bg-slate-800 text-slate-300 border-slate-700',
+      badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
     {
       href: '/catalog',
@@ -85,7 +85,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Catalog',
       icon: ShieldIcon,
       badge: 'RBAC',
-      badgeColor: 'bg-violet-950 text-violet-300 border-violet-800',
+      badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
     },
     {
       href: '/admin-audit',
@@ -93,18 +93,18 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Audit',
       icon: ShieldIcon,
       badge: '10k',
-      badgeColor: 'bg-slate-800 text-slate-300 border-slate-700',
+      badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
   ];
 
   return (
     <aside
-      className={`fixed inset-y-0 left-0 z-40 flex flex-col bg-slate-900/95 backdrop-blur-xl border-r border-slate-800/80 transition-all duration-300 ease-in-out ${
+      className={`fixed inset-y-0 left-0 z-40 flex flex-col bg-[var(--surface-solid)] backdrop-blur-xl border-r border-[var(--border)] transition-all duration-300 ease-in-out ${
         isCollapsed ? 'w-20' : 'w-64'
       }`}
     >
       {/* 1. Header / Logo Area */}
-      <div className="flex items-center justify-between h-16 px-4 border-b border-slate-800/80">
+      <div className="flex items-center justify-between h-16 px-4 border-b border-[var(--border)]">
         <Link
           href="/"
           className={`flex items-center space-x-3 overflow-hidden ${
@@ -112,19 +112,19 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
           }`}
           title="Zolexora Control Plane"
         >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 via-indigo-500 to-violet-500 font-black text-white shadow-lg shadow-indigo-500/25 ring-1 ring-white/20">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent)] font-black text-[var(--accent-ink)] shadow-lg ring-1 ring-[var(--border)]">
             <span className="text-xl tracking-tighter">Z</span>
           </div>
 
           {!isCollapsed && (
             <div className="min-w-0 flex-1 transition-opacity duration-200">
               <div className="flex items-center space-x-1.5">
-                <span className="font-extrabold tracking-wider text-sm text-white">ZOLEXORA</span>
-                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-indigo-950 text-indigo-300 border border-indigo-800">
+                <span className="font-extrabold tracking-wider text-sm text-[var(--ink)]">ZOLEXORA</span>
+                <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)]">
                   ADMIN
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400 font-medium truncate">Control Plane • 3095</p>
+              <p className="text-[11px] text-[var(--muted)] font-medium truncate">Control Plane • 3095</p>
             </div>
           )}
         </Link>
@@ -135,7 +135,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
         {/* Core Management Section */}
         <div>
           {!isCollapsed && (
-            <h2 className="px-3 text-[10px] font-bold tracking-wider text-slate-500 uppercase mb-2">
+            <h2 className="px-3 text-[10px] font-bold tracking-wider text-[var(--muted)] uppercase mb-2">
               Core Management
             </h2>
           )}
@@ -160,13 +160,13 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
                         : 'px-3.5 py-2.5 space-x-3 w-full'
                     } ${
                       isActive
-                        ? 'bg-indigo-600 text-white font-semibold shadow-md shadow-indigo-600/30 ring-1 ring-white/10'
-                        : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/60'
+                        ? 'bg-[var(--accent)] text-[var(--accent-ink)] font-semibold shadow-md ring-1 ring-[var(--border)]'
+                        : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-soft)]'
                     }`}
                   >
                     <div
                       className={`flex items-center justify-center shrink-0 transition-transform duration-200 ${
-                        isActive ? 'scale-110 text-white' : 'group-hover:scale-110'
+                        isActive ? 'scale-110 text-[var(--accent-ink)]' : 'group-hover:scale-110'
                       }`}
                     >
                       <Icon className="w-5 h-5" />
@@ -189,7 +189,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
                   {/* Tooltip for Collapsed State */}
                   {isCollapsed && hoveredItem === item.href && (
                     <div className="absolute left-full top-1/2 -translate-y-1/2 ml-3.5 z-50 pointer-events-none">
-                      <div className="px-3 py-1.5 rounded-lg bg-slate-900 text-slate-100 text-xs font-medium shadow-2xl border border-slate-700 whitespace-nowrap flex items-center space-x-2">
+                      <div className="px-3 py-1.5 rounded-lg bg-[var(--surface-solid)] text-[var(--ink)] text-xs font-medium shadow-2xl border border-[var(--border)] whitespace-nowrap flex items-center space-x-2">
                         <span>{item.label}</span>
                         {item.badge && (
                           <span
@@ -210,20 +210,20 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       </div>
 
       {/* 3. Footer / Collapse Trigger Area */}
-      <div className="p-3 border-t border-slate-800/80 bg-slate-950/60">
+      <div className="p-3 border-t border-[var(--border)] bg-[var(--page-bg)]">
         {!isCollapsed && (
-          <div className="mb-3 px-3 py-2 rounded-xl bg-slate-900 border border-slate-800/80 text-[11px] text-slate-400 space-y-1">
+          <div className="mb-3 px-3 py-2 rounded-xl bg-[var(--surface-solid)] border border-[var(--border)] text-[11px] text-[var(--muted)] space-y-1">
             <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-300">Admincore</span>
-              <span className="text-slate-400">Web</span>
+              <span className="font-semibold text-[var(--ink)]">Admincore</span>
+              <span className="text-[var(--muted)]">Web</span>
             </div>
-            <div className="text-[10px] text-slate-500">Web entry • Port 3095</div>
+            <div className="text-[10px] text-[var(--muted)]">Web entry • Port 3095</div>
           </div>
         )}
 
         <button
           onClick={() => setIsCollapsed(!isCollapsed)}
-          className={`flex items-center rounded-xl bg-slate-800/80 hover:bg-slate-700/80 text-slate-300 hover:text-white transition-all duration-200 border border-slate-700/50 ${
+          className={`flex items-center rounded-xl bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--ink)] hover:text-[var(--ink)] transition-all duration-200 border border-[var(--border)] ${
             isCollapsed
               ? 'h-10 w-10 mx-auto justify-center'
               : 'w-full px-3 py-2 justify-between text-xs font-medium'
@@ -233,9 +233,9 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
           {!isCollapsed && <span>Collapse Sidebar</span>}
           <div className="flex items-center justify-center">
             {isCollapsed ? (
-              <ChevronRightIcon className="w-4 h-4 text-indigo-400" />
+              <ChevronRightIcon className="w-4 h-4 text-[var(--accent)]" />
             ) : (
-              <ChevronLeftIcon className="w-4 h-4 text-slate-400" />
+              <ChevronLeftIcon className="w-4 h-4 text-[var(--muted)]" />
             )}
           </div>
         </button>

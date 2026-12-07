@@ -261,9 +261,17 @@ export async function buildApp(opts: BuildAppOptions = {}): Promise<FastifyInsta
     sessions,
     tokenService,
     cipher,
-    allowedRedirectOrigins: env.OAUTH_ALLOWED_REDIRECT_ORIGINS ?? env.CORS_ORIGIN,
+    allowedRedirectOrigins: env.OAUTH_ALLOWED_REDIRECT_ORIGINS,
   });
-  await app.register(track3AdminRoutes, { repo, turnstile, lockout, tokenService });
+  await app.register(track3AdminRoutes, {
+    repo,
+    turnstile,
+    lockout,
+    tokenService,
+    security,
+    cipher,
+    allowedRedirectOrigins: env.OAUTH_ALLOWED_REDIRECT_ORIGINS,
+  });
   await app.register(sessionRoutes, { repo, security, tokenService, accountMe });
   await app.register(organizationRoutes, { ...biz, onOrgEdited: (org, changed) => verification.onOrgEdited(org, changed) });
   await app.register(teamRoutes, biz);

@@ -16,7 +16,7 @@ def me_response(status: int, user: dict | None = None):
 @pytest.fixture
 def raw_client(monkeypatch):
     """TestClient with the real auth dependency."""
-    monkeypatch.setattr(auth, "AUTH_SERVICE_URL", "http://auth.test")
+    monkeypatch.setattr(auth, "AUTH_SERVICE_URL", "https://auth.test")
     with TestClient(app) as c:
         yield c
 
@@ -52,7 +52,7 @@ def test_platform_admin_token_is_allowed(raw_client):
     with patch("app.auth.httpx.AsyncClient.get", return_value=me_response(200, {"uid": "a1", "is_platform_admin": True})) as get:
         r = raw_client.get("/api/accounts", headers={"Authorization": "Bearer admin"})
     assert r.status_code == 200
-    assert get.call_args.args[0] == "http://auth.test/api/v1/auth/me"
+    assert get.call_args.args[0] == "https://auth.test/api/v1/auth/me"
 
 
 def test_auth_service_down_is_503(raw_client):
@@ -78,4 +78,4 @@ def test_cors_is_off_by_default(raw_client):
     ("https://auth.zolexora.com", True, "https://auth.zolexora.com"),
 ])
 def test_local_auth_url_works_with_and_without_docker(url, in_docker, expected):
-    assert auth.local_auth_url(url, in_docker) == expected
+    assert auth.local_auth_url(url, in_docker, "dev") == expected

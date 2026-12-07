@@ -39,32 +39,32 @@ export default function DatabasesCapacityPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-white">
+          <h1 className="text-2xl font-black tracking-tight text-[var(--ink)]">
             Database & Storage Capacity Monitoring
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-sm text-[var(--muted)] mt-1">
             Live database sizes compared with 500 MB PostgreSQL and 512 MB MongoDB reference limits. These benchmarks assume free-tier plans; configured provider plan limits are not detected. Local databases are excluded.
           </p>
         </div>
         <button
           onClick={loadTelemetry}
           disabled={isLoading}
-          className="self-start sm:self-auto px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs font-medium transition-colors"
+          className="self-start sm:self-auto px-3.5 py-1.5 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] border border-[var(--border)] text-[var(--ink)] rounded text-xs font-medium transition-colors"
         >
           {isLoading ? 'Updating...' : '↻ Refresh Telemetry'}
         </button>
       </div>
 
-      {telemetryError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">Capacity telemetry unavailable: {telemetryError}</p>}
+      {telemetryError && <p role="alert" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">Capacity telemetry unavailable: {telemetryError}</p>}
       <ArchiveTargetManager />
       <DiagnosticBanner alerts={[]} overallThresholdAlert={overallThresholdAlert} />
 
       <section className="space-y-4">
-        <h2 className="text-lg font-bold text-white flex items-center space-x-2">
+        <h2 className="text-lg font-bold text-[var(--ink)] flex items-center space-x-2">
           <span>Cluster Storage Quotas</span>
-          <span className="text-xs font-normal text-slate-400">
+          <span className="text-xs font-normal text-[var(--muted)]">
             (under 70% Green • 70–89% Amber • 90%+ Red, against reference limits)
           </span>
         </h2>

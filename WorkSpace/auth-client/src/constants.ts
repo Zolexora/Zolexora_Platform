@@ -1,4 +1,3 @@
-export const DEFAULT_AUTH_SERVICE_URL = "http://localhost:3081";
 export const SESSION_STORAGE_KEY = "zolexora_session";
 export const SESSION_EXPIRED_EVENT = "zolexora:session-expired";
 

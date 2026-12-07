@@ -1,5 +1,3 @@
-import { DEFAULT_AUTH_SERVICE_URL } from "./constants.js";
-
 /**
  * Isomorphic Runtime Environment Resolver.
  * Next.js SSR & Vite safe: zero window crashes at import or server render time.
@@ -59,5 +57,5 @@ export function resolveAuthUrl(customUrl?: string): string {
     }
   }
 
-  return DEFAULT_AUTH_SERVICE_URL;
+  throw new Error("AuthService URL is missing from Infisical (AUTH_SERVICE_URL or a product-specific public URL key).");
 }

@@ -181,7 +181,7 @@ def infisical(monkeypatch, tmp_path):
 
 @pytest.mark.asyncio
 async def test_infisical_store_reads_folders_only(infisical):
-    s = InfisicalStore()
+    s = InfisicalStore(environment="dev")
     assert await s.read_folder("/Admin_Panel") == {"SUPABASE_CORE_URL": "https://abc.supabase.co"}
     assert await s.read_folder("/Admin_Panel/missing") == {}
     await s.read_folder("/Admin_Panel")
@@ -191,7 +191,7 @@ async def test_infisical_store_reads_folders_only(infisical):
 
 @pytest.mark.asyncio
 async def test_infisical_store_relogs_on_expired_token(infisical):
-    s = InfisicalStore()
+    s = InfisicalStore(environment="dev")
     await s.read_folder("/Admin_Panel")
     infisical["expire_next"] = True
     await s.read_folder("/Admin_Panel")
@@ -202,4 +202,4 @@ async def test_infisical_store_relogs_on_expired_token(infisical):
 async def test_infisical_store_needs_machine_identity(infisical, monkeypatch):
     monkeypatch.delenv("INFISICAL_CLIENT_SECRET")
     with pytest.raises(connections.InfisicalError, match="INFISICAL_CLIENT_ID"):
-        await InfisicalStore().read_folder("/Admin_Panel")
+        await InfisicalStore(environment="dev").read_folder("/Admin_Panel")

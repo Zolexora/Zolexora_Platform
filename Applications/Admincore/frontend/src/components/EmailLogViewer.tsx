@@ -127,61 +127,61 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
     switch (status) {
       case 'delivered':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-emerald-950 text-emerald-300 border border-emerald-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]">
             Delivered
           </span>
         );
       case 'sent':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-950 text-sky-300 border border-sky-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)]">
             Sent
           </span>
         );
       case 'queued':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-indigo-950 text-indigo-300 border border-indigo-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)]">
             Queued
           </span>
         );
       case 'bounced':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950 text-rose-300 border border-rose-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]">
             Bounced
           </span>
         );
       case 'partially_delivered':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]">
             Partial outcomes
           </span>
         );
       case 'complained':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-rose-950 text-rose-200 border border-rose-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]">
             Complaint
           </span>
         );
       case 'suppressed':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-orange-950 text-orange-200 border border-orange-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]">
             Suppressed
           </span>
         );
       case 'delayed':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-300 border border-amber-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]">
             Delayed
           </span>
         );
       case 'failed':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-red-950 text-red-300 border border-red-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]">
             Failed
           </span>
         );
       case 'unknown':
         return (
-          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-amber-950 text-amber-200 border border-amber-800">
+          <span className="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]">
             Outcome unknown
           </span>
         );
@@ -190,17 +190,17 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
 
   return (
     <div className="space-y-4">
-      {loadError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">Email history unavailable: {loadError}</p>}
+      {loadError && <p role="alert" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">Email history unavailable: {loadError}</p>}
       {/* Search & Filter Controls */}
-      <div className="bg-slate-900 border border-slate-800 p-4 rounded-lg space-y-3">
+      <div className="bg-[var(--surface-solid)] border border-[var(--border)] p-4 rounded-lg space-y-3">
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
           <div>
-            <h3 className="text-base font-bold text-white">Email Delivery Logs</h3>
-            <p className="text-xs text-slate-400">
+            <h3 className="text-base font-bold text-[var(--ink)]">Email Delivery Logs</h3>
+            <p className="text-xs text-[var(--muted)]">
               {source === 'mongodb_mirror' ? 'Searching the configured MongoDB email history.' : 'Showing locally retained history (up to 10,000 logs).'}
             </p>
             {mirrorPendingCount > 0 && (
-              <p className="mt-1 text-xs text-amber-300">
+              <p className="mt-1 text-xs text-[var(--warning)]">
                 {mirrorPendingCount.toLocaleString()} MongoDB mirror sync items remain; history may be incomplete.
               </p>
             )}
@@ -209,14 +209,14 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
           <div className="flex items-center space-x-2">
             <button
               onClick={() => setIsTestModalOpen(true)}
-              className="px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded text-xs font-semibold shadow transition-colors"
+              className="px-3.5 py-1.5 bg-[var(--accent)] hover:opacity-90 text-[var(--accent-ink)] rounded text-xs font-semibold shadow transition-colors"
             >
               ✉️ Send Test Dispatch
             </button>
             <button
               onClick={() => loadLogs(page)}
               disabled={isLoading}
-              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs border border-slate-700"
+              className="px-3 py-1.5 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--ink)] rounded text-xs border border-[var(--border)]"
             >
               {isLoading ? 'Loading...' : '↻ Refresh'}
             </button>
@@ -231,7 +231,7 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
             onChange={(e) => setSearchQuery(e.target.value)}
             maxLength={100}
             placeholder="Search email history..."
-            className="bg-slate-800 border border-slate-700 text-slate-200 text-xs rounded px-3 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-3 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           />
 
           <input
@@ -241,13 +241,13 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
             onChange={(e) => setFilterProduct(e.target.value)}
             maxLength={80}
             placeholder="Product slug (all products)"
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           />
 
           <select
             value={filterProvider}
             onChange={(e) => setFilterProvider(e.target.value)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           >
             <option value="">All Providers</option>
             <option value="resend">Resend</option>
@@ -261,7 +261,7 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
             value={fromDate}
             max={toDate || undefined}
             onChange={(e) => setFromDate(e.target.value)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           />
 
           <input
@@ -270,13 +270,13 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
             value={toDate}
             min={fromDate || undefined}
             onChange={(e) => setToDate(e.target.value)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           />
 
           <select
             value={filterStatus}
             onChange={(e) => setFilterStatus(e.target.value)}
-            className="bg-slate-800 border border-slate-700 text-slate-300 text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+            className="bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] text-xs rounded px-2.5 py-1.5 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
           >
             <option value="">All Statuses</option>
             <option value="delivered">Delivered</option>
@@ -294,14 +294,14 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
           <div className="flex space-x-1.5">
             <button
               type="submit"
-              className="flex-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded text-xs font-semibold border border-slate-700 transition-colors"
+              className="flex-1 px-3 py-1.5 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--ink)] rounded text-xs font-semibold border border-[var(--border)] transition-colors"
             >
               Filter
             </button>
             <button
               type="button"
               onClick={handleResetFilters}
-              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded text-xs border border-slate-700 transition-colors"
+              className="px-2.5 py-1.5 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--muted)] hover:text-[var(--ink)] rounded text-xs border border-[var(--border)] transition-colors"
             >
               Reset
             </button>
@@ -310,10 +310,10 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
       </div>
 
       {/* Logs Table */}
-      <div className="bg-slate-900 border border-slate-800 rounded-lg overflow-hidden shadow-sm">
+      <div className="bg-[var(--surface-solid)] border border-[var(--border)] rounded-lg overflow-hidden shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="bg-slate-950/70 text-slate-400 uppercase font-semibold border-b border-slate-800">
+            <thead className="bg-[var(--page-bg)] text-[var(--muted)] uppercase font-semibold border-b border-[var(--border)]">
               <tr>
                 <th className="px-4 py-3">Timestamp (UTC)</th>
                 <th className="px-4 py-3">Product</th>
@@ -324,10 +324,10 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
                 <th className="px-4 py-3 text-right">Details</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-[var(--border)]">
               {logs.map((log) => (
-                <tr key={log.id} className="hover:bg-slate-800/40 transition-colors">
-                  <td className="px-4 py-3 font-mono text-slate-400 whitespace-nowrap">
+                <tr key={log.id} className="hover:bg-[var(--surface-soft)] transition-colors">
+                  <td className="px-4 py-3 font-mono text-[var(--muted)] whitespace-nowrap">
                     {new Date(log.sent_at).toLocaleString([], {
                       year: 'numeric',
                       month: '2-digit',
@@ -338,45 +338,45 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
                       timeZone: 'UTC',
                     })}
                   </td>
-                  <td className="px-4 py-3 font-semibold text-white whitespace-nowrap">
-                    <span className="px-2 py-0.5 rounded bg-slate-800 border border-slate-700 text-[11px]">
+                  <td className="px-4 py-3 font-semibold text-[var(--ink)] whitespace-nowrap">
+                    <span className="px-2 py-0.5 rounded bg-[var(--surface-soft)] border border-[var(--border)] text-[11px]">
                       {log.product}
                     </span>
                   </td>
-                  <td className="px-4 py-3 font-mono text-indigo-300">
+                  <td className="px-4 py-3 font-mono text-[var(--accent)]">
                     {log.recipient}
                     {(log.recipient_count ?? 1) > 1 && (
-                      <span className="ml-2 text-slate-500" title={`${log.recipient_count} recipients total`}>
+                      <span className="ml-2 text-[var(--muted)]" title={`${log.recipient_count} recipients total`}>
                         +{(log.recipient_count ?? 1) - 1} more
                       </span>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-slate-200 font-medium max-w-xs truncate" title={log.subject}>
+                  <td className="px-4 py-3 text-[var(--ink)] font-medium max-w-xs truncate" title={log.subject}>
                     {log.subject}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
-                    <span className="text-slate-300 uppercase font-semibold mr-1">
+                    <span className="text-[var(--ink)] uppercase font-semibold mr-1">
                       {log.provider}
                     </span>
-                    <span className="text-slate-500 text-[11px]">({log.account})</span>
+                    <span className="text-[var(--muted)] text-[11px]">({log.account})</span>
                   </td>
                   <td className="px-4 py-3">
                     {getStatusBadge(log.status)}
                   </td>
-                  <td className="px-4 py-3 text-right text-slate-400">
+                  <td className="px-4 py-3 text-right text-[var(--muted)]">
                     <div className="flex flex-col items-end gap-1">
                       {log.bounce_reason && (
-                        <span className="text-rose-400 font-mono text-[11px] truncate max-w-xs" title={log.bounce_reason}>
+                        <span className="text-[var(--danger)] font-mono text-[11px] truncate max-w-xs" title={log.bounce_reason}>
                           {log.bounce_reason}
                         </span>
                       )}
                       {log.outcome_note && (
-                        <span className="text-amber-200 text-[11px] max-w-xs" title={log.outcome_note}>
+                        <span className="text-[var(--warning)] text-[11px] max-w-xs" title={log.outcome_note}>
                           {log.outcome_note}
                         </span>
                       )}
                       {(log.delivered_count ?? 0) + (log.bounced_count ?? 0) + (log.complained_count ?? 0) + (log.suppressed_count ?? 0) > 0 && (
-                        <span className="text-slate-400 text-[11px]">
+                        <span className="text-[var(--muted)] text-[11px]">
                           {log.delivered_count ?? 0} delivered · {log.bounced_count ?? 0} bounced
                           {(log.complained_count ?? 0) > 0 ? ` · ${log.complained_count ?? 0} complained` : ''}
                           {(log.suppressed_count ?? 0) > 0 ? ` · ${log.suppressed_count ?? 0} suppressed` : ''}
@@ -384,13 +384,13 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
                         </span>
                       )}
                       {log.clicked ? (
-                        <span className="text-emerald-400 text-[11px]">✓ Clicked</span>
+                        <span className="text-[var(--success)] text-[11px]">✓ Clicked</span>
                       ) : log.opened ? (
-                        <span className="text-emerald-400 text-[11px]">✓ Opened</span>
+                        <span className="text-[var(--success)] text-[11px]">✓ Opened</span>
                       ) : log.status === 'delivered' ? (
-                        <span className="text-slate-500 text-[11px]">Delivered</span>
+                        <span className="text-[var(--muted)] text-[11px]">Delivered</span>
                       ) : !log.bounce_reason && !((log.delivered_count ?? 0) + (log.bounced_count ?? 0) + (log.complained_count ?? 0) + (log.suppressed_count ?? 0)) ? (
-                        <span className="text-slate-500 text-[11px]">—</span>
+                        <span className="text-[var(--muted)] text-[11px]">—</span>
                       ) : null}
                     </div>
                   </td>
@@ -401,13 +401,13 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
         </div>
 
         {logs.length === 0 && (
-          <div className="text-center py-10 text-slate-400 text-xs">
+          <div className="text-center py-10 text-[var(--muted)] text-xs">
             No email logs found matching criteria.
           </div>
         )}
 
         {/* Pagination Footer */}
-        <div className="p-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+        <div className="p-3 border-t border-[var(--border)] flex items-center justify-between text-xs text-[var(--muted)]">
           <span>
             Showing {logs.length} of {total} records
           </span>
@@ -415,17 +415,17 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
             <button
               onClick={() => loadLogs(Math.max(1, page - 1))}
               disabled={page <= 1}
-              className="px-2.5 py-1 bg-slate-800 disabled:opacity-40 text-slate-300 rounded border border-slate-700"
+              className="px-2.5 py-1 bg-[var(--surface-soft)] disabled:opacity-40 text-[var(--ink)] rounded border border-[var(--border)]"
             >
               Previous
             </button>
-            <span className="px-2.5 py-1 bg-slate-950 font-mono text-slate-300 rounded border border-slate-800">
+            <span className="px-2.5 py-1 bg-[var(--page-bg)] font-mono text-[var(--ink)] rounded border border-[var(--border)]">
               Page {page}
             </span>
             <button
               onClick={() => loadLogs(page + 1)}
               disabled={page * limit >= total}
-              className="px-2.5 py-1 bg-slate-800 disabled:opacity-40 text-slate-300 rounded border border-slate-700"
+              className="px-2.5 py-1 bg-[var(--surface-soft)] disabled:opacity-40 text-[var(--ink)] rounded border border-[var(--border)]"
             >
               Next
             </button>
@@ -436,15 +436,15 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
       {/* Test Email Dispatch Modal */}
       {isTestModalOpen && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-lg font-bold text-white">Send Transactional Test Email</h3>
+          <div className="bg-[var(--surface-solid)] border border-[var(--border)] rounded-xl max-w-md w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
+              <h3 className="text-lg font-bold text-[var(--ink)]">Send Transactional Test Email</h3>
               <button
                 onClick={() => {
                   setIsTestModalOpen(false);
                   setSendResult(null);
                 }}
-                className="text-slate-400 hover:text-white text-lg font-bold p-1"
+                className="text-[var(--muted)] hover:text-[var(--ink)] text-lg font-bold p-1"
               >
                 ✕
               </button>
@@ -452,11 +452,11 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
 
             <form onSubmit={handleSendTest} className="space-y-3 text-xs">
               <div>
-                <label className="block text-slate-400 mb-1">Source Product:</label>
+                <label className="block text-[var(--muted)] mb-1">Source Product:</label>
                 <select
                   value={testProduct}
                   onChange={(e) => setTestProduct(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] rounded p-2 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
                 >
                   <option value="zolexora-fleetcores">zolexora-fleetcores</option>
                   <option value="zolexora-ims">zolexora-ims</option>
@@ -466,46 +466,46 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1">Recipient Address:</label>
+                <label className="block text-[var(--muted)] mb-1">Recipient Address:</label>
                 <input
                   type="email"
                   required
                   value={testRecipient}
                   onChange={(e) => setTestRecipient(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] rounded p-2 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1">Sender Address (optional if set on provider):</label>
+                <label className="block text-[var(--muted)] mb-1">Sender Address (optional if set on provider):</label>
                 <input
                   type="email"
                   value={testSenderEmail}
                   onChange={(e) => setTestSenderEmail(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] rounded p-2 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
                 />
               </div>
 
               <div>
-                <label className="block text-slate-400 mb-1">Email Subject:</label>
+                <label className="block text-[var(--muted)] mb-1">Email Subject:</label>
                 <input
                   type="text"
                   required
                   value={testSubject}
                   onChange={(e) => setTestSubject(e.target.value)}
-                  className="w-full bg-slate-800 border border-slate-700 text-white rounded p-2 focus:ring-1 focus:ring-indigo-500 focus:outline-none"
+                  className="w-full bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] rounded p-2 focus:ring-1 focus:ring-[var(--ring)] focus:outline-none"
                 />
               </div>
 
-              {sendError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/80 p-3 text-rose-200">{sendError}</p>}
+              {sendError && <p role="alert" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-[var(--danger)]">{sendError}</p>}
               {sendResult && (
                 <div
                   className={`p-3 rounded border ${
                     sendResult.status === 'unknown'
-                      ? 'bg-amber-950/80 border-amber-800 text-amber-200'
+                      ? 'bg-[var(--warning-soft)] border-[var(--warning-border)] text-[var(--warning)]'
                       : sendResult.success
-                      ? 'bg-emerald-950/80 border-emerald-800 text-emerald-200'
-                      : 'bg-rose-950/80 border-rose-800 text-rose-200'
+                      ? 'bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]'
+                      : 'bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]'
                   }`}
                 >
                   <div className="font-semibold">
@@ -522,7 +522,7 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
                 </div>
               )}
 
-              <div className="flex justify-end space-x-2 pt-3 border-t border-slate-800">
+              <div className="flex justify-end space-x-2 pt-3 border-t border-[var(--border)]">
                 <button
                   type="button"
                   onClick={() => {
@@ -530,14 +530,14 @@ export default function EmailLogViewer({ initialLogs, initialTotal, initialSourc
                     setSendResult(null);
                     setSendError(null);
                   }}
-                  className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded text-xs transition-colors"
+                  className="px-4 py-2 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--ink)] rounded text-xs transition-colors"
                 >
                   Close
                 </button>
                 <button
                   type="submit"
                   disabled={testSending}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:bg-indigo-900 text-white rounded text-xs font-semibold shadow transition-colors"
+                  className="px-4 py-2 bg-[var(--accent)] hover:opacity-90 disabled:bg-[var(--accent-soft)] text-[var(--accent-ink)] rounded text-xs font-semibold shadow transition-colors"
                 >
                   {testSending ? 'Routing & Sending...' : 'Dispatch Email'}
                 </button>

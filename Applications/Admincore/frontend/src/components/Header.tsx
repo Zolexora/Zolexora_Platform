@@ -48,34 +48,34 @@ export default function Header() {
   ];
 
   return (
-    <header className="bg-slate-900 border-b border-slate-800 text-white sticky top-0 z-50">
+    <header className="bg-[var(--surface-solid)] border-b border-[var(--border)] text-[var(--ink)] sticky top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo & Platform Info */}
           <div className="flex items-center space-x-4">
             <Link href="/" className="flex items-center space-x-3">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 font-bold text-white shadow-md shadow-indigo-500/20 text-lg">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[var(--accent)] font-bold text-[var(--accent-ink)] shadow-md text-lg">
                 Z
               </span>
               <div>
                 <div className="flex items-center space-x-2">
-                  <span className="font-extrabold tracking-wider text-base text-white">ZOLEXORA</span>
-                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-950 text-indigo-300 border border-indigo-800">
+                  <span className="font-extrabold tracking-wider text-base text-[var(--ink)]">ZOLEXORA</span>
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-[var(--accent-soft)] text-[var(--accent)] border border-[var(--border)]">
                     CONTROL PLANE
                   </span>
                 </div>
-                <p className="text-xs text-slate-400">Admincore • Web Entry 3095</p>
+                <p className="text-xs text-[var(--muted)]">Admincore • Web Entry 3095</p>
               </div>
             </Link>
           </div>
 
           {/* Quick Health & Environment Badges */}
           <div className="flex items-center space-x-3">
-            <div className="hidden md:flex items-center space-x-2 px-2.5 py-1 rounded-md bg-slate-800/80 border border-slate-700/60 text-xs">
-              <span className="text-slate-400">Environments:</span>
-              <span className="font-medium text-emerald-400">P1 (Edge)</span>
-              <span className="text-slate-600">•</span>
-              <span className="font-medium text-sky-400">P2 (K3s ARM)</span>
+            <div className="hidden md:flex items-center space-x-2 px-2.5 py-1 rounded-md bg-[var(--surface-soft)] border border-[var(--border)] text-xs">
+              <span className="text-[var(--muted)]">Environments:</span>
+              <span className="font-medium text-[var(--success)]">P1 (Edge)</span>
+              <span className="text-[var(--muted)]">•</span>
+              <span className="font-medium text-[var(--accent)]">P2 (K3s ARM)</span>
             </div>
 
             <button
@@ -83,23 +83,23 @@ export default function Header() {
               title="Click to refresh system health"
               className={`flex items-center space-x-2 px-3 py-1 rounded-full text-xs font-medium transition-all ${
                 healthStatus === 'healthy'
-                  ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60'
+                  ? 'bg-[var(--success-soft)] text-[var(--success)] border border-[var(--success-border)]'
                   : healthStatus === 'unconfigured'
-                  ? 'bg-slate-800 text-slate-400 border border-slate-700'
+                  ? 'bg-[var(--surface-soft)] text-[var(--muted)] border border-[var(--border)]'
                   : healthStatus === 'unhealthy'
-                  ? 'bg-rose-950/70 text-rose-300 border border-rose-800/80'
-                  : 'bg-amber-950/80 text-amber-300 border border-amber-700/60'
+                  ? 'bg-[var(--danger-soft)] text-[var(--danger)] border border-[var(--danger-border)]'
+                  : 'bg-[var(--warning-soft)] text-[var(--warning)] border border-[var(--warning-border)]'
               }`}
             >
               <span
                 className={`h-2 w-2 rounded-full ${
                   healthStatus === 'healthy'
-                    ? 'bg-emerald-400 animate-pulse'
+                    ? 'bg-[var(--success)] animate-pulse'
                     : healthStatus === 'unconfigured'
-                    ? 'bg-slate-400'
+                    ? 'bg-[var(--surface-soft)]'
                     : healthStatus === 'unhealthy'
-                    ? 'bg-rose-400'
-                    : 'bg-amber-400'
+                    ? 'bg-[var(--danger)]'
+                    : 'bg-[var(--warning)]'
                 }`}
               />
               <span>
@@ -117,7 +117,7 @@ export default function Header() {
         </div>
 
         {/* Navigation Tabs */}
-        <nav className="flex space-x-1 sm:space-x-4 border-t border-slate-800/80 pt-1 pb-2 overflow-x-auto">
+        <nav className="flex space-x-1 sm:space-x-4 border-t border-[var(--border)] pt-1 pb-2 overflow-x-auto">
           {navLinks.map((link) => {
             const isActive = pathname === link.href;
             return (
@@ -126,8 +126,8 @@ export default function Header() {
                 href={link.href}
                 className={`px-3 py-1.5 text-xs sm:text-sm font-medium rounded-md whitespace-nowrap transition-colors ${
                   isActive
-                    ? 'bg-slate-800 text-white shadow-sm border border-slate-700'
-                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/50'
+                    ? 'bg-[var(--surface-soft)] text-[var(--ink)] shadow-sm border border-[var(--border)]'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-soft)]'
                 }`}
               >
                 {link.label}

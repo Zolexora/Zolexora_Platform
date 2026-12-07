@@ -12,7 +12,7 @@ describe("Myaccount env helpers", () => {
     (globalThis as any).window = {
       __ENV__: {
         AUTH_SERVICE_PUBLIC_URL: " https://auth.zolexora.com/ ",
-        TURNSTILE_SITE_KEY: "0x4AAAAAAA",
+        MYACCOUNT_TURNSTILE_SITE_KEY: "0x4AAAAAAA",
       },
       location: { protocol: "https:", hostname: "myaccount.zolexora.com" },
     };
@@ -22,12 +22,12 @@ describe("Myaccount env helpers", () => {
     expect(getTurnstileSiteKey()).toBe("0x4AAAAAAA");
   });
 
-  it("derives auth subdomain from myaccount host when explicit URL is unset", () => {
+  it("fails when the AuthService URL is missing from Infisical", () => {
     (globalThis as any).window = {
       __ENV__: {},
       location: { protocol: "https:", hostname: "myaccount.zolexora.com" },
     };
 
-    expect(getAuthBaseUrl()).toBe("https://auth.zolexora.com");
+    expect(() => getAuthBaseUrl()).toThrow(/AUTH_SERVICE_PUBLIC_URL/);
   });
 });

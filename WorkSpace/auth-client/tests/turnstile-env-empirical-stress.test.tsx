@@ -10,7 +10,7 @@ import {
 import { loadTurnstileScript } from "../src/turnstile/loader.js";
 import { useTurnstile } from "../src/turnstile/use-turnstile.js";
 import { getRuntimeEnv, resolveAuthUrl } from "../src/env.js";
-import { DEFAULT_AUTH_SERVICE_URL, TURNSTILE_SCRIPT_URL } from "../src/constants.js";
+import { TURNSTILE_SCRIPT_URL } from "../src/constants.js";
 
 const PROBE_LOG_PATH =
   new URL("../../../.agents/teamwork/challenger_m5_2_gen9/raw_probe_logs.json", import.meta.url);
@@ -624,7 +624,7 @@ describe("Milestone 5 Empirical Challenger M5.2: Turnstile & Environment Resolve
   // CATEGORY E: MULTI-TIER ENVIRONMENT RESOLVER RIGOROUS CHALLENGE
   // ===========================================================================
 
-  it("ENV-01: Strict Tier Precedence Matrix: customUrl > window.__ENV__ > process.env > default", () => {
+  it("ENV-01: Strict Tier Precedence Matrix: customUrl > window.__ENV__ > process.env > missing-config error", () => {
     (window as any).__ENV__ = { AUTH_SERVICE_URL: "https://win.env.zolexora.com" };
     process.env.AUTH_SERVICE_URL = "https://process.env.zolexora.com";
     expect(resolveAuthUrl("https://custom.zolexora.com")).toBe("https://custom.zolexora.com");
@@ -635,8 +635,8 @@ describe("Milestone 5 Empirical Challenger M5.2: Turnstile & Environment Resolve
     expect(resolveAuthUrl()).toBe("https://process.env.zolexora.com");
 
     delete process.env.AUTH_SERVICE_URL;
-    expect(resolveAuthUrl()).toBe(DEFAULT_AUTH_SERVICE_URL);
-    recordProbe("ENV-01", "Strict tier precedence customUrl > window.__ENV__ > process.env > default", "Environment", { default: DEFAULT_AUTH_SERVICE_URL });
+    expect(() => resolveAuthUrl()).toThrow(/AuthService URL is missing from Infisical/);
+    recordProbe("ENV-01", "Strict tier precedence customUrl > window.__ENV__ > process.env > required Infisical configuration", "Environment", { missingConfigFails: true });
   });
 
   it("ENV-02: Candidate Key Precedence within a tier strictly matches candidateKeys ordering", () => {
@@ -668,10 +668,10 @@ describe("Milestone 5 Empirical Challenger M5.2: Turnstile & Environment Resolve
     expect(resolveAuthUrl("    \t\n   ")).toBe("https://env.zolexora.com");
 
     process.env.AUTH_SERVICE_URL = "   \t  ";
-    expect(resolveAuthUrl()).toBe(DEFAULT_AUTH_SERVICE_URL);
+    expect(() => resolveAuthUrl()).toThrow(/AuthService URL is missing from Infisical/);
 
     process.env.AUTH_SERVICE_URL = "";
-    expect(resolveAuthUrl()).toBe(DEFAULT_AUTH_SERVICE_URL);
+    expect(() => resolveAuthUrl()).toThrow(/AuthService URL is missing from Infisical/);
     recordProbe("ENV-03", "Adversarial trailing slashes, whitespace, and empty strings safely sanitized", "Environment", { sanitized: true });
   });
 

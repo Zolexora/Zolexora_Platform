@@ -35,6 +35,9 @@ export interface ZolexoraAuthContextValue {
   myAccountUrl?: string;
   startOAuthSignIn?: (opts?: { product?: string; redirectUri?: string; returnTo?: string; mode?: "login" | "signup" }) => Promise<string>;
   completeOAuthSignIn?: (code: string, state?: string | null, redirectUri?: string) => Promise<any>;
+  /** Isolated platform-admin OAuth2 PKCE through MyAccount, restricted to Admincore. */
+  startAdminOAuthSignIn?: (opts?: { product?: string; redirectUri?: string }) => Promise<string>;
+  completeAdminOAuthSignIn?: (code: string, state?: string | null, redirectUri?: string) => Promise<any>;
 
   firebaseUser: any | null;
   isAuthenticated: boolean;

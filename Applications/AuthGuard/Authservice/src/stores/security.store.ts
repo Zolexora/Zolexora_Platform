@@ -37,6 +37,19 @@ export interface OAuthCodeRow {
   consumed_at: Date | null;
 }
 
+export interface AdminOAuthCodeRow {
+  code_hash: string;
+  admin_id: string;
+  parent_token_jti: string;
+  parent_token_iat: number | string;
+  parent_token_iat_ms: number | string;
+  product: string;
+  redirect_uri: string;
+  code_challenge: string;
+  expires_at: Date;
+  consumed_at: Date | null;
+}
+
 const SESSION_COLS = `id, account_id, product, refresh_hash, prev_refresh_hash, mfa_at, user_agent, ip,
   created_at, last_used_at, expires_at, revoked_at, revoked_reason`;
 
@@ -173,6 +186,34 @@ export class SecurityStore {
          WHERE code_hash = $1 AND consumed_at IS NULL AND expires_at > now()
          RETURNING id, code_hash, account_id, parent_session_id, product, redirect_uri, code_challenge, mfa_at, expires_at, consumed_at`,
         [codeHash],
+      )
+    ).rows[0] ?? null;
+  }
+
+  async createAdminOAuthCode(c: Omit<AdminOAuthCodeRow, "consumed_at">): Promise<void> {
+    // Codes are short-lived and single-use. Prune expired rows on issuance so
+    // repeated sign-ins do not grow the authorization table indefinitely.
+    await this.db.query("DELETE FROM zolexora_admin_oauth_codes WHERE expires_at <= now()");
+    await this.db.query(
+      `INSERT INTO zolexora_admin_oauth_codes
+         (code_hash, admin_id, parent_token_jti, parent_token_iat, parent_token_iat_ms,
+          product, redirect_uri, code_challenge, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [c.code_hash, c.admin_id, c.parent_token_jti, c.parent_token_iat, c.parent_token_iat_ms,
+        c.product, c.redirect_uri, c.code_challenge, c.expires_at],
+    );
+  }
+
+  /** Consume only when the PKCE verifier and exact callback URI match, so invalid attempts cannot burn a code. */
+  async consumeAdminOAuthCode(codeHash: string, redirectUri: string, codeChallenge: string): Promise<AdminOAuthCodeRow | null> {
+    return (
+      await this.db.query<AdminOAuthCodeRow>(
+        `UPDATE zolexora_admin_oauth_codes SET consumed_at = now()
+         WHERE code_hash = $1 AND redirect_uri = $2 AND code_challenge = $3
+           AND consumed_at IS NULL AND expires_at > now()
+         RETURNING code_hash, admin_id, parent_token_jti, parent_token_iat, parent_token_iat_ms,
+                   product, redirect_uri, code_challenge, expires_at, consumed_at`,
+        [codeHash, redirectUri, codeChallenge],
       )
     ).rows[0] ?? null;
   }

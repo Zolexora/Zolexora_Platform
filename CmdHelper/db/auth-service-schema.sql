@@ -221,6 +221,24 @@ CREATE TABLE IF NOT EXISTS public.zolexora_oauth_codes (
 );
 CREATE INDEX IF NOT EXISTS idx_oauth_codes_expires ON public.zolexora_oauth_codes(expires_at);
 
+-- Isolated platform-admin SSO codes for Admincore. Admin identities live in the separate admin database,
+-- so this table deliberately stores the UUID without a cross-database foreign key.
+CREATE TABLE IF NOT EXISTS public.zolexora_admin_oauth_codes (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    code_hash             TEXT NOT NULL UNIQUE,
+    admin_id              UUID NOT NULL,
+    parent_token_jti      TEXT NOT NULL,
+    parent_token_iat      BIGINT NOT NULL,
+    parent_token_iat_ms   DOUBLE PRECISION NOT NULL,
+    product               TEXT NOT NULL CHECK (product = 'zolexora-admincore'),
+    redirect_uri          TEXT NOT NULL,
+    code_challenge        TEXT NOT NULL,
+    expires_at            TIMESTAMPTZ NOT NULL,
+    consumed_at           TIMESTAMPTZ,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_oauth_codes_expires ON public.zolexora_admin_oauth_codes(expires_at);
+
 CREATE TABLE IF NOT EXISTS public.zolexora_mfa_factors (
     id               UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     account_id       UUID NOT NULL UNIQUE REFERENCES public.zolexora_accounts(id) ON DELETE CASCADE,

@@ -7,14 +7,14 @@ let calls;
 let events;
 let nextResponse;
 
-// Minimal browser: localStorage with a signed-in admin session, and an event sink.
+// Minimal browser: sessionStorage with a signed-in admin session, and an event sink.
 beforeEach(() => {
   calls = [];
   events = [];
   nextResponse = { status: 200, body: {} };
   const store = { [SESSION_STORAGE_KEY]: JSON.stringify({ token: 'admin-token' }) };
   globalThis.window = {
-    localStorage: { getItem: (k) => store[k] ?? null },
+    sessionStorage: { getItem: (k) => store[k] ?? null },
     dispatchEvent: (e) => events.push(e.type),
   };
   globalThis.fetch = async (url, init) => {
@@ -33,7 +33,7 @@ test('calls the API on the same origin with the admin bearer token', async () =>
 });
 
 test('no session means no Authorization header', async () => {
-  globalThis.window.localStorage.getItem = () => null;
+  globalThis.window.sessionStorage.getItem = () => null;
   await fetchEmailQuotas();
   assert.strictEqual(calls[0].headers.Authorization, undefined);
 });

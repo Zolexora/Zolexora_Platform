@@ -111,6 +111,7 @@ export interface IAuthRepository {
 
   // Track 2: Platform Admin
   getAdminByIdentifier(identifier: string): Promise<PlatformAdminRecord | null>;
+  getAdminById(id: string): Promise<PlatformAdminRecord | null>;
 
   // Revocation & Sessions
   revokeToken(

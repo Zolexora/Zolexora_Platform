@@ -10,7 +10,24 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: Admincore now bootstraps local and container Python environments with hash-pinned pip `26.2` before installing application dependencies (`17.49`).
 > - **Resolved in follow-up review**: Admincore's sensitive verification proxy now suppresses malformed and error response bodies before they can bypass identifier redaction (`17.50`).
 > - **Resolved in follow-up review**: Admincore rejects non-HTTPS Infisical endpoints except loopback development URLs before sending machine-identity credentials (`17.51`).
-> - **Remaining / Tracking**: Architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
+> - **Resolved in follow-up review**: Admincore's API wrapper reads the tab-scoped admin session token, matching the auth provider (`17.52`).
+> - **Resolved in follow-up review**: Admincore's local Next.js API proxy now requires its loopback target from Infisical rather than hardcoding an address (`17.53`); the dev value is configured.
+> - **Resolved in follow-up review**: Expired one-time Admincore OAuth codes are pruned when new codes are issued, bounding database retention (`17.54`).
+> - **Resolved in follow-up review**: Admincore rejects insecure remote AuthService URLs before forwarding administrator bearer tokens (`17.55`).
+> - **Resolved in follow-up review**: Admincore now projects verification queue responses onto the fields used by the review UI, excludes unused payout-account IDs and unexpected upstream data, and rejects malformed identity-service success responses (`17.56`).
+> - **Resolved in follow-up review**: Admincore propagates the selected Infisical environment through local, CI, and Docker startup, requires it for secret reads, and permits HTTP loopback identity/Infisical URLs only in `dev` (`17.58`).
+> - **Resolved in follow-up review**: AuthService requires a dedicated validated OAuth redirect allowlist instead of falling back to CORS origins (`17.57`); duplicate staging entries were removed, and the allowlist loads in dev, staging, and production.
+> - **Resolved in follow-up review**: Admincore's required Infisical keys and identity endpoints are configured for all environments, the unused `INVITE_ACCEPT_URL` requirement was removed, and local startup plus both health endpoints were verified (`17.58`).
+> - **Resolved in follow-up review**: Admincore's direct Next.js server now applies the same baseline browser security headers as its Nginx gateway (`17.59`).
+> - **Resolved in follow-up review**: All Admincore frontend color utilities now use shared design-system semantic tokens, and the local palette adapter is removed (`17.60`).
+> - **Resolved in follow-up review**: The shared OAuth client now expires a pending PKCE verifier/state after ten minutes instead of retaining it indefinitely in tab storage (`17.61`).
+> - **Resolved in follow-up review**: Admincore now rejects missing or root-scoped Infisical project paths instead of defaulting secret reads to `/` (`17.62`).
+> - **Resolved in follow-up review**: AuthService's direct Resend path now logs only status/error type instead of provider response bodies or raw exception messages (`17.63`).
+> - **Resolved in follow-up review**: AuthService's existing lint command now has its declared ESLint/TypeScript tooling and local shared-config setup; typecheck passes and lint reports no errors (`17.64`).
+> - **Resolved in follow-up review**: Admincore validates and projects signed document URLs before browser navigation, and the identity proxy suppresses upstream error bodies and rejects malformed success payloads (`17.65`).
+> - **Resolved in follow-up review**: Admincore preserves administrator sessions during AuthService outages by mapping upstream failures to service errors instead of `401` (`17.66`).
+> - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
+> - **Remaining / Tracking**: Architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), Admincore product email key provisioning and live delivery cutover (`17.36`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
 ---
 
@@ -34,7 +51,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 51 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 66 |
 | 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
@@ -879,10 +896,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: The Email Control Center showed quota and delivery metrics but did not let platform admins set alert thresholds for provider usage or product bounce rates.
 - **Resolution**: Added admin-only read/update endpoints and a validated settings panel. Rules are atomically persisted with restrictive permissions in Admincore's data directory and active alerts are calculated from the already-loaded provider quota and delivery-health metrics.
 
-### 17.36 Central Email Dispatch Had No Product-Scoped Machine Authentication (`Resolved`)
+### 17.36 Central Email Dispatch Had No Product-Scoped Machine Authentication (`Implemented; rollout pending`)
 - **Location**: `Applications/Admincore/backend/app/{mailkeys.py,routers/email.py,main.py}`, `Applications/AuthGuard/Authservice/src/services/mail.service.ts`, `Applications/RentoEasy/services/api/src/modules/notifications/notifications.service.ts`, `Applications/FleetCores/fleet-services/backend/app/core/passenger_notify.py`, `Applications/LaunchPad/services/backend/src/routes/auth.ts`, `WorkSpace/user-auth-zolexora/src/index.ts`, `WorkSpace/auth-functions/src/index.ts`
 - **Issue**: The email gateway's send endpoint was available only to platform admins, so product backends could not use it without receiving broad admin access or provider credentials.
-- **Resolution**: Added `POST /api/email/dispatch` with a dedicated per-product key and daily recipient cap from Infisical, constant-time comparison, product-to-key matching, provider-configured sender identity, and content-free service audit records. AuthGuard and its registration functions share the `authguard` slug; RentoEasy, FleetCores, and LaunchPad use their own slugs. Product key provisioning and live delivery cutover remain open. Product caps reserve atomically and appear in the Email Control Center. Admincore provider attempts have a 30-second deadline, with timeout recorded as an ambiguous send. AuthGuard catalog keys are not reused.
+- **Resolution**: Added `POST /api/email/dispatch` with a dedicated per-product key and daily recipient cap from Infisical, constant-time comparison, product-to-key matching, provider-configured sender identity, and content-free service audit records. AuthGuard and its registration functions share the `authguard` slug; RentoEasy, FleetCores, and LaunchPad use their own slugs. Product caps reserve atomically and appear in the Email Control Center. Admincore provider attempts have a 30-second deadline, with timeout recorded as an ambiguous send. AuthGuard catalog keys are not reused.
+- **Rollout pending**: Current Infisical scans found no `EMAIL_PRODUCT_KEYS`, product router URLs, or product keys in dev, staging, or production. Enabling all environments requires the Admincore dispatch URL per environment and an approved daily cap for each product.
 
 ### 17.37 Admincore Frontend Image Activated a Different pnpm Version (`Resolved`)
 - **Location**: `Applications/Admincore/frontend/Dockerfile`
@@ -914,10 +932,10 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: Root Docker commands were duplicated across `admin`, `platform-admin`, and `admincore` aliases, making the canonical product command unclear.
 - **Resolution**: The product now uses only `docker:admincore:{start,stop,restart,pull,logs,status}` commands, matching its folder and GHCR image namespace.
 
-### 17.43 `pnpm start:admincore` Could Leave Services Running After Ctrl+C (`Resolved`)
+### 17.43 `pnpm run start:admincore` Could Leave Services Running After Ctrl+C (`Resolved`)
 - **Location**: `package.json`, `Applications/Admincore/scripts/local-start.sh`
 - **Issue**: When started through pnpm and stopped with Ctrl+C, the package-manager shell exited while the launcher and its detached API/frontend process groups survived, leaving ports 3095 and 4041 occupied.
-- **Resolution**: `pnpm start:admincore` uses `exec`, and the launcher treats hangup as a shutdown signal so Infisical/pnpm wrapper teardown still stops both service process groups.
+- **Resolution**: `pnpm run start:admincore` uses `exec`, and the launcher treats hangup as a shutdown signal so Infisical/pnpm wrapper teardown still stops both service process groups.
 
 ### 17.44 Admincore Did Not Audit Access to Verification Records (`Resolved`)
 - **Location**: `Applications/Admincore/backend/app/{main.py,routers/identity.py}`, `frontend/src/app/admin-audit/page.tsx`
@@ -958,6 +976,83 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `Applications/Admincore/backend/app/connections.py`
 - **Issue**: `INFISICAL_SITE_URL` was used without validating its scheme, so a misconfigured remote URL could receive the Universal Auth client ID and secret over plain HTTP.
 - **Resolution**: Admincore now requires an absolute HTTPS origin for Infisical. Plain HTTP is accepted only for `localhost`, `127.0.0.1`, and `::1`; credentials, paths, query strings, fragments, and malformed ports are rejected.
+
+### 17.52 Admincore API Requests Read the Wrong Session Storage (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/components/AuthGate.tsx`, `Applications/Admincore/frontend/src/lib/api.ts`
+- **Issue**: Admincore configured `@zolexora/auth-client` for tab-scoped `sessionStorage`, but its API wrapper looked for the token in `localStorage`. Successful SSO therefore left Admincore API requests unauthenticated.
+- **Resolution**: The API wrapper now reads the bearer token from `sessionStorage`, matching the provider's configured storage mode. It does not fall back to persistent storage.
+
+### 17.53 Admincore Local API Proxy Used a Hardcoded Loopback URL (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/next.config.js`, `Applications/Admincore/scripts/local-start.sh`
+- **Issue**: The local Next.js rewrite hardcoded `http://127.0.0.1:4041`, bypassing the Infisical-only configuration rule.
+- **Resolution**: Development requires `ADMINCORE_API_PROXY_TARGET` from Infisical and validates it as a loopback HTTP(S) origin with an explicit port. The frontend launcher fails fast when the key is absent; the Admincore `dev` value is configured.
+
+### 17.54 Expired Admincore OAuth Codes Accumulated in the Auth Database (`Resolved`)
+- **Location**: `Applications/AuthGuard/Authservice/src/stores/security.store.ts`
+- **Issue**: Each SSO authorization created a short-lived database row, but expired and consumed code rows were never removed.
+- **Resolution**: Issuing a new admin OAuth code deletes expired rows first. The existing expiry index supports the cleanup query.
+
+### 17.55 Admincore Could Forward Bearer Tokens to a Remote HTTP AuthService (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/auth.py`
+- **Issue**: Admincore forwards the administrator's bearer token to AuthService for validation and identity actions, but accepted any configured URL scheme.
+- **Resolution**: `AUTH_SERVICE_URL` is now required at startup and must be HTTPS, except HTTP on local AuthService hosts. Embedded credentials, paths, queries, fragments, and malformed ports are rejected before any token is sent.
+
+### 17.56 Admincore Identity Proxy Could Expose Unexpected Queue Data or Malformed Responses (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/identity.py`, `Applications/Admincore/frontend/src/lib/identity.ts`
+- **Issue**: The AuthService queue included `payout_account_id`, which the review UI did not use, and Admincore forwarded every upstream field without an explicit response allowlist. Malformed non-JSON responses could also be exposed as text or misreported as successful responses.
+- **Resolution**: Admincore now validates the queue envelope and projects each item onto the fields used by the UI. Malformed queue responses fail with a generic `502`, upstream error bodies are not forwarded for this route, and responses carry `private, no-store`. Other malformed non-JSON identity responses also avoid forwarding upstream text and cannot return a successful `200`.
+
+### 17.57 AuthService Reused CORS Origins as OAuth Redirects (`Resolved`)
+- **Location**: `Applications/AuthGuard/Authservice/src/config/env.ts`, `Applications/AuthGuard/Authservice/src/app.ts`
+- **Issue**: `OAUTH_ALLOWED_REDIRECT_ORIGINS` was optional and fell back to the broader CORS origin list. Malformed allowlist entries were also accepted into the OAuth callback configuration.
+- **Resolution**: The redirect allowlist is required independently of CORS, rejects malformed or duplicate origins, and accepts HTTPS or explicit HTTP loopback origins. Local `.localhost` subdomains are recognized as loopback. The staging duplicate was removed from both the root and overriding `Core_Application` path; AuthService configuration now loads in all three environments. The configured MyAccount origin and callback origins remain in browser CORS allowlists.
+
+### 17.58 Admincore/AuthService Infisical Configuration Blocks Startup and Remote Sign-in (`Resolved`)
+- **Locations**: `Applications/Admincore/scripts/local-start.sh`, `Applications/Admincore/backend/app/connections.py`, `Applications/AuthGuard/Authservice/src/config/env.ts`
+- **Issue**: A read-only Infisical scan on 2026-12-07 found missing Admincore site/proxy configuration, insecure remote identity URLs, and a duplicate staging OAuth origin. It also found an unused `INVITE_ACCEPT_URL` requirement with no runtime consumer or MyAccount acceptance route.
+- **Resolution**: Infisical CLI configured the missing Admincore site URL in all environments, the dev API proxy target, and Admincore identity URLs from AuthGuard's canonical values. The staging OAuth list was deduplicated at the root and its overriding `Core_Application` path. The unused `INVITE_ACCEPT_URL` requirement was removed from AuthService configuration and Compose. Required Admincore keys and AuthService configuration validate in dev, staging, and production. `pnpm run start:admincore all` started the API and frontend; both returned HTTP 200 and shut down cleanly from a PTY.
+- **Code fix**: Local startup and the shared GitHub action now propagate the explicitly selected Infisical environment to runtime. Admincore's connection reader requires `INFISICAL_ENV` and no longer falls back to `.infisical.json`'s default environment; Compose health metadata also reflects the selected environment.
+- **Security guard**: Admincore rejects HTTP loopback AuthService, Infisical, and browser sign-in URLs outside `dev`, so the loopback values found in staging/prod cannot silently route administrator traffic to a local listener.
+
+### 17.59 Local Admincore Responses Missed Browser Security Headers (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/next.config.js`, `Applications/Admincore/nginx-conf.d/default.conf`
+- **Issue**: The Compose Nginx gateway set MIME-sniffing, frame, referrer, and frame-ancestor protections, but local development serves Next.js directly and omitted those headers. Neither path restricted unused camera, microphone, or geolocation access.
+- **Resolution**: Next.js now sets the baseline headers for direct local responses, and Nginx uses the same policies for gateway and static responses. The policy denies framing, disables MIME sniffing and referrers, and disables unused device permissions.
+
+### 17.60 Admincore UI Used a Legacy Tailwind Color Palette (`Resolved`)
+- **Location**: `Applications/Admincore/frontend/src/app/globals.css` and route/component styles under `frontend/src`
+- **Issue**: Admincore pages used Tailwind palette classes directly and a local CSS adapter to recolor them in light mode.
+- **Resolution**: Migrated all Admincore frontend surfaces to the shared semantic variables from `@zolexora/design-system` and removed the local palette adapter. The source scan found no direct palette utilities; Tailwind CSS generation and frontend TypeScript checking both pass.
+
+### 17.61 OAuth Client Retained Expired PKCE Verifiers in Tab Storage (`Resolved`)
+- **Location**: `WorkSpace/auth-client/src/oauth/index.ts`
+- **Issue**: The client stored a `createdAt` timestamp with its PKCE verifier and OAuth state, but never checked it during callback completion. Abandoned sign-in material could remain usable in tab storage indefinitely.
+- **Resolution**: Callback completion rejects pending PKCE state older than ten minutes and clears it on failure; the AuthService authorization code remains single-use with its existing 120-second expiry.
+
+### 17.62 Admincore Infisical Config Could Fall Back to the Workspace Root (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py`
+- **Issue**: A missing `secretsPath` in `.infisical.json` silently became `/`, broadening the backend's read scope to every secret folder in the project.
+- **Resolution**: Project configuration now requires a non-empty workspace ID and a non-root absolute secret path, and the store reads exactly that configured path.
+
+### 17.63 AuthService Mail Failures Logged Provider Response Content (`Resolved`)
+- **Location**: `Applications/AuthGuard/Authservice/src/services/mail.service.ts`
+- **Issue**: The direct Resend fallback wrote the provider's error body and raw network exception message to logs, which can contain recipient or request details.
+- **Resolution**: Failures now log only the HTTP status or error type. API responses remain generic and do not expose provider details.
+
+### 17.64 AuthService Lint Command Lacked Tooling Dependencies (`Resolved`)
+- **Location**: `Applications/AuthGuard/Authservice/package.json`, `.eslintrc.json`, `src/routes/business/{team,verification}.routes.ts`
+- **Issue**: The package exposed an `eslint` script without installing ESLint or a TypeScript parser/config, so the workspace lint command could not run. Enabling the declared check also surfaced two banned `{}` type defaults.
+- **Resolution**: Added the pinned workspace-compatible ESLint, TypeScript parser/plugin, and shared config; added an AuthService ESLint config and replaced the two `{}` defaults with `object`. Frozen install, package typecheck, and lint now pass with no errors; lint still reports existing warnings.
+
+### 17.65 Admincore Identity Proxy Trusted Unvalidated Signed Document URLs (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/routers/identity.py`
+- **Issue**: The document URL response was passed through from AuthService and assigned to browser navigation without checking its scheme or structure. Generic identity routes also forwarded upstream JSON error bodies and accepted non-object JSON success responses.
+- **Resolution**: Admincore now validates and projects signed document URL responses, permits plain HTTP only for loopback URLs in Infisical `dev`, and rejects malformed expiry metadata. Generic identity errors are replaced with status-only messages, and malformed success payloads return `502`.
+
+### 17.66 AuthService Outages Were Misreported as Invalid Admin Sessions (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/auth.py`
+- **Issue**: Every non-200 response from AuthService's session-check endpoint became `401`. Admincore's frontend treats `401` as an expired session and clears the tab session, so transient AuthService errors unnecessarily forced administrators to sign in again.
+- **Resolution**: Only upstream `401` is treated as an invalid session; `403` remains an access denial, server errors and rate limits become `503`, and unexpected status codes become `502`.
 
 ---
 

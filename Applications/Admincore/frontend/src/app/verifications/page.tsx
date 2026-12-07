@@ -8,13 +8,13 @@ import {
 const CHECKS: (CheckType | '')[] = ['', 'identity', 'pan', 'gst', 'registration', 'authority', 'bank'];
 const STATUSES: VStatus[] = ['pending', 'needs_revision', 'rejected', 'verified'];
 const badge: Record<VStatus, string> = {
-  pending: 'bg-amber-950 text-amber-300 border-amber-800',
-  verified: 'bg-emerald-950 text-emerald-300 border-emerald-800',
-  rejected: 'bg-rose-950 text-rose-300 border-rose-800',
-  needs_revision: 'bg-sky-950 text-sky-300 border-sky-800',
+  pending: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]',
+  verified: 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)]',
+  rejected: 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)]',
+  needs_revision: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
 };
-const field = 'bg-slate-900 border border-slate-700 rounded px-2 py-1.5 text-sm text-slate-200';
-const button = 'px-3 py-1.5 rounded text-xs font-semibold border transition-colors disabled:opacity-50';
+const field = 'bg-[var(--surface-solid)] border border-[var(--border)] rounded px-2 py-1.5 text-sm text-[var(--ink)] focus:border-[var(--accent)] focus:outline-none focus:ring-2 focus:ring-[var(--ring)]';
+const button = 'px-3 py-1.5 rounded text-xs font-semibold border border-[var(--border)] transition-colors disabled:opacity-50';
 
 export default function VerificationsPage() {
   const [status, setStatus] = useState<VStatus>('pending');
@@ -35,9 +35,9 @@ export default function VerificationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-slate-800 pb-4">
-        <h1 className="text-2xl font-black tracking-tight text-white">Verification queue</h1>
-        <p className="text-sm text-slate-400 mt-1">
+      <div className="border-b border-[var(--border)] pb-4">
+        <h1 className="text-2xl font-black tracking-tight text-[var(--ink)]">Verification queue</h1>
+        <p className="text-sm text-[var(--muted)] mt-1">
           Checks waiting for a decision: documents, name mismatches and anything a provider could not settle. Oldest first.
         </p>
       </div>
@@ -49,33 +49,33 @@ export default function VerificationsPage() {
         <select className={field} value={check} onChange={(e) => setCheck(e.target.value as CheckType | '')}>
           {CHECKS.map((c) => <option key={c} value={c}>{c || 'all checks'}</option>)}
         </select>
-        <button className={`${button} bg-slate-800 border-slate-700 text-slate-200`} onClick={load}>↻ Refresh</button>
-        {error && <span className="text-sm text-rose-400">{error}</span>}
+        <button className={`${button} bg-[var(--surface-soft)] text-[var(--ink)] hover:opacity-80`} onClick={load}>↻ Refresh</button>
+        {error && <span className="text-sm text-[var(--danger)]">{error}</span>}
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
-        <div className="rounded-lg border border-slate-800 divide-y divide-slate-800">
-          {items.length === 0 && <p className="p-4 text-sm text-slate-500">Nothing here.</p>}
+        <div className="rounded-lg border border-[var(--border)] divide-y divide-[var(--border)]">
+          {items.length === 0 && <p className="p-4 text-sm text-[var(--muted)]">Nothing here.</p>}
           {items.map((i) => (
             <button
               key={i.id}
               onClick={() => setSelected(i.id)}
-              className={`w-full text-left p-3 hover:bg-slate-800/60 ${selected === i.id ? 'bg-slate-800/80' : ''}`}
+              className={`w-full text-left p-3 hover:bg-[var(--surface-soft)] ${selected === i.id ? 'bg-[var(--surface-soft)]' : ''}`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="font-semibold text-slate-100">{i.org_name ?? i.user_name ?? i.user_zolexora_id}</span>
+                <span className="font-semibold text-[var(--ink)]">{i.org_name ?? i.user_name ?? i.user_zolexora_id}</span>
                 <span className={`text-[11px] px-2 py-0.5 rounded border ${badge[i.status]}`}>{i.check_type}</span>
               </div>
-              <div className="text-xs text-slate-400 mt-1">
+              <div className="text-xs text-[var(--muted)] mt-1">
                 {i.zolexora_org_id ?? i.user_zolexora_id} · {i.business_kind ?? 'person'} · via {i.provider}
                 {i.value_last4 ? ` · ••${i.value_last4}` : ''}
               </div>
-              {i.reason && <div className="text-xs text-amber-300/80 mt-1">{i.reason}</div>}
+              {i.reason && <div className="text-xs text-[var(--warning)] mt-1">{i.reason}</div>}
             </button>
           ))}
         </div>
         {selected ? <Detail id={selected} onDecided={() => { setSelected(null); load(); }} /> : (
-          <p className="text-sm text-slate-500 p-4">Pick an item to review it.</p>
+          <p className="text-sm text-[var(--muted)] p-4">Pick an item to review it.</p>
         )}
       </div>
     </div>
@@ -122,51 +122,51 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
     }
   };
 
-  if (!d) return <p className="text-sm text-slate-500 p-4">{error ?? 'Loading…'}</p>;
+  if (!d) return <p className="text-sm text-[var(--muted)] p-4">{error ?? 'Loading…'}</p>;
   const v = d.verification;
   return (
-    <div className="rounded-lg border border-slate-800 p-4 space-y-5 text-sm">
+    <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] p-4 space-y-5 text-sm">
       <div>
-        <h2 className="text-lg font-bold text-white capitalize">{v.check_type} check</h2>
-        <p className="text-slate-400">Status <b className="text-slate-200">{v.status}</b> · via {v.provider}{v.method ? ` (${v.method})` : ''}</p>
-        {v.reason && <p className="text-amber-300/90 mt-1">{v.reason}</p>}
+        <h2 className="text-lg font-bold text-[var(--ink)] capitalize">{v.check_type} check</h2>
+        <p className="text-[var(--muted)]">Status <b className="text-[var(--ink)]">{v.status}</b> · via {v.provider}{v.method ? ` (${v.method})` : ''}</p>
+        {v.reason && <p className="text-[var(--warning)] mt-1">{v.reason}</p>}
       </div>
 
       {d.organization && (
         <dl className="grid grid-cols-[9rem_1fr] gap-y-1">
-          <dt className="text-slate-500">Business</dt><dd className="text-slate-200">{d.organization.name} ({d.organization.zolexora_org_id})</dd>
-          <dt className="text-slate-500">Legal name</dt><dd className="text-slate-200">{d.organization.legal_name ?? '—'}</dd>
-          <dt className="text-slate-500">Trade name</dt><dd className="text-slate-200">{d.organization.trade_name ?? '—'}</dd>
-          <dt className="text-slate-500">Type</dt><dd className="text-slate-200">{d.organization.business_kind}</dd>
-          <dt className="text-slate-500">PAN (masked)</dt><dd className="font-mono text-slate-200">{d.organization.pan}</dd>
-          <dt className="text-slate-500">Owner identity</dt><dd className="text-slate-200">{d.organization.owner_identity_names.join(', ') || 'not verified'}</dd>
+          <dt className="text-[var(--muted)]">Business</dt><dd className="text-[var(--ink)]">{d.organization.name} ({d.organization.zolexora_org_id})</dd>
+          <dt className="text-[var(--muted)]">Legal name</dt><dd className="text-[var(--ink)]">{d.organization.legal_name ?? '—'}</dd>
+          <dt className="text-[var(--muted)]">Trade name</dt><dd className="text-[var(--ink)]">{d.organization.trade_name ?? '—'}</dd>
+          <dt className="text-[var(--muted)]">Type</dt><dd className="text-[var(--ink)]">{d.organization.business_kind}</dd>
+          <dt className="text-[var(--muted)]">PAN (masked)</dt><dd className="font-mono text-[var(--ink)]">{d.organization.pan}</dd>
+          <dt className="text-[var(--muted)]">Owner identity</dt><dd className="text-[var(--ink)]">{d.organization.owner_identity_names.join(', ') || 'not verified'}</dd>
         </dl>
       )}
 
       <dl className="grid grid-cols-[9rem_1fr] gap-y-1">
-        <dt className="text-slate-500">Submitted value (masked)</dt>
-        <dd className="font-mono text-slate-200 break-all">{d.value === null ? '—' : typeof d.value === 'string' ? d.value : JSON.stringify(d.value)}</dd>
-        <dt className="text-slate-500">Name from source</dt><dd className="text-slate-200">{v.registered_name ?? '—'}</dd>
+        <dt className="text-[var(--muted)]">Submitted value (masked)</dt>
+        <dd className="font-mono text-[var(--ink)] break-all">{d.value === null ? '—' : typeof d.value === 'string' ? d.value : JSON.stringify(d.value)}</dd>
+        <dt className="text-[var(--muted)]">Name from source</dt><dd className="text-[var(--ink)]">{v.registered_name ?? '—'}</dd>
         {Object.entries(v.details ?? {}).filter(([, x]) => x !== null && x !== '').map(([k, x]) => (
           <React.Fragment key={k}>
-            <dt className="text-slate-500">{k.replace(/_/g, ' ')}</dt>
-            <dd className="text-slate-200 break-all">{typeof x === 'string' ? x : JSON.stringify(x)}</dd>
+            <dt className="text-[var(--muted)]">{k.replace(/_/g, ' ')}</dt>
+            <dd className="text-[var(--ink)] break-all">{typeof x === 'string' ? x : JSON.stringify(x)}</dd>
           </React.Fragment>
         ))}
       </dl>
 
       {d.documents.length > 0 && (
         <div>
-          <h3 className="font-semibold text-slate-200 mb-2">Documents</h3>
+          <h3 className="font-semibold text-[var(--ink)] mb-2">Documents</h3>
           <ul className="space-y-2">
             {d.documents.map((doc) => (
               <li key={doc.document_id} className="flex flex-wrap items-center gap-2">
-                <span className="text-slate-300">{doc.label ?? doc.document_type}</span>
-                <button className={`${button} bg-indigo-950 border-indigo-800 text-indigo-200`} onClick={() => open(doc.document_id)}>
+                <span className="text-[var(--ink)]">{doc.label ?? doc.document_type}</span>
+                <button className={`${button} bg-[var(--accent-soft)] border-[var(--border)] text-[var(--accent)]`} onClick={() => open(doc.document_id)}>
                   Open (15-minute link)
                 </button>
                 {doc.verify_url && (
-                  <a className="text-xs text-sky-300 underline" href={doc.verify_url} target="_blank" rel="noopener noreferrer">
+                  <a className="text-xs text-[var(--accent)] underline" href={doc.verify_url} target="_blank" rel="noopener noreferrer">
                     Verify on official portal ↗
                   </a>
                 )}
@@ -177,28 +177,28 @@ function Detail({ id, onDecided }: { id: string; onDecided: () => void }) {
       )}
 
       <div>
-        <h3 className="font-semibold text-slate-200 mb-2">History</h3>
-        <ol className="space-y-1 text-xs text-slate-400">
+        <h3 className="font-semibold text-[var(--ink)] mb-2">History</h3>
+        <ol className="space-y-1 text-xs text-[var(--muted)]">
           {d.attempts.map((a, i) => (
             <li key={i}>
-              {new Date(a.created_at).toLocaleString()} · {a.provider}{a.method ? `/${a.method}` : ''} · <b className="text-slate-300">{a.outcome}</b>
+              {new Date(a.created_at).toLocaleString()} · {a.provider}{a.method ? `/${a.method}` : ''} · <b className="text-[var(--ink)]">{a.outcome}</b>
               {a.paid ? ' · paid' : ''}{a.registered_name ? ` · “${a.registered_name}”` : ''}{a.note ? ` · ${a.note}` : ''}
             </li>
           ))}
         </ol>
       </div>
 
-      <div className="space-y-2 border-t border-slate-800 pt-4">
+      <div className="space-y-2 border-t border-[var(--border)] pt-4">
         <textarea
           className={`${field} w-full`} rows={2} value={reason} onChange={(e) => setReason(e.target.value)}
           placeholder="Reason (required to reject or ask for changes; shown to the business)"
         />
         <div className="flex flex-wrap gap-2">
-          <button disabled={busy} className={`${button} bg-emerald-900 border-emerald-700 text-emerald-100`} onClick={() => decide('verified')}>Approve</button>
-          <button disabled={busy} className={`${button} bg-sky-950 border-sky-800 text-sky-200`} onClick={() => decide('needs_revision')}>Ask for changes</button>
-          <button disabled={busy} className={`${button} bg-rose-950 border-rose-800 text-rose-200`} onClick={() => decide('rejected')}>Reject</button>
+          <button disabled={busy} className={`${button} bg-[var(--success-soft)] border-[var(--success-border)] text-[var(--success)]`} onClick={() => decide('verified')}>Approve</button>
+          <button disabled={busy} className={`${button} bg-[var(--accent-soft)] text-[var(--accent)]`} onClick={() => decide('needs_revision')}>Ask for changes</button>
+          <button disabled={busy} className={`${button} bg-[var(--danger-soft)] border-[var(--danger-border)] text-[var(--danger)]`} onClick={() => decide('rejected')}>Reject</button>
         </div>
-        {error && <p className="text-rose-400">{error}</p>}
+        {error && <p className="text-[var(--danger)]">{error}</p>}
       </div>
     </div>
   );

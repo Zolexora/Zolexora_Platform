@@ -71,52 +71,52 @@ export default function ArchiveTargetManager() {
     }
   };
 
-  const field = 'w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600 focus:border-indigo-500 focus:outline-none';
+  const field = 'w-full rounded border border-[var(--border)] bg-[var(--page-bg)] px-2.5 py-1.5 text-xs text-[var(--ink)] placeholder-[color:var(--muted)] focus:border-[var(--border)] focus:outline-none';
 
   return (
-    <section className="space-y-4 rounded-lg border border-slate-800 bg-slate-900 p-4">
+    <section className="space-y-4 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-4">
       <div>
-        <h2 className="text-base font-bold text-white">Archive Destinations</h2>
-        <p className="mt-1 text-xs text-slate-400">
+        <h2 className="text-base font-bold text-[var(--ink)]">Archive Destinations</h2>
+        <p className="mt-1 text-xs text-[var(--muted)]">
           Register a separate PostgreSQL destination by its Infisical key name. Use a dedicated database role limited to the archive schema. Admincore stores the key reference and probes with a read-only query; archive copy jobs are not enabled yet.
         </p>
       </div>
 
       <form onSubmit={save} className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_1.5fr_auto_auto] sm:items-end">
-        <label className="text-xs text-slate-400">
+        <label className="text-xs text-[var(--muted)]">
           Destination name
           <input className={`${field} mt-1`} required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} placeholder="Long-term archive" />
         </label>
-        <label className="text-xs text-slate-400">
+        <label className="text-xs text-[var(--muted)]">
           Infisical PostgreSQL URL key
           <input className={`${field} mt-1 font-mono`} required maxLength={255} autoComplete="off" spellCheck={false} value={keyRef} onChange={(event) => setKeyRef(event.target.value)} placeholder="ADMINCORE_ARCHIVE_PG_URL" />
         </label>
-        <button type="button" disabled={!!busy || !keyRef.trim()} onClick={runTest} className="rounded border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50">
+        <button type="button" disabled={!!busy || !keyRef.trim()} onClick={runTest} className="rounded border border-[var(--border)] bg-[var(--surface-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--ink)] hover:bg-[var(--surface-soft)] disabled:opacity-50">
           {busy === 'test' ? 'Checking…' : 'Test'}
         </button>
-        <button type="submit" disabled={!!busy || !name.trim() || !keyRef.trim()} className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50">
+        <button type="submit" disabled={!!busy || !name.trim() || !keyRef.trim()} className="rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent)] disabled:opacity-50">
           {busy === 'save' ? 'Saving…' : 'Register'}
         </button>
       </form>
 
-      {message && <p role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-emerald-300' : 'text-rose-300'}`}>{message.text}</p>}
+      {message && <p role={message.ok ? 'status' : 'alert'} className={`text-xs ${message.ok ? 'text-[var(--success)]' : 'text-[var(--danger)]'}`}>{message.text}</p>}
 
       {targets.length > 0 && (
-        <ul className="divide-y divide-slate-800 rounded border border-slate-800">
+        <ul className="divide-y divide-[var(--border)] rounded border border-[var(--border)]">
           {targets.map((target) => (
             <li key={target.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-white">{target.name}</p>
-                <p className="break-all font-mono text-[11px] text-slate-500">Infisical: {target.key_ref}</p>
+                <p className="text-sm font-semibold text-[var(--ink)]">{target.name}</p>
+                <p className="break-all font-mono text-[11px] text-[var(--muted)]">Infisical: {target.key_ref}</p>
               </div>
-              <button type="button" disabled={!!busy} onClick={() => remove(target)} className="self-start rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-rose-800 hover:text-rose-200 disabled:opacity-50 sm:self-auto">
+              <button type="button" disabled={!!busy} onClick={() => remove(target)} className="self-start rounded border border-[var(--border)] px-2.5 py-1 text-xs text-[var(--ink)] hover:border-[var(--danger-border)] hover:text-[var(--danger)] disabled:opacity-50 sm:self-auto">
                 {busy === target.id ? 'Removing…' : 'Remove'}
               </button>
             </li>
           ))}
         </ul>
       )}
-      {targets.length === 0 && <p className="text-xs text-slate-500">No archive destinations registered.</p>}
+      {targets.length === 0 && <p className="text-xs text-[var(--muted)]">No archive destinations registered.</p>}
     </section>
   );
 }

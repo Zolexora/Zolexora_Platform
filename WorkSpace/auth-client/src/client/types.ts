@@ -3,7 +3,7 @@
  */
 export interface ZolexoraFetchConfig {
   /**
-   * Base URL of the API (e.g. "http://localhost:3081" or "https://auth.zolexora.com").
+   * AuthService base URL supplied by the product's Infisical configuration.
    * Relative paths will be resolved against this baseUrl.
    */
   baseUrl?: string;

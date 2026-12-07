@@ -17,7 +17,7 @@ def reply(status=200, body=None):
 
 @pytest.fixture(autouse=True)
 def auth_url(monkeypatch):
-    monkeypatch.setattr(auth, "AUTH_SERVICE_URL", "http://auth.test")
+    monkeypatch.setattr(auth, "AUTH_SERVICE_URL", "https://auth.test")
 
 
 def test_forwards_queue_with_token_and_filters(client):
@@ -25,7 +25,7 @@ def test_forwards_queue_with_token_and_filters(client):
         r = client.get("/api/identity/verifications?status=pending&evil=1", headers={"Authorization": "Bearer t"})
     assert r.status_code == 200
     method, url = req.call_args.args
-    assert (method, url) == ("GET", "http://auth.test/api/v1/admin/verifications")
+    assert (method, url) == ("GET", "https://auth.test/api/v1/admin/verifications")
     assert req.call_args.kwargs["params"] == {"status": "pending"}
     assert req.call_args.kwargs["headers"] == {"Authorization": "Bearer t"}
 

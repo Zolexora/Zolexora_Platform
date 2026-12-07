@@ -41,6 +41,13 @@ esac
 case " $SERVICES " in
   *" auth "*) : "${PORT:?PORT is not set in Infisical (AuthGuard)}" ;;
 esac
+case " $SERVICES " in
+  *" myaccount "*)
+    : "${AUTH_SERVICE_PUBLIC_URL:?AUTH_SERVICE_PUBLIC_URL is not set in Infisical (AuthGuard)}"
+    : "${MYACCOUNT_PUBLIC_URL:?MYACCOUNT_PUBLIC_URL is not set in Infisical (AuthGuard)}"
+    : "${MYACCOUNT_TURNSTILE_SITE_KEY:?MYACCOUNT_TURNSTILE_SITE_KEY is not set in Infisical (AuthGuard)}"
+    ;;
+esac
 
 PIDS=()
 
@@ -56,14 +63,11 @@ cleanup() {
 trap cleanup INT TERM
 
 ensure_shared_packages() {
-  if [ -f WorkSpace/utils/dist/zolexora-id.js ] &&
-    [ -f WorkSpace/auth-client/dist/turnstile.js ] &&
-    [ -f WorkSpace/auth-client/dist/turnstile.d.ts ]; then
-    return
+  if [ ! -f WorkSpace/utils/dist/zolexora-id.js ]; then
+    echo "Building shared utility package..."
+    pnpm --filter @zolexora/utils build
   fi
-
-  echo "Building shared auth packages..."
-  pnpm --filter @zolexora/utils build
+  echo "Building shared auth client..."
   pnpm --filter @zolexora/auth-client build
 }
 

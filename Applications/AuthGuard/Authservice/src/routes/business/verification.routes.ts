@@ -16,7 +16,7 @@ export async function verificationRoutes(app: FastifyInstance, d: BusinessDeps &
   const authenticate = createAuthMiddleware({ tokenService: d.tokens, repo: d.repo });
   const pre = { preHandler: [authenticate] };
   const vs = d.verification;
-  type P<T = {}> = { Params: { org: string } & T };
+  type P<T extends object = object> = { Params: { org: string } & T };
 
   const person = async (req: FastifyRequest) => {
     if (req.tokenPayload?.type !== "account") throw denied("Sign in with your Zolexora account.");

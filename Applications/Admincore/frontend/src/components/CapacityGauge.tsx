@@ -148,24 +148,24 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
   const getGaugeColor = (percentage: number) => {
     if (percentage < 70) {
       return {
-        bar: 'bg-emerald-500',
-        text: 'text-emerald-400',
-        badge: 'bg-emerald-950 text-emerald-300 border-emerald-800',
+        bar: 'bg-[var(--success)]',
+        text: 'text-[var(--success)]',
+        badge: 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)]',
         label: 'NORMAL',
       };
     }
     if (percentage < 90) {
       return {
-        bar: 'bg-amber-500',
-        text: 'text-amber-400',
-        badge: 'bg-amber-950 text-amber-300 border-amber-800',
+        bar: 'bg-[var(--warning)]',
+        text: 'text-[var(--warning)]',
+        badge: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]',
         label: 'WARNING',
       };
     }
     return {
-      bar: 'bg-rose-500',
-      text: 'text-rose-400',
-      badge: 'bg-rose-950 text-rose-300 border-rose-800 animate-pulse',
+      bar: 'bg-[var(--danger)]',
+      text: 'text-[var(--danger)]',
+      badge: 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)] animate-pulse',
       label: 'CRITICAL',
     };
   };
@@ -174,9 +174,9 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
   return (
     <div className="space-y-6">
       {databases.length === 0 && (
-        <div className="bg-slate-900/80 border border-slate-800 rounded-lg p-4 text-xs text-slate-400">
+        <div className="bg-[var(--surface-solid)] border border-[var(--border)] rounded-lg p-4 text-xs text-[var(--muted)]">
           No capacity sources are configured. Add a Supabase connection with its Postgres URL or a MongoDB connection under{' '}
-          <a href="/accounts" className="text-indigo-300 hover:underline">Accounts → Add connection</a> to see capacity.
+          <a href="/accounts" className="text-[var(--accent)] hover:underline">Accounts → Add connection</a> to see capacity.
         </div>
       )}
 
@@ -187,16 +187,16 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
           const isUnconfigured = isUnreachable || !db.is_configured || db.threshold_state === 'UNCONFIGURED';
           const styling = isUnreachable
             ? {
-                bar: 'bg-slate-700',
-                text: 'text-rose-400',
-                badge: 'bg-rose-950 text-rose-300 border-rose-800 font-mono',
+                bar: 'bg-[var(--surface-soft)]',
+                text: 'text-[var(--danger)]',
+                badge: 'bg-[var(--danger-soft)] text-[var(--danger)] border-[var(--danger-border)] font-mono',
                 label: 'UNREACHABLE',
               }
             : isUnconfigured
             ? {
-                bar: 'bg-slate-700',
-                text: 'text-slate-400',
-                badge: 'bg-slate-800 text-amber-300/90 border-amber-800/60 font-mono',
+                bar: 'bg-[var(--surface-soft)]',
+                text: 'text-[var(--muted)]',
+                badge: 'bg-[var(--surface-soft)] text-[var(--warning)] border-[var(--warning-border)] font-mono',
                 label: 'PENDING INFISICAL',
               }
             : getGaugeColor(db.usage_percentage);
@@ -207,24 +207,24 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
           return (
             <div
               key={db.connection_id}
-              className={`bg-slate-900 border rounded-lg p-5 flex flex-col justify-between transition-all ${
+              className={`bg-[var(--surface-solid)] border rounded-lg p-5 flex flex-col justify-between transition-all ${
                 isUnconfigured
-                  ? 'border-slate-800/80 bg-slate-900/50'
+                  ? 'border-[var(--border)] bg-[var(--surface-solid)]'
                   : isCritical
-                  ? 'border-rose-700/80 shadow-lg shadow-rose-950/30'
+                  ? 'border-[var(--danger-border)] shadow-lg '
                   : db.usage_percentage >= 70
-                  ? 'border-amber-700/60'
-                  : 'border-slate-800'
+                  ? 'border-[var(--warning-border)]'
+                  : 'border-[var(--border)]'
               }`}
             >
               <div>
                 {/* Header: Service Name & State Badge */}
                 <div className="flex items-center justify-between mb-3">
                   <div>
-                    <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--muted)]">
                       {db.service === 'supabase_postgresql' ? 'Supabase Postgres' : 'MongoDB Atlas'}
                     </span>
-                    <h4 className="text-base font-bold text-white capitalize">
+                    <h4 className="text-base font-bold text-[var(--ink)] capitalize">
                       {db.project_or_cluster}
                     </h4>
                   </div>
@@ -237,22 +237,22 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                 {isUnconfigured ? (
                   <div className="space-y-3 mt-4">
                     <div className="flex justify-between items-baseline text-xs">
-                      <span className="text-slate-400">Capacity Used:</span>
-                      <span className="font-mono text-rose-300 font-medium">
+                      <span className="text-[var(--muted)]">Capacity Used:</span>
+                      <span className="font-mono text-[var(--danger)] font-medium">
                         {db.used_pretty}
                       </span>
                     </div>
 
                     {/* Muted Inactive Progress Bar */}
-                    <div className="w-full bg-slate-950 rounded-full h-3.5 p-0.5 border border-slate-800/80 overflow-hidden">
-                      <div className="h-full rounded-full bg-slate-800/60 w-full" />
+                    <div className="w-full bg-[var(--page-bg)] rounded-full h-3.5 p-0.5 border border-[var(--border)] overflow-hidden">
+                      <div className="h-full rounded-full bg-[var(--surface-soft)] w-full" />
                     </div>
 
-                    <p className="text-[11px] text-slate-400">
+                    <p className="text-[11px] text-[var(--muted)]">
                       Could not reach this database. Re-check its keys with Test under Accounts.
                     </p>
 
-                    <div className="flex justify-between text-[11px] text-slate-500">
+                    <div className="flex justify-between text-[11px] text-[var(--muted)]">
                       <span>0 B tracked</span>
                       <span>{limitMb} MB Reference Cap</span>
                     </div>
@@ -260,21 +260,21 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                 ) : (
                   <div className="space-y-2 mt-4">
                     <div className="flex justify-between items-baseline text-xs">
-                      <span className="text-slate-400">Capacity Used:</span>
-                      <span className="font-mono text-slate-200">
+                      <span className="text-[var(--muted)]">Capacity Used:</span>
+                      <span className="font-mono text-[var(--ink)]">
                         <strong className={styling.text}>{db.used_pretty}</strong> / {limitMb} MB
                       </span>
                     </div>
 
                     {/* Visual Progress Bar */}
-                    <div className="w-full bg-slate-950 rounded-full h-3.5 p-0.5 border border-slate-800 overflow-hidden">
+                    <div className="w-full bg-[var(--page-bg)] rounded-full h-3.5 p-0.5 border border-[var(--border)] overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all duration-500 ${styling.bar}`}
                         style={{ width: `${Math.min(100, Math.max(2, db.usage_percentage))}%` }}
                       />
                     </div>
 
-                    <div className="flex justify-between text-[11px] text-slate-400">
+                    <div className="flex justify-between text-[11px] text-[var(--muted)]">
                       <span>0 MB</span>
                       <span className={`font-bold ${styling.text}`}>
                         {db.usage_percentage.toFixed(1)}%
@@ -286,20 +286,20 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
               </div>
 
               {/* Action / Warning Footer */}
-              <div className="mt-5 pt-3 border-t border-slate-800">
+              <div className="mt-5 pt-3 border-t border-[var(--border)]">
                 {isUnconfigured ? (
-                  <p className="text-[11px] text-slate-500 text-center flex items-center justify-center space-x-1.5">
+                  <p className="text-[11px] text-[var(--muted)] text-center flex items-center justify-center space-x-1.5">
                     <span>🔒</span>
                     <span>Awaiting cloud credentials • Local DB excluded</span>
                   </p>
                 ) : isCritical ? (
                   <div className="space-y-2">
-                    <div className="inline-flex items-center px-2 py-1 rounded bg-rose-950/80 border border-rose-800 text-[11px] text-rose-300 font-medium w-full justify-center">
+                    <div className="inline-flex items-center px-2 py-1 rounded bg-[var(--danger-soft)] border border-[var(--danger-border)] text-[11px] text-[var(--danger)] font-medium w-full justify-center">
                       ⚠️ Review Capacity
                     </div>
                     <button
                       onClick={() => handleOpenArchiveModal(db.connection_id)}
-                      className="w-full px-3 py-1.5 bg-rose-600 hover:bg-rose-500 text-white rounded text-xs font-semibold shadow transition-colors"
+                      className="w-full px-3 py-1.5 bg-[var(--danger)] hover:opacity-90 text-[var(--accent-ink)] rounded text-xs font-semibold shadow transition-colors"
                     >
                       Estimate Capacity
                     </button>
@@ -307,12 +307,12 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                 ) : db.usage_percentage >= 70 ? (
                   <button
                     onClick={() => handleOpenArchiveModal(db.connection_id)}
-                    className="w-full px-3 py-1.5 bg-amber-600/80 hover:bg-amber-600 text-white rounded text-xs font-medium transition-colors"
+                    className="w-full px-3 py-1.5 bg-[var(--warning)] hover:opacity-90 text-[var(--accent-ink)] rounded text-xs font-medium transition-colors"
                   >
                     Estimate Capacity
                   </button>
                 ) : (
-                  <p className="text-[11px] text-slate-400 text-center">
+                  <p className="text-[11px] text-[var(--muted)] text-center">
                     Healthy headroom — {(100 - db.usage_percentage).toFixed(1)}% remaining
                   </p>
                 )}
@@ -325,71 +325,71 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
       {/* Archival Preview Modal */}
       {selectedDbForArchive && (
         <div className="fixed inset-0 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4 z-50">
-          <div className="bg-slate-900 border border-slate-800 rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+          <div className="bg-[var(--surface-solid)] border border-[var(--border)] rounded-xl max-w-lg w-full p-6 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
               <div>
-                <h3 className="text-lg font-bold text-white">
+                <h3 className="text-lg font-bold text-[var(--ink)]">
                   Capacity Planning Estimate
                 </h3>
-                <p className="text-xs text-slate-400">
+                <p className="text-xs text-[var(--muted)]">
                   Target Database:{' '}
-                  <span className="font-semibold text-indigo-400 capitalize">
+                  <span className="font-semibold text-[var(--accent)] capitalize">
                     {selectedDbForArchive}
                   </span>
                 </p>
               </div>
               <button
                 onClick={closeArchiveModal}
-                className="text-slate-400 hover:text-white text-lg font-bold p-1"
+                className="text-[var(--muted)] hover:text-[var(--ink)] text-lg font-bold p-1"
               >
                 ✕
               </button>
             </div>
 
             {isCalculating && (
-              <div className="py-8 text-center text-slate-400 text-sm">
+              <div className="py-8 text-center text-[var(--muted)] text-sm">
                 <span className="inline-block animate-spin mr-2">⚙️</span>
                 Estimating from database size and average row size...
               </div>
             )}
             {archiveResult && (
               <div className="space-y-4 text-xs">
-                <p className="rounded border border-amber-800 bg-amber-950/50 p-3 text-amber-200">
+                <p className="rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-[var(--warning)]">
                   Capacity estimate only. This view uses database size and average row size; it does not identify eligible records or move or delete data.
                 </p>
-                <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-2">
+                <div className="bg-[var(--page-bg)] p-3 rounded-lg border border-[var(--border)] space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Current Storage:</span>
-                    <span className="font-mono text-white">
+                    <span className="text-[var(--muted)]">Current Storage:</span>
+                    <span className="font-mono text-[var(--ink)]">
                       {(archiveResult.current_usage_bytes / (1024 * 1024)).toFixed(1)} MB
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Target Reference Storage:</span>
-                    <span className="font-mono text-emerald-400">
+                    <span className="text-[var(--muted)]">Target Reference Storage:</span>
+                    <span className="font-mono text-[var(--success)]">
                       {(archiveResult.target_usage_bytes / (1024 * 1024)).toFixed(1)} MB (
                       {targetPercent}% capacity)
                     </span>
                   </div>
-                  <div className="flex justify-between border-t border-slate-800/80 pt-2">
-                    <span className="text-slate-400">Estimated Row Equivalent:</span>
-                    <span className="font-bold text-rose-400 font-mono">
+                  <div className="flex justify-between border-t border-[var(--border)] pt-2">
+                    <span className="text-[var(--muted)]">Estimated Row Equivalent:</span>
+                    <span className="font-bold text-[var(--danger)] font-mono">
                       {archiveResult.estimated_row_equivalent.toLocaleString()} rows
                     </span>
                   </div>
                 </div>
 
                 {archiveResult.pinned_tables_not_subtracted.length > 0 && (
-                  <div className="bg-amber-950/50 border border-amber-800/80 p-3 rounded-lg text-amber-200">
+                  <div className="bg-[var(--warning-soft)] border border-[var(--warning-border)] p-3 rounded-lg text-[var(--warning)]">
                     <span className="font-semibold">🔒 Pinned Tables (not reflected in estimate):</span>
-                    <p className="mt-1 text-[11px] text-amber-300/90">
+                    <p className="mt-1 text-[11px] text-[var(--warning)]">
                       Pins are saved as review notes. The estimate above does not account for them, and no data is archived automatically.
                     </p>
                     <div className="flex flex-wrap gap-1.5 mt-2">
                       {archiveResult.pinned_tables_not_subtracted.map((tbl) => (
                         <span
                           key={tbl}
-                          className="px-2 py-0.5 rounded bg-black/40 text-amber-300 font-mono text-[11px] border border-amber-700/60"
+                          className="px-2 py-0.5 rounded bg-[var(--surface-soft)] text-[var(--warning)] font-mono text-[11px] border border-[var(--warning-border)]"
                         >
                           {tbl}
                         </span>
@@ -399,18 +399,18 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                 )}
 
                 <div className="flex items-center space-x-2 pt-2">
-                  <label className="text-slate-400">Target Capacity %:</label>
+                  <label className="text-[var(--muted)]">Target Capacity %:</label>
                   <input
                     type="number"
                     min={20}
                     max={70}
                     value={targetPercent}
                     onChange={(e) => setTargetPercent(Number(e.target.value))}
-                    className="w-16 bg-slate-800 border border-slate-700 text-white px-2 py-1 rounded text-xs"
+                    className="w-16 bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] px-2 py-1 rounded text-xs"
                   />
                   <button
                     onClick={handleRecalculate}
-                    className="px-2.5 py-1 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs"
+                    className="px-2.5 py-1 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--ink)] rounded text-xs"
                   >
                     Recalculate
                   </button>
@@ -418,30 +418,30 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
               </div>
             )}
             {archiveError && (
-              <div role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">
+              <div role="alert" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">
                 <p>Capacity estimate unavailable: {archiveError}</p>
-                <button type="button" onClick={handleRecalculate} className="mt-3 rounded border border-rose-700 px-3 py-1 text-xs hover:bg-rose-900">
+                <button type="button" onClick={handleRecalculate} className="mt-3 rounded border border-[var(--danger-border)] px-3 py-1 text-xs hover:bg-[var(--danger-soft)]">
                   Retry estimate
                 </button>
               </div>
             )}
 
             {selectedDatabase?.service === 'supabase_postgresql' && (
-              <section className="space-y-3 border-t border-slate-800 pt-4 text-xs">
+              <section className="space-y-3 border-t border-[var(--border)] pt-4 text-xs">
                 <div>
-                  <h4 className="font-semibold text-white">Date-Based Eligibility Estimate</h4>
-                  <p className="mt-1 text-slate-400">
+                  <h4 className="font-semibold text-[var(--ink)]">Date-Based Eligibility Estimate</h4>
+                  <p className="mt-1 text-[var(--muted)]">
                     Select a table and date column, then estimate rows before a UTC cutoff. Planner statistics are used; no rows are read, moved, or deleted.
                   </p>
                 </div>
 
                 {dateEstimateTables.length ? (
                   <label className="block space-y-1">
-                    <span className="text-slate-300">Table</span>
+                    <span className="text-[var(--ink)]">Table</span>
                     <select
                       value={selectedTableKey}
                       onChange={(event) => void handleSelectDateTable(event.target.value)}
-                      className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-2 text-white"
+                      className="w-full rounded border border-[var(--border)] bg-[var(--surface-soft)] px-2 py-2 text-[var(--ink)]"
                     >
                       <option value="">Choose a listed table</option>
                       {dateEstimateTables.map((table) => {
@@ -455,16 +455,16 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                     </select>
                   </label>
                 ) : (
-                  <p className="rounded border border-slate-700 bg-slate-950 p-3 text-slate-400">
+                  <p className="rounded border border-[var(--border)] bg-[var(--page-bg)] p-3 text-[var(--muted)]">
                     No PostgreSQL tables are available in the current hot-table list.
                   </p>
                 )}
 
-                {isLoadingDateColumns && <p className="text-slate-400">Loading date columns…</p>}
+                {isLoadingDateColumns && <p className="text-[var(--muted)]">Loading date columns…</p>}
                 {selectedTable && dateColumns.length > 0 && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <label className="space-y-1">
-                      <span className="block text-slate-300">Date column</span>
+                      <span className="block text-[var(--ink)]">Date column</span>
                       <select
                         value={selectedDateColumn}
                         onChange={(event) => {
@@ -473,7 +473,7 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                           setDateResult(null);
                           setIsCalculatingDate(false);
                         }}
-                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-2 text-white"
+                        className="w-full rounded border border-[var(--border)] bg-[var(--surface-soft)] px-2 py-2 text-[var(--ink)]"
                       >
                         {dateColumns.map((column) => (
                           <option key={column.name} value={column.name}>{column.name} ({column.data_type})</option>
@@ -481,7 +481,7 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                       </select>
                     </label>
                     <label className="space-y-1">
-                      <span className="block text-slate-300">Estimate rows before (UTC)</span>
+                      <span className="block text-[var(--ink)]">Estimate rows before (UTC)</span>
                       <input
                         type="date"
                         value={cutoffDate}
@@ -491,64 +491,64 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
                           setDateResult(null);
                           setIsCalculatingDate(false);
                         }}
-                        className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-2 text-white"
+                        className="w-full rounded border border-[var(--border)] bg-[var(--surface-soft)] px-2 py-2 text-[var(--ink)]"
                       />
                     </label>
                   </div>
                 )}
 
                 {selectedTable && dateColumns.length === 0 && !isLoadingDateColumns && !dateError && (
-                  <p className="text-slate-400">No supported date or timestamp columns were found for this table.</p>
+                  <p className="text-[var(--muted)]">No supported date or timestamp columns were found for this table.</p>
                 )}
                 {selectedTable?.is_pinned && (
-                  <p className="rounded border border-amber-800 bg-amber-950/50 p-2 text-amber-200">
+                  <p className="rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] p-2 text-[var(--warning)]">
                     This table is pinned. Date-matching rows remain visible for review, but are excluded from archive-candidate estimates.
                   </p>
                 )}
-                {dateError && <p role="alert" className="text-rose-300">Date estimate unavailable: {dateError}</p>}
+                {dateError && <p role="alert" className="text-[var(--danger)]">Date estimate unavailable: {dateError}</p>}
 
                 {dateColumns.length > 0 && (
                   <button
                     type="button"
                     onClick={handleDateEstimate}
                     disabled={!selectedDateColumn || !cutoffDate || isCalculatingDate}
-                    className="rounded bg-indigo-600 px-3 py-2 font-medium text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded bg-[var(--accent)] px-3 py-2 font-medium text-[var(--accent-ink)] hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {isCalculatingDate ? 'Estimating…' : 'Estimate archive candidates'}
                   </button>
                 )}
 
                 {dateResult && (
-                  <div className="space-y-2 rounded border border-slate-700 bg-slate-950 p-3">
-                    <p className="text-slate-300">
+                  <div className="space-y-2 rounded border border-[var(--border)] bg-[var(--page-bg)] p-3">
+                    <p className="text-[var(--ink)]">
                       {dateResult.schema_name}.{dateResult.table_name}.{dateResult.date_column} before {dateResult.cutoff_date} UTC
                       {dateResult.is_pinned ? ' • pinned; archive candidates excluded' : ''}
                     </p>
                     {dateResult.statistics_available ? (
                       <>
                         <div className="flex justify-between gap-4">
-                          <span className="text-slate-400">Estimated rows before cutoff</span>
-                          <strong className="font-mono text-white">{dateResult.estimated_date_match_rows?.toLocaleString()}</strong>
+                          <span className="text-[var(--muted)]">Estimated rows before cutoff</span>
+                          <strong className="font-mono text-[var(--ink)]">{dateResult.estimated_date_match_rows?.toLocaleString()}</strong>
                         </div>
                         <div className="flex justify-between gap-4">
-                          <span className="text-slate-400">Estimated archive candidates</span>
-                          <strong className="font-mono text-white">{dateResult.estimated_archive_candidate_rows?.toLocaleString()} rows</strong>
+                          <span className="text-[var(--muted)]">Estimated archive candidates</span>
+                          <strong className="font-mono text-[var(--ink)]">{dateResult.estimated_archive_candidate_rows?.toLocaleString()} rows</strong>
                         </div>
                         <div className="flex justify-between gap-4">
-                          <span className="text-slate-400">Estimated candidate storage</span>
-                          <strong className="font-mono text-white">
+                          <span className="text-[var(--muted)]">Estimated candidate storage</span>
+                          <strong className="font-mono text-[var(--ink)]">
                             {((dateResult.estimated_archive_candidate_bytes ?? 0) / (1024 * 1024)).toFixed(2)} MB
                           </strong>
                         </div>
                       </>
                     ) : (
-                      <p className="text-amber-200">Planner row statistics are unavailable, so eligible rows and storage could not be estimated.</p>
+                      <p className="text-[var(--warning)]">Planner row statistics are unavailable, so eligible rows and storage could not be estimated.</p>
                     )}
                     <div className="flex justify-between gap-4">
-                      <span className="text-slate-400">Current table footprint</span>
-                      <strong className="font-mono text-white">{(dateResult.table_bytes / (1024 * 1024)).toFixed(2)} MB</strong>
+                      <span className="text-[var(--muted)]">Current table footprint</span>
+                      <strong className="font-mono text-[var(--ink)]">{(dateResult.table_bytes / (1024 * 1024)).toFixed(2)} MB</strong>
                     </div>
-                    <p className="border-t border-slate-800 pt-2 text-[11px] text-slate-400">
+                    <p className="border-t border-[var(--border)] pt-2 text-[11px] text-[var(--muted)]">
                       Estimates depend on PostgreSQL statistics. Storage is apportioned from table, index, and TOAST size; deleting rows would not necessarily reduce physical disk usage immediately.
                     </p>
                   </div>
@@ -556,10 +556,10 @@ export default function CapacityGauge({ databases, tables, overallThresholdAlert
               </section>
             )}
 
-            <div className="flex justify-end space-x-2 pt-3 border-t border-slate-800">
+            <div className="flex justify-end space-x-2 pt-3 border-t border-[var(--border)]">
               <button
                 onClick={closeArchiveModal}
-                className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs rounded transition-colors"
+                className="px-4 py-2 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] text-[var(--ink)] text-xs rounded transition-colors"
               >
                 Close Estimate
               </button>

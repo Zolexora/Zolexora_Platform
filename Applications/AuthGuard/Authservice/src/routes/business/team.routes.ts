@@ -37,7 +37,7 @@ const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").re
 export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
   const authenticate = createAuthMiddleware({ tokenService: d.tokens, repo: d.repo });
   const pre = { preHandler: [authenticate] };
-  type P<T = {}> = { Params: { org: string } & T };
+  type P<T extends object = object> = { Params: { org: string } & T };
 
   const target = async (actor: Actor, memberId: string): Promise<{ m: MemberRow; orgRole: RoleRow | null }> => {
     const m = memberId === "me" && actor.accountId ? await d.team.getMember(actor.accountId) : await d.team.getMember(memberId);

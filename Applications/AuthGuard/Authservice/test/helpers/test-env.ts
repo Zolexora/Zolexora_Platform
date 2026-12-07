@@ -49,7 +49,6 @@ export const TEST_ENV: Record<string, string> = {
   SIGNUP_TICKET_TTL_SECONDS: "1800",
   AUTH_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64"),
   AUTH_SIGNING_PRIVATE_KEY: signing.privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-  INVITE_ACCEPT_URL: "https://accounts.zolexora.test/invite",
   PWNED_PASSWORDS_API_URL: "https://pwned.test/range",
   CATALOG_PRODUCT_KEYS: `fleetcores=${TEST_PRODUCT_KEYS.fleetcores},marketplace=${TEST_PRODUCT_KEYS.marketplace}`,
   IDENTITY_VERIFICATION_PROVIDER: "aadhaar_offline,digio,manual",

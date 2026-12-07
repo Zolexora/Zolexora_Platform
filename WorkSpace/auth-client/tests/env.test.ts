@@ -15,8 +15,8 @@ describe("Milestone 5: Environment Resolver (env.ts)", () => {
     delete process.env.ZOLEXORA_AUTH_URL;
   });
 
-  it("returns default fallback http://localhost:3081 when no environment variables are set", () => {
-    expect(resolveAuthUrl()).toBe("http://localhost:3081");
+  it("fails clearly when no AuthService URL is supplied", () => {
+    expect(() => resolveAuthUrl()).toThrow(/AuthService URL is missing from Infisical/);
   });
 
   it("resolves process.env.NEXT_PUBLIC_AUTH_SERVICE_URL", () => {
@@ -51,7 +51,7 @@ describe("Milestone 5: Environment Resolver (env.ts)", () => {
     try {
       delete (globalThis as any).window;
       expect(() => getRuntimeEnv("AUTH_SERVICE_URL")).not.toThrow();
-      expect(resolveAuthUrl()).toBe("http://localhost:3081");
+      expect(() => resolveAuthUrl()).toThrow(/AuthService URL is missing from Infisical/);
     } finally {
       globalThis.window = originalWindow;
     }

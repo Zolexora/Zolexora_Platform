@@ -423,9 +423,21 @@ importers:
       '@types/pg':
         specifier: ^8.11.11
         version: 8.23.1
+      '@typescript-eslint/eslint-plugin':
+        specifier: ^7.18.0
+        version: 7.18.0(@typescript-eslint/parser@7.18.0(eslint@8.57.1(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.3))(eslint@8.57.1(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.3)
+      '@typescript-eslint/parser':
+        specifier: ^7.18.0
+        version: 7.18.0(eslint@8.57.1(supports-color@10.2.2))(supports-color@10.2.2)(typescript@5.9.3)
+      '@zolexora/eslint-config':
+        specifier: workspace:*
+        version: link:../../../WorkSpace/eslint-config
       '@zolexora/tsconfig':
         specifier: workspace:*
         version: link:../../../WorkSpace/tsconfig
+      eslint:
+        specifier: ^8.57.1
+        version: 8.57.1(supports-color@10.2.2)
       tsx:
         specifier: ^4.19.3
         version: 4.23.15

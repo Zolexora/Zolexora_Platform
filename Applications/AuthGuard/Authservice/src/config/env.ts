@@ -8,6 +8,36 @@ const int = z.coerce.number().int().positive();
 const unsetIfEmpty = <T extends z.ZodTypeAny>(t: T) =>
   z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), t.optional());
 const list = str.transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean));
+const redirectOrigins = str.transform((value, ctx): string[] => {
+  const entries = value.split(",").map((entry) => entry.trim()).filter(Boolean);
+  const origins: string[] = [];
+  for (const entry of entries) {
+    let parsed: URL;
+    try {
+      parsed = new URL(entry);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "OAUTH_ALLOWED_REDIRECT_ORIGINS must contain valid origins" });
+      return z.NEVER;
+    }
+    const loopbackHost = ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname) || parsed.hostname.endsWith(".localhost");
+    const localHttp = parsed.protocol === "http:" && loopbackHost;
+    const normalizedEntry = entry.endsWith("/") ? entry.slice(0, -1) : entry;
+    if (
+      (!localHttp && parsed.protocol !== "https:") ||
+      parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== "/" ||
+      parsed.origin !== normalizedEntry
+    ) {
+      ctx.addIssue({ code: "custom", message: "OAUTH_ALLOWED_REDIRECT_ORIGINS must contain HTTPS origins (HTTP only for loopback), without paths or credentials" });
+      return z.NEVER;
+    }
+    origins.push(parsed.origin);
+  }
+  if (!origins.length || new Set(origins).size !== origins.length) {
+    ctx.addIssue({ code: "custom", message: "OAUTH_ALLOWED_REDIRECT_ORIGINS must contain unique explicit origins" });
+    return z.NEVER;
+  }
+  return origins;
+});
 // A verification provider setting: "false" (check not required) or providers tried in order (ADR 0004 §4.3).
 const providers = <T extends string>(allowed: readonly T[]) =>
   str.transform((v, ctx): T[] => {
@@ -43,8 +73,8 @@ const envSchema = z.object({
   BASE_URL: z.string().url(),
   // Comma-separated allow-list; "*" is rejected because credentials are enabled.
   CORS_ORIGIN: list.refine((o) => !o.includes("*"), "CORS_ORIGIN must list explicit origins, not *"),
-  // Explicit origins allowed as OAuth PKCE redirect targets (defaults to CORS_ORIGIN when unset).
-  OAUTH_ALLOWED_REDIRECT_ORIGINS: unsetIfEmpty(list),
+  // Explicit HTTPS origins allowed as OAuth PKCE redirect targets (HTTP only for loopback dev).
+  OAUTH_ALLOWED_REDIRECT_ORIGINS: redirectOrigins,
   // Fastify trustProxy: "false", "true" (trust every hop — only behind a proxy that overwrites X-Forwarded-For),
   // or a comma-separated list of proxy IPs/CIDRs (recommended).
   TRUST_PROXY: str.transform((v): boolean | string[] =>
@@ -102,7 +132,6 @@ const envSchema = z.object({
   // ADR 0004 / 0005 — businesses, teams, roles, verification.
   AUTH_ENCRYPTION_KEY: str, // base64 of 32 random bytes: `openssl rand -base64 32`
   AUTH_SIGNING_PRIVATE_KEY: pem, // ES256 (P-256) PKCS#8 PEM for business-session tokens, published at /.well-known/jwks.json
-  INVITE_ACCEPT_URL: z.string().url(), // app page that opens invite links: <url>?token=…
   PWNED_PASSWORDS_API_URL: z.string().url(), // https://api.pwnedpasswords.com/range
   CATALOG_PRODUCT_KEYS: productKeys,
 

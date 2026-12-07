@@ -53,21 +53,21 @@ export default function FleetOverviewPage() {
 
   return (
     <div className="space-y-6">
-      <div className="border-b border-slate-800 pb-4">
-        <h1 className="text-2xl font-black tracking-tight text-white">
+      <div className="border-b border-[var(--border)] pb-4">
+        <h1 className="text-2xl font-black tracking-tight text-[var(--ink)]">
           Command Center Fleet Overview
         </h1>
-        <p className="text-sm text-slate-400 mt-1">
+        <p className="text-sm text-[var(--muted)] mt-1">
           Live health checks for product gateways, routed web apps, documented backend routes, shared AuthGuard services, Admincore, and provider connections.
         </p>
       </div>
 
-      {fleetError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">Latest fleet check failed; showing the last successful results if available: {fleetError}</p>}
-      {accountsError && <p role="alert" className="rounded border border-amber-800 bg-amber-950/50 p-3 text-sm text-amber-200">Connection diagnostics refresh failed; prior alerts may be stale: {accountsError}</p>}
+      {fleetError && <p role="alert" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">Latest fleet check failed; showing the last successful results if available: {fleetError}</p>}
+      {accountsError && <p role="alert" className="rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]">Connection diagnostics refresh failed; prior alerts may be stale: {accountsError}</p>}
       {degradedApps.length > 0 && (
-        <section role="alert" aria-live="polite" className="rounded border border-rose-800 bg-rose-950/50 p-4 text-sm text-rose-200">
+        <section role="alert" aria-live="polite" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-4 text-sm text-[var(--danger)]">
           <p className="font-semibold">{degradedApps.length} product health checks need attention</p>
-          <p className="mt-1 text-rose-200/80">
+          <p className="mt-1 text-[var(--danger)]">
             {degradedApps.slice(0, 5).map((service) => service.name).join(', ')}
             {degradedApps.length > 5 ? `, and ${degradedApps.length - 5} more` : ''}
           </p>

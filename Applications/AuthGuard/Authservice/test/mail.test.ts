@@ -14,7 +14,7 @@ describe("MailService", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
-  it("logs Resend HTTP status and body on non-2xx and throws AUTH_EMAIL_DELIVERY_FAILED", async () => {
+  it("logs only the Resend HTTP status on non-2xx and throws AUTH_EMAIL_DELIVERY_FAILED", async () => {
     const log = vi.fn();
     vi.stubGlobal("fetch", vi.fn(async () => new Response('{"name":"validation_error","message":"Domain not verified"}', { status: 403 })));
     const mail = new MailService(cfg, log);
@@ -26,7 +26,7 @@ describe("MailService", () => {
     });
     expect(log).toHaveBeenCalledOnce();
     expect(log.mock.calls[0][0]).toContain("status=403");
-    expect(log.mock.calls[0][0]).toContain("Domain not verified");
+    expect(log.mock.calls[0][0]).not.toContain("Domain not verified");
   });
 
   it("logs network errors and throws AUTH_EMAIL_DELIVERY_FAILED", async () => {
@@ -36,6 +36,7 @@ describe("MailService", () => {
 
     await expect(mail.send("user@example.com", "Subject", "Body")).rejects.toBeInstanceOf(AppError);
     expect(log).toHaveBeenCalledOnce();
-    expect(log.mock.calls[0][0]).toContain("network timeout");
+    expect(log.mock.calls[0][0]).toContain("error_type=Error");
+    expect(log.mock.calls[0][0]).not.toContain("network timeout");
   });
 });

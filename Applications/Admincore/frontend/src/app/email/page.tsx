@@ -78,28 +78,28 @@ export default function EmailOperationsPage() {
 
   return (
     <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-[var(--border)] pb-4">
         <div>
-          <h1 className="text-2xl font-black tracking-tight text-white">
+          <h1 className="text-2xl font-black tracking-tight text-[var(--ink)]">
             Unified Transactional Email Gateway
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <p className="text-sm text-[var(--muted)] mt-1">
             Provider failover across Resend, Brevo, and SendGrid. Search the configured MongoDB history with a local 10,000-log fallback; signed Resend delivery events update records idempotently.
           </p>
         </div>
         <button
           onClick={loadData}
           disabled={isLoading}
-          className="self-start sm:self-auto px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 rounded text-xs font-medium transition-colors"
+          className="self-start sm:self-auto px-3.5 py-1.5 bg-[var(--surface-soft)] hover:bg-[var(--surface-solid)] border border-[var(--border)] text-[var(--ink)] rounded text-xs font-medium transition-colors"
         >
           {isLoading ? 'Updating...' : '↻ Refresh Status'}
         </button>
       </div>
 
-      {quotasError && <p role="alert" className="rounded border border-rose-800 bg-rose-950/50 p-3 text-sm text-rose-200">Quota data unavailable: {quotasError}</p>}
-      {logsError && <p role="alert" className="rounded border border-amber-800 bg-amber-950/50 p-3 text-sm text-amber-200">Email history unavailable: {logsError}</p>}
-      {deliveryError && <p role="alert" className="rounded border border-amber-800 bg-amber-950/50 p-3 text-sm text-amber-200">Delivery health unavailable: {deliveryError}</p>}
-      {alertRulesError && <p role="alert" className="rounded border border-amber-800 bg-amber-950/50 p-3 text-sm text-amber-200">Email alert settings unavailable: {alertRulesError}</p>}
+      {quotasError && <p role="alert" className="rounded border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">Quota data unavailable: {quotasError}</p>}
+      {logsError && <p role="alert" className="rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]">Email history unavailable: {logsError}</p>}
+      {deliveryError && <p role="alert" className="rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]">Delivery health unavailable: {deliveryError}</p>}
+      {alertRulesError && <p role="alert" className="rounded border border-[var(--warning-border)] bg-[var(--warning-soft)] p-3 text-sm text-[var(--warning)]">Email alert settings unavailable: {alertRulesError}</p>}
 
       <section>
         <EmailQuotaBar

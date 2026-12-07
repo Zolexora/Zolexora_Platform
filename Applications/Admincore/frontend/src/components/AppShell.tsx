@@ -35,7 +35,7 @@ export default function AppShell({ children }: AppShellProps) {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100 flex">
+    <div className="min-h-screen bg-[var(--page-bg)] text-[var(--ink)] flex">
       {/* 1. Desktop Aside Panel (Collapsible) */}
       <div className="hidden lg:block shrink-0">
         <Sidebar
@@ -49,22 +49,22 @@ export default function AppShell({ children }: AppShellProps) {
         <div className="fixed inset-0 z-50 lg:hidden flex">
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm transition-opacity"
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
             onClick={() => setIsMobileMenuOpen(false)}
           />
 
           {/* Drawer content */}
-          <div className="relative flex flex-col w-72 max-w-xs bg-slate-900 border-r border-slate-800 p-4 shadow-2xl z-50">
-            <div className="flex items-center justify-between pb-4 border-b border-slate-800">
+          <div className="relative flex flex-col w-72 max-w-xs bg-[var(--surface-solid)] border-r border-[var(--border)] p-4 shadow-2xl z-50">
+            <div className="flex items-center justify-between pb-4 border-b border-[var(--border)]">
               <div className="flex items-center space-x-2.5">
-                <div className="h-8 w-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-white shadow-md shadow-indigo-600/30">
+                <div className="h-8 w-8 rounded-lg bg-[var(--accent)] flex items-center justify-center font-bold text-[var(--accent-ink)] shadow-md">
                   Z
                 </div>
-                <span className="font-extrabold text-white tracking-wider text-sm">ZOLEXORA</span>
+                <span className="font-extrabold text-[var(--ink)] tracking-wider text-sm">ZOLEXORA</span>
               </div>
               <button
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
+                className="p-1.5 rounded-lg text-[var(--muted)] hover:text-[var(--ink)] hover:bg-[var(--surface-soft)]"
               >
                 <CloseIcon className="w-5 h-5" />
               </button>
@@ -96,7 +96,7 @@ export default function AppShell({ children }: AppShellProps) {
           {children}
         </main>
 
-        <footer className="border-t border-slate-900 bg-slate-950/80 py-4 text-center text-xs text-slate-500">
+        <footer className="border-t border-[var(--border)] bg-[var(--page-bg)] py-4 text-center text-xs text-[var(--muted)]">
           Zolexora Admincore Control Plane • Web Entry on Port 3095 • Next.js 15 App Router
         </footer>
       </div>

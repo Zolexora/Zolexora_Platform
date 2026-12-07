@@ -3,7 +3,10 @@
 AuthGuard owns this data. These routes forward the platform admin's own bearer token to its
 /api/v1/admin/... endpoints, which recheck the admin role. Only listed paths pass.
 """
+import os
 import re
+from datetime import datetime
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Header, HTTPException, Request
@@ -41,6 +44,11 @@ ALLOWED = [
     ("POST", rf"catalog/versions/{_UUID}/(approve|reject|rollback)"),
 ]
 _QUERY_KEYS = {"status", "check", "product"}
+_QUEUE_FIELDS = (
+    "id", "check_type", "status", "provider", "method", "value_last4",
+    "registered_name", "reason", "updated_at", "zolexora_org_id", "org_name",
+    "business_kind", "user_zolexora_id", "user_name",
+)
 
 
 # AuthGuard's admin detail includes decrypted IDs; keep them out of Admincore browser responses.
@@ -78,12 +86,53 @@ def _redact_verification_detail(body: object) -> object:
     return redacted
 
 
+def _signed_document_response(body: object, environment: str) -> dict | None:
+    """Project and validate the short-lived storage URL before it reaches browser navigation."""
+    if not isinstance(body, dict):
+        return None
+    signed_url = body.get("signed_url")
+    expires_at = body.get("expires_at")
+    expires_in_seconds = body.get("expires_in_seconds")
+    if not isinstance(signed_url, str) or not isinstance(expires_at, str):
+        return None
+    if (
+        not isinstance(expires_in_seconds, int)
+        or isinstance(expires_in_seconds, bool)
+        or not 60 <= expires_in_seconds <= 900
+    ):
+        return None
+    try:
+        parsed = urlsplit(signed_url)
+        parsed.port
+        hostname = (parsed.hostname or "").lower()
+        expiry = datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    loopback = hostname in {"localhost", "127.0.0.1", "::1"}
+    if (
+        not hostname
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.fragment
+        or not (parsed.scheme == "https" or (environment == "dev" and parsed.scheme == "http" and loopback))
+        or expiry.tzinfo is None
+    ):
+        return None
+    return {
+        "signed_url": signed_url,
+        "expires_at": expires_at,
+        "expires_in_seconds": expires_in_seconds,
+    }
+
+
 async def _forward(
     method: str,
     url: str,
     authorization: str,
     *,
+    queue: bool = False,
     redact_detail: bool = False,
+    signed_document: bool = False,
     no_store: bool = False,
     **kwargs,
 ) -> JSONResponse:
@@ -94,6 +143,7 @@ async def _forward(
             res = await client.request(method, url, headers={"Authorization": authorization}, **kwargs)
     except httpx.HTTPError:
         raise HTTPException(503, "Auth service unreachable")
+    status_code = res.status_code
     if redact_detail:
         # This upstream response contains decrypted identity and payout data.
         # Never pass through unstructured text or error payloads that bypass the
@@ -104,17 +154,53 @@ async def _forward(
             body = None
         if res.status_code >= 400 or not isinstance(body, dict):
             body = {"detail": f"Auth service error {res.status_code}"}
+            if res.status_code < 400:
+                status_code = 502
         else:
             body = _redact_verification_detail(body)
+    elif queue:
+        try:
+            body = res.json()
+        except ValueError:
+            body = None
+        if res.status_code >= 400:
+            body = {"detail": f"Auth service returned an error (HTTP {res.status_code})"}
+        elif (
+            not isinstance(body, dict)
+            or body.get("success") is not True
+            or not isinstance(body.get("verifications"), list)
+            or any(not isinstance(item, dict) for item in body["verifications"])
+        ):
+            return JSONResponse(
+                status_code=502,
+                content={"detail": "Auth service returned an invalid verification queue"},
+                headers={"Cache-Control": "private, no-store"},
+            )
+        else:
+            body = {
+                "success": True,
+                "verifications": [
+                    {key: item[key] for key in _QUEUE_FIELDS if key in item}
+                    for item in body["verifications"]
+                ],
+            }
     else:
         try:
             body = res.json()
         except ValueError:
-            body = {"detail": res.text[:300]}
-    if res.status_code >= 400 and isinstance(body, dict) and "detail" not in body:
-        body = {**body, "detail": body.get("message") or f"Auth service error {res.status_code}"}
-    headers = {"Cache-Control": "private, no-store"} if redact_detail or no_store else None
-    return JSONResponse(status_code=res.status_code, content=body, headers=headers)
+            body = None
+        if res.status_code >= 400:
+            body = {"detail": f"Auth service returned an error (HTTP {res.status_code})"}
+        elif signed_document:
+            body = _signed_document_response(body, os.environ["INFISICAL_ENV"])
+            if body is None:
+                body = {"detail": "Auth service returned an invalid document link"}
+                status_code = 502
+        elif not isinstance(body, dict):
+            body = {"detail": "Auth service returned an invalid response"}
+            status_code = 502
+    headers = {"Cache-Control": "private, no-store"} if queue or redact_detail or no_store else None
+    return JSONResponse(status_code=status_code, content=body, headers=headers)
 
 
 @router.post("/documents/{document_id}/url")
@@ -125,7 +211,8 @@ async def document_url(document_id: str, request: Request, authorization: str = 
     request.state.audit_action = "document_url"
     request.state.audit_resource = f"/api/identity/documents/{document_id}/url"
     return await _forward("POST", f"{auth.AUTH_SERVICE_URL}/api/v1/storage/kyc/signed-url", authorization,
-                          no_store=True, json={"document_id": document_id, "expiry_seconds": 900})
+                          signed_document=True, no_store=True,
+                          json={"document_id": document_id, "expiry_seconds": 900})
 
 
 @router.api_route("/{path:path}", methods=["GET", "POST", "PUT"], include_in_schema=False)
@@ -164,5 +251,6 @@ async def proxy(path: str, request: Request, authorization: str = Header("")) ->
         f"{auth.AUTH_SERVICE_URL}/api/v1/admin/{path}",
         authorization,
         redact_detail=request.method == "GET" and bool(re.fullmatch(rf"verifications/{_UUID}", path)),
+        queue=request.method == "GET" and path == "verifications",
         **kwargs,
     )

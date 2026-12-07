@@ -29,14 +29,11 @@ import type {
 } from './types';
 import { SESSION_EXPIRED_EVENT, SESSION_STORAGE_KEY } from '@zolexora/auth-client';
 
-// Browser: same origin, through the nginx gateway (/api -> backend). Set NEXT_PUBLIC_API_URL only for `next dev`.
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? '';
-
-/** Bearer token of the signed-in Admincore administrator (stored by @zolexora/auth-client). */
+/** Bearer token of the current tab's Admincore administrator session. */
 function authHeader(): Record<string, string> {
   if (typeof window === 'undefined') return {};
   try {
-    const token = JSON.parse(window.localStorage.getItem(SESSION_STORAGE_KEY) || 'null')?.token;
+    const token = JSON.parse(window.sessionStorage.getItem(SESSION_STORAGE_KEY) || 'null')?.token;
     return token ? { Authorization: `Bearer ${token}` } : {};
   } catch {
     return {};
@@ -47,7 +44,7 @@ function authHeader(): Record<string, string> {
  * Generic JSON fetch wrapper with timeout and error handling.
  */
 export async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T> {
-  const url = `${API_BASE_URL}${endpoint}`;
+  const url = endpoint;
   try {
     const res = await fetch(url, {
       ...options,

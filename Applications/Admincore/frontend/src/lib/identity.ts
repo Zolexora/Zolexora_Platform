@@ -20,7 +20,6 @@ export interface QueueItem {
   business_kind: string | null;
   user_zolexora_id: string | null;
   user_name: string | null;
-  payout_account_id: string | null;
 }
 
 export interface VerificationDetail {
