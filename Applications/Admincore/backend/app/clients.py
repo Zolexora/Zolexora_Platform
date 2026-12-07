@@ -12,7 +12,7 @@ from botocore.config import Config as BotoConfig
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from pydantic import BaseModel
 
-from .connections import Connection
+from .connections import Connection, validate_supabase_url
 
 # connection id -> (fingerprint of resolved values, client). A changed value in Infisical
 # (e.g. a rotated password) gives a new fingerprint, so the client is rebuilt.
@@ -139,7 +139,8 @@ async def _check(conn: Connection) -> tuple[bool, str]:
     c = conn.config
     p = conn.provider
     if p == "supabase":
-        res = await _http("GET", f"{c['url'].rstrip('/')}/auth/v1/health", headers={"apikey": c["api_key"]})
+        base_url = validate_supabase_url(c["url"])
+        res = await _http("GET", f"{base_url}/auth/v1/health", headers={"apikey": c["api_key"]})
         return _by_status(res, "project reachable, key accepted")
     if p == "mongodb":
         await mongo_db(conn).command("ping")

@@ -18,7 +18,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Literal, Optional
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -194,6 +194,28 @@ def _infisical_site_url(raw: str, environment: str) -> str:
     ):
         raise InfisicalError("INFISICAL_SITE_URL must use HTTPS (HTTP loopback is allowed only in Infisical dev)")
     return f"{parsed.scheme}://{parsed.netloc}"
+
+
+def validate_supabase_url(raw: str) -> str:
+    """Validate the destination before the Supabase API key is sent in a request."""
+    try:
+        parsed = urlsplit(raw.strip())
+        parsed.port
+    except ValueError:
+        raise ValueError("Supabase project URL is invalid") from None
+    host = (parsed.hostname or "").lower()
+    loopback = host in {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+    environment = os.environ.get("INFISICAL_ENV", "").strip()
+    if (
+        not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or not (parsed.scheme == "https" or (environment == "dev" and parsed.scheme == "http" and loopback))
+    ):
+        raise ValueError("Supabase project URL must use HTTPS (HTTP loopback is allowed only in Infisical dev)")
+    return urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", ""))
 
 
 def _project_config() -> dict:
@@ -477,6 +499,8 @@ async def check_input(data: ConnectionInput) -> Connection:
                                     keys=validate_input(data)))
     if conn.error:
         raise ValueError(f"{conn.error} (folder {store().parent})")
+    if conn.provider == "supabase":
+        validate_supabase_url(conn.config["url"])
     return conn
 
 async def add_connection(data: ConnectionInput) -> Connection:
