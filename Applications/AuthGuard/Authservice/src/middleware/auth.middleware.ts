@@ -45,8 +45,16 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
       if (!p.sid || !(await opts.repo.isSessionActive(p.sid))) {
         throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
       }
-    } else if (await opts.repo.isTokenRevoked(p.uid, p.jti, p.iat, p.iat_ms, p.type)) {
-      throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
+    } else {
+      if (await opts.repo.isTokenRevoked(p.uid, p.jti, p.iat, p.iat_ms, p.type)) {
+        throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
+      }
+      if (p.type === "platform_admin") {
+        const admin = await opts.repo.getAdminById(p.uid);
+        if (!admin || admin.status !== "active" || !admin.is_platform_admin) {
+          throw unauthorized("AUTH_ADMIN_INACTIVE", "Platform administrator access is no longer active");
+        }
+      }
     }
 
     req.tokenPayload = p;
