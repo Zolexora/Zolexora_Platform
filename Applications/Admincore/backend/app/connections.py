@@ -18,7 +18,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import AsyncIterator, Literal, Optional
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError, model_validator
@@ -53,12 +53,12 @@ PROVIDERS: dict[str, ProviderSpec] = {p.provider: p for p in [
         _f("url", "Project URL", "SUPABASE_CORE_URL"),
         _f("api_key", "API key", "SUPABASE_CORE_ANON_KEY"),
         _f("pg_url", "Postgres URL (for capacity)", "SUPABASE_CORE_PG_URL", required=False),
-    ], hint="The anon key is enough for health checks. For capacity, use a read-only role with pg_monitor."),
+    ], hint="The anon key is enough for health checks. For capacity, use a read-only role with pg_monitor. PostgreSQL connections require verified TLS."),
     ProviderSpec(provider="mongodb", label="MongoDB", category="database", fields=[
         _f("uri", "Connection URI", "MONGO_URI"),
         _f("database", "Database name", "MONGO_DB_NAME"),
         _f("email_log_collection", "Email-log collection", "MONGO_EMAIL_LOG_COLLECTION", required=False),
-    ], hint="A user with clusterMonitor (plus write on the email-log collection, if set) is enough."),
+    ], hint="Remote connections require verified TLS; mongodb+srv enables it by default. A clusterMonitor user is enough (plus write on the email-log collection, if set)."),
     ProviderSpec(provider="r2", label="Cloudflare R2", category="storage", fields=[
         _f("account_id", "Account ID", "R2_ACCOUNT_ID"),
         _f("bucket", "Bucket", "R2_BUCKET_IMS"),
@@ -218,6 +218,70 @@ def validate_supabase_url(raw: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, parsed.path.rstrip("/"), "", ""))
 
 
+def validate_mongodb_uri(raw: str) -> bool:
+    """Validate a MongoDB URI and return whether the driver must force TLS."""
+    try:
+        uri = raw.strip()
+        parsed = urlsplit(uri)
+        options = parse_qsl(parsed.query, keep_blank_values=True)
+    except ValueError:
+        raise ValueError("MongoDB connection URI is invalid") from None
+    if parsed.scheme not in {"mongodb", "mongodb+srv"} or not parsed.netloc or parsed.fragment:
+        raise ValueError("MongoDB connection URI must use mongodb:// or mongodb+srv://")
+
+    authority = parsed.netloc.rsplit("@", 1)[-1]
+    def hostname(endpoint: str) -> str:
+        if endpoint.startswith("["):
+            closing = endpoint.find("]")
+            if closing <= 0:
+                return ""
+            host, suffix = endpoint[1:closing], endpoint[closing + 1:]
+            if suffix and (
+                not re.fullmatch(r":[0-9]{1,5}", suffix)
+                or not 1 <= int(suffix[1:]) <= 65535
+            ):
+                return ""
+        else:
+            if endpoint.count(":") > 1:
+                return ""
+            host, separator, port = endpoint.partition(":")
+            if separator and (not port.isdigit() or not 1 <= int(port) <= 65535):
+                return ""
+        return host.lower().rstrip(".")
+
+    hosts = [hostname(endpoint) for endpoint in authority.split(",")]
+    if not all(hosts):
+        raise ValueError("MongoDB connection URI contains an invalid address")
+
+    tls_options = []
+    insecure_options = {"tlsinsecure", "tlsallowinvalidcertificates", "tlsallowinvalidhostnames"}
+    for name, value in options:
+        name, value = name.lower(), value.lower()
+        if name in {"tls", "ssl"}:
+            if value not in {"true", "false"}:
+                raise ValueError("MongoDB URI TLS option must be true or false")
+            tls_options.append(value)
+        elif name in insecure_options:
+            if value not in {"true", "false"}:
+                raise ValueError("MongoDB certificate validation options must be true or false")
+            if value == "true":
+                raise ValueError("MongoDB TLS certificate and hostname validation cannot be disabled")
+    if len(set(tls_options)) > 1:
+        raise ValueError("MongoDB URI contains conflicting TLS options")
+
+    tls_value = tls_options[0] if tls_options else None
+    scheme_uses_tls = parsed.scheme == "mongodb+srv"
+    loopback_hosts = {"localhost", "127.0.0.1", "::1", "host.docker.internal"}
+    local_dev = os.environ.get("INFISICAL_ENV", "").strip() == "dev" and all(host in loopback_hosts for host in hosts)
+    if tls_value == "false":
+        if scheme_uses_tls or not local_dev:
+            raise ValueError("Remote MongoDB connections must use TLS")
+        return False
+    if tls_value == "true" or scheme_uses_tls:
+        return False
+    return not local_dev
+
+
 def _project_config() -> dict:
     path = Path(os.environ.get("INFISICAL_CONFIG", Path(__file__).resolve().parents[2] / ".infisical.json"))
     try:
@@ -276,7 +340,7 @@ class InfisicalStore:
         return {"Authorization": f"Bearer {self._token}"}
 
     async def _call(self, method: str, url: str, **kw) -> httpx.Response:
-        async with httpx.AsyncClient(timeout=10.0) as client:
+        async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
             for attempt in (1, 2):
                 headers = await self._auth(client)
                 try:
@@ -501,6 +565,8 @@ async def check_input(data: ConnectionInput) -> Connection:
         raise ValueError(f"{conn.error} (folder {store().parent})")
     if conn.provider == "supabase":
         validate_supabase_url(conn.config["url"])
+    elif conn.provider == "mongodb":
+        validate_mongodb_uri(conn.config["uri"])
     return conn
 
 async def add_connection(data: ConnectionInput) -> Connection:

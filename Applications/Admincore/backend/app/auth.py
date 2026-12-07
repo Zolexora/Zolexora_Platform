@@ -62,7 +62,7 @@ async def require_platform_admin(request: Request, authorization: str = Header("
     if not AUTH_SERVICE_URL:
         raise HTTPException(503, "AUTH_SERVICE_URL is not set (Infisical)")
     try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0, follow_redirects=False) as client:
             res = await client.get(f"{AUTH_SERVICE_URL}/api/v1/auth/me", headers={"Authorization": authorization})
     except httpx.HTTPError:
         raise HTTPException(503, "Auth service unreachable")

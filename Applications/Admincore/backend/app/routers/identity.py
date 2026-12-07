@@ -139,7 +139,7 @@ async def _forward(
     if not auth.AUTH_SERVICE_URL:
         raise HTTPException(503, "AUTH_SERVICE_URL is not set (Infisical)")
     try:
-        async with httpx.AsyncClient(timeout=20.0) as client:
+        async with httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client:
             res = await client.request(method, url, headers={"Authorization": authorization}, **kwargs)
     except httpx.HTTPError:
         raise HTTPException(503, "Auth service unreachable")

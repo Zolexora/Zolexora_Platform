@@ -60,7 +60,7 @@ async def probe_target(key_ref: str) -> ArchiveTargetProbe:
     start = time.monotonic()
     connection = None
     try:
-        connection = await asyncpg.connect(dsn=dsn, timeout=5.0)
+        connection = await asyncpg.connect(dsn=dsn, ssl=True, timeout=5.0)
         await connection.fetchval("SELECT 1", timeout=3.0)
         latency = max(1, int((time.monotonic() - start) * 1000))
         return ArchiveTargetProbe(status="healthy", detail="PostgreSQL destination is reachable.", latency_ms=latency)

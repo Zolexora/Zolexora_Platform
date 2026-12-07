@@ -1188,7 +1188,7 @@ async def _dispatch(conn: Connection, request: EmailSendRequest) -> DispatchResu
     sender = request.sender_email or conn.config.get("sender_email")
     if not sender:
         raise ValueError("Sender email must be set on the request or provider connection.")
-    async with httpx.AsyncClient(timeout=10.0) as client:
+    async with httpx.AsyncClient(timeout=10.0, follow_redirects=False) as client:
         if conn.provider == "resend":
             resp = await client.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {key}"},
                                      json={"from": sender, "to": request.to, "subject": request.subject,

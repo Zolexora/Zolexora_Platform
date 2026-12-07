@@ -34,8 +34,9 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: AuthService rejects insecure or decorated direct Resend URLs before sending its provider API key (`17.72`).
 > - **Resolved in follow-up review**: Admincore product email dispatch now replays completed results by idempotency key, rejects changed payloads, and reserves quota atomically with a new claim (`17.73`).
 > - **Resolved in follow-up review**: AuthService now rechecks current platform-admin account status on every authenticated request, so suspension or deactivation invalidates existing tokens immediately (`17.74`).
-> - **Resolved in follow-up review**: Admincore writes its connection, archive-exclusion, and archive-target registries through exclusive private temp files, fsynced atomic replacement, and private file/directory permissions (`17.75`).
+> - **Resolved in follow-up review**: Admincore writes its connection, archive-exclusion, archive-target, and email-alert registries through one private, fsynced atomic JSON writer (`17.75`).
 > - **Resolved in follow-up review**: Admincore validates Supabase project URLs before storing a connection and before sending its API key; remote HTTP, URL credentials, query strings, and fragments are rejected (`17.76`).
+> - **Resolved in follow-up review**: Admincore now requires verified TLS for network PostgreSQL connections, remote MongoDB URIs, and archive-destination probes; non-TLS MongoDB is limited to loopback in Infisical `dev` (`17.77`).
 > - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
 > - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles and durable backup/restore), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
@@ -61,7 +62,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 76 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 77 |
 | 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
@@ -1104,15 +1105,20 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: Authentication checked an admin token's signature and revocation state, but did not re-read the platform-admin record. Suspending, deactivating, or removing platform-admin status therefore left issued tokens usable until expiry.
 - **Resolution**: AuthService now looks up the current platform-admin record during every authenticated request and rejects the token unless the record still exists, is active, and retains platform-admin status. This also protects Admincore requests because its session validation goes through AuthService `/api/v1/auth/me`.
 
-### 17.75 Admincore JSON State Writes Used Predictable Temporary Paths (`Resolved`)
-- **Location**: `Applications/Admincore/backend/app/connections.py`, `Applications/Admincore/backend/app/services/{telemetry.py,archive_targets.py}`
-- **Issue**: The connection and archive-exclusion registries wrote through fixed `.tmp` names, which could follow a pre-existing symlink and did not fsync data before replacement. Interruptions could also leave stale temp files.
-- **Resolution**: Admincore now uses one JSON writer that creates an exclusive random temporary file with mode `0600`, flushes and fsyncs it, atomically replaces the destination, restores private file and directory permissions, and fsyncs the parent directory. The connection, archive-exclusion, and archive-target registries all use it.
+### 17.75 Admincore JSON State Writes Used Inconsistent Durability (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/connections.py` and `Applications/Admincore/backend/app/services/{telemetry.py,archive_targets.py,email_alerts.py}`
+- **Issue**: The connection and archive-exclusion registries wrote through fixed `.tmp` names, which could follow a pre-existing symlink and did not fsync data before replacement. The email-alert registry used a unique temp file but did not fsync the parent directory after replacement.
+- **Resolution**: Admincore now uses one JSON writer that creates an exclusive random temporary file with mode `0600`, flushes and fsyncs it, atomically replaces the destination, restores private file and directory permissions, and fsyncs the parent directory. The connection, archive-exclusion, archive-target, and email-alert registries all use it.
 
 ### 17.76 Supabase Probes Could Send API Keys over HTTP (`Resolved`)
 - **Location**: `Applications/Admincore/backend/app/{connections.py,clients.py}`
 - **Issue**: A Supabase connection URL resolved from Infisical was used directly for a health request carrying the project's API key. A misconfigured remote HTTP URL could receive that credential in cleartext.
-- **Resolution**: Supabase URLs are now validated before a connection is accepted and again immediately before each health probe. They must be absolute HTTPS URLs without embedded credentials, query strings, or fragments; HTTP is limited to loopback targets in Infisical `dev`. Redirects remain disabled by the HTTP client default, so the API key is not forwarded to a redirected destination.
+- **Resolution**: Supabase URLs are now validated before a connection is accepted and again immediately before each health probe. They must be absolute HTTPS URLs without embedded credentials, query strings, or fragments; HTTP is limited to loopback targets in Infisical `dev`. Admincore's HTTP clients explicitly disable redirects, so API keys and bearer tokens are not forwarded to redirected destinations.
+
+### 17.77 Admincore Database Clients Could Use Unverified or Plaintext Connections (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{clients.py,connections.py,services/archive_targets.py}`
+- **Issue**: asyncpg's default `prefer` mode can fall back to plaintext, and a standard `mongodb://` URI does not enable TLS by default. Admincore could therefore send database credentials without verified transport encryption.
+- **Resolution**: PostgreSQL pools and archive-destination probes now pass asyncpg's verified default SSL context. Remote MongoDB URIs now require TLS; Admincore forces it when a standard URI omits the option, respects `mongodb+srv`'s TLS default, rejects explicit remote TLS disablement and certificate-validation bypass flags, and permits non-TLS only for loopback targets in Infisical `dev`.
 
 ## Admincore Architecture Follow-up Decisions
 

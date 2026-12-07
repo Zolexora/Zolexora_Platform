@@ -1,11 +1,9 @@
 """Persistent email alert thresholds stored with Admincore operational data."""
 import asyncio
 import json
-import os
-import uuid
 from pathlib import Path
 
-from ..connections import admin_data_dir
+from ..connections import admin_data_dir, write_private_json
 from ..schemas.email import EmailAlertRules
 
 _rules_lock = asyncio.Lock()
@@ -24,19 +22,7 @@ def _read_rules() -> EmailAlertRules:
 
 
 def _write_rules(rules: EmailAlertRules) -> EmailAlertRules:
-    path = _rules_path()
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump(rules.model_dump(mode="json"), stream, indent=2, sort_keys=True)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        os.chmod(path, 0o600)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_private_json(_rules_path(), rules.model_dump(mode="json"))
     return rules
 
 

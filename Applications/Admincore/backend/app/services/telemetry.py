@@ -467,7 +467,7 @@ async def _probe_url(
 ) -> tuple[bool, Optional[int], Optional[int]]:
     start = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=2.5) as client:
+        async with httpx.AsyncClient(timeout=2.5, follow_redirects=False) as client:
             async with client.stream("GET", url, headers=headers) as response:
                 status_code = response.status_code
         return (

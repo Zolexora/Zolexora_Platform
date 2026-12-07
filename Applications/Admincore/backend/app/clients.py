@@ -12,7 +12,7 @@ from botocore.config import Config as BotoConfig
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
 from pydantic import BaseModel
 
-from .connections import Connection, validate_supabase_url
+from .connections import Connection, validate_mongodb_uri, validate_supabase_url
 
 # connection id -> (fingerprint of resolved values, client). A changed value in Infisical
 # (e.g. a rotated password) gives a new fingerprint, so the client is rebuilt.
@@ -65,7 +65,7 @@ async def pg_pool(conn: Connection) -> Optional[asyncpg.Pool]:
             existing = None
         if existing is None:
             try:
-                pool = await asyncpg.create_pool(dsn=dsn, min_size=1, max_size=3, timeout=5.0)
+                pool = await asyncpg.create_pool(dsn=dsn, ssl=True, min_size=1, max_size=3, timeout=5.0)
             except Exception as exc:
                 logger.warning("Could not create Postgres pool connection_id=%s error_type=%s", conn.id, type(exc).__name__)
                 return None
@@ -77,10 +77,16 @@ def mongo_db(conn: Connection) -> AsyncIOMotorDatabase:
     if conn.id in _mongo and _mongo[conn.id][0] != _fp(conn):
         _mongo.pop(conn.id)[1].close()
     if conn.id not in _mongo:
-        _mongo[conn.id] = (_fp(conn), AsyncIOMotorClient(
-            conn.config["uri"], serverSelectionTimeoutMS=5000,
-            connectTimeoutMS=5000, socketTimeoutMS=5000,
-        ))
+        uri = conn.config["uri"]
+        force_tls = validate_mongodb_uri(uri)
+        options = {
+            "serverSelectionTimeoutMS": 5000,
+            "connectTimeoutMS": 5000,
+            "socketTimeoutMS": 5000,
+        }
+        if force_tls:
+            options["tls"] = True
+        _mongo[conn.id] = (_fp(conn), AsyncIOMotorClient(uri, **options))
     return _mongo[conn.id][1][conn.config["database"]]
 
 
@@ -123,7 +129,7 @@ class Probe(BaseModel):
 
 
 async def _http(method: str, url: str, **kw) -> httpx.Response:
-    async with httpx.AsyncClient(timeout=6.0) as client:
+    async with httpx.AsyncClient(timeout=6.0, follow_redirects=False) as client:
         return await client.request(method, url, **kw)
 
 
