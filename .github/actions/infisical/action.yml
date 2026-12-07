@@ -29,3 +29,14 @@ runs:
         secret-path: ${{ inputs.path }}
         recursive: true
         export-type: env
+    - name: Export selected Infisical environment
+      shell: bash
+      env:
+        INFISICAL_SELECTED_ENV: ${{ inputs.environment }}
+      run: |
+        set -euo pipefail
+        case "$INFISICAL_SELECTED_ENV" in
+          dev|staging|prod) ;;
+          *) echo "::error::Unsupported Infisical environment '$INFISICAL_SELECTED_ENV'. Expected dev, staging, or prod."; exit 1 ;;
+        esac
+        printf 'INFISICAL_ENV=%s\n' "$INFISICAL_SELECTED_ENV" >> "$GITHUB_ENV"

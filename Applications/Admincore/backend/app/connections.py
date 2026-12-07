@@ -152,7 +152,7 @@ class InfisicalError(RuntimeError):
     pass
 
 
-def _infisical_site_url(raw: str) -> str:
+def _infisical_site_url(raw: str, environment: str) -> str:
     try:
         parsed = urlsplit(raw.strip())
         parsed.port  # validate port syntax before any credentials are sent
@@ -167,9 +167,9 @@ def _infisical_site_url(raw: str) -> str:
         or parsed.query
         or parsed.fragment
         or parsed.path not in {"", "/"}
-        or not (parsed.scheme == "https" or (parsed.scheme == "http" and loopback))
+        or not (parsed.scheme == "https" or (environment == "dev" and parsed.scheme == "http" and loopback))
     ):
-        raise InfisicalError("INFISICAL_SITE_URL must use HTTPS (HTTP is allowed only for loopback development)")
+        raise InfisicalError("INFISICAL_SITE_URL must use HTTPS (HTTP loopback is allowed only in Infisical dev)")
     return f"{parsed.scheme}://{parsed.netloc}"
 
 
@@ -181,17 +181,29 @@ def _project_config() -> dict:
         raise InfisicalError(f"Cannot read {path}: {e}")
     if not isinstance(config, dict):
         raise InfisicalError(f"{path} must contain a JSON object")
+    project = config.get("workspaceId")
+    if not isinstance(project, str) or not project.strip():
+        raise InfisicalError(f"{path} must contain workspaceId")
+    secret_path = config.get("secretsPath")
+    parts = secret_path.split("/")[1:] if isinstance(secret_path, str) and secret_path.startswith("/") else []
+    if not parts or any(not part or part in {".", ".."} for part in parts):
+        raise InfisicalError(f"{path} must contain a non-root absolute secretsPath")
     return config
 
 class InfisicalStore:
     """Reads key values with a read-only machine identity (Universal Auth, project role Viewer)."""
 
-    def __init__(self):
+    def __init__(self, *, environment: str):
         cfg = _project_config()
-        self.site = _infisical_site_url(os.environ.get("INFISICAL_SITE_URL", "https://app.infisical.com"))
-        self.project = cfg.get("workspaceId", "")
-        self.env = os.environ.get("INFISICAL_ENV") or cfg.get("defaultEnvironment", "dev")
-        self.parent = "/" + (cfg.get("secretsPath") or "/").strip("/")
+        site_url = os.environ.get("INFISICAL_SITE_URL", "").strip()
+        if not site_url:
+            raise InfisicalError("INFISICAL_SITE_URL is not set in Infisical")
+        if environment not in {"dev", "staging", "prod"}:
+            raise InfisicalError("INFISICAL_ENV is missing or invalid; select dev, staging, or prod")
+        self.env = environment
+        self.site = _infisical_site_url(site_url, environment)
+        self.project = cfg["workspaceId"].strip()
+        self.parent = cfg["secretsPath"]
         self._token: Optional[str] = None
         self._auth_lock = asyncio.Lock()
 
@@ -406,7 +418,7 @@ _registry_lock = asyncio.Lock()
 def store() -> InfisicalStore:
     global _store
     if _store is None:
-        _store = InfisicalStore()
+        _store = InfisicalStore(environment=os.environ.get("INFISICAL_ENV", "").strip())
     return _store
 
 async def reload() -> list[Connection]:

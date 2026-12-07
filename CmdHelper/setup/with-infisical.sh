@@ -25,6 +25,11 @@ EOF
 )
 [ "$PROJECT_ID" != "-" ] || { echo "❌ $CONFIG has no workspaceId." >&2; exit 1; }
 ENV_SLUG="${INFISICAL_ENV:-$ENV_SLUG}"
+case "$ENV_SLUG" in
+  dev|staging|prod) ;;
+  *) echo "❌ Unsupported Infisical environment '$ENV_SLUG' (expected dev, staging, or prod)." >&2; exit 1 ;;
+esac
+export INFISICAL_ENV="$ENV_SLUG"
 
 echo "🔐 Infisical: project ${PROJECT_ID:0:8}… path $SECRET_PATH env $ENV_SLUG" >&2
 exec infisical run --silent --projectId="$PROJECT_ID" --env="$ENV_SLUG" --path="$SECRET_PATH" --recursive -- "$@"

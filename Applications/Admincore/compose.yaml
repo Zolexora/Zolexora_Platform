@@ -16,15 +16,15 @@ services:
     # their key names in /data/connections.json and reads values with a read-only identity.
     # Quota counts, bounded email history, and content-free admin audit events persist under /data.
     environment:
-      - ENVIRONMENT=development
+      - ENVIRONMENT=${INFISICAL_ENV:?Select INFISICAL_ENV from Infisical for Admincore}
       - PORT=8000
       - AUTH_SERVICE_URL=${AUTH_SERVICE_URL:?Set AUTH_SERVICE_URL in Infisical for Admincore}
       - CORS_ORIGINS
       - EMAIL_PRODUCT_KEYS
       - INFISICAL_CLIENT_ID=${INFISICAL_CLIENT_ID:?Set INFISICAL_CLIENT_ID in Infisical for Admincore}
       - INFISICAL_CLIENT_SECRET=${INFISICAL_CLIENT_SECRET:?Set INFISICAL_CLIENT_SECRET in Infisical for Admincore}
-      - INFISICAL_ENV
-      - INFISICAL_SITE_URL
+      - INFISICAL_ENV=${INFISICAL_ENV:?Select INFISICAL_ENV from Infisical for Admincore}
+      - INFISICAL_SITE_URL=${INFISICAL_SITE_URL:?Set INFISICAL_SITE_URL in Infisical for Admincore}
       # Optional full health URLs for product deployments outside this host. Local
       # defaults come from Documents/ports.md and are converted to host.docker.internal.
       - PLATFORM_FLEET_APPSUITE_URL
@@ -86,8 +86,9 @@ services:
     # Read per request by the root layout, so the image is the same in every environment.
     environment:
       - NODE_ENV=production
+      - INFISICAL_ENV=${INFISICAL_ENV:?Select INFISICAL_ENV from Infisical for Admincore}
       - AUTH_SERVICE_PUBLIC_URL=${AUTH_SERVICE_PUBLIC_URL:?Set AUTH_SERVICE_PUBLIC_URL in Infisical for Admincore}
-      - TURNSTILE_SITE_KEY=${TURNSTILE_SITE_KEY:?Set TURNSTILE_SITE_KEY in Infisical for Admincore}
+      - MYACCOUNT_PUBLIC_URL=${MYACCOUNT_PUBLIC_URL:?Set MYACCOUNT_PUBLIC_URL in Infisical for Admincore}
     depends_on:
       backend:
         condition: service_healthy

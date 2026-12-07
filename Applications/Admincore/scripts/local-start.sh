@@ -17,9 +17,8 @@ if [[ -z "${ADMINCORE_SECRETS_LOADED:-}" ]]; then
     bash Applications/Admincore/scripts/local-start.sh "$@"
 fi
 
-export ADMIN_DATA_DIR="${ADMIN_DATA_DIR:-$REPO_ROOT/Applications/Admincore/.data}"
-mkdir -p -m 700 "$ADMIN_DATA_DIR"
-chmod 700 "$ADMIN_DATA_DIR"
+: "${INFISICAL_ENV:?INFISICAL_ENV was not selected by the Infisical launcher}"
+export ENVIRONMENT="$INFISICAL_ENV"
 
 if [[ $# -gt 0 ]]; then
   case "$1" in
@@ -50,31 +49,34 @@ else
   esac
 fi
 
+REQUIRED_KEYS=(INFISICAL_ENV)
 case " $SERVICES " in
-  *" backend "*)
-    : "${AUTH_SERVICE_URL:?AUTH_SERVICE_URL is not set in Infisical (Applications/Admincore)}"
-    : "${INFISICAL_CLIENT_ID:?INFISICAL_CLIENT_ID is not set in Infisical (Applications/Admincore)}"
-    : "${INFISICAL_CLIENT_SECRET:?INFISICAL_CLIENT_SECRET is not set in Infisical (Applications/Admincore)}"
-    ;;
+  *" backend "*) REQUIRED_KEYS+=(AUTH_SERVICE_URL INFISICAL_CLIENT_ID INFISICAL_CLIENT_SECRET INFISICAL_SITE_URL) ;;
 esac
 case " $SERVICES " in
-  *" frontend "*)
-    : "${AUTH_SERVICE_PUBLIC_URL:?AUTH_SERVICE_PUBLIC_URL is not set in Infisical (Applications/Admincore)}"
-    : "${TURNSTILE_SITE_KEY:?TURNSTILE_SITE_KEY is not set in Infisical (Applications/Admincore)}"
-    ;;
+  *" frontend "*) REQUIRED_KEYS+=(AUTH_SERVICE_PUBLIC_URL MYACCOUNT_PUBLIC_URL ADMINCORE_API_PROXY_TARGET) ;;
 esac
+
+MISSING_KEYS=()
+for key in "${REQUIRED_KEYS[@]}"; do
+  [[ -n "${!key:-}" ]] || MISSING_KEYS+=("$key")
+done
+if ((${#MISSING_KEYS[@]})); then
+  echo "❌ Missing required Admincore keys in Infisical (Applications/Admincore):" >&2
+  printf '  - %s\n' "${MISSING_KEYS[@]}" >&2
+  exit 1
+fi
+
+export ADMIN_DATA_DIR="${ADMIN_DATA_DIR:-$REPO_ROOT/Applications/Admincore/.data}"
+mkdir -p -m 700 "$ADMIN_DATA_DIR"
+chmod 700 "$ADMIN_DATA_DIR"
 
 ensure_shared_packages() {
-  if [[ -f WorkSpace/utils/dist/zolexora-id.js && \
-        -f WorkSpace/auth-client/dist/react.js && \
-        -f WorkSpace/auth-client/dist/react.d.ts && \
-        -f WorkSpace/auth-client/dist/turnstile.js && \
-        -f WorkSpace/auth-client/dist/turnstile.d.ts ]]; then
-    return
+  if [[ ! -f WorkSpace/utils/dist/zolexora-id.js ]]; then
+    echo "Building shared utility package..."
+    pnpm --filter @zolexora/utils build
   fi
-
-  echo "Building shared auth packages..."
-  pnpm --filter @zolexora/utils build
+  echo "Building shared auth client..."
   pnpm --filter @zolexora/auth-client build
 }
 
