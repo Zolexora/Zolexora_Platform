@@ -29,7 +29,7 @@
   "devDependencies": {
     "@zolexora/tsconfig": "workspace:*",
     "prettier": "^3.2.0",
-    "typescript": "^5.4.0"
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "@nestjs/common": "11.1.24",
