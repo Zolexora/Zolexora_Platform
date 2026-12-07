@@ -1,7 +1,8 @@
 import json
 import logging
 import re
-from datetime import date
+import uuid
+from datetime import date, datetime, timezone
 from typing import Optional
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from svix.webhooks import Webhook, WebhookVerificationError
@@ -16,11 +17,13 @@ from ..schemas.email import (
 )
 from ..services.email import (
     EMAIL_LOG_LIMIT,
+    UNKNOWN_OUTCOME_NOTE,
     get_email_delivery_health,
     get_provider_quotas,
     query_email_logs,
     record_resend_webhook,
-    reserve_product_daily_usage,
+    claim_product_email_dispatch,
+    complete_product_email_dispatch,
     finish_product_daily_usage,
     send_email,
 )
@@ -51,6 +54,9 @@ async def dispatch_product_email(
     x_product_key: str = Header(
         "", alias="X-Product-Key", description="Per-product key stored in Infisical; never expose it to a browser."
     ),
+    idempotency_key: str = Header(
+        ..., alias="Idempotency-Key", description="64-character HMAC-SHA256 key reused for retries of one logical email."
+    ),
 ) -> EmailSendResponse:
     """Product-to-Admincore send route; each machine key is scoped to one product slug."""
     if not EMAIL_PRODUCT_KEYS:
@@ -60,15 +66,30 @@ async def dispatch_product_email(
         )
     if not verify_product_email_key(payload.product, x_product_key):
         raise HTTPException(status_code=401, detail="Invalid product credentials")
+    if not re.fullmatch(r"[a-f0-9]{64}", idempotency_key):
+        raise HTTPException(status_code=400, detail="Idempotency-Key must be a 64-character lowercase hexadecimal HMAC-SHA256 value")
     request.state.audit_actor_id = f"product:{payload.product}"
     request.state.audit_action = "email.dispatch"
     request.state.audit_resource = f"email:{payload.product}"
     credential = EMAIL_PRODUCT_KEYS[payload.product]
-    reservation_id = await reserve_product_daily_usage(
-        payload.product, len(payload.to), credential.daily_limit,
+    claim = await claim_product_email_dispatch(
+        payload.product,
+        idempotency_key,
+        payload.model_dump(mode="json"),
+        len(payload.to),
+        credential.daily_limit,
     )
-    if reservation_id is None:
+    if claim.status == "replay" and claim.response_json is not None:
+        return EmailSendResponse.model_validate_json(claim.response_json)
+    if claim.status == "conflict":
+        raise HTTPException(status_code=409, detail="Idempotency-Key was already used with a different email request")
+    if claim.status == "in_progress":
+        raise HTTPException(status_code=409, detail="This email request is still processing; retry with the same key and payload")
+    if claim.status == "limited":
         raise HTTPException(status_code=429, detail="Product daily email recipient limit reached")
+    reservation_id = claim.reservation_id
+    if not reservation_id:
+        raise HTTPException(status_code=503, detail="Could not reserve email dispatch quota")
     # Machine callers use the sender configured on the provider connection. They cannot
     # override its verified address or spoof a different display name.
     request_payload = payload.model_copy(update={
@@ -76,7 +97,25 @@ async def dispatch_product_email(
         "sender_name": "Zolexora Platform",
     })
     try:
-        return await send_email(request_payload)
+        try:
+            response = await send_email(request_payload)
+        except Exception as exc:
+            logging.getLogger("admincore.email").error(
+                "Product email dispatch ended without a confirmed result product=%s error_type=%s",
+                payload.product, type(exc).__name__,
+            )
+            response = EmailSendResponse(
+                success=False,
+                message_id=f"unknown_{uuid.uuid4().hex}",
+                provider_used=None,
+                account_used="unknown",
+                status="unknown",
+                attempt_count=0,
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                detail=UNKNOWN_OUTCOME_NOTE,
+            )
+        await complete_product_email_dispatch(payload.product, idempotency_key, response)
+        return response
     finally:
         try:
             await finish_product_daily_usage(reservation_id, accepted=True)

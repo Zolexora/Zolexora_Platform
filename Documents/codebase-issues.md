@@ -32,8 +32,9 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: MyAccount validates the Admincore callback with AuthService's exact origin allowlist before enabling administrator credentials (`17.70`).
 > - **Resolved in follow-up review**: Product email callers require the HTTPS Admincore dispatch endpoint and reject redirects before sending product keys (`17.71`).
 > - **Resolved in follow-up review**: AuthService rejects insecure or decorated direct Resend URLs before sending its provider API key (`17.72`).
+> - **Resolved in follow-up review**: Admincore product email dispatch now replays completed results by idempotency key, rejects changed payloads, and reserves quota atomically with a new claim (`17.73`).
 > - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
-> - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles, durable backup/restore, and product-email idempotency), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
+> - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles and durable backup/restore), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
 ---
 
@@ -57,7 +58,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 72 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 73 |
 | 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
@@ -1090,13 +1091,18 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: `RESEND_API_URL` accepted any valid URL. The mail client sends `RESEND_API_KEY` as a bearer token, so a plain HTTP or decorated endpoint could expose credentials or route requests unexpectedly.
 - **Resolution**: AuthService now requires the direct Resend endpoint to use HTTPS and rejects embedded credentials, query strings, and fragments before the mail client is configured.
 
+### 17.73 Product Email Retries Could Send Duplicate Messages (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{routers/email.py,services/email.py}`, product email callers in AuthGuard, RentoEasy, FleetCores, and LaunchPad
+- **Issue**: A caller retrying after a slow or ambiguous response could submit a second message, charge the product quota again, and leave operators unable to distinguish a replay from a new email event.
+- **Resolution**: Product dispatch now requires a 64-character lowercase hexadecimal HMAC-SHA256 `Idempotency-Key`. Admincore atomically claims the key with the product quota reservation, stores only a key hash, a keyed request fingerprint, and the response, then replays the original response for the same key and payload for 24 hours. A changed payload or active concurrent replay returns `409`; a claim still pending after 120 seconds becomes a cached `unknown` result so retries cannot resend. Replays do not call providers or consume quota. AuthGuard, RentoEasy, FleetCores, and LaunchPad now provide stable opaque keys for their email events. Requests after the 24-hour retention window are treated as new sends.
+
 ## Admincore Architecture Follow-up Decisions
 
 These are verified capability gaps where implementation depends on operational policy or a cross-service contract:
 
 - **Fine-grained administrator roles**: `require_platform_admin` grants the same Admincore route access to every platform administrator. Define roles and an action-to-role matrix before adding least-privilege enforcement across identity review, database operations, email, and account configuration.
 - **Durable Admincore recovery**: Connections metadata, email quota state, alert rules, and content-free audit events live under one named Docker volume; the audit log has a 10,000-event cap. Define encrypted backup destination, retention, recovery point/objectives, and restore procedure before automating backups.
-- **Email dispatch idempotency**: Admincore records ambiguous provider outcomes and stops provider failover, but a product retry can still create a second message. Define a stable per-event idempotency key contract and replay/retention semantics for all product callers before adding deduplication.
+- **Email dispatch idempotency**: Implemented with 24-hour replay retention. A cached `unknown` result remains ambiguous and does not trigger another provider attempt; an operator must reconcile it before starting a new send with a new key.
 
 ---
 

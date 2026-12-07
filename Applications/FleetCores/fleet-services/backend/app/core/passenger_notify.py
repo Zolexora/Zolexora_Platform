@@ -7,6 +7,7 @@ SMS/WhatsApp webhook adapters without blocking core trip state transitions.
 """
 from __future__ import annotations
 
+import hmac
 import logging
 import os
 import re
@@ -128,16 +129,30 @@ async def _dispatch_external(
         async with httpx.AsyncClient(timeout=35, follow_redirects=False) as client:
             for recipient in email_recipients:
                 try:
+                    email_payload = {
+                        "product": "fleetcores",
+                        "to": [recipient["email"]],
+                        # Subjects are retained in Admincore's log; never include the boarding PIN.
+                        "subject": f"Cab Update {duty_number}",
+                        "text_content": recipient["message"],
+                    }
+                    key_material = "\0".join((
+                        str(payload.get("duty_id", "")),
+                        str(payload.get("stage", "")),
+                        str(recipient["email"]).strip().lower(),
+                        email_payload["subject"],
+                        email_payload["text_content"],
+                    ))
+                    idempotency_key = hmac.new(
+                        settings.ADMINCORE_EMAIL_PRODUCT_KEY.encode(), key_material.encode(), "sha256",
+                    ).hexdigest()
                     response = await client.post(
                         settings.ADMINCORE_EMAIL_ROUTER_URL,
-                        headers={"X-Product-Key": settings.ADMINCORE_EMAIL_PRODUCT_KEY},
-                        json={
-                            "product": "fleetcores",
-                            "to": [recipient["email"]],
-                            # Subjects are retained in Admincore's log; never include the boarding PIN.
-                            "subject": f"Cab Update {duty_number}",
-                            "text_content": recipient["message"],
+                        headers={
+                            "X-Product-Key": settings.ADMINCORE_EMAIL_PRODUCT_KEY,
+                            "Idempotency-Key": idempotency_key,
                         },
+                        json=email_payload,
                     )
                     result = response.json() if response.is_success else None
                     if not response.is_success or not isinstance(result, dict) or result.get("success") is not True or result.get("status") != "sent":

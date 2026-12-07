@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { Pool } from "pg";
 import { Resend } from "resend";
 import { hashPasswordScrypt, verifyPasswordScrypt } from "@zolexora/utils";
@@ -160,12 +160,26 @@ export function createZolexoraAuth(options: ZolexoraAuthOptions = {}) {
     ].filter(Boolean).join("\n\n");
 
     if (emailTransport.kind === "admincore") {
+      const emailPayload = {
+        product: "launchpad",
+        to: [user.email],
+        subject,
+        html_content: html,
+        text_content: text,
+      };
+      const idempotencyKey = createHmac("sha256", emailTransport.productKey)
+        .update(JSON.stringify(emailPayload))
+        .digest("hex");
       let response: Response;
       try {
         response = await fetch(emailTransport.url, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Product-Key": emailTransport.productKey },
-          body: JSON.stringify({ product: "launchpad", to: [user.email], subject, html_content: html, text_content: text }),
+          headers: {
+            "Content-Type": "application/json",
+            "X-Product-Key": emailTransport.productKey,
+            "Idempotency-Key": idempotencyKey,
+          },
+          body: JSON.stringify(emailPayload),
           redirect: "error",
           signal: AbortSignal.timeout(35_000),
         });

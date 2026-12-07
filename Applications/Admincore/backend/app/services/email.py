@@ -4,6 +4,8 @@ Each connection has a durable daily recipient count, reset at UTC midnight. A co
 90% threshold, DRAINING, or failing is skipped.
 """
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import os
@@ -43,7 +45,9 @@ EMAIL_LOG_LIMIT = 10_000
 WEBHOOK_EVENT_LIMIT = 100_000
 
 RESERVATION_SECONDS = 300
+PRODUCT_EMAIL_IDEMPOTENCY_SECONDS = 24 * 60 * 60
 EMAIL_SEND_DEADLINE_SECONDS = 30
+PRODUCT_EMAIL_DISPATCH_PROCESSING_SECONDS = 120
 UNKNOWN_OUTCOME_NOTE = (
     "The provider may have accepted this email, but its response was ambiguous. "
     "Check the provider's activity log before retrying."
@@ -55,6 +59,13 @@ logger = logging.getLogger("admincore.email")
 class DispatchResult:
     outcome: Literal["accepted", "rejected", "unknown"]
     message_id: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ProductEmailDispatchClaim:
+    status: Literal["claimed", "replay", "in_progress", "conflict", "limited"]
+    reservation_id: Optional[str] = None
+    response_json: Optional[str] = None
 
 
 def _usage_db_path() -> Path:
@@ -88,6 +99,21 @@ def _usage_db():
         db.execute("""
             CREATE INDEX IF NOT EXISTS email_quota_reservations_lookup
             ON email_quota_reservations (connection_id, usage_date, expires_at)
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS email_product_dispatches (
+                product TEXT NOT NULL,
+                key_hash TEXT NOT NULL,
+                request_fingerprint TEXT NOT NULL,
+                created_at REAL NOT NULL,
+                expires_at REAL NOT NULL,
+                response_json TEXT,
+                PRIMARY KEY (product, key_hash)
+            )
+        """)
+        db.execute("""
+            CREATE INDEX IF NOT EXISTS email_product_dispatches_expiry
+            ON email_product_dispatches (expires_at)
         """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS email_logs (
@@ -626,44 +652,157 @@ def _reserve_daily_usage_sync(
     conn_id: str, recipients: int, limit: int, threshold_pct: int = int(THROTTLE_PCT),
 ) -> Optional[str]:
     usage_date = _usage_date()
-    reservation_id = str(uuid.uuid4())
     now = datetime.now(timezone.utc).timestamp()
-    threshold = max(1, limit * threshold_pct // 100)
     with _usage_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("DELETE FROM email_quota_usage WHERE usage_date < ?", (usage_date,))
-        _settle_expired_reservations(db, usage_date, now)
-        row = db.execute(
-            "SELECT recipients FROM email_quota_usage WHERE connection_id = ? AND usage_date = ?",
-            (conn_id, usage_date),
-        ).fetchone()
-        accepted = int(row[0]) if row else 0
-        pending = int(db.execute(
-            "SELECT COALESCE(SUM(recipients), 0) FROM email_quota_reservations "
-            "WHERE connection_id = ? AND usage_date = ?",
-            (conn_id, usage_date),
-        ).fetchone()[0])
-        if accepted + pending + recipients > threshold:
+        reservation_id = _reserve_daily_usage_in_transaction(
+            db, conn_id, recipients, limit, threshold_pct, usage_date, now,
+        )
+        if reservation_id is None:
             db.rollback()
             return None
-        db.execute(
-            "INSERT INTO email_quota_reservations (id, connection_id, usage_date, recipients, expires_at) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (reservation_id, conn_id, usage_date, recipients, now + RESERVATION_SECONDS),
-        )
         db.commit()
     return reservation_id
 
 
+def _reserve_daily_usage_in_transaction(
+    db: sqlite3.Connection,
+    conn_id: str,
+    recipients: int,
+    limit: int,
+    threshold_pct: int,
+    usage_date: str,
+    now: float,
+) -> Optional[str]:
+    reservation_id = str(uuid.uuid4())
+    threshold = max(1, limit * threshold_pct // 100)
+    db.execute("DELETE FROM email_quota_usage WHERE usage_date < ?", (usage_date,))
+    _settle_expired_reservations(db, usage_date, now)
+    row = db.execute(
+        "SELECT recipients FROM email_quota_usage WHERE connection_id = ? AND usage_date = ?",
+        (conn_id, usage_date),
+    ).fetchone()
+    accepted = int(row[0]) if row else 0
+    pending = int(db.execute(
+        "SELECT COALESCE(SUM(recipients), 0) FROM email_quota_reservations "
+        "WHERE connection_id = ? AND usage_date = ?",
+        (conn_id, usage_date),
+    ).fetchone()[0])
+    if accepted + pending + recipients > threshold:
+        return None
+    db.execute(
+        "INSERT INTO email_quota_reservations (id, connection_id, usage_date, recipients, expires_at) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (reservation_id, conn_id, usage_date, recipients, now + RESERVATION_SECONDS),
+    )
+    return reservation_id
+
+
+async def claim_product_email_dispatch(
+    product: str,
+    idempotency_key: str,
+    request_payload: dict,
+    recipients: int,
+    daily_limit: int,
+) -> ProductEmailDispatchClaim:
+    """Atomically replay or claim a product send and reserve its recipient quota."""
+    return await asyncio.to_thread(
+        _claim_product_email_dispatch_sync,
+        product, idempotency_key, request_payload, recipients, daily_limit,
+    )
+
+
+def _claim_product_email_dispatch_sync(
+    product: str,
+    idempotency_key: str,
+    request_payload: dict,
+    recipients: int,
+    daily_limit: int,
+) -> ProductEmailDispatchClaim:
+    key_hash = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+    canonical_payload = json.dumps(request_payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    fingerprint = hmac.new(
+        idempotency_key.encode("utf-8"), canonical_payload.encode("utf-8"), hashlib.sha256,
+    ).hexdigest()
+    now = datetime.now(timezone.utc).timestamp()
+    usage_date = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
+    with _usage_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM email_product_dispatches WHERE expires_at <= ?", (now,))
+        existing = db.execute(
+            "SELECT request_fingerprint, response_json, created_at FROM email_product_dispatches "
+            "WHERE product = ? AND key_hash = ?",
+            (product, key_hash),
+        ).fetchone()
+        if existing:
+            if not hmac.compare_digest(existing[0], fingerprint):
+                db.commit()
+                return ProductEmailDispatchClaim("conflict")
+            if existing[1] is None:
+                if now - existing[2] >= PRODUCT_EMAIL_DISPATCH_PROCESSING_SECONDS:
+                    response_json = _unknown_product_email_response(existing[2]).model_dump_json()
+                    db.execute(
+                        "UPDATE email_product_dispatches SET response_json = ? "
+                        "WHERE product = ? AND key_hash = ? AND response_json IS NULL",
+                        (response_json, product, key_hash),
+                    )
+                    db.commit()
+                    return ProductEmailDispatchClaim("replay", response_json=response_json)
+                db.commit()
+                return ProductEmailDispatchClaim("in_progress")
+            db.commit()
+            return ProductEmailDispatchClaim("replay", response_json=existing[1])
+
+        reservation_id = _reserve_daily_usage_in_transaction(
+            db, f"product:{product}", recipients, daily_limit, 100, usage_date, now,
+        )
+        if reservation_id is None:
+            db.rollback()
+            return ProductEmailDispatchClaim("limited")
+        db.execute(
+            "INSERT INTO email_product_dispatches "
+            "(product, key_hash, request_fingerprint, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+            (product, key_hash, fingerprint, now, now + PRODUCT_EMAIL_IDEMPOTENCY_SECONDS),
+        )
+        db.commit()
+    return ProductEmailDispatchClaim("claimed", reservation_id=reservation_id)
+
+
+def _unknown_product_email_response(created_at: float) -> EmailSendResponse:
+    return EmailSendResponse(
+        success=False,
+        message_id=f"unknown_{uuid.uuid4().hex}",
+        provider_used=None,
+        account_used="unknown",
+        status="unknown",
+        attempt_count=0,
+        timestamp=datetime.fromtimestamp(created_at, timezone.utc).isoformat(),
+        detail=UNKNOWN_OUTCOME_NOTE,
+    )
+
+
+async def complete_product_email_dispatch(
+    product: str, idempotency_key: str, response: EmailSendResponse,
+) -> None:
+    await asyncio.to_thread(
+        _complete_product_email_dispatch_sync, product, idempotency_key, response.model_dump_json(),
+    )
+
+
+def _complete_product_email_dispatch_sync(product: str, idempotency_key: str, response_json: str) -> None:
+    key_hash = hashlib.sha256(idempotency_key.encode("utf-8")).hexdigest()
+    with _usage_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute(
+            "UPDATE email_product_dispatches SET response_json = ? "
+            "WHERE product = ? AND key_hash = ? AND response_json IS NULL",
+            (response_json, product, key_hash),
+        )
+        db.commit()
+
+
 async def _finish_daily_usage(reservation_id: str, accepted: bool) -> None:
     await asyncio.to_thread(_finish_daily_usage_sync, reservation_id, accepted)
-
-
-async def reserve_product_daily_usage(product: str, recipients: int, limit: int) -> Optional[str]:
-    """Reserve a product's own recipient cap, independent of the shared provider pool."""
-    return await asyncio.to_thread(
-        _reserve_daily_usage_sync, f"product:{product}", recipients, limit, 100,
-    )
 
 
 async def finish_product_daily_usage(reservation_id: str, accepted: bool) -> None:

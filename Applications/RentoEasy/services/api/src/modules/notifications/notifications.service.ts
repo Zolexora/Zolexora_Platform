@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common'
+import { createHmac, randomUUID } from 'node:crypto'
 import { InjectQueue }        from '@nestjs/bull'
 import { Queue }              from 'bull'
 import { ConfigService }      from '@nestjs/config'
@@ -102,16 +103,18 @@ export class NotificationsService {
   // ─── QUEUE NOTIFICATION (non-blocking) ───────────────────────────────────────
 
   async send(userId: string, type: NotifType, payload: Record<string, string> = {}) {
-    await this.queue.add('send', { userId, type, payload }, {
+    const emailEventId = randomUUID()
+    await this.queue.add('send', { userId, type, payload, emailEventId }, {
       attempts:  3,
       backoff:   { type: 'exponential', delay: 2000 },
+      jobId: emailEventId,
       removeOnComplete: true,
     })
   }
 
   // ─── PROCESS QUEUED NOTIFICATION ────────────────────────────────────────────
 
-  async processNotification(userId: string, type: NotifType, payload: Record<string, string>) {
+  async processNotification(userId: string, type: NotifType, payload: Record<string, string>, emailEventId: string) {
     const user = await this.prisma.user.findUnique({
       where:  { id: userId },
       select: { fcmToken: true, phone: true, email: true, name: true },
@@ -137,7 +140,7 @@ export class NotificationsService {
 
     // 4. Email for receipts / agreements
     if (user.email && ['rent_paid', 'agreement_ready'].includes(type)) {
-      await this.sendEmail(user.email, user.name, template.title, template.body, payload)
+      await this.sendEmail(user.email, user.name, template.title, template.body, payload, emailEventId)
     }
   }
 
@@ -166,7 +169,7 @@ export class NotificationsService {
 
   // ─── SEND EMAIL ───────────────────────────────────────────────────────────────
 
-  private async sendEmail(to: string, name: string, subject: string, body: string, payload: Record<string, string>) {
+  private async sendEmail(to: string, name: string, subject: string, body: string, payload: Record<string, string>, emailEventId: string) {
     if (this.emailTransport.kind === 'disabled') return
     const receiptUrl = safeEmailLink(payload.receipt_url)
     const signingUrl = safeEmailLink(payload.signing_url)
@@ -190,20 +193,25 @@ export class NotificationsService {
 
     if (this.emailTransport.kind === 'admincore') {
       try {
+        const emailPayload = {
+          product: 'rentoeasy',
+          to: [to],
+          subject,
+          html_content: html,
+          text_content: text,
+        }
+        const idempotencyKey = createHmac('sha256', this.emailTransport.productKey)
+          .update(emailEventId)
+          .digest('hex')
         const response = await fetch(this.emailTransport.url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'X-Product-Key': this.emailTransport.productKey,
+            'Idempotency-Key': idempotencyKey,
           },
           redirect: 'error',
-          body: JSON.stringify({
-            product: 'rentoeasy',
-            to: [to],
-            subject,
-            html_content: html,
-            text_content: text,
-          }),
+          body: JSON.stringify(emailPayload),
           signal: AbortSignal.timeout(35_000),
         })
         const result = response.ok

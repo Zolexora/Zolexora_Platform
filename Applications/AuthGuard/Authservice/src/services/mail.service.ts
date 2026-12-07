@@ -1,4 +1,5 @@
 import { AppError } from "../plugins/error-handler.js";
+import { createHmac } from "node:crypto";
 
 export type MailConfig =
   | { apiUrl: string; apiKey: string; from: string }
@@ -45,10 +46,18 @@ export class MailService {
   ): Promise<void> {
     let res: Response;
     try {
+      const payload = { product: "authguard", to: [to], subject, text_content: text };
+      const idempotencyKey = createHmac("sha256", config.productKey)
+        .update(JSON.stringify(payload))
+        .digest("hex");
       res = await fetch(config.admincoreUrl, {
         method: "POST",
-        headers: { "X-Product-Key": config.productKey, "Content-Type": "application/json" },
-        body: JSON.stringify({ product: "authguard", to: [to], subject, text_content: text }),
+        headers: {
+          "X-Product-Key": config.productKey,
+          "Idempotency-Key": idempotencyKey,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
         redirect: "error",
         signal: AbortSignal.timeout(45_000),
       });

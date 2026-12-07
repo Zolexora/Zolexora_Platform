@@ -225,10 +225,24 @@ app.post("/registration/email/send-otp", async (req: Request, res: Response) => 
     try {
       let response: globalThis.Response;
       if (admincoreUrl && admincoreProductKey) {
+        const emailPayload = {
+          product: "authguard",
+          to: [normalizedEmail],
+          subject,
+          html_content: html,
+          text_content: text,
+        };
+        const idempotencyKey = crypto.createHmac("sha256", admincoreProductKey)
+          .update(JSON.stringify(emailPayload))
+          .digest("hex");
         response = await fetch(admincoreUrl, {
           method: "POST",
-          headers: { "Content-Type": "application/json", "X-Product-Key": admincoreProductKey },
-          body: JSON.stringify({ product: "authguard", to: [normalizedEmail], subject, html_content: html, text_content: text }),
+          headers: {
+            "Content-Type": "application/json",
+            "X-Product-Key": admincoreProductKey,
+            "Idempotency-Key": idempotencyKey,
+          },
+          body: JSON.stringify(emailPayload),
           redirect: "error",
           signal: AbortSignal.timeout(35_000),
         });

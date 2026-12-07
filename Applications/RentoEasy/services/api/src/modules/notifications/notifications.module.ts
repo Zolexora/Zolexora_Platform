@@ -11,9 +11,9 @@ export class NotificationsProcessor {
   constructor(private svc: NotificationsService) {}
 
   @Process('send')
-  async handleSend(job: Job<{ userId: string; type: any; payload: Record<string, string> }>) {
-    const { userId, type, payload } = job.data
-    await this.svc.processNotification(userId, type, payload)
+  async handleSend(job: Job<{ userId: string; type: any; payload: Record<string, string>; emailEventId?: string }>) {
+    const { userId, type, payload, emailEventId } = job.data
+    await this.svc.processNotification(userId, type, payload, emailEventId ?? String(job.id))
   }
 }
 
