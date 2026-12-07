@@ -2,14 +2,13 @@
 import asyncio
 import json
 import logging
-import os
 import time
 import uuid
 from pathlib import Path
 
 import asyncpg
 
-from ..connections import _valid_key_ref, admin_data_dir, resolve_secret_ref
+from ..connections import _valid_key_ref, admin_data_dir, resolve_secret_ref, write_private_json
 from ..schemas.archive import ArchiveTarget, ArchiveTargetInput, ArchiveTargetProbe
 
 logger = logging.getLogger("admincore.archive_targets")
@@ -43,20 +42,10 @@ def _read() -> dict[str, ArchiveTarget]:
 
 
 def _write(targets: dict[str, ArchiveTarget]) -> None:
-    path = _path()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
-            json.dump({key: value.model_dump(exclude={"id"}) for key, value in targets.items()}, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temporary, path)
-        os.chmod(path, 0o600)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_private_json(
+        _path(),
+        {key: value.model_dump(exclude={"id"}) for key, value in targets.items()},
+    )
 
 
 async def list_targets() -> list[ArchiveTarget]:

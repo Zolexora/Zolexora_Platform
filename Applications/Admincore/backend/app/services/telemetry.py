@@ -2,7 +2,6 @@
 import asyncio
 import json
 import logging
-import os
 import threading
 import time
 from dataclasses import dataclass
@@ -14,7 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from .. import clients
-from ..connections import PROVIDERS, Connection, admin_data_dir, list_connections
+from ..connections import PROVIDERS, Connection, admin_data_dir, list_connections, write_private_json
 from ..schemas.health import DatabaseHealthReport, DatabaseTargetHealth
 from ..schemas.telemetry import (
     ArchiveDateColumn,
@@ -85,12 +84,7 @@ def get_pinned_tables() -> List[str]:
 
 
 def save_pinned_tables(pinned: List[str]) -> None:
-    path = _pins_file()
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"pinned_tables": pinned}, indent=2))
-    os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
+    write_private_json(_pins_file(), {"pinned_tables": pinned})
 
 
 def toggle_table_pin(table_name: str, pin: bool) -> List[str]:

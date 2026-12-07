@@ -104,6 +104,29 @@ def admin_data_dir() -> Path:
     path.chmod(0o700)
     return path
 
+
+def write_private_json(path: Path, data: object) -> None:
+    """Atomically replace a private JSON state file without following a temp-path symlink."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path.parent.chmod(0o700)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        os.chmod(path, 0o600)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
 class Connection(BaseModel):
     id: str
     provider: ProviderName
@@ -292,12 +315,7 @@ class RecordFile:
         return data
 
     def _write(self, data: dict) -> None:
-        path = self.path()
-        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2))
-        os.chmod(tmp, 0o600)
-        os.replace(tmp, path)  # atomic: never a half-written file
+        write_private_json(self.path(), data)
 
     async def list(self) -> list[Connection]:
         async with self._lock:
