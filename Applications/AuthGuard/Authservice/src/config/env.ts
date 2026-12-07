@@ -7,6 +7,10 @@ const int = z.coerce.number().int().positive();
 // An optional key left empty in Infisical counts as not set.
 const unsetIfEmpty = <T extends z.ZodTypeAny>(t: T) =>
   z.preprocess((v) => (typeof v === "string" && v.trim() === "" ? undefined : v), t.optional());
+const httpsEndpoint = z.string().url().refine((value) => {
+  const url = new URL(value);
+  return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+}, "must be an HTTPS URL without credentials, query, or fragment");
 const list = str.transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean));
 const redirectOrigins = str.transform((value, ctx): string[] => {
   const entries = value.split(",").map((entry) => entry.trim()).filter(Boolean);
@@ -112,7 +116,7 @@ const envSchema = z.object({
   KYC_SIGNED_URL_DEFAULT_TTL: int,
 
   RESEND_API_KEY: unsetIfEmpty(str),
-  RESEND_API_URL: unsetIfEmpty(z.string().url()),
+  RESEND_API_URL: unsetIfEmpty(httpsEndpoint),
   AUTH_FROM_EMAIL: unsetIfEmpty(str),
   ADMINCORE_EMAIL_ROUTER_URL: unsetIfEmpty(z.string().url()),
   ADMINCORE_EMAIL_PRODUCT_KEY: unsetIfEmpty(z.string().regex(/^[A-Za-z0-9_-]{32,256}$/)),

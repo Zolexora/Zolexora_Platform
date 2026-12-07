@@ -31,6 +31,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: Admincore health reports the validated Infisical environment instead of defaulting to `development` (`17.69`).
 > - **Resolved in follow-up review**: MyAccount validates the Admincore callback with AuthService's exact origin allowlist before enabling administrator credentials (`17.70`).
 > - **Resolved in follow-up review**: Product email callers require the HTTPS Admincore dispatch endpoint and reject redirects before sending product keys (`17.71`).
+> - **Resolved in follow-up review**: AuthService rejects insecure or decorated direct Resend URLs before sending its provider API key (`17.72`).
 > - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
 > - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles, durable backup/restore, and product-email idempotency), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
@@ -56,7 +57,7 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 | 14. Phase 1A Line-by-Line: `WorkSpace/{utils,api-shield,api-contracts}` | 10 |
 | 15. Phase 1B Line-by-Line: `WorkSpace/auth-client` | 7 |
 | 16. Phase 1C Line-by-Line: `WorkSpace/{auth-functions,user-auth-zolexora,user-auth-firebase}` | 15 |
-| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 71 |
+| 17. Phase 2 Line-by-Line: `Applications/{Authguard,Myaccount,Admincore}` | 72 |
 | 18. Phase 3 Line-by-Line: `Applications/FleetCores` (Zolexora FleetCores) | 3 |
 | 19. Phase 4 Line-by-Line: `Applications/ShopCraft` (Zolexora Shop) | 3 |
 | 20. Phase 5 Line-by-Line: `Applications/CleanWave` (The Textile Care) | 4 |
@@ -1083,6 +1084,11 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Location**: `Applications/AuthGuard/Authservice/src/{config/env.ts,services/mail.service.ts}`, `Applications/RentoEasy/services/api/src/modules/notifications/notifications.service.ts`, `Applications/FleetCores/fleet-services/backend/app/{core/config.py,core/passenger_notify.py}`, `WorkSpace/{auth-functions,user-auth-zolexora}/src`
 - **Issue**: Product clients sent `X-Product-Key` to configurable URLs, accepted remote plain HTTP, and JavaScript fetch followed redirects. A misconfigured endpoint or redirect could expose a product credential and email contents.
 - **Resolution**: Clients now require the exact `/api/email/dispatch` path, HTTPS except for loopback development, and reject URLs with credentials, query, or fragment. JavaScript callers use `redirect: "error"`; Python callers explicitly disable redirects.
+
+### 17.72 AuthService Could Send Its Resend API Key to an Insecure Endpoint (`Resolved`)
+- **Location**: `Applications/AuthGuard/Authservice/src/config/env.ts`, `Applications/AuthGuard/Authservice/src/services/mail.service.ts`
+- **Issue**: `RESEND_API_URL` accepted any valid URL. The mail client sends `RESEND_API_KEY` as a bearer token, so a plain HTTP or decorated endpoint could expose credentials or route requests unexpectedly.
+- **Resolution**: AuthService now requires the direct Resend endpoint to use HTTPS and rejects embedded credentials, query strings, and fragments before the mail client is configured.
 
 ## Admincore Architecture Follow-up Decisions
 
