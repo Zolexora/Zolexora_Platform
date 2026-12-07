@@ -4,6 +4,7 @@ import { TokenService } from "../../services/token.service.js";
 import { StorageService } from "../../services/storage.service.js";
 import { AppError } from "../../plugins/error-handler.js";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
+import { ADMINCORE_PERMISSION, hasAdmincorePermission } from "../../rbac/admincore-permissions.js";
 import { ORG_ID_RE, USER_ID_RE, UPLOAD_BODY_LIMIT, UploadBody, parseUpload, validateUpload } from "./upload.js";
 import { forbidden, isOrgAdmin } from "../auth/request.js";
 
@@ -28,7 +29,9 @@ export async function mediaRoutes(
         throw new AppError({ statusCode: 400, code: "AUTH_INVALID_ID_FORMAT", message: "X-Zolexora-ID must be <userid>@zolexora.com." });
       }
       const user = req.user!;
-      if (!user.is_platform_admin && user.zolexora_id?.toLowerCase() !== zxId) {
+      if (user.is_platform_admin
+        ? !hasAdmincorePermission(user, ADMINCORE_PERMISSION.storageWrite)
+        : user.zolexora_id?.toLowerCase() !== zxId) {
         throw forbidden("You can only upload your own avatar.");
       }
       const u = parseUpload(req);
@@ -54,7 +57,9 @@ export async function mediaRoutes(
         throw new AppError({ statusCode: 404, code: "AUTH_ORG_NOT_FOUND", message: "Organisation not found." });
       }
       const user = req.user!;
-      if (!user.is_platform_admin && !(user.org_id?.toLowerCase() === orgId && isOrgAdmin(user.role))) {
+      if (user.is_platform_admin
+        ? !hasAdmincorePermission(user, ADMINCORE_PERMISSION.storageWrite)
+        : !(user.org_id?.toLowerCase() === orgId && isOrgAdmin(user.role))) {
         throw forbidden("Only an admin or owner of this organisation can upload its logo.");
       }
       const u = parseUpload(req);

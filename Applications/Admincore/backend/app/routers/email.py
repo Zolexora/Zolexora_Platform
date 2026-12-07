@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import date, datetime, timezone
 from typing import Optional
-from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from svix.webhooks import Webhook, WebhookVerificationError
 from ..connections import list_connections
 from ..schemas.email import (
@@ -29,6 +29,7 @@ from ..services.email import (
 )
 from ..services.email_alerts import get_email_alert_rules, save_email_alert_rules
 from ..mailkeys import EMAIL_PRODUCT_KEYS, verify_product_email_key
+from ..rbac import EMAIL_MANAGE, EMAIL_READ, EMAIL_SEND, require_permission
 
 router = APIRouter(prefix="/api/email", tags=["Email"])
 product_router = APIRouter(prefix="/api/email", tags=["Email dispatch"])
@@ -41,7 +42,7 @@ RESEND_EVENT_TYPES = {
 }
 
 
-@router.post("/send", response_model=EmailSendResponse)
+@router.post("/send", response_model=EmailSendResponse, dependencies=[Depends(require_permission(EMAIL_SEND))])
 async def dispatch_email(request: EmailSendRequest) -> EmailSendResponse:
     """Fails over on definite rejection or quota thresholds; ambiguous sends stop for manual reconciliation."""
     return await send_email(request)
@@ -126,28 +127,28 @@ async def dispatch_product_email(
             )
 
 
-@router.get("/quotas", response_model=EmailQuotasResponse)
+@router.get("/quotas", response_model=EmailQuotasResponse, dependencies=[Depends(require_permission(EMAIL_READ))])
 async def get_quotas() -> EmailQuotasResponse:
     return await get_provider_quotas()
 
 
-@router.get("/delivery-health", response_model=EmailDeliveryHealthResponse)
+@router.get("/delivery-health", response_model=EmailDeliveryHealthResponse, dependencies=[Depends(require_permission(EMAIL_READ))])
 async def get_delivery_health() -> EmailDeliveryHealthResponse:
     """Aggregated delivery outcomes from the Mongo mirror or locally retained logs."""
     return await get_email_delivery_health()
 
 
-@router.get("/alert-rules", response_model=EmailAlertRules)
+@router.get("/alert-rules", response_model=EmailAlertRules, dependencies=[Depends(require_permission(EMAIL_READ))])
 async def get_alert_rules() -> EmailAlertRules:
     return await get_email_alert_rules()
 
 
-@router.put("/alert-rules", response_model=EmailAlertRules)
+@router.put("/alert-rules", response_model=EmailAlertRules, dependencies=[Depends(require_permission(EMAIL_MANAGE))])
 async def update_alert_rules(rules: EmailAlertRules) -> EmailAlertRules:
     return await save_email_alert_rules(rules)
 
 
-@router.get("/logs", response_model=EmailLogsResponse)
+@router.get("/logs", response_model=EmailLogsResponse, dependencies=[Depends(require_permission(EMAIL_READ))])
 async def get_logs(
     product: Optional[str] = Query(None, max_length=80),
     provider: Optional[str] = Query(None, max_length=16),

@@ -11,11 +11,13 @@ interface TopBarProps {
   isSidebarCollapsed: boolean;
   onToggleSidebar: () => void;
   onMobileMenuToggle: () => void;
+  permissions: ReadonlySet<string>;
 }
 
 export default function TopBar({
   onToggleSidebar,
   onMobileMenuToggle,
+  permissions,
 }: TopBarProps) {
   const pathname = usePathname();
   const { user, signOut } = useAuth();
@@ -28,12 +30,14 @@ export default function TopBar({
   const loadHealth = async () => {
     setIsRefreshing(true);
     try {
-      const [sysHealth, dbHealth] = await Promise.all([
-        fetchSystemHealth(),
-        fetchDatabaseHealth(),
-      ]);
+      const sysHealth = await fetchSystemHealth();
+      const dbHealth = permissions.has('admincore:telemetry:read')
+        ? await fetchDatabaseHealth()
+        : null;
       setEnvironment(sysHealth.environment || 'Development');
-      if (sysHealth.status === 'ok' && dbHealth.overall_status === 'healthy') {
+      if (!dbHealth) {
+        setHealthStatus(sysHealth.status === 'ok' ? 'healthy' : 'degraded');
+      } else if (sysHealth.status === 'ok' && dbHealth.overall_status === 'healthy') {
         setHealthStatus('healthy');
       } else if (sysHealth.status === 'ok' && dbHealth.overall_status === 'unconfigured') {
         setHealthStatus('unconfigured');
@@ -52,7 +56,7 @@ export default function TopBar({
     loadHealth();
     const interval = setInterval(loadHealth, 30000);
     return () => clearInterval(interval);
-  }, []);
+  }, [permissions, user]);
 
   const getBreadcrumb = () => {
     switch (pathname) {

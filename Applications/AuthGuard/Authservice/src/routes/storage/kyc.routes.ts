@@ -6,6 +6,7 @@ import { KycStorageService } from "../../services/kyc-storage.service.js";
 import { AppError } from "../../plugins/error-handler.js";
 import { CONSTANTS } from "../../config/constants.js";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
+import { ADMINCORE_PERMISSION, hasAdmincorePermission, isFullPlatformAdmin } from "../../rbac/admincore-permissions.js";
 import { ORG_ID_RE, USER_ID_RE, UPLOAD_BODY_LIMIT, UploadBody, parseUpload, validateUpload } from "./upload.js";
 import { forbidden, isOrgAdmin } from "../auth/request.js";
 
@@ -38,11 +39,15 @@ export async function kycRoutes(
       validateUpload(u, CONSTANTS.STORAGE.ALLOWED_MIMES);
       await authenticate(req, reply);
       const caller = req.user!;
+      if (caller.is_platform_admin && !isFullPlatformAdmin(caller)) {
+        throw forbidden("Platform-wide KYC uploads are reserved for full superadmins.");
+      }
 
       const header = (name: string) => (req.headers[name] as string | undefined)?.trim().toLowerCase();
       const headerOrg = header("x-organisation-id") || header("x-organization-id");
-      const userId = ((caller.is_platform_admin && header("x-zolexora-id")) || caller.zolexora_id || "").toLowerCase();
-      const orgId = ((caller.is_platform_admin && headerOrg) || caller.org_id || headerOrg || userId).toLowerCase();
+      const fullAdmin = isFullPlatformAdmin(caller);
+      const userId = ((fullAdmin && header("x-zolexora-id")) || caller.zolexora_id || "").toLowerCase();
+      const orgId = ((fullAdmin && headerOrg) || caller.org_id || headerOrg || userId).toLowerCase();
 
       if ((header("x-zolexora-id") && header("x-zolexora-id") !== userId) || (headerOrg && caller.org_id && headerOrg !== caller.org_id)) {
         throw forbidden("You can only upload KYC documents for your own account and organisation.");
@@ -106,7 +111,7 @@ export async function kycRoutes(
       }
       const user = req.user!;
       const allowed =
-        user.is_platform_admin ||
+        (user.is_platform_admin && hasAdmincorePermission(user, ADMINCORE_PERMISSION.identityDocuments)) ||
         doc.owner_id.toLowerCase() === user.zolexora_id?.toLowerCase() ||
         (!!doc.org_id && user.org_id?.toLowerCase() === doc.org_id.toLowerCase() && isOrgAdmin(user.role));
       if (!allowed) throw forbidden("You cannot access this document.");

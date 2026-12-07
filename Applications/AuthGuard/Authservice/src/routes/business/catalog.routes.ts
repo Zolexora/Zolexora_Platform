@@ -4,6 +4,7 @@ import { z } from "zod";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
 import { AppError } from "../../plugins/error-handler.js";
 import { COMMON_PERMISSIONS, ORG_PERMISSIONS, isPermissionKey, permissionPrefix } from "../../rbac/permissions.js";
+import { ADMINCORE_PERMISSION, requireAdmincorePermission } from "../../rbac/admincore-permissions.js";
 import { audit, badRequest, BusinessDeps, denied, notFound, parse } from "./context.js";
 
 const sameSecret = (a: string, b: string) => {
@@ -14,9 +15,12 @@ const sameSecret = (a: string, b: string) => {
 /** Permission catalog (ADR 0005 §2): products register their keys; removals wait for a platform admin. */
 export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
   const authenticate = createAuthMiddleware({ tokenService: d.tokens, repo: d.repo });
-  const adminOnly = (req: FastifyRequest) => {
-    if (!req.user?.is_platform_admin) throw denied("Platform admins only.");
-    return `admin:${req.user.uid}`;
+  const adminOnly = (
+    req: FastifyRequest,
+    permission: typeof ADMINCORE_PERMISSION[keyof typeof ADMINCORE_PERMISSION],
+  ) => {
+    requireAdmincorePermission(req, permission);
+    return `admin:${req.user!.uid}`;
   };
 
   /** Called by each product on deploy with its full list, using its own key (X-Product-Key). */
@@ -61,13 +65,13 @@ export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
   });
 
   app.get<{ Querystring: { product?: string; status?: string } }>("/api/v1/admin/catalog/versions", { preHandler: [authenticate] }, async (req) => {
-    adminOnly(req);
+    adminOnly(req, ADMINCORE_PERMISSION.catalogRead);
     return { success: true, versions: await d.catalog.listVersions(req.query.product, req.query.status) };
   });
 
   for (const action of ["approve", "reject"] as const) {
     app.post<{ Params: { id: string } }>(`/api/v1/admin/catalog/versions/:id/${action}`, { preHandler: [authenticate] }, async (req) => {
-      const by = adminOnly(req);
+      const by = adminOnly(req, ADMINCORE_PERMISSION.catalogManage);
       const v = await d.catalog.decide(req.params.id, action === "approve", by);
       if (!v) throw notFound("No pending change with that id.");
       await audit(d, req, by, `catalog.${action}d`, v.id, { product: v.product, version: v.version, removed: v.removed });
@@ -77,7 +81,7 @@ export async function catalogRoutes(app: FastifyInstance, d: BusinessDeps) {
 
   /** Roll back = register that version's list again (removals in it wait for approval as usual). */
   app.post<{ Params: { id: string } }>("/api/v1/admin/catalog/versions/:id/rollback", { preHandler: [authenticate] }, async (req) => {
-    const by = adminOnly(req);
+    const by = adminOnly(req, ADMINCORE_PERMISSION.catalogManage);
     const old = await d.catalog.getVersion(req.params.id);
     if (!old) throw notFound("Version not found.");
     const v = await d.catalog.register(old.product, old.permissions, by);

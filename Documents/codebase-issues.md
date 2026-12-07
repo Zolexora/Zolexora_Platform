@@ -37,8 +37,9 @@ Purpose: Track **every verified issue—from critical security/CI defects down t
 > - **Resolved in follow-up review**: Admincore writes its connection, archive-exclusion, archive-target, and email-alert registries through one private, fsynced atomic JSON writer (`17.75`).
 > - **Resolved in follow-up review**: Admincore validates Supabase project URLs before storing a connection and before sending its API key; remote HTTP, URL credentials, query strings, and fragments are rejected (`17.76`).
 > - **Resolved in follow-up review**: Admincore now requires verified TLS for network PostgreSQL connections, remote MongoDB URIs, and archive-destination probes; non-TLS MongoDB is limited to loopback in Infisical `dev` (`17.77`).
+> - **Resolved in follow-up review**: Admincore enforces the approved platform-admin role matrix against current AuthService permissions and filters navigation from live effective grants (`17.78`).
 > - **External configuration completed**: Admincore's required Infisical keys and AuthGuard identity URLs are configured for dev, staging, and production; OAuth allowlists now pass AuthService configuration validation in all three environments (`17.57`, `17.58`).
-> - **Remaining / Tracking**: Admincore architecture decisions (fine-grained admin roles and durable backup/restore), product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
+> - **Remaining / Tracking**: Admincore durable backup/restore policy, product email key provisioning and live delivery cutover (`17.36`), broader architectural consolidations (`5.1–5.5`, `10.1–10.3`), React 18/19 alignment (`4.5`), 0-test package coverage (`7.1`), real Android Firebase PNV integration (`16.14`), remaining `catch {}` / `except: pass` / `console.log` / `print` cleanups (`6.1`, `6.2`, `12.1`, `12.2`), and live-infra items (`1.7`, `14.8`, `21.2`).
 
 ---
 
@@ -1120,11 +1121,16 @@ Following the top-level directory rename (`apps/` → `Applications/`, `packages
 - **Issue**: asyncpg's default `prefer` mode can fall back to plaintext, and a standard `mongodb://` URI does not enable TLS by default. Admincore could therefore send database credentials without verified transport encryption.
 - **Resolution**: PostgreSQL pools and archive-destination probes now pass asyncpg's verified default SSL context. Remote MongoDB URIs now require TLS; Admincore forces it when a standard URI omits the option, respects `mongodb+srv`'s TLS default, rejects explicit remote TLS disablement and certificate-validation bypass flags, and permits non-TLS only for loopback targets in Infisical `dev`.
 
+### 17.78 Admincore Platform Administrators Shared One Unrestricted Role (`Resolved`)
+- **Location**: `Applications/Admincore/backend/app/{rbac.py,routers}`, `Applications/AuthGuard/Authservice/src/{middleware/auth.middleware.ts,rbac/admincore-permissions.ts,routes}`
+- **Issue**: Any active platform administrator could read and mutate every Admincore surface. Role and permission updates also remained stale in `/api/v1/auth/me` because AuthService returned the original token claims.
+- **Resolution**: AuthService now returns the live administrator role and permission list during each authenticated request. Admincore enforces role-ceiling permissions for operations, security review, security configuration/catalog, email operations, and audit-only roles; existing `superadmin` records with `permissions: ["*"]` retain full access. AuthGuard applies the same checks to its directly callable verification, document, activity-group, and catalog endpoints; broad platform-admin organization repair, cross-account session revocation, and cross-account KYC upload paths require a full superadmin. Storage read/write URL signing, verification-document links, secret-backed connection probes, archive-destination probes, and catalog actions have separate checks. `/api/admin/access` returns the caller's effective permissions for navigation filtering; API authorization remains authoritative.
+
 ## Admincore Architecture Follow-up Decisions
 
 These are verified capability gaps where implementation depends on operational policy or a cross-service contract:
 
-- **Fine-grained administrator roles**: `require_platform_admin` grants the same Admincore route access to every platform administrator. Define roles and an action-to-role matrix before adding least-privilege enforcement across identity review, database operations, email, and account configuration.
+- **Fine-grained administrator roles**: Implemented in `17.78`; see the role matrix under the Admincore entry in `Documents/secrets.md`.
 - **Durable Admincore recovery**: Connections metadata, email quota state, alert rules, and content-free audit events live under one named Docker volume; the audit log has a 10,000-event cap. Define encrypted backup destination, retention, recovery point/objectives, and restore procedure before automating backups.
 - **Email dispatch idempotency**: Implemented with 24-hour replay retention. A cached `unknown` result remains ambiguous and does not trigger another provider attempt; an operator must reconcile it before starting a new send with a new key.
 

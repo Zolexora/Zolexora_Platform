@@ -16,9 +16,10 @@ import {
 interface SidebarProps {
   isCollapsed: boolean;
   setIsCollapsed: (collapsed: boolean) => void;
+  permissions: ReadonlySet<string>;
 }
 
-export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
+export default function Sidebar({ isCollapsed, setIsCollapsed, permissions }: SidebarProps) {
   const pathname = usePathname();
   const [hoveredItem, setHoveredItem] = useState<string | null>(null);
 
@@ -29,6 +30,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Fleet',
       icon: FleetIcon,
       badge: 'P1 / P2',
+      permission: ['admincore:telemetry:read', 'admincore:accounts:read'],
       badgeColor: 'bg-[var(--success-soft)] text-[var(--success)] border-[var(--success-border)]',
     },
     {
@@ -37,6 +39,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Databases',
       icon: DatabaseIcon,
       badge: 'Benchmarks',
+      permission: ['admincore:telemetry:read'],
       badgeColor: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]',
     },
     {
@@ -45,6 +48,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Connections',
       icon: KeyIcon,
       badge: 'Infisical',
+      permission: ['admincore:accounts:read'],
       badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
     },
     {
@@ -53,6 +57,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Email',
       icon: EmailIcon,
       badge: 'Failover',
+      permission: ['admincore:email:read'],
       badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
     },
     {
@@ -61,6 +66,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Verify',
       icon: ShieldIcon,
       badge: 'Review',
+      permission: ['admincore:identity:read'],
       badgeColor: 'bg-[var(--warning-soft)] text-[var(--warning)] border-[var(--warning-border)]',
     },
     {
@@ -69,6 +75,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Documents',
       icon: ShieldIcon,
       badge: 'KYC',
+      permission: ['admincore:identity:settings:read'],
       badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
     {
@@ -77,6 +84,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Activities',
       icon: ShieldIcon,
       badge: 'Orgs',
+      permission: ['admincore:identity:settings:read'],
       badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
     {
@@ -85,6 +93,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Catalog',
       icon: ShieldIcon,
       badge: 'RBAC',
+      permission: ['admincore:catalog:read'],
       badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
     },
     {
@@ -93,9 +102,11 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       shortLabel: 'Audit',
       icon: ShieldIcon,
       badge: '10k',
+      permission: ['admincore:audit:read'],
       badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
   ];
+  const visibleNavItems = navItems.filter((item) => item.permission.every((permission) => permissions.has(permission)));
 
   return (
     <aside
@@ -106,7 +117,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
       {/* 1. Header / Logo Area */}
       <div className="flex items-center justify-between h-16 px-4 border-b border-[var(--border)]">
         <Link
-          href="/"
+          href={visibleNavItems[0]?.href ?? '/'}
           className={`flex items-center space-x-3 overflow-hidden ${
             isCollapsed ? 'justify-center w-full' : ''
           }`}
@@ -141,7 +152,7 @@ export default function Sidebar({ isCollapsed, setIsCollapsed }: SidebarProps) {
           )}
 
           <nav className="space-y-1.5">
-            {navItems.map((item) => {
+            {visibleNavItems.map((item) => {
               const isActive = pathname === item.href;
               const Icon = item.icon;
 

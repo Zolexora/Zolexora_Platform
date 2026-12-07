@@ -9,10 +9,20 @@ from datetime import datetime
 from urllib.parse import urlsplit
 
 import httpx
-from fastapi import APIRouter, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from .. import auth
+from ..rbac import (
+    CATALOG_MANAGE,
+    CATALOG_READ,
+    IDENTITY_CONFIGURE,
+    IDENTITY_DOCUMENTS,
+    IDENTITY_READ,
+    IDENTITY_REVIEW,
+    IDENTITY_SETTINGS_READ,
+    assert_permission,
+)
 
 router = APIRouter(prefix="/api/identity", tags=["Identity"])
 
@@ -204,8 +214,14 @@ async def _forward(
 
 
 @router.post("/documents/{document_id}/url")
-async def document_url(document_id: str, request: Request, authorization: str = Header("")) -> JSONResponse:
+async def document_url(
+    document_id: str,
+    request: Request,
+    authorization: str = Header(""),
+    admin: dict = Depends(auth.require_platform_admin),
+) -> JSONResponse:
     """A 15-minute download link for an uploaded verification document."""
+    assert_permission(admin, IDENTITY_DOCUMENTS)
     if not re.fullmatch(r"[A-Za-z0-9-]{8,100}", document_id):
         raise HTTPException(400, "Invalid document id")
     request.state.audit_action = "document_url"
@@ -215,10 +231,38 @@ async def document_url(document_id: str, request: Request, authorization: str = 
                           json={"document_id": document_id, "expiry_seconds": 900})
 
 
+def _required_permission(method: str, path: str) -> str | None:
+    if method == "GET":
+        if path == "verifications" or re.fullmatch(rf"verifications/{_UUID}", path):
+            return IDENTITY_READ
+        if path in {"verification-document-types", "activity-groups"}:
+            return IDENTITY_SETTINGS_READ
+        if path == "catalog/versions":
+            return CATALOG_READ
+    elif method == "POST":
+        if re.fullmatch(rf"verifications/{_UUID}/decision", path):
+            return IDENTITY_REVIEW
+        if re.fullmatch(rf"catalog/versions/{_UUID}/(approve|reject|rollback)", path):
+            return CATALOG_MANAGE
+    elif method == "PUT":
+        if re.fullmatch(rf"verification-document-types/{_KEY}", path) or re.fullmatch(rf"activity-groups/{_KEY}", path):
+            return IDENTITY_CONFIGURE
+    return None
+
+
 @router.api_route("/{path:path}", methods=["GET", "POST", "PUT"], include_in_schema=False)
-async def proxy(path: str, request: Request, authorization: str = Header("")) -> JSONResponse:
+async def proxy(
+    path: str,
+    request: Request,
+    authorization: str = Header(""),
+    admin: dict = Depends(auth.require_platform_admin),
+) -> JSONResponse:
     if not any(m == request.method and re.fullmatch(p, path) for m, p in ALLOWED):
         raise HTTPException(404, "Not found")
+    permission = _required_permission(request.method, path)
+    if permission is None:
+        raise HTTPException(404, "Not found")
+    assert_permission(admin, permission)
     request.state.audit_resource = f"/api/identity/{path}"
     if request.method == "GET" and path == "verifications":
         request.state.audit_action = "verify.queue"

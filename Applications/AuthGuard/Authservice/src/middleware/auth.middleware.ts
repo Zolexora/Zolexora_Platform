@@ -2,6 +2,7 @@ import { FastifyRequest, FastifyReply } from "fastify";
 import { IAuthRepository } from "../repositories/types.js";
 import { TokenService, TokenPayload, NON_ACCESS_TYPES, AccountTypeClaim } from "../services/token.service.js";
 import { AppError } from "../plugins/error-handler.js";
+import { effectiveAdmincorePermissions } from "../rbac/admincore-permissions.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -15,6 +16,7 @@ declare module "fastify" {
       org_id?: string;
       org_uuid?: string;
       permissions?: string[];
+      admincore_permissions?: string[];
       is_platform_admin?: boolean;
       product?: string;
       product_scope?: string;
@@ -41,6 +43,9 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
     const p = result.payload;
     if (p.type && NON_ACCESS_TYPES.includes(p.type)) throw unauthorized("AUTH_UNAUTHORIZED", "Not an access token");
 
+    let platformAdminRole: string | undefined;
+    let platformAdminPermissions: string[] | undefined;
+    let activePlatformAdmin = false;
     if (p.type === "account") {
       if (!p.sid || !(await opts.repo.isSessionActive(p.sid))) {
         throw unauthorized("AUTH_TOKEN_REVOKED", "Session was invalidated");
@@ -54,6 +59,9 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
         if (!admin || admin.status !== "active" || !admin.is_platform_admin) {
           throw unauthorized("AUTH_ADMIN_INACTIVE", "Platform administrator access is no longer active");
         }
+        platformAdminRole = admin.role;
+        platformAdminPermissions = admin.permissions;
+        activePlatformAdmin = true;
       }
     }
 
@@ -64,11 +72,18 @@ export function createAuthMiddleware(opts: { tokenService: TokenService; repo: I
       zolexora_id: p.zolexora_id,
       display_name: p.display_name,
       account_type: p.account_type,
-      role: p.role,
+      role: p.type === "platform_admin" ? platformAdminRole : p.role,
       org_id: p.org_id,
       org_uuid: p.org_uuid,
-      permissions: p.permissions,
-      is_platform_admin: p.type === "platform_admin" && p.is_platform_admin === true,
+      permissions: p.type === "platform_admin" ? platformAdminPermissions : p.permissions,
+      admincore_permissions: p.type === "platform_admin" && activePlatformAdmin
+        ? effectiveAdmincorePermissions({
+            is_platform_admin: true,
+            role: platformAdminRole,
+            permissions: platformAdminPermissions,
+          })
+        : undefined,
+      is_platform_admin: p.type === "platform_admin" && activePlatformAdmin && p.is_platform_admin === true,
       product: p.product,
       product_scope: p.product_scope,
       session_id: p.sid,

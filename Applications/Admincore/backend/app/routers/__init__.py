@@ -6,6 +6,7 @@ from .email import router as email_router, product_router as product_email_route
 from .storage import router as storage_router
 from .identity import router as identity_router
 from .auditlog import router as audit_router
+from .access import router as access_router
 
 __all__ = [
     "health_router",
@@ -18,4 +19,5 @@ __all__ = [
     "storage_router",
     "identity_router",
     "audit_router",
+    "access_router",
 ]

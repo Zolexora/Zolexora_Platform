@@ -1,6 +1,7 @@
 import { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
+import { ADMINCORE_PERMISSION, requireAdmincorePermission } from "../../rbac/admincore-permissions.js";
 import { requiredChecks } from "../../verification/rules.js";
 import { VerificationService, VRow, vView } from "../../verification/verification.service.js";
 import { BusinessKind } from "../../business/identifiers.js";
@@ -36,9 +37,9 @@ export async function verificationRoutes(app: FastifyInstance, d: BusinessDeps &
     if (!u || u.account_type === "member") throw denied("Personal/organisation identity check is for primary Zolexora accounts.");
     return u;
   };
-  const adminOnly = (req: FastifyRequest) => {
-    if (!req.user?.is_platform_admin) throw denied("Platform admins only.");
-    return `admin:${req.user.uid}`;
+  const adminOnly = (req: FastifyRequest, permission: typeof ADMINCORE_PERMISSION[keyof typeof ADMINCORE_PERMISSION]) => {
+    requireAdmincorePermission(req, permission);
+    return `admin:${req.user!.uid}`;
   };
 
   // ── What is switched on, and which documents are accepted ─────────────────
@@ -205,19 +206,19 @@ export async function verificationRoutes(app: FastifyInstance, d: BusinessDeps &
 
   // ── Platform admin: queue, detail, decisions, accepted documents ──────────
   app.get<{ Querystring: { status?: string; check?: string } }>("/api/v1/admin/verifications", pre, async (req) => {
-    adminOnly(req);
+    adminOnly(req, ADMINCORE_PERMISSION.identityRead);
     return { success: true, verifications: await vs.adminList({ status: req.query.status ?? "pending", check: req.query.check }) };
   });
 
   app.get<{ Params: { id: string } }>("/api/v1/admin/verifications/:id", pre, async (req) => {
-    adminOnly(req);
+    adminOnly(req, ADMINCORE_PERMISSION.identityRead);
     const detail = await vs.adminDetail(req.params.id);
     if (!detail) throw notFound("Verification not found.");
     return { success: true, ...detail };
   });
 
   app.post<{ Params: { id: string } }>("/api/v1/admin/verifications/:id/decision", pre, async (req) => {
-    const by = adminOnly(req);
+    const by = adminOnly(req, ADMINCORE_PERMISSION.identityReview);
     const b = parse(z.object({
       status: z.enum(["verified", "rejected", "needs_revision"]),
       reason: z.string().trim().min(3).max(500).optional(),
@@ -230,12 +231,12 @@ export async function verificationRoutes(app: FastifyInstance, d: BusinessDeps &
   });
 
   app.get("/api/v1/admin/verification-document-types", pre, async (req) => {
-    adminOnly(req);
+    adminOnly(req, ADMINCORE_PERMISSION.identitySettingsRead);
     return { success: true, documents: (await d.repo.authDb.query("SELECT * FROM zolexora_verification_document_types ORDER BY sort_order, key")).rows };
   });
 
   app.put<{ Params: { key: string } }>("/api/v1/admin/verification-document-types/:key", pre, async (req) => {
-    const by = adminOnly(req);
+    const by = adminOnly(req, ADMINCORE_PERMISSION.identityConfigure);
     if (!/^[a-z0-9_]{2,40}$/.test(req.params.key)) throw badRequest("Key: lowercase letters, digits and _.");
     const url = z.string().url().max(500).startsWith("https://").nullable().default(null);
     const b = parse(z.object({

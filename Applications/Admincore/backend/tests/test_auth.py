@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from app import auth
 from app.main import app
+from app.rbac import ADMINCORE_PERMISSIONS
 
 
 def me_response(status: int, user: dict | None = None):
@@ -49,7 +50,11 @@ def test_non_admin_token_is_403(raw_client):
 
 
 def test_platform_admin_token_is_allowed(raw_client):
-    with patch("app.auth.httpx.AsyncClient.get", return_value=me_response(200, {"uid": "a1", "is_platform_admin": True})) as get:
+    with patch("app.auth.httpx.AsyncClient.get", return_value=me_response(200, {
+        "uid": "a1", "role": "superadmin", "permissions": ["*"],
+        "admincore_permissions": sorted(ADMINCORE_PERMISSIONS),
+        "is_platform_admin": True,
+    })) as get:
         r = raw_client.get("/api/accounts", headers={"Authorization": "Bearer admin"})
     assert r.status_code == 200
     assert get.call_args.args[0] == "https://auth.test/api/v1/auth/me"

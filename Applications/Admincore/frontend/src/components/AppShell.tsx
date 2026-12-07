@@ -1,15 +1,24 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import { CloseIcon } from './icons';
+import { useAuth } from '@zolexora/auth-client/react';
+import { fetchJson } from '@/lib/api';
+import { pagePermission, type AdmincoreAccess } from '@/lib/rbac';
+
+const NO_PERMISSIONS: ReadonlySet<string> = new Set();
 
 interface AppShellProps {
   children: React.ReactNode;
 }
 
 export default function AppShell({ children }: AppShellProps) {
+  const pathname = usePathname();
+  const { user } = useAuth();
+  const [permissions, setPermissions] = useState<ReadonlySet<string> | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -24,6 +33,19 @@ export default function AppShell({ children }: AppShellProps) {
       // Sidebar preference remains session-only when browser storage is unavailable.
     }
   }, []);
+
+  useEffect(() => {
+    let active = true;
+    setPermissions(null);
+    fetchJson<AdmincoreAccess>('/api/admin/access')
+      .then((access) => {
+        if (active && Array.isArray(access.permissions)) setPermissions(new Set(access.permissions));
+      })
+      .catch(() => {
+        if (active) setPermissions(new Set());
+      });
+    return () => { active = false; };
+  }, [user?.uid]);
 
   const handleToggleCollapse = (collapsed: boolean) => {
     setIsCollapsed(collapsed);
@@ -41,6 +63,7 @@ export default function AppShell({ children }: AppShellProps) {
         <Sidebar
           isCollapsed={isCollapsed}
           setIsCollapsed={handleToggleCollapse}
+          permissions={permissions ?? NO_PERMISSIONS}
         />
       </div>
 
@@ -74,6 +97,7 @@ export default function AppShell({ children }: AppShellProps) {
               <Sidebar
                 isCollapsed={false}
                 setIsCollapsed={() => setIsMobileMenuOpen(false)}
+                permissions={permissions ?? NO_PERMISSIONS}
               />
             </div>
           </div>
@@ -90,10 +114,18 @@ export default function AppShell({ children }: AppShellProps) {
           isSidebarCollapsed={isCollapsed}
           onToggleSidebar={() => handleToggleCollapse(!isCollapsed)}
           onMobileMenuToggle={() => setIsMobileMenuOpen(true)}
+          permissions={permissions ?? NO_PERMISSIONS}
         />
 
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          {children}
+          {permissions === null ? (
+            <p className="text-sm text-[var(--muted)]">Loading administrator access…</p>
+          ) : pagePermission(pathname)?.every((permission) => permissions.has(permission)) ? children : (
+            <section role="alert" className="rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] p-6">
+              <h1 className="text-lg font-semibold text-[var(--ink)]">Access not granted</h1>
+              <p className="mt-2 text-sm text-[var(--muted)]">Your administrator role does not include access to this section.</p>
+            </section>
+          )}
         </main>
 
         <footer className="border-t border-[var(--border)] bg-[var(--page-bg)] py-4 text-center text-xs text-[var(--muted)]">

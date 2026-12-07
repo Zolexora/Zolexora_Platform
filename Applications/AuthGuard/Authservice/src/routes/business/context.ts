@@ -17,6 +17,7 @@ import { OrgRow, TeamStore } from "../../stores/team.store.js";
 import { PostgresAuthRepository } from "../../repositories/postgres-auth.repository.js";
 import { RoleRow } from "../../rbac/engine.js";
 import { getRemoteIp } from "../auth/request.js";
+import { isFullPlatformAdmin } from "../../rbac/admincore-permissions.js";
 
 export interface BusinessDeps {
   repo: PostgresAuthRepository;
@@ -51,12 +52,15 @@ const ALL = new Set([...Object.keys(ORG_PERMISSIONS), ...Object.keys(COMMON_PERM
 
 /**
  * Resolves the caller acting on organisation `orgParam` from live DB state:
- * - platform_admin: full org/common repair access
+ * - full superadmin: full org/common repair access
  * - organisation account matching orgParam: owner (full access)
  * - member account with parent_org_id === org.id: computed RBAC access
  */
 export async function actorFor(req: FastifyRequest, d: BusinessDeps, orgParam: string): Promise<Actor> {
   const u = req.user!;
+  if (u.is_platform_admin && !isFullPlatformAdmin(u)) {
+    throw denied("Platform-wide organisation access is reserved for full superadmins.");
+  }
   const org = await d.team.getOrg(orgParam);
   if (!org || org.status === "deactivated") throw notFound("Business not found.");
 

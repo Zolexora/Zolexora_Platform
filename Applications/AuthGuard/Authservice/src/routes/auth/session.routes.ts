@@ -3,6 +3,7 @@ import { IAuthRepository, RevocationType } from "../../repositories/types.js";
 import { TokenService } from "../../services/token.service.js";
 import { SecurityStore } from "../../stores/security.store.js";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
+import { isFullPlatformAdmin } from "../../rbac/admincore-permissions.js";
 import { forbidden } from "./request.js";
 
 interface RevokeTokenBody {
@@ -36,7 +37,7 @@ export async function sessionRoutes(
       if (p.type === "account") {
         const type: RevocationType = body.revocation_type === "single_token" ? "single_token" : "user_all_tokens";
         const targetUid = type === "single_token" ? caller.uid : body.uid || caller.uid;
-        if (targetUid !== caller.uid && !caller.is_platform_admin) {
+        if (targetUid !== caller.uid && !isFullPlatformAdmin(caller)) {
           throw forbidden("Only platform admins can revoke other accounts' sessions.");
         }
         if (type === "single_token" && caller.session_id) {
@@ -58,7 +59,7 @@ export async function sessionRoutes(
         target = p.jti;
       } else {
         target = body.uid || caller.uid;
-        if (target !== caller.uid && !caller.is_platform_admin) {
+        if (target !== caller.uid && !isFullPlatformAdmin(caller)) {
           throw forbidden("Only platform admins can revoke other users' sessions.");
         }
         // Allow platform admins to revoke any account's unified sessions too

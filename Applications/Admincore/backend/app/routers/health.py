@@ -1,8 +1,9 @@
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends
-from ..auth import INFISICAL_ENV, require_platform_admin
+from ..auth import INFISICAL_ENV
 from ..schemas.health import SystemHealthResponse, DatabaseHealthReport
 from ..services.telemetry import database_health
+from ..rbac import TELEMETRY_READ, require_permission
 
 router = APIRouter(prefix="/api/health", tags=["Health"])
 
@@ -19,7 +20,7 @@ def get_system_health_status() -> SystemHealthResponse:
     )
 
 
-@router.get("/databases", response_model=DatabaseHealthReport, dependencies=[Depends(require_platform_admin)])
+@router.get("/databases", response_model=DatabaseHealthReport, dependencies=[Depends(require_permission(TELEMETRY_READ))])
 async def get_database_health() -> DatabaseHealthReport:
     """Probes every Supabase and MongoDB connection."""
     return await database_health()

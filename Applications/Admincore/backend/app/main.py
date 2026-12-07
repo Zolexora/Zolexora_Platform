@@ -21,6 +21,7 @@ from .routers import (
     storage_router,
     identity_router,
     audit_router,
+    access_router,
 )
 
 logger = logging.getLogger("admincore")
@@ -100,3 +101,4 @@ app.include_router(email_webhook_router)  # Resend authenticates callbacks with 
 app.include_router(storage_router, dependencies=admin_only)
 app.include_router(identity_router, dependencies=admin_only)  # the auth service re-checks admin rights
 app.include_router(audit_router, dependencies=admin_only)
+app.include_router(access_router)

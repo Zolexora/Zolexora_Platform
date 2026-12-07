@@ -2,6 +2,7 @@ import { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { isValidZolexoraOrgId, normalizeZolexoraOrgId } from "@zolexora/utils";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
+import { ADMINCORE_PERMISSION, requireAdmincorePermission } from "../../rbac/admincore-permissions.js";
 import { businessKindFromPan, normalizeId, PAN_RE } from "../../business/identifiers.js";
 import { last4 } from "../../services/cipher.service.js";
 import { OrgRow, ORG_EDITABLE } from "../../stores/team.store.js";
@@ -286,15 +287,18 @@ export async function organizationRoutes(
   // ── Business activities ───────────────────────────────────────────────────
   app.get("/api/v1/activity-groups", async () => ({ success: true, groups: await d.team.listActivityGroups() }));
 
-  const adminOnly = (req: FastifyRequest) => {
-    if (!req.user?.is_platform_admin) throw denied("Platform admins only.");
+  const adminOnly = (
+    req: FastifyRequest,
+    permission: typeof ADMINCORE_PERMISSION[keyof typeof ADMINCORE_PERMISSION],
+  ) => {
+    requireAdmincorePermission(req, permission);
   };
   app.get("/api/v1/admin/activity-groups", { preHandler: [authenticate] }, async (req) => {
-    adminOnly(req);
+    adminOnly(req, ADMINCORE_PERMISSION.identitySettingsRead);
     return { success: true, groups: await d.team.listActivityGroups(true) };
   });
   app.put<{ Params: { key: string } }>("/api/v1/admin/activity-groups/:key", { preHandler: [authenticate] }, async (req) => {
-    adminOnly(req);
+    adminOnly(req, ADMINCORE_PERMISSION.identityConfigure);
     const g = parse(
       z.object({
         label: z.string().trim().min(2).max(100),
