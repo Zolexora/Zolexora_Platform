@@ -663,6 +663,124 @@ def _parse_bulk_datetime(val: Any) -> datetime.datetime:
     return dt
 
 
+def _coerce_bulk_bool(val: Any) -> Optional[bool]:
+    if val is None or isinstance(val, bool):
+        return val
+    s = str(val).strip().lower()
+    if s in ("true", "1", "yes", "y"):
+        return True
+    if s in ("false", "0", "no", "n"):
+        return False
+    return None
+
+
+def _coerce_bulk_num(val: Any) -> Any:
+    if isinstance(val, (int, float)):
+        return val
+    s = str(val).strip()
+    if not s:
+        return None
+    try:
+        return int(s) if "." not in s else float(s)
+    except ValueError:
+        return val
+
+
+def _extract_bulk_row_fields(cleaned: dict[str, Any], svc_type: str) -> dict[str, Any]:
+    """Assemble route_info, vehicle/driver requirements, stops, and custom_fields from flat or dot-path bulk inputs."""
+    ri = dict(cleaned.get("route_info") or {}) if isinstance(cleaned.get("route_info"), dict) else {}
+    v_req = dict(cleaned.get("vehicle_requirements") or {}) if isinstance(cleaned.get("vehicle_requirements"), dict) else {}
+    d_req = dict(cleaned.get("driver_requirements") or {}) if isinstance(cleaned.get("driver_requirements"), dict) else {}
+    stops_list = list(cleaned.get("stops") or []) if isinstance(cleaned.get("stops"), list) else []
+    stop_obj: dict[str, Any] = {}
+    pax_item: dict[str, Any] = {}
+    cargo_item: dict[str, Any] = {}
+    custom_fields = dict(cleaned.get("custom_fields") or {}) if isinstance(cleaned.get("custom_fields"), dict) else {}
+
+    bool_subkeys = {"ac_required", "uniform_required", "badge_required"}
+    num_subkeys = {"min_capacity", "start_odometer", "end_odometer", "pickup_lat", "pickup_lng", "drop_lat", "drop_lng", "weight_kg", "quantity"}
+
+    for key, val in cleaned.items():
+        if key.startswith("route_info.passengers[]."):
+            sub = key.split("[].", 1)[1]
+            pax_item[sub] = _coerce_bulk_num(val) if sub in num_subkeys else val
+        elif key.startswith("route_info.cargo_items[]."):
+            sub = key.split("[].", 1)[1]
+            cargo_item[sub] = _coerce_bulk_num(val) if sub in num_subkeys else val
+        elif key.startswith("route_info."):
+            sub = key.split(".", 1)[1]
+            ri[sub] = _coerce_bulk_num(val) if sub in num_subkeys else val
+        elif key.startswith("vehicle_requirements."):
+            sub = key.split(".", 1)[1]
+            if sub in bool_subkeys:
+                b = _coerce_bulk_bool(val)
+                if b is not None:
+                    v_req[sub] = b
+            elif sub in num_subkeys:
+                v_req[sub] = _coerce_bulk_num(val)
+            else:
+                v_req[sub] = val
+        elif key.startswith("driver_requirements."):
+            sub = key.split(".", 1)[1]
+            if sub in bool_subkeys:
+                b = _coerce_bulk_bool(val)
+                if b is not None:
+                    d_req[sub] = b
+            else:
+                d_req[sub] = val
+        elif key.startswith("stops[]."):
+            sub = key.split("[].", 1)[1]
+            stop_obj[sub] = val
+        elif key.startswith("custom_fields."):
+            custom_fields[key.split(".", 1)[1]] = val
+
+    pickup_addr = str(cleaned["pickup_address"]).strip() if cleaned.get("pickup_address") else None
+    drop_addr = str(cleaned["drop_address"]).strip() if cleaned.get("drop_address") else None
+    if svc_type == "PASSENGER":
+        if cleaned.get("passenger_name"):
+            pax_item.setdefault("name", str(cleaned["passenger_name"]))
+        if cleaned.get("passenger_phone"):
+            pax_item.setdefault("phone", str(cleaned["passenger_phone"]))
+        if pickup_addr:
+            pax_item.setdefault("pickup_address", pickup_addr)
+        if drop_addr:
+            pax_item.setdefault("drop_address", drop_addr)
+        if pax_item and not ri.get("passengers"):
+            ri["passengers"] = [pax_item]
+        if cleaned.get("passenger_count") is not None:
+            try:
+                ri["count"] = int(cleaned["passenger_count"])
+            except (TypeError, ValueError):
+                pass
+    elif svc_type == "CARGO":
+        if cleaned.get("cargo_material"):
+            cargo_item.setdefault("material", str(cleaned["cargo_material"]))
+        if cleaned.get("cargo_weight_kg") is not None:
+            try:
+                cargo_item.setdefault("weight_kg", float(cleaned["cargo_weight_kg"]))
+            except (TypeError, ValueError):
+                pass
+        if pickup_addr:
+            cargo_item.setdefault("pickup_address", pickup_addr)
+        if drop_addr:
+            cargo_item.setdefault("drop_address", drop_addr)
+        if cargo_item and not ri.get("cargo_items"):
+            ri["cargo_items"] = [cargo_item]
+
+    if stop_obj and not stops_list:
+        stop_obj.setdefault("seq", 1)
+        stop_obj.setdefault("stop_type", "PICKUP")
+        stops_list = [stop_obj]
+
+    return {
+        "route_info": ri,
+        "vehicle_requirements": v_req,
+        "driver_requirements": d_req,
+        "stops": stops_list,
+        "custom_fields": custom_fields,
+    }
+
+
 async def bulk_create_bookings(
     ctx: OrgContext,
     items: list[dict[str, Any]],
@@ -671,11 +789,11 @@ async def bulk_create_bookings(
         await ctx.db.execute(
             select(Client.id, Client.client_code, Client.zolexora_id).where(
                 Client.organisation_id == ctx.organisation_id,
-                Client.client_code.is_not(None),
             )
         )
     ).all()
 
+    valid_client_ids = {r.id for r in clients_rows}
     by_code: dict[str, uuid.UUID] = {r.client_code.strip().upper(): r.id for r in clients_rows if r.client_code}
     by_zolexora_id: dict[str, uuid.UUID] = {
         (r.zolexora_id.strip().lower() if "@" in r.zolexora_id else r.zolexora_id.strip().upper()): r.id
@@ -686,32 +804,45 @@ async def bulk_create_bookings(
     created_bookings: list[Booking] = []
     errors: list[BookingBulkItemError] = []
     schema_cache: dict[tuple[uuid.UUID, str], Any] = {}
+    rate_cache: dict[tuple[uuid.UUID, str, uuid.UUID], Any] = {}
 
     for idx, raw in enumerate(items, start=1):
         cleaned = {
             k: (v.strip() if isinstance(v, str) else v)
             for k, v in raw.items()
-            if not (isinstance(v, str) and v.strip() == "")
+            if v is not None and not (isinstance(v, str) and v.strip() == "")
         }
         public_id_raw = str(cleaned.get("client_zolexora_id") or "").strip()
         public_id = public_id_raw.lower() if "@" in public_id_raw else public_id_raw.upper()
         code_raw = str(cleaned.get("client_code") or "").strip().upper()
         ref = public_id or code_raw or (str(cleaned.get("pickup_address") or "").strip() or None)
 
-        resolved_cid: Optional[uuid.UUID] = by_zolexora_id.get(public_id) if public_id else None
+        resolved_cid: Optional[uuid.UUID] = None
+        if cleaned.get("customer_id"):
+            try:
+                candidate_cid = uuid.UUID(str(cleaned["customer_id"]))
+                if candidate_cid in valid_client_ids:
+                    resolved_cid = candidate_cid
+            except ValueError:
+                resolved_cid = None
+        if not resolved_cid:
+            resolved_cid = by_zolexora_id.get(public_id) if public_id else None
         if not resolved_cid:
             resolved_cid = by_code.get(code_raw) if code_raw else None
         if not resolved_cid:
-            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client Zolexora ID not found in organisation"))
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client not found in organisation"))
             continue
 
-        try:
-            duty_start = _parse_bulk_datetime(cleaned.get("duty_start_time") or cleaned.get("pickup_datetime") or "")
-        except Exception:
-            errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_start_time (use YYYY-MM-DD HH:MM or ISO)"))
-            continue
+        duty_start: Optional[datetime.datetime] = None
+        raw_start = cleaned.get("duty_start_time") or cleaned.get("pickup_datetime")
+        if raw_start:
+            try:
+                duty_start = _parse_bulk_datetime(raw_start)
+            except Exception:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_start_time (use YYYY-MM-DD HH:MM or ISO)"))
+                continue
 
-        duty_end = None
+        duty_end: Optional[datetime.datetime] = None
         raw_end = cleaned.get("duty_end_time") or cleaned.get("drop_datetime")
         if raw_end:
             try:
@@ -720,43 +851,15 @@ async def bulk_create_bookings(
                 errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_end_time"))
                 continue
 
-        svc_type = str(cleaned.get("service_type") or "PASSENGER").upper()
-        ri = dict(cleaned.get("route_info") or {})
-        pickup_addr = str(cleaned["pickup_address"]).strip() if cleaned.get("pickup_address") else None
-        drop_addr = str(cleaned["drop_address"]).strip() if cleaned.get("drop_address") else None
-        if svc_type == "PASSENGER":
-            pax_entry: dict[str, Any] = {}
-            if cleaned.get("passenger_name"):
-                pax_entry["name"] = str(cleaned["passenger_name"])
-            if cleaned.get("passenger_phone"):
-                pax_entry["phone"] = str(cleaned["passenger_phone"])
-            if pickup_addr:
-                pax_entry["pickup_address"] = pickup_addr
-            if drop_addr:
-                pax_entry["drop_address"] = drop_addr
-            if pax_entry:
-                ri.setdefault("passengers", [pax_entry])
-            if cleaned.get("passenger_count") is not None:
-                try:
-                    ri["count"] = int(cleaned["passenger_count"])
-                except (TypeError, ValueError):
-                    pass
-        elif svc_type == "CARGO":
-            cargo_entry: dict[str, Any] = {}
-            if cleaned.get("cargo_material"):
-                cargo_entry["material"] = str(cleaned["cargo_material"])
-            if cleaned.get("cargo_weight_kg") is not None:
-                try:
-                    cargo_entry["weight_kg"] = float(cleaned["cargo_weight_kg"])
-                except (TypeError, ValueError):
-                    pass
-            if pickup_addr:
-                cargo_entry["pickup_address"] = pickup_addr
-            if drop_addr:
-                cargo_entry["drop_address"] = drop_addr
-            if cargo_entry:
-                ri.setdefault("cargo_items", [cargo_entry])
+        eway_valid_until: Optional[datetime.datetime] = None
+        if cleaned.get("eway_bill_valid_until"):
+            try:
+                eway_valid_until = _parse_bulk_datetime(cleaned["eway_bill_valid_until"])
+            except Exception:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid eway_bill_valid_until"))
+                continue
 
+        svc_type = str(cleaned.get("service_type") or "PASSENGER").upper()
         booking_type = str(cleaned.get("booking_type") or "ETS").upper()
         cache_key = (resolved_cid, booking_type)
         if cache_key not in schema_cache:
@@ -768,7 +871,9 @@ async def bulk_create_bookings(
                 errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
                 continue
         resolved_schema = schema_cache[cache_key]
-        raw_custom = dict(cleaned.get("custom_fields") or {})
+
+        extracted = _extract_bulk_row_fields(cleaned, svc_type)
+        raw_custom = extracted["custom_fields"]
         for cf in resolved_schema.custom_fields:
             if cf.key in cleaned and cf.key not in raw_custom:
                 raw_custom[cf.key] = cleaned[cf.key]
@@ -778,17 +883,50 @@ async def bulk_create_bookings(
             errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
             continue
 
+        selected_rate = None
+        req_rcv_id = None
+        if cleaned.get("rate_card_version_id"):
+            try:
+                req_rcv_id = uuid.UUID(str(cleaned["rate_card_version_id"]))
+            except ValueError:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid rate_card_version_id UUID"))
+                continue
+            rc_key = (resolved_cid, booking_type, req_rcv_id)
+            if rc_key not in rate_cache:
+                try:
+                    rate_cache[rc_key] = await select_rate_card_version(
+                        ctx.db,
+                        organisation_id=ctx.organisation_id,
+                        customer_id=resolved_cid,
+                        service_code=booking_type,
+                        effective_at=datetime.datetime.now(datetime.timezone.utc),
+                        requested_version_id=req_rcv_id,
+                    )
+                except HTTPException as exc:
+                    errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
+                    continue
+            selected_rate = rate_cache[rc_key]
+
+        escort_flag = _coerce_bulk_bool(cleaned.get("escort_required"))
         payload = {
             "customer_id": resolved_cid,
+            "rate_card_version_id": selected_rate[1].id if selected_rate else req_rcv_id,
             "schema_name": cleaned.get("schema_name") or resolved_schema.schema_name,
             "custom_fields": validated_custom,
             "booking_type": booking_type,
             "service_type": svc_type,
             "duty_start_time": duty_start,
             "duty_end_time": duty_end,
-            "route_info": _normalize_route_info(svc_type, ri),
+            "route_info": _normalize_route_info(svc_type, extracted["route_info"]),
+            "vehicle_requirements": extracted["vehicle_requirements"],
+            "driver_requirements": extracted["driver_requirements"],
+            "stops": extracted["stops"],
             "operational_instructions": cleaned.get("operational_instructions"),
             "eway_bill_number": cleaned.get("eway_bill_number"),
+            "eway_bill_valid_until": eway_valid_until,
+            "escort_required": escort_flag,
+            "escort_guard_name": cleaned.get("escort_guard_name"),
+            "boarding_pin": cleaned.get("boarding_pin"),
             "source": "BULK_CSV",
             "status": BookingStatus.DRAFT,
         }
@@ -796,7 +934,9 @@ async def bulk_create_bookings(
             req = BookingCreate.model_validate(payload)
             validate_booking_standard_fields(resolved_schema, {
                 "rate_card_version": req.rate_card_version_id,
+                "duty_start_time": req.duty_start_time,
                 "duty_end_time": req.duty_end_time,
+                "route_info": req.route_info,
                 "intermediate_stops": req.stops,
                 "vehicle_requirements": req.vehicle_requirements,
                 "driver_requirements": req.driver_requirements,
@@ -804,7 +944,20 @@ async def bulk_create_bookings(
                 "eway_bill_number": req.eway_bill_number,
                 "eway_bill_valid_until": req.eway_bill_valid_until,
                 "escort_required": req.escort_required,
+                "escort_guard_name": req.escort_guard_name,
+                "boarding_pin": req.boarding_pin,
             })
+            from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
+            await validate_master_db_column_rules(ctx.db, ctx.organisation_id, {
+                "route_info": req.route_info,
+                "vehicle_requirements": req.vehicle_requirements,
+                "driver_requirements": req.driver_requirements,
+                "operational_instructions": req.operational_instructions,
+                "eway_bill_number": req.eway_bill_number,
+                "escort_guard_name": req.escort_guard_name,
+                "boarding_pin": req.boarding_pin,
+                "source": req.source,
+            }, category=req.service_type.value)
         except (ValidationError, HTTPException) as exc:
             if isinstance(exc, HTTPException):
                 errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
@@ -813,7 +966,9 @@ async def bulk_create_bookings(
             errors.append(BookingBulkItemError(row=idx, reference=ref, error=msg))
             continue
 
-        data = req.model_dump(exclude={"status", "rate_card_version_id"})
+        data = req.model_dump(exclude={"status"})
+        if selected_rate:
+            data["rate_card_version_id"] = selected_rate[1].id
         from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
         data["custom_fields"] = await apply_master_sheet_calculations(
             ctx.db, ctx.organisation_id, req.service_type.value, data
@@ -835,6 +990,8 @@ async def bulk_create_bookings(
             status=BookingStatus.DRAFT,
             audit_timestamps=[make_audit_entry("CREATED", ctx.user_id)],
         )
+        if selected_rate:
+            append_booking_audit(booking, "RATE_CARD_SELECTED", ctx.user_id)
         ctx.db.add(booking)
         created_bookings.append(booking)
 

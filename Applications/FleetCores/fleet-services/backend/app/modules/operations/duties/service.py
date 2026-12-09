@@ -17,7 +17,17 @@ from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.enums import BookingStatus
-from app.modules.operations.bookings.service import extract_primary_route_summary
+from app.modules.operations.bookings.schemas import BookingStop
+from app.modules.operations.bookings.service import (
+    _normalize_route_info,
+    append_booking_audit,
+    extract_primary_route_summary,
+    validate_booking_standard_fields,
+)
+from app.modules.operations.booking_field_schemas.service import (
+    resolve_effective_schema,
+    validate_booking_custom_fields,
+)
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.trips.models import Trip, TripEvent
 from app.modules.operations.duties.schemas import (
@@ -29,6 +39,7 @@ from app.modules.operations.duties.schemas import (
     DutyStatus,
     DutyStopUpdateRequest,
     DutyTripSummary,
+    DutyUpdateRequest,
     DutyVehicleSummary,
     EscortVerifyRequest,
     SafeDropConfirmRequest,
@@ -221,6 +232,7 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 cargo_desc = ", ".join(str(i.get("material", "")).strip() for i in cargo_items if isinstance(i, dict) and i.get("material"))
             base.booking = DutyBookingSummary(
                 id=b.id,
+                customer_id=b.customer_id,
                 booking_number=b.booking_number,
                 booking_type=b.booking_type.value if hasattr(b.booking_type, "value") else str(b.booking_type),
                 service_type=svc_val,
@@ -238,6 +250,10 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 drop_lat=summary["drop_lat"],
                 drop_lng=summary["drop_lng"],
                 duty_start_time=b.duty_start_time,
+                duty_end_time=b.duty_end_time,
+                route_info=ri,
+                vehicle_requirements=b.vehicle_requirements if isinstance(b.vehicle_requirements, dict) else {},
+                driver_requirements=b.driver_requirements if isinstance(b.driver_requirements, dict) else {},
                 cargo_description=cargo_desc,
                 cargo_weight_kg=weight_kg,
                 special_instructions=b.operational_instructions,
@@ -248,6 +264,8 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 escort_required=bool(b.escort_required),
                 escort_guard_name=b.escort_guard_name,
                 safe_drop_confirmed_at=b.safe_drop_confirmed_at,
+                schema_name=b.schema_name,
+                custom_fields=b.custom_fields if isinstance(b.custom_fields, dict) else {},
             )
 
         v = vehicles_map.get(d.vehicle_id) if d.vehicle_id else None
@@ -367,6 +385,155 @@ async def list_duties(
 
 async def get_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
     duty = await _get(ctx, duty_id)
+    return (await enrich_duties(ctx.db, [duty]))[0]
+
+
+_BOOKING_EDITABLE_FROM_DUTY = {
+    "duty_start_time",
+    "duty_end_time",
+    "route_info",
+    "vehicle_requirements",
+    "driver_requirements",
+    "stops",
+    "operational_instructions",
+    "eway_bill_number",
+    "eway_bill_valid_until",
+    "escort_required",
+    "escort_guard_name",
+    "boarding_pin",
+    "custom_fields",
+}
+
+
+async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateRequest) -> DutyResponse:
+    duty = await _get(ctx, duty_id)
+    if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot edit duty in status {duty.status.value}.",
+        )
+    data = req.model_dump(exclude_unset=True)
+    new_start = data.get("scheduled_start_time", duty.scheduled_start_time)
+    new_end = data.get("scheduled_end_time", duty.scheduled_end_time)
+    if new_start and new_end and new_end < new_start:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Scheduled end time must be after scheduled start time.",
+        )
+
+    for key in ("scheduled_start_time", "scheduled_end_time", "notes", "supervisor_name", "supervisor_phone"):
+        if key in data:
+            val = data[key]
+            setattr(duty, key, val.strip() if isinstance(val, str) and key in ("supervisor_name", "supervisor_phone") else val)
+
+    booking_updates = {k: v for k, v in data.items() if k in _BOOKING_EDITABLE_FROM_DUTY}
+    if booking_updates:
+        booking = (
+            await ctx.db.execute(
+                select(Booking).where(
+                    Booking.id == duty.booking_id,
+                    Booking.service_provider_id == ctx.organisation_id,
+                )
+            )
+        ).scalars().first()
+        if not booking:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked booking not found")
+
+        svc_type = booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type)
+        booking_type = booking.booking_type.value if hasattr(booking.booking_type, "value") else str(booking.booking_type)
+        resolved_schema = await resolve_effective_schema(
+            ctx.db, ctx.organisation_id, customer_id=booking.customer_id, service_code=booking_type
+        )
+
+        if "route_info" in booking_updates and booking_updates["route_info"] is not None:
+            merged_ri = {**(booking.route_info if isinstance(booking.route_info, dict) else {}), **booking_updates["route_info"]}
+            booking.route_info = _normalize_route_info(svc_type, merged_ri)
+        if "vehicle_requirements" in booking_updates and booking_updates["vehicle_requirements"] is not None:
+            booking.vehicle_requirements = booking_updates["vehicle_requirements"]
+        if "driver_requirements" in booking_updates and booking_updates["driver_requirements"] is not None:
+            booking.driver_requirements = booking_updates["driver_requirements"]
+        if "stops" in booking_updates and booking_updates["stops"] is not None:
+            booking.stops = [BookingStop.model_validate(s).model_dump(mode="json") for s in booking_updates["stops"]]
+        for scalar_key in (
+            "duty_start_time",
+            "duty_end_time",
+            "operational_instructions",
+            "eway_bill_number",
+            "eway_bill_valid_until",
+            "escort_required",
+            "escort_guard_name",
+            "boarding_pin",
+        ):
+            if scalar_key in booking_updates:
+                setattr(booking, scalar_key, booking_updates[scalar_key])
+
+        if "custom_fields" in booking_updates and isinstance(booking_updates["custom_fields"], dict):
+            merged_custom = {
+                **(booking.custom_fields if isinstance(booking.custom_fields, dict) else {}),
+                **booking_updates["custom_fields"],
+            }
+            validated_custom = validate_booking_custom_fields(resolved_schema, merged_custom)
+        else:
+            validated_custom = booking.custom_fields if isinstance(booking.custom_fields, dict) else {}
+
+        validate_booking_standard_fields(resolved_schema, {
+            "rate_card_version": booking.rate_card_version_id,
+            "duty_start_time": booking.duty_start_time,
+            "duty_end_time": booking.duty_end_time,
+            "route_info": booking.route_info if isinstance(booking.route_info, dict) else {},
+            "intermediate_stops": booking.stops if isinstance(booking.stops, list) else [],
+            "vehicle_requirements": booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+            "driver_requirements": booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+            "operational_instructions": booking.operational_instructions,
+            "eway_bill_number": booking.eway_bill_number,
+            "eway_bill_valid_until": booking.eway_bill_valid_until,
+            "escort_required": booking.escort_required,
+            "escort_guard_name": booking.escort_guard_name,
+            "boarding_pin": booking.boarding_pin,
+        })
+        from app.modules.operations.booking_field_schemas.master_sheet import (
+            apply_master_sheet_calculations,
+            validate_master_db_column_rules,
+        )
+        await validate_master_db_column_rules(ctx.db, ctx.organisation_id, {
+            "route_info": booking.route_info if isinstance(booking.route_info, dict) else {},
+            "vehicle_requirements": booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+            "driver_requirements": booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+            "operational_instructions": booking.operational_instructions,
+            "eway_bill_number": booking.eway_bill_number,
+            "escort_guard_name": booking.escort_guard_name,
+            "boarding_pin": booking.boarding_pin,
+            "source": booking.source,
+        }, category=svc_type)
+        booking.custom_fields = await apply_master_sheet_calculations(
+            ctx.db,
+            ctx.organisation_id,
+            svc_type,
+            {
+                "duty_start_time": booking.duty_start_time,
+                "duty_end_time": booking.duty_end_time,
+                "route_info": booking.route_info if isinstance(booking.route_info, dict) else {},
+                "vehicle_requirements": booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+                "driver_requirements": booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+                "custom_fields": validated_custom,
+            },
+        )
+        append_booking_audit(booking, "UPDATED_VIA_DUTY", ctx.user_id)
+        record_audit(
+            ctx.db,
+            ctx.organisation_id,
+            ctx.user_id,
+            "BOOKING_UPDATED_VIA_DUTY",
+            "booking",
+            booking.id,
+            {"duty_id": str(duty.id), "fields": sorted(booking_updates)},
+        )
+
+    _audit(ctx, duty, "DUTY_UPDATED", duty.status, {"fields": sorted(data)})
+    await ctx.db.commit()
+    await ws_manager.broadcast_to_org(
+        ctx.organisation_id, "duty.updated", {"duty_id": str(duty.id), "duty_number": duty.duty_number, "booking_id": str(duty.booking_id)}
+    )
     return (await enrich_duties(ctx.db, [duty]))[0]
 
 

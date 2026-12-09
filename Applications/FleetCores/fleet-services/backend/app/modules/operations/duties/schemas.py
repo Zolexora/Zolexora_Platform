@@ -71,6 +71,7 @@ class DutyAssignmentResponse(BaseModel):
 
 class DutyBookingSummary(BaseModel):
     id: uuid.UUID
+    customer_id: Optional[uuid.UUID] = None
     booking_number: str
     booking_type: Optional[str] = None
     service_type: Optional[str] = None
@@ -87,7 +88,11 @@ class DutyBookingSummary(BaseModel):
     drop_address: str
     drop_lat: Optional[float] = None
     drop_lng: Optional[float] = None
-    duty_start_time: datetime.datetime
+    duty_start_time: Optional[datetime.datetime] = None
+    duty_end_time: Optional[datetime.datetime] = None
+    route_info: Dict[str, Any] = Field(default_factory=dict)
+    vehicle_requirements: Dict[str, Any] = Field(default_factory=dict)
+    driver_requirements: Dict[str, Any] = Field(default_factory=dict)
     cargo_description: Optional[str] = None
     cargo_weight_kg: Optional[float] = None
     special_instructions: Optional[str] = None
@@ -99,6 +104,27 @@ class DutyBookingSummary(BaseModel):
     escort_guard_name: Optional[str] = None
     safe_drop_confirmed_at: Optional[datetime.datetime] = None
     schema_name: Optional[str] = None
+    custom_fields: Optional[Dict[str, Any]] = None
+
+
+class DutyUpdateRequest(BaseModel):
+    scheduled_start_time: Optional[datetime.datetime] = None
+    scheduled_end_time: Optional[datetime.datetime] = None
+    notes: Optional[str] = None
+    supervisor_name: Optional[str] = Field(None, max_length=160)
+    supervisor_phone: Optional[str] = Field(None, max_length=32)
+    duty_start_time: Optional[datetime.datetime] = None
+    duty_end_time: Optional[datetime.datetime] = None
+    route_info: Optional[Dict[str, Any]] = None
+    vehicle_requirements: Optional[Dict[str, Any]] = None
+    driver_requirements: Optional[Dict[str, Any]] = None
+    stops: Optional[List[Dict[str, Any]]] = None
+    operational_instructions: Optional[str] = None
+    eway_bill_number: Optional[str] = Field(None, max_length=32)
+    eway_bill_valid_until: Optional[datetime.datetime] = None
+    escort_required: Optional[bool] = None
+    escort_guard_name: Optional[str] = Field(None, max_length=128)
+    boarding_pin: Optional[str] = Field(None, max_length=8)
     custom_fields: Optional[Dict[str, Any]] = None
 
 

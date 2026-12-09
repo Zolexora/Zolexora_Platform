@@ -347,6 +347,7 @@ export function MasterSheetModal({
   const [armedDrag, setArmedDrag] = useState<{ section: 'db' | 'custom'; index: number } | null>(null);
   const [draggingRow, setDraggingRow] = useState<{ section: 'db' | 'custom'; index: number } | null>(null);
   const [calcTarget, setCalcTarget] = useState<
+    | { section: 'db'; colIdx: number }
     | { section: 'json'; colIdx: number; jfIdx: number }
     | { section: 'custom'; colIdx: number }
     | null
@@ -928,23 +929,54 @@ export function MasterSheetModal({
                               <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                                 <Lock className="h-3 w-3" /> {isCustomFieldsCol ? 'Per column below' : 'System'}
                               </span>
+                            ) : isJsonb ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                                <Lock className="h-3 w-3" /> Per sub-field below
+                              </span>
                             ) : (
-                              <select
-                                aria-label={`${col.label || col.key} Master Sheet Action`}
-                                value={col.rate_card_role}
-                                onChange={(e) => {
-                                  const nextRole = e.target.value as RateCardRole;
-                                  setDbCols((prev) =>
-                                    prev.map((row, i) =>
-                                      i === idx ? { ...row, rate_card_role: nextRole } : row,
-                                    ),
-                                  );
-                                }}
-                                className={inputCls}
-                              >
-                                <option value="NONE">None</option>
-                                <option value="DECIDING_FACTOR">Ratecard Deciding Factor</option>
-                              </select>
+                              <div className="space-y-1">
+                                <div className="flex items-center gap-1.5">
+                                  <select
+                                    aria-label={`${col.label || col.key} Master Sheet Action`}
+                                    value={col.rate_card_role}
+                                    onChange={(e) => {
+                                      const nextRole = e.target.value as RateCardRole;
+                                      setDbCols((prev) =>
+                                        prev.map((row, i) =>
+                                          i === idx ? { ...row, rate_card_role: nextRole } : row,
+                                        ),
+                                      );
+                                      if (nextRole === 'CALCULATE_VALUE') {
+                                        setCalcTarget({ section: 'db', colIdx: idx });
+                                      }
+                                    }}
+                                    className={inputCls}
+                                  >
+                                    <option value="NONE">None</option>
+                                    <option value="DECIDING_FACTOR">RateCard Deciding Factor</option>
+                                    <option value="CALCULATE_VALUE">Calculated Value</option>
+                                  </select>
+                                  {col.rate_card_role === 'CALCULATE_VALUE' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setCalcTarget({ section: 'db', colIdx: idx })}
+                                      title={col.calculation_formula?.expression || 'Open Calculation Engine'}
+                                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/20"
+                                    >
+                                      <Calculator className="h-3 w-3" />
+                                      {col.calculation_formula?.expression ? 'Formula' : 'Set'}
+                                    </button>
+                                  )}
+                                </div>
+                                {col.rate_card_role === 'CALCULATE_VALUE' && col.calculation_formula?.expression && (
+                                  <div
+                                    className="truncate font-mono text-[10px] text-indigo-300"
+                                    title={col.calculation_formula.expression}
+                                  >
+                                    = {col.calculation_formula.expression}
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td className="px-2 py-2 text-right whitespace-nowrap">
@@ -1137,46 +1169,56 @@ export function MasterSheetModal({
                                   <Lock className="h-3 w-3" /> System
                                 </span>
                               ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <select
-                                    aria-label={`${jf.path} Master Sheet Action`}
-                                    value={jf.rate_card_role}
-                                    onChange={(e) => {
-                                      const nextRole = e.target.value as RateCardRole;
-                                      setDbCols((prev) =>
-                                        prev.map((row, i) =>
-                                          i === idx
-                                            ? {
-                                                ...row,
-                                                json_fields: row.json_fields.map((sub, si) =>
-                                                  si === jfIdx ? { ...sub, rate_card_role: nextRole } : sub,
-                                                ),
-                                              }
-                                            : row,
-                                        ),
-                                      );
-                                      if (nextRole === 'CALCULATE_VALUE') {
-                                        setCalcTarget({ section: 'json', colIdx: idx, jfIdx });
-                                      }
-                                    }}
-                                    className={inputCls}
-                                  >
-                                    <option value="NONE">None</option>
-                                    <option value="DECIDING_FACTOR">Ratecard Deciding Factor</option>
-                                    {!jf.is_array_item && (
-                                      <option value="CALCULATE_VALUE">Calculate Value</option>
-                                    )}
-                                  </select>
-                                  {jf.rate_card_role === 'CALCULATE_VALUE' && (
-                                    <button
-                                      type="button"
-                                      onClick={() => setCalcTarget({ section: 'json', colIdx: idx, jfIdx })}
-                                      title={jf.calculation_formula?.expression || 'Open Calculation Engine'}
-                                      className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/20"
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <select
+                                      aria-label={`${jf.path} Master Sheet Action`}
+                                      value={jf.rate_card_role}
+                                      onChange={(e) => {
+                                        const nextRole = e.target.value as RateCardRole;
+                                        setDbCols((prev) =>
+                                          prev.map((row, i) =>
+                                            i === idx
+                                              ? {
+                                                  ...row,
+                                                  json_fields: row.json_fields.map((sub, si) =>
+                                                    si === jfIdx ? { ...sub, rate_card_role: nextRole } : sub,
+                                                  ),
+                                                }
+                                              : row,
+                                          ),
+                                        );
+                                        if (nextRole === 'CALCULATE_VALUE') {
+                                          setCalcTarget({ section: 'json', colIdx: idx, jfIdx });
+                                        }
+                                      }}
+                                      className={inputCls}
                                     >
-                                      <Calculator className="h-3 w-3" />
-                                      {jf.calculation_formula?.expression ? 'Formula' : 'Set'}
-                                    </button>
+                                      <option value="NONE">None</option>
+                                      <option value="DECIDING_FACTOR">RateCard Deciding Factor</option>
+                                      {!jf.is_array_item && (
+                                        <option value="CALCULATE_VALUE">Calculated Value</option>
+                                      )}
+                                    </select>
+                                    {jf.rate_card_role === 'CALCULATE_VALUE' && !jf.is_array_item && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setCalcTarget({ section: 'json', colIdx: idx, jfIdx })}
+                                        title={jf.calculation_formula?.expression || 'Open Calculation Engine'}
+                                        className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-indigo-500/40 bg-indigo-500/10 px-2 py-1 text-[11px] font-semibold text-indigo-300 hover:bg-indigo-500/20"
+                                      >
+                                        <Calculator className="h-3 w-3" />
+                                        {jf.calculation_formula?.expression ? 'Formula' : 'Set'}
+                                      </button>
+                                    )}
+                                  </div>
+                                  {jf.rate_card_role === 'CALCULATE_VALUE' && jf.calculation_formula?.expression && (
+                                    <div
+                                      className="truncate font-mono text-[10px] text-indigo-300"
+                                      title={jf.calculation_formula.expression}
+                                    >
+                                      = {jf.calculation_formula.expression}
+                                    </div>
                                   )}
                                 </div>
                               )}
@@ -1476,9 +1518,9 @@ export function MasterSheetModal({
                                   className={inputCls}
                                 >
                                   <option value="NONE">None</option>
-                                  <option value="DECIDING_FACTOR">Ratecard Deciding Factor</option>
-                                  <option value="VALUE_STORING">Ratecard Value Storing</option>
-                                  <option value="CALCULATE_VALUE">Calculate Value</option>
+                                  <option value="DECIDING_FACTOR">RateCard Deciding Factor</option>
+                                  <option value="VALUE_STORING">RateCard Calculated Value</option>
+                                  <option value="CALCULATE_VALUE">Calculated Value</option>
                                 </select>
                                 {role === 'CALCULATE_VALUE' && (
                                   <button
@@ -1702,23 +1744,37 @@ export function MasterSheetModal({
         targetLabel={
           calcTarget.section === 'custom'
             ? (customCols[calcTarget.colIdx]?.label || customCols[calcTarget.colIdx]?.key || 'Custom Column')
-            : (dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.label || 'Field')
+            : calcTarget.section === 'db'
+              ? (dbCols[calcTarget.colIdx]?.label || dbCols[calcTarget.colIdx]?.key || 'Column')
+              : (dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.label || 'Field')
         }
         targetKey={
           calcTarget.section === 'custom'
             ? (customCols[calcTarget.colIdx]?.key || '')
-            : (dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.path || '')
+            : calcTarget.section === 'db'
+              ? (dbCols[calcTarget.colIdx]?.key || '')
+              : (dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.path || '')
         }
         initialFormula={
           calcTarget.section === 'custom'
             ? customCols[calcTarget.colIdx]?.calculation_formula
-            : dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.calculation_formula
+            : calcTarget.section === 'db'
+              ? dbCols[calcTarget.colIdx]?.calculation_formula
+              : dbCols[calcTarget.colIdx]?.json_fields[calcTarget.jfIdx]?.calculation_formula
         }
         availableFields={availableFormulaFields}
         onClose={() => setCalcTarget(null)}
         onSave={(formula) => {
           if (calcTarget.section === 'custom') {
             setCustomCols((prev) =>
+              prev.map((row, i) =>
+                i === calcTarget.colIdx
+                  ? { ...row, rate_card_role: 'CALCULATE_VALUE', calculation_formula: formula }
+                  : row,
+              ),
+            );
+          } else if (calcTarget.section === 'db') {
+            setDbCols((prev) =>
               prev.map((row, i) =>
                 i === calcTarget.colIdx
                   ? { ...row, rate_card_role: 'CALCULATE_VALUE', calculation_formula: formula }

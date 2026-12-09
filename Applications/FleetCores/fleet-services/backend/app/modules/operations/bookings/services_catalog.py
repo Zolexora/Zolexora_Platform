@@ -1,7 +1,7 @@
 import datetime
 import re
 import uuid
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, Uuid, func, or_, select
@@ -63,10 +63,14 @@ class OrganisationService(Base):
     service_category: Mapped[str] = mapped_column(String(16), nullable=False, default="PASSENGER")
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     standard_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
+    rate_card_roles: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     custom_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
+
+
+ServiceRateCardRole = Literal["NONE", "DECIDING_FACTOR", "VALUE_STORING"]
 
 
 class ServiceCatalogCreate(BaseModel):
@@ -76,6 +80,7 @@ class ServiceCatalogCreate(BaseModel):
     operating_unit_id: uuid.UUID
     client_id: Optional[uuid.UUID] = None
     standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
+    rate_card_roles: dict[str, ServiceRateCardRole] = Field(default_factory=dict)
     custom_fields: list[CustomFieldDefinition] = Field(default_factory=list)
     is_active: bool = True
 
@@ -87,6 +92,7 @@ class ServiceCatalogUpdate(BaseModel):
     operating_unit_id: Optional[uuid.UUID] = None
     client_id: Optional[uuid.UUID] = None
     standard_fields: Optional[dict[str, StandardFieldRule]] = None
+    rate_card_roles: Optional[dict[str, ServiceRateCardRole]] = None
     custom_fields: Optional[list[CustomFieldDefinition]] = None
     is_active: Optional[bool] = None
 
@@ -103,6 +109,7 @@ class ServiceCatalogResponse(BaseModel):
     service_category: str
     description: Optional[str] = None
     standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
+    rate_card_roles: dict[str, ServiceRateCardRole] = Field(default_factory=dict)
     custom_fields: list[dict[str, Any]] = Field(default_factory=list)
     is_active: bool
     created_at: datetime.datetime
@@ -199,14 +206,66 @@ async def _ensure_operating_unit(ctx: OrgContext, operating_unit_id: uuid.UUID) 
         )
 
 
+async def _validate_rate_card_roles(
+    ctx: OrgContext,
+    roles: dict[str, ServiceRateCardRole],
+    *,
+    service_category: str = "PASSENGER",
+) -> dict[str, ServiceRateCardRole]:
+    from app.modules.operations.booking_field_schemas.master_sheet import (
+        _db_column_specs,
+        _jsonb_path,
+        get_master_sheet_custom_columns,
+    )
+
+    cleaned: dict[str, ServiceRateCardRole] = {k: v for k, v in roles.items() if v != "NONE"}
+    if not cleaned:
+        return {}
+
+    specs = _db_column_specs(service_category)
+    valid_db_keys: set[str] = set()
+    for spec in specs:
+        if spec["system_managed"] or spec["key"] == "custom_fields":
+            continue
+        if spec["db_type"] != "JSONB":
+            valid_db_keys.add(spec["key"])
+        for sub in spec.get("json_fields", []):
+            if not sub.get("system"):
+                valid_db_keys.add(_jsonb_path(spec["key"], sub["key"], is_array_item=bool(sub.get("is_array_item"))))
+
+    master_custom = await get_master_sheet_custom_columns(ctx.db, ctx.organisation_id, category=service_category)
+    allowed = valid_db_keys | set(master_custom)
+    unknown = set(cleaned) - allowed
+    if unknown:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Unknown rate card column(s): {', '.join(sorted(unknown))}",
+        )
+    for key, role in cleaned.items():
+        if role == "VALUE_STORING":
+            cf = master_custom.get(key)
+            if cf is None or cf.type != "number":
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"RateCard Storing Value is only supported on numeric custom columns (not '{key}').",
+                )
+    return cleaned
+
+
 async def _resolve_service_custom_fields(
     ctx: OrgContext,
     fields: list[CustomFieldDefinition],
     *,
     service_category: str = "PASSENGER",
+    rate_card_roles: Optional[dict[str, ServiceRateCardRole]] = None,
 ) -> list[dict]:
     """Validate that service custom columns come from Master Sheet and inherit Master Sheet metadata."""
-    if not fields:
+    role_overrides = dict(rate_card_roles or {})
+    extra_value_keys = [
+        k for k, r in role_overrides.items()
+        if r == "VALUE_STORING" and not any(f.key == k for f in fields)
+    ]
+    if not fields and not extra_value_keys:
         return []
     from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet_custom_columns
 
@@ -217,24 +276,41 @@ async def _resolve_service_custom_fields(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Column(s) must be defined in Configure Master Sheet first: {', '.join(missing)}",
         )
+    combined_fields = list(fields)
+    for k in extra_value_keys:
+        if k in master_columns:
+            combined_fields.append(master_columns[k].model_copy(update={"field_mode": "CALCULATED", "required": False}))
+
     resolved: list[dict] = []
-    for f in fields:
+    for f in combined_fields:
         master_def = master_columns[f.key]
         requested_mode = f.field_mode or ("REQUIRED" if f.required else "OPTIONAL")
-        if master_def.rate_card_role == "VALUE_STORING" or master_def.field_mode == "CALCULATED" or requested_mode == "CALCULATED":
+        svc_role = role_overrides.get(f.key) or (
+            f.rate_card_role if f.rate_card_role in ("DECIDING_FACTOR", "VALUE_STORING") else None
+        )
+        if master_def.rate_card_role == "CALCULATE_VALUE":
+            mode = "OPTIONAL"
+            effective_role = "CALCULATE_VALUE"
+        elif svc_role == "VALUE_STORING" or (svc_role is None and (master_def.rate_card_role == "VALUE_STORING" or requested_mode == "CALCULATED")):
             if master_def.type != "number":
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=f"Calculated column '{master_def.label}' must be numeric in Master Sheet.",
+                    detail=f"RateCard Storing Value column '{master_def.label}' must be numeric in Master Sheet.",
                 )
-            mode = "CALCULATED" if (master_def.rate_card_role == "VALUE_STORING" or master_def.field_mode == "CALCULATED") else requested_mode
-        elif master_def.rate_card_role == "CALCULATE_VALUE":
-            mode = "OPTIONAL"
+            mode = "CALCULATED"
+            effective_role = "VALUE_STORING"
+        elif svc_role == "DECIDING_FACTOR":
+            mode = "REQUIRED" if requested_mode == "REQUIRED" else "OPTIONAL"
+            effective_role = "DECIDING_FACTOR"
         else:
             mode = "REQUIRED" if requested_mode == "REQUIRED" else "OPTIONAL"
+            effective_role = "NONE" if svc_role == "NONE" else (
+                "DECIDING_FACTOR" if master_def.rate_card_role == "DECIDING_FACTOR" else "NONE"
+            )
         merged = master_def.model_copy(update={
             "field_mode": mode,
             "required": mode == "REQUIRED",
+            "rate_card_role": effective_role,
         })
         resolved.append(merged.model_dump(exclude={"locked"}))
     return resolved
@@ -249,10 +325,13 @@ async def create_service(
     await _ensure_unique_name(ctx, clean_name)
     await _ensure_operating_unit(ctx, req.operating_unit_id)
     await _ensure_client(ctx, req.client_id)
+    service_cat = req.service_category.upper()
+    rate_card_roles = await _validate_rate_card_roles(ctx, req.rate_card_roles, service_category=service_cat)
     custom_fields = await _resolve_service_custom_fields(
         ctx,
         req.custom_fields,
-        service_category=req.service_category.upper(),
+        service_category=service_cat,
+        rate_card_roles=rate_card_roles,
     )
     # Service codes are system-owned stable identifiers derived at creation.
     code = _slug_code(clean_name)
@@ -262,9 +341,10 @@ async def create_service(
         client_id=req.client_id,
         name=clean_name,
         code=code,
-        service_category=req.service_category.upper(),
+        service_category=service_cat,
         description=req.description.strip() if req.description else None,
         standard_fields=_validate_standard_fields(req.standard_fields),
+        rate_card_roles=rate_card_roles,
         custom_fields=custom_fields,
         is_active=req.is_active,
     )
@@ -313,11 +393,23 @@ async def update_service(
         svc.client_id = req.client_id
     if req.standard_fields is not None:
         svc.standard_fields = _validate_standard_fields(req.standard_fields)
-    if req.custom_fields is not None:
+    if req.rate_card_roles is not None:
+        svc.rate_card_roles = await _validate_rate_card_roles(
+            ctx,
+            req.rate_card_roles,
+            service_category=svc.service_category,
+        )
+    if req.custom_fields is not None or req.rate_card_roles is not None:
+        raw_fields = (
+            req.custom_fields
+            if req.custom_fields is not None
+            else [CustomFieldDefinition.model_validate(item) for item in (svc.custom_fields or [])]
+        )
         svc.custom_fields = await _resolve_service_custom_fields(
             ctx,
-            req.custom_fields,
+            raw_fields,
             service_category=svc.service_category,
+            rate_card_roles=svc.rate_card_roles,
         )
     if req.is_active is not None:
         svc.is_active = req.is_active

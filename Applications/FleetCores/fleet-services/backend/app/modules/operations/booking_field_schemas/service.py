@@ -304,21 +304,115 @@ async def _merge_service_fields(
         if field.key not in present_keys
     )
 
-    from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet_rate_card_config
-    ms_deciding, ms_value_storing, ms_calculated = await get_master_sheet_rate_card_config(
-        db, org_id, category=getattr(service, "service_category", "PASSENGER") or "PASSENGER"
-    )
-    field_map = {field.key: field for field in fields}
-    for extra in (*ms_value_storing, *ms_calculated):
-        if extra.key not in field_map:
-            fields.append(extra)
-            field_map[extra.key] = extra
+    from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet
 
-    if ms_deciding:
-        deciding_factor_fields = ms_deciding
-    else:
-        deciding_factor_fields = [
-            RateCardFactorField(
+    service_category = getattr(service, "service_category", "PASSENGER") or "PASSENGER"
+    ms = await get_master_sheet(db, org_id, category=service_category)
+
+    field_map = {field.key: field for field in fields}
+    ms_calculated: List[CustomFieldDefinition] = []
+    deciding_by_key: Dict[str, RateCardFactorField] = {}
+    value_storing_by_key: Dict[str, CustomFieldDefinition] = {}
+    handled_custom_keys: set[str] = set()
+
+    for col in ms.columns:
+        if col.source == "DATABASE":
+            if col.key == "custom_fields":
+                continue
+            if col.db_type != "JSONB":
+                if not col.system_managed and col.rate_card_role == "DECIDING_FACTOR":
+                    is_enabled = (
+                        standard_fields.get(col.service_field_key, "HIDDEN") in ("OPTIONAL", "REQUIRED")
+                        if col.service_configurable and col.service_field_key
+                        else True
+                    )
+                    if is_enabled:
+                        deciding_by_key[col.key] = RateCardFactorField(
+                            key=col.key,
+                            label=col.label,
+                            type=col.field_type,
+                            source="DATABASE",
+                            allowed=col.allowed,
+                            not_allowed=col.not_allowed,
+                            rate_card_role="DECIDING_FACTOR",
+                        )
+                continue
+
+            parent_rule = (
+                standard_fields.get(col.service_field_key, "HIDDEN")
+                if col.service_configurable and col.service_field_key
+                else "OPTIONAL"
+            )
+            parent_enabled = parent_rule in ("OPTIONAL", "REQUIRED")
+            for jf in col.json_fields:
+                if jf.system_managed or jf.rate_card_role != "DECIDING_FACTOR":
+                    continue
+                jf_rule = standard_fields.get(jf.path)
+                jf_enabled = jf_rule in ("OPTIONAL", "REQUIRED") if jf_rule is not None else parent_enabled
+                if jf_enabled:
+                    deciding_by_key[jf.path] = RateCardFactorField(
+                        key=jf.path,
+                        label=jf.label,
+                        type=jf.field_type,
+                        source="JSONB",
+                        allowed=jf.allowed,
+                        not_allowed=jf.not_allowed,
+                        rate_card_role="DECIDING_FACTOR",
+                    )
+        else:
+            handled_custom_keys.add(col.key)
+            if col.rate_card_role == "CALCULATE_VALUE" and col.calculation_formula is not None:
+                calc_cf = CustomFieldDefinition(
+                    key=col.key,
+                    label=col.label,
+                    type=col.field_type,
+                    required=False,
+                    field_mode="OPTIONAL",
+                    rate_card_role="CALCULATE_VALUE",
+                    calculation_formula=col.calculation_formula,
+                    use_in_export=col.use_in_export,
+                    allowed=col.allowed,
+                    not_allowed=col.not_allowed,
+                )
+                ms_calculated.append(calc_cf)
+                if col.key not in field_map:
+                    fields.append(calc_cf)
+                    field_map[col.key] = calc_cf
+                continue
+
+            svc_field = field_map.get(col.key)
+            if svc_field is None:
+                continue
+            effective_role = col.rate_card_role if col.rate_card_role != "NONE" else svc_field.rate_card_role
+            if effective_role == "DECIDING_FACTOR":
+                deciding_by_key[col.key] = RateCardFactorField(
+                    key=col.key,
+                    label=col.label,
+                    type=col.field_type,
+                    source="CUSTOM",
+                    allowed=col.allowed,
+                    not_allowed=col.not_allowed,
+                    rate_card_role="DECIDING_FACTOR",
+                )
+            elif (
+                (effective_role == "VALUE_STORING" or (effective_role == "NONE" and svc_field.field_mode == "CALCULATED"))
+                and col.field_type == "number"
+            ):
+                value_storing_by_key[col.key] = svc_field.model_copy(
+                    update={"field_mode": "CALCULATED", "required": False, "rate_card_role": "VALUE_STORING"}
+                )
+
+    for f in fields:
+        if f.key in handled_custom_keys or f.key in deciding_by_key or f.key in value_storing_by_key:
+            continue
+        if f.rate_card_role == "CALCULATE_VALUE":
+            continue
+        if (f.rate_card_role == "VALUE_STORING" or f.field_mode == "CALCULATED") and f.type == "number":
+            value_storing_by_key[f.key] = f.model_copy(
+                update={"field_mode": "CALCULATED", "rate_card_role": "VALUE_STORING"}
+            )
+        elif f.rate_card_role == "DECIDING_FACTOR":
+            deciding_by_key[f.key] = RateCardFactorField(
                 key=f.key,
                 label=f.label,
                 type=f.type,
@@ -327,21 +421,13 @@ async def _merge_service_fields(
                 not_allowed=f.not_allowed,
                 rate_card_role="DECIDING_FACTOR",
             )
-            for f in fields
-            if f.field_mode != "CALCULATED" and f.rate_card_role not in ("VALUE_STORING", "CALCULATE_VALUE")
-        ]
-
-    value_storing_by_key = {f.key: f for f in ms_value_storing}
-    for f in fields:
-        if (f.field_mode == "CALCULATED" or f.rate_card_role == "VALUE_STORING") and f.key not in value_storing_by_key:
-            value_storing_by_key[f.key] = f
 
     names = [resolved.schema_name, service.name]
     return resolved.model_copy(update={
         "schema_name": " + ".join(name for name in names if name) or None,
         "standard_fields": standard_fields,
         "custom_fields": fields,
-        "deciding_factor_fields": deciding_factor_fields,
+        "deciding_factor_fields": list(deciding_by_key.values()),
         "value_storing_fields": list(value_storing_by_key.values()),
         "calculated_fields": ms_calculated,
     })

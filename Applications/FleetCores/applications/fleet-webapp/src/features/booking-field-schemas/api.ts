@@ -344,10 +344,12 @@ export async function upsertBookingFieldSchema(
 export async function resolveBookingFieldSchema(
   customerId?: string | null,
   serviceId?: string | null,
+  serviceCode?: string | null,
 ): Promise<ResolvedBookingFieldSchema> {
   const params = new URLSearchParams();
   if (customerId) params.set('customer_id', customerId);
   if (serviceId) params.set('service_id', serviceId);
+  if (serviceCode) params.set('service_code', serviceCode);
   const q = params.size ? `?${params.toString()}` : '';
   return apiClient<ResolvedBookingFieldSchema>(`/api/v1/booking-field-schemas/resolve${q}`);
 }

@@ -1123,18 +1123,22 @@ async def upsert_master_sheet(
             if key in custom_by_key:
                 master_def = custom_by_key[key]
                 master_role = _parse_role(master_def.get("rate_card_role"))
-                if master_role == "VALUE_STORING":
-                    mode = "CALCULATED"
-                elif master_role == "CALCULATE_VALUE":
+                if master_role == "CALCULATE_VALUE":
                     mode = "OPTIONAL"
+                    effective_role = "CALCULATE_VALUE"
+                elif master_role == "VALUE_STORING":
+                    mode = "CALCULATED"
+                    effective_role = "VALUE_STORING"
                 else:
                     mode = existing.get("field_mode") or master_def.get("field_mode") or "OPTIONAL"
-                    if mode == "CALCULATED" and master_def.get("type") != "number":
+                    if mode == "CALCULATED":
                         mode = "OPTIONAL"
+                    effective_role = "DECIDING_FACTOR" if master_role == "DECIDING_FACTOR" else "NONE"
                 synced_fields.append({
                     **master_def,
                     "field_mode": mode,
                     "required": mode == "REQUIRED",
+                    "rate_card_role": effective_role,
                 })
         svc.custom_fields = synced_fields
 

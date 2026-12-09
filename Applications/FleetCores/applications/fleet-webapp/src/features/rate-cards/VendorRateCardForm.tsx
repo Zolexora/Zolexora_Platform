@@ -132,6 +132,7 @@ export function VendorRateCardForm({
             onChange={(event) => {
               setRateCardId(event.target.value);
               setVendorId('');
+              setVendorRules(makeDefaultRules());
             }}
             className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white"
           >
@@ -184,8 +185,8 @@ export function VendorRateCardForm({
         rules={vendorRules}
         onChange={setVendorRules}
         pricingFields={pricingSchema?.custom_fields ?? []}
-        decidingFactorFields={pricingSchema?.deciding_factor_fields}
-        valueStoringFields={pricingSchema?.value_storing_fields}
+        decidingFactorFields={pricingSchema?.deciding_factor_fields ?? []}
+        valueStoringFields={pricingSchema?.value_storing_fields ?? []}
         unavailableOutputFieldKeys={reservedOutputFields}
       />
     </FormModal>

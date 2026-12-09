@@ -102,21 +102,23 @@ export function RateRulesEditor({
     return typeof value === 'string' ? value : '';
   };
 
-  const conditionFields = decidingFactorFields?.length
-    ? decidingFactorFields
-    : pricingFields.filter(
-        (field) =>
-          field.field_mode !== 'CALCULATED' &&
-          field.rate_card_role !== 'VALUE_STORING' &&
-          field.rate_card_role !== 'CALCULATE_VALUE',
-      );
-  const outputFields = valueStoringFields?.length
-    ? valueStoringFields.filter((field) => field.type === 'number')
-    : pricingFields.filter(
-        (field) =>
-          (field.field_mode === 'CALCULATED' || field.rate_card_role === 'VALUE_STORING') &&
-          field.type === 'number',
-      );
+  const conditionFields =
+    decidingFactorFields !== undefined
+      ? decidingFactorFields
+      : pricingFields.filter(
+          (field) =>
+            field.field_mode !== 'CALCULATED' &&
+            field.rate_card_role !== 'VALUE_STORING' &&
+            field.rate_card_role !== 'CALCULATE_VALUE',
+        );
+  const outputFields =
+    valueStoringFields !== undefined
+      ? valueStoringFields.filter((field) => field.type === 'number')
+      : pricingFields.filter(
+          (field) =>
+            (field.field_mode === 'CALCULATED' || field.rate_card_role === 'VALUE_STORING') &&
+            field.type === 'number',
+        );
 
   const updateCustomConditions = (
     index: number,
@@ -173,9 +175,9 @@ export function RateRulesEditor({
               <div>
                 <p className="text-xs font-medium text-cyan-200">Rate deciding booking columns</p>
                 <p className="text-[11px] text-slate-400">
-                    {conditionFields.length
+                  {conditionFields.length
                     ? 'Every selected condition must match for this rule to apply.'
-                      : 'Add required or optional service fields to create rate conditions.'}
+                    : 'No RateCard Deciding Factor columns selected on this service (rule applies to all bookings unless added).'}
                 </p>
               </div>
               <select
@@ -249,7 +251,7 @@ export function RateRulesEditor({
                 onChange={(event) => updateOutputField(index, event.target.value)}
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white disabled:opacity-50"
               >
-                <option value="">{outputFields.length ? 'Select a number column' : 'No number columns available'}</option>
+                <option value="">{outputFields.length ? 'Select a number column' : 'No RateCard Storing Value columns on this service'}</option>
                 {outputFields
                   .filter((field) => !unavailableOutputFieldKeys.includes(field.key) || field.key === outputFieldKey(rule))
                   .map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}

@@ -17,10 +17,12 @@ import {
   UserCog,
   Navigation,
   ExternalLink,
+  Pencil,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
+import { EditDutyModal } from './EditDutyModal';
 import { getMasterSheet, type MasterSheetColumn } from '../booking-field-schemas/api';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
@@ -206,6 +208,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [selectedDuty, setSelectedDuty] = useState<Duty | null>(null);
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
+  const [editingDuty, setEditingDuty] = useState<Duty | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -232,11 +235,11 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
   });
 
-  // Fetch Vehicles only when assigning or viewing details
+  // Fetch Vehicles only when assigning, viewing details, or editing duty
   const { data: vehicles } = useQuery({
     queryKey: ['vehicles'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
-    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
+    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty) || Boolean(editingDuty)),
   });
 
   // Fetch Organisation Members only when supervisor assignment dialog is open
@@ -544,6 +547,16 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                         )}
                         {duty.trip ? 'Track Live' : 'View'}
                       </button>
+                      {!clientPortal && duty.status !== 'DUTY_COMPLETED' && duty.status !== 'CANCELLED' && (
+                        <button
+                          onClick={() => setEditingDuty(duty)}
+                          className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition"
+                          title="Edit duty & optional booking fields"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+                      )}
                       {!clientPortal && ASSIGNABLE_STATUSES.has(duty.status) && (
                         <>
                           <button
@@ -626,6 +639,16 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           }
           footer={
             <>
+              {!clientPortal && viewDuty.status !== 'DUTY_COMPLETED' && viewDuty.status !== 'CANCELLED' && (
+                <button
+                  type="button"
+                  onClick={() => setEditingDuty(viewDuty)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
+                >
+                  <Pencil className="h-4 w-4" />
+                  Edit Duty
+                </button>
+              )}
               {!clientPortal && ASSIGNABLE_STATUSES.has(viewDuty.status) && (
                 <button
                   type="button"
@@ -888,6 +911,17 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                 Checks driver commercial license validity and rejects overlapping duty assignments for drivers and vehicles.
               </div>
         </FormModal>
+      )}
+
+      {editingDuty && (
+        <EditDutyModal
+          duty={editingDuty}
+          vehicles={vehicles ?? []}
+          onClose={() => setEditingDuty(null)}
+          onUpdated={(updated) => {
+            if (viewDuty?.id === updated.id) setViewDuty(updated);
+          }}
+        />
       )}
 
     </div>

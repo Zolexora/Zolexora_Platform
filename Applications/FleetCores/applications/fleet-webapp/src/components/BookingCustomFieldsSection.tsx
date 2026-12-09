@@ -11,13 +11,17 @@ interface Props {
   values: Record<string, string>;
   onChange: (next: Record<string, string>) => void;
   bookingContext?: Record<string, unknown>;
+  requiredOnly?: boolean;
 }
 
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
 
-export function BookingCustomFieldsSection({ schema, values, onChange, bookingContext }: Props) {
-  const bookingFields = schema?.custom_fields.filter((field) => !isAutoComputedField(field)) ?? [];
+export function BookingCustomFieldsSection({ schema, values, onChange, bookingContext, requiredOnly = false }: Props) {
+  const bookingFields =
+    schema?.custom_fields.filter(
+      (field) => !isAutoComputedField(field) && (!requiredOnly || getFieldMode(field) === 'REQUIRED'),
+    ) ?? [];
   const calculatedFields = schema?.calculated_fields ?? [];
   const liveComputed = calculatedFields.length
     ? evaluateFormulaSpecs(

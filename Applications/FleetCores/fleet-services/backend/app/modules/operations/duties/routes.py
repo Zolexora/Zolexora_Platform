@@ -10,6 +10,7 @@ from app.modules.operations.duties.schemas import (
     DutyResponse,
     DutyStatus,
     DutyStopUpdateRequest,
+    DutyUpdateRequest,
     EscortVerifyRequest,
     PassengerNotifyRequest,
     PassengerNotifyResponse,
@@ -73,6 +74,15 @@ async def get_duty(
     ctx: OrgContext = Depends(get_org_context),
 ):
     return await service.get_duty(ctx, duty_id)
+
+
+@router.patch("/{duty_id}", response_model=DutyResponse)
+async def update_duty(
+    duty_id: uuid.UUID,
+    req: DutyUpdateRequest,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.update_duty(ctx, duty_id, req)
 
 
 @router.post("/{duty_id}/assign", response_model=DutyResponse)

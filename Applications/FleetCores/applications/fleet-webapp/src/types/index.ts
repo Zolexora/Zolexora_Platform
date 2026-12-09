@@ -307,6 +307,19 @@ export interface ServiceCustomField {
   not_allowed: string[];
 }
 
+export type ServiceRateCardRole = 'NONE' | 'DECIDING_FACTOR' | 'VALUE_STORING';
+
+export interface ServiceCustomField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'date' | 'time' | 'boolean';
+  required: boolean;
+  field_mode?: 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
+  rate_card_role?: 'NONE' | 'DECIDING_FACTOR' | 'VALUE_STORING' | 'CALCULATE_VALUE';
+  allowed: string[];
+  not_allowed: string[];
+}
+
 export interface OrganisationService {
   id: string;
   organisation_id: string;
@@ -317,6 +330,7 @@ export interface OrganisationService {
   service_category: BookingServiceType;
   description?: string | null;
   standard_fields: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
+  rate_card_roles?: Record<string, ServiceRateCardRole>;
   custom_fields: ServiceCustomField[];
   is_active: boolean;
   created_at: string;
@@ -330,6 +344,7 @@ export interface OrganisationServiceCreate {
   operating_unit_id: string;
   client_id?: string | null;
   standard_fields?: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
+  rate_card_roles?: Record<string, ServiceRateCardRole>;
   custom_fields?: ServiceCustomField[];
   is_active?: boolean;
 }
@@ -500,20 +515,33 @@ export interface BookingCreate {
 }
 
 export interface BookingBulkRow {
-  client_code: string;
+  customer_id?: string;
+  client_code?: string;
   client_zolexora_id?: string;
-  booking_type: BookingType;
-  service_type: BookingServiceType;
-  pickup_address: string;
-  drop_address: string;
-  duty_start_time: string;
+  rate_card_version_id?: string;
+  booking_type?: BookingType;
+  service_type?: BookingServiceType;
+  pickup_address?: string;
+  drop_address?: string;
+  duty_start_time?: string;
+  duty_end_time?: string;
   passenger_name?: string;
   passenger_phone?: string;
   passenger_count?: number;
   cargo_material?: string;
   cargo_weight_kg?: number;
   eway_bill_number?: string;
+  eway_bill_valid_until?: string;
+  escort_required?: boolean;
+  escort_guard_name?: string;
+  boarding_pin?: string;
   operational_instructions?: string;
+  route_info?: Record<string, any>;
+  vehicle_requirements?: Record<string, any>;
+  driver_requirements?: Record<string, any>;
+  stops?: BookingStop[];
+  custom_fields?: Record<string, any>;
+  [key: string]: any;
 }
 
 export interface BookingBulkItemError {
@@ -531,6 +559,7 @@ export interface BookingBulkCreateResponse {
 
 export interface DutyBookingSummary {
   id: string;
+  customer_id?: string;
   booking_number: string;
   booking_type?: string;
   service_type?: string;
@@ -543,14 +572,21 @@ export interface DutyBookingSummary {
   shift_label?: string;
   pickup_address: string;
   drop_address: string;
-  duty_start_time: string;
+  duty_start_time?: string | null;
+  duty_end_time?: string | null;
+  route_info?: BookingRouteInfo;
+  vehicle_requirements?: BookingVehicleRequirements & Record<string, any>;
+  driver_requirements?: BookingDriverRequirements & Record<string, any>;
   cargo_description?: string;
   cargo_weight_kg?: number;
   special_instructions?: string;
   eway_bill_number?: string;
+  eway_bill_valid_until?: string | null;
+  stops?: BookingStop[];
   boarding_pin?: string;
   escort_required?: boolean;
   escort_guard_name?: string;
+  safe_drop_confirmed_at?: string | null;
   schema_name?: string;
   custom_fields?: Record<string, any>;
 }

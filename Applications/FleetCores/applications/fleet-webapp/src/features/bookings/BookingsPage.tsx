@@ -35,6 +35,12 @@ import {
   validateCustomFieldValues,
 } from '../booking-field-schemas/api';
 import { downloadBookingsCSV } from './exportBookingsCsv';
+import {
+  downloadDynamicBookingTemplate,
+  getDynamicBulkRowMissing,
+  getRequiredBulkFields,
+  parseDynamicBookingCsv,
+} from './bulkBookingCsv';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
@@ -55,158 +61,6 @@ import type {
   OrganisationService,
   Vehicle,
 } from '../../types';
-
-// ── Bulk CSV Helpers ─────────────────────────────────────────────────────────
-
-const BULK_TEMPLATE_HEADERS = [
-  'Client Zolexora ID', 'Booking Type', 'Service Type',
-  'Pickup Address', 'Drop Address', 'Duty Start Time',
-  'Lead Passenger', 'Passenger Phone', 'Headcount',
-  'Cargo Material', 'Cargo Weight (kg)', 'E-Way Bill No', 'Instructions',
-];
-
-const BULK_HEADER_ALIASES: Record<string, string> = {
-  'client code': 'client_code',
-  'client_code': 'client_code',
-  'client zolexora id': 'client_zolexora_id',
-  'client_zolexora_id': 'client_zolexora_id',
-  'booking type': 'booking_type',
-  'booking_type': 'booking_type',
-  'service type': 'service_type',
-  'service_type': 'service_type',
-  'pickup address': 'pickup_address',
-  'pickup_address': 'pickup_address',
-  'pickup': 'pickup_address',
-  'drop address': 'drop_address',
-  'drop_address': 'drop_address',
-  'drop': 'drop_address',
-  'duty start time': 'duty_start_time',
-  'duty_start_time': 'duty_start_time',
-  'pickup datetime': 'duty_start_time',
-  'pickup_datetime': 'duty_start_time',
-  'pickup time': 'duty_start_time',
-  'lead passenger': 'passenger_name',
-  'passenger name': 'passenger_name',
-  'passenger_name': 'passenger_name',
-  'passenger phone': 'passenger_phone',
-  'passenger_phone': 'passenger_phone',
-  'headcount': 'passenger_count',
-  'passenger count': 'passenger_count',
-  'passenger_count': 'passenger_count',
-  'cargo material': 'cargo_material',
-  'material': 'cargo_material',
-  'cargo_material': 'cargo_material',
-  'cargo weight (kg)': 'cargo_weight_kg',
-  'weight': 'cargo_weight_kg',
-  'cargo_weight_kg': 'cargo_weight_kg',
-  'e-way bill no': 'eway_bill_number',
-  'eway bill': 'eway_bill_number',
-  'eway_bill_number': 'eway_bill_number',
-  'instructions': 'operational_instructions',
-  'operational_instructions': 'operational_instructions',
-};
-
-function splitCsvLine(line: string): string[] {
-  const cols: string[] = [];
-  let cur = '';
-  let inQuotes = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"';
-        i++;
-      } else {
-        inQuotes = !inQuotes;
-      }
-    } else if (ch === ',' && !inQuotes) {
-      cols.push(cur.trim());
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  cols.push(cur.trim());
-  return cols;
-}
-
-function getBulkBookingRowError(r: BookingBulkRow): string | null {
-  if (!(r.client_zolexora_id || r.client_code).trim()) return 'Client Zolexora ID required';
-  if (r.pickup_address.trim().length < 3) return 'Pickup address too short';
-  if (r.drop_address.trim().length < 3) return 'Drop address too short';
-  if (!r.duty_start_time.trim()) return 'Duty Start Time required';
-  return null;
-}
-
-function parseBookingCsv(text: string): { rows: BookingBulkRow[]; error?: string } {
-  const cleaned = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const lines = cleaned.split('\n').filter(Boolean);
-  if (lines.length < 2) return { rows: [], error: 'CSV must have a header row and at least one data row.' };
-
-  const header = splitCsvLine(lines[0]).map((h) => {
-    const norm = h.toLowerCase();
-    return BULK_HEADER_ALIASES[norm] ?? norm;
-  });
-  if (
-    (!header.includes('client_code') && !header.includes('client_zolexora_id')) ||
-    !header.includes('pickup_address') ||
-    !header.includes('drop_address') ||
-    !header.includes('duty_start_time')
-  ) {
-    return {
-      rows: [],
-      error: 'CSV must include Client Zolexora ID, Pickup Address, Drop Address, and Duty Start Time columns.',
-    };
-  }
-
-  const rows: BookingBulkRow[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i]);
-    const get = (field: string) => {
-      const idx = header.indexOf(field);
-      return idx !== -1 ? cols[idx] || '' : '';
-    };
-    const countRaw = get('passenger_count');
-    const weightRaw = get('cargo_weight_kg');
-    const rawCode = get('client_code').trim();
-    const rawZolexoraId = get('client_zolexora_id').trim();
-    rows.push({
-      client_code: rawCode.includes('@') ? rawCode.toLowerCase() : rawCode.toUpperCase(),
-      client_zolexora_id: rawZolexoraId ? (rawZolexoraId.includes('@') ? rawZolexoraId.toLowerCase() : rawZolexoraId.toUpperCase()) : undefined,
-      booking_type: (get('booking_type').toUpperCase() || 'ETS') as BookingType,
-      service_type: (get('service_type').toUpperCase() || 'PASSENGER') as BookingServiceType,
-      pickup_address: get('pickup_address'),
-      drop_address: get('drop_address'),
-      duty_start_time: get('duty_start_time'),
-      passenger_name: get('passenger_name') || undefined,
-      passenger_phone: get('passenger_phone') || undefined,
-      passenger_count: countRaw ? Number(countRaw) || undefined : undefined,
-      cargo_material: get('cargo_material') || undefined,
-      cargo_weight_kg: weightRaw ? Number(weightRaw) || undefined : undefined,
-      eway_bill_number: get('eway_bill_number') || undefined,
-      operational_instructions: get('operational_instructions') || undefined,
-    });
-  }
-  return { rows };
-}
-
-function downloadBookingTemplate(sampleClient = 'CLI-12345678', allowPassenger = true, allowCargo = true) {
-  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
-  const exampleRows: string[] = [];
-  if (allowPassenger) {
-    exampleRows.push(`"${sampleClient}",ETS,PASSENGER,"Electronic City Phase 1, Bengaluru","Manyata Tech Park Gate 2, Bengaluru","${tomorrow} 09:00","Ananya Sharma","+919876543210",3,,,,Gate pass at reception`);
-  }
-  if (allowCargo) {
-    exampleRows.push(`"${sampleClient}",SPOT,CARGO,"Bhiwandi Logistics Park, Mumbai","JNPT Port Terminal 2, Navi Mumbai","${tomorrow} 14:30",,,,IT Hardware,450,123456789012,Fragile cargo`);
-  }
-  const csv = [BULK_TEMPLATE_HEADERS.join(','), ...exampleRows].join('\n');
-  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'booking_bulk_template.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -363,6 +217,21 @@ function isEffectiveRateCardVersion(version: BookingRateCardVersion, at = new Da
   return !Number.isNaN(effectiveFrom.getTime()) && effectiveFrom <= at && (!effectiveTo || effectiveTo > at);
 }
 
+function getSelectableRateCardVersions(
+  rateCards: BookingRateCard[],
+  customerId?: string,
+  serviceCode?: string,
+): BookingRateCardOption[] {
+  if (!customerId || !serviceCode) return [];
+  return rateCards
+    .filter((card) => card.is_active && card.customer_id === customerId && card.service_type === serviceCode)
+    .flatMap((card) =>
+      card.versions
+        .filter((version) => isEffectiveRateCardVersion(version))
+        .map((version) => ({ ...version, cardName: card.name, currency: card.currency })),
+    );
+}
+
 const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
   { label: 'All', value: 'ALL' },
   { label: 'Confirmed', value: 'CONFIRMED' },
@@ -411,6 +280,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
   // Bulk import state
   const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [bulkCustomerId, setBulkCustomerId] = useState('');
+  const [bulkServiceCode, setBulkServiceCode] = useState('');
+  const [bulkRateCardVersionId, setBulkRateCardVersionId] = useState('');
   const [bulkRows, setBulkRows] = useState<BookingBulkRow[]>([]);
   const [bulkParseError, setBulkParseError] = useState('');
   const [bulkResult, setBulkResult] = useState<BookingBulkCreateResponse | null>(null);
@@ -442,38 +314,96 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const { data: rateCards = [], isLoading: isRateCardsLoading } = useQuery({
     queryKey: ['rate-cards', 'booking-selector'],
     queryFn: () => apiClient<BookingRateCard[]>('/api/v1/rate-cards'),
-    enabled: isRequestModalOpen && Boolean(requestForm.customer_id && requestForm.booking_type),
+    enabled:
+      (isRequestModalOpen && Boolean(requestForm.customer_id && requestForm.booking_type)) ||
+      (isBulkOpen && Boolean(bulkCustomerId && bulkServiceCode)),
   });
-  const selectableRateCardVersions: BookingRateCardOption[] = rateCards
-    .filter((card) => (
-      card.is_active
-      && card.customer_id === requestForm.customer_id
-      && card.service_type === requestForm.booking_type
-    ))
-    .flatMap((card) => card.versions
-      .filter((version) => isEffectiveRateCardVersion(version))
-      .map((version) => ({ ...version, cardName: card.name, currency: card.currency })));
+  const selectableRateCardVersions = getSelectableRateCardVersions(
+    rateCards,
+    requestForm.customer_id,
+    requestForm.booking_type,
+  );
   const { data: resolvedRequestSchema, isLoading: isSchemaLoading } = useQuery({
     queryKey: ['booking-field-schema-resolve', requestForm.customer_id, selectedRequestService?.id],
     queryFn: () => resolveBookingFieldSchema(requestForm.customer_id, selectedRequestService?.id),
     enabled: isRequestModalOpen && !!requestForm.customer_id && !!selectedRequestService?.id,
   });
+
+  const { data: bulkOrgServices = [] } = useQuery({
+    queryKey: ['organisation-services', 'active', bulkCustomerId],
+    queryFn: () => apiClient<OrganisationService[]>(`/api/v1/services?active_only=true&client_id=${encodeURIComponent(bulkCustomerId)}`),
+    enabled: isBulkOpen && Boolean(bulkCustomerId),
+  });
+  const selectedBulkService = bulkOrgServices.find((service) => service.code === bulkServiceCode);
+  const selectableBulkRateCardVersions = getSelectableRateCardVersions(rateCards, bulkCustomerId, bulkServiceCode);
+  const { data: resolvedBulkSchema, isLoading: isBulkSchemaLoading } = useQuery({
+    queryKey: ['booking-field-schema-resolve', bulkCustomerId, selectedBulkService?.id],
+    queryFn: () => resolveBookingFieldSchema(bulkCustomerId, selectedBulkService?.id),
+    enabled: isBulkOpen && Boolean(bulkCustomerId && selectedBulkService?.id),
+  });
+
+  const isCreateMode = !amendingBooking;
   const hasServiceSelection = Boolean(requestForm.customer_id && requestForm.booking_type);
   const standardFieldRule = (field: string) =>
     hasServiceSelection ? (resolvedRequestSchema?.standard_fields?.[field] ?? 'HIDDEN') : 'HIDDEN';
-  const isStandardFieldVisible = (field: string) => hasServiceSelection && standardFieldRule(field) !== 'HIDDEN';
+  const isParentEnabled = (field: string) => hasServiceSelection && standardFieldRule(field) !== 'HIDDEN';
   const isStandardFieldRequired = (field: string) => hasServiceSelection && standardFieldRule(field) === 'REQUIRED';
-  const isSubFieldVisible = (parentField: string, subPath: string) =>
-    isStandardFieldVisible(parentField) && (resolvedRequestSchema?.standard_fields?.[subPath] ?? 'OPTIONAL') !== 'HIDDEN';
+  const isStandardFieldVisible = (field: string) =>
+    hasServiceSelection && (isCreateMode ? standardFieldRule(field) === 'REQUIRED' : standardFieldRule(field) !== 'HIDDEN');
   const isSubFieldRequired = (parentField: string, subPath: string, fallbackRequired = false) =>
-    isStandardFieldVisible(parentField) &&
+    isParentEnabled(parentField) &&
     ((resolvedRequestSchema?.standard_fields?.[subPath] ?? (fallbackRequired ? 'REQUIRED' : 'OPTIONAL')) === 'REQUIRED');
-  const pVis = (f: string) => isSubFieldVisible('route_info', `route_info.passengers[].${f}`);
-  const pReq = (f: string, fallback = false) => isSubFieldRequired('route_info', `route_info.passengers[].${f}`, fallback);
-  const cVis = (f: string) => isSubFieldVisible('route_info', `route_info.cargo_items[].${f}`);
-  const cReq = (f: string, fallback = false) => isSubFieldRequired('route_info', `route_info.cargo_items[].${f}`, fallback);
+  const isSubFieldVisible = (parentField: string, subPath: string, fallbackRequired = false) =>
+    isParentEnabled(parentField) &&
+    (isCreateMode
+      ? isSubFieldRequired(parentField, subPath, fallbackRequired)
+      : (resolvedRequestSchema?.standard_fields?.[subPath] ?? 'OPTIONAL') !== 'HIDDEN');
+
+  const routeFallbackReq = isStandardFieldRequired('route_info');
+  const isCoreAddr = (f: string) => f === 'pickup_address' || f === 'drop_address';
+  const pVis = (f: string) => isSubFieldVisible('route_info', `route_info.passengers[].${f}`, isCoreAddr(f) && routeFallbackReq);
+  const pReq = (f: string, fallback = false) =>
+    isSubFieldRequired('route_info', `route_info.passengers[].${f}`, fallback || (isCoreAddr(f) && routeFallbackReq));
+  const cVis = (f: string) => isSubFieldVisible('route_info', `route_info.cargo_items[].${f}`, isCoreAddr(f) && routeFallbackReq);
+  const cReq = (f: string, fallback = false) =>
+    isSubFieldRequired('route_info', `route_info.cargo_items[].${f}`, fallback || (isCoreAddr(f) && routeFallbackReq));
   const sVis = (f: string) => isSubFieldVisible('intermediate_stops', `stops[].${f}`);
   const sReq = (f: string) => isSubFieldRequired('intermediate_stops', `stops[].${f}`);
+
+  const hasVisibleRouteHeader =
+    isSubFieldVisible('route_info', 'route_info.route_code') ||
+    isSubFieldVisible('route_info', 'route_info.start_odometer') ||
+    isSubFieldVisible('route_info', 'route_info.end_odometer');
+  const hasVisiblePaxFields = (
+    [
+      'name', 'gender', 'phone', 'email', 'employee_id', 'boarding_pin',
+      'pickup_address', 'drop_address', 'pickup_lat', 'pickup_lng',
+      'drop_lat', 'drop_lng', 'start_odometer', 'end_odometer',
+      'actual_pickup_time', 'actual_drop_time',
+    ] as const
+  ).some(pVis);
+  const hasVisibleCargoFields = (
+    [
+      'material', 'weight_kg', 'quantity', 'notes',
+      'pickup_address', 'drop_address', 'pickup_lat', 'pickup_lng',
+      'drop_lat', 'drop_lng', 'start_odometer', 'end_odometer',
+      'actual_pickup_time', 'actual_drop_time',
+    ] as const
+  ).some(cVis);
+  const hasVisibleRouteSection =
+    isParentEnabled('route_info') &&
+    (hasVisibleRouteHeader || (requestForm.service_type === 'PASSENGER' ? hasVisiblePaxFields : hasVisibleCargoFields));
+  const hasVisibleVehicleSubFields = (
+    ['vehicle_type', 'min_capacity', 'body_type', 'ac_required', 'vehicle_registration_number', 'vehicle_owner', 'notes'] as const
+  ).some((f) => isSubFieldVisible('vehicle_requirements', `vehicle_requirements.${f}`));
+  const hasVisibleDriverSubFields = (
+    ['license_class', 'language', 'uniform_required', 'badge_required', 'notes'] as const
+  ).some((f) => isSubFieldVisible('driver_requirements', `driver_requirements.${f}`));
+  const hasVisibleStopsSubFields = (
+    ['stop_type', 'address', 'contact_name', 'contact_phone', 'employee_id'] as const
+  ).some(sVis);
+  const effectiveShowRequirements = showRequirements || (isCreateMode && (hasVisibleVehicleSubFields || hasVisibleDriverSubFields));
+  const effectiveShowStops = showStops || (isCreateMode && hasVisibleStopsSubFields);
 
   const { data: rosterVehicles = [] } = useQuery({
     queryKey: ['vehicles'],
@@ -660,10 +590,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         customer_id: data.customer_id,
         booking_type: data.booking_type,
         service_type: data.service_type,
-        route_info: isStandardFieldVisible('route_info') ? cleanRouteInfo : {},
-        vehicle_requirements: isStandardFieldVisible('vehicle_requirements') ? cleanVehicleReq : {},
-        driver_requirements: isStandardFieldVisible('driver_requirements') ? cleanDriverReq : {},
-        stops: isStandardFieldVisible('intermediate_stops') ? cleanStops : [],
+        route_info: hasVisibleRouteSection ? cleanRouteInfo : {},
+        vehicle_requirements: hasVisibleVehicleSubFields ? cleanVehicleReq : {},
+        driver_requirements: hasVisibleDriverSubFields ? cleanDriverReq : {},
+        stops: hasVisibleStopsSubFields ? cleanStops : [],
         duty_start_time: data.duty_start_time && isStandardFieldVisible('duty_start_time')
           ? new Date(data.duty_start_time).toISOString()
           : undefined,
@@ -780,11 +710,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     onError: (err: Error) => setFormError(err.message),
   });
 
+  const bulkMasterSheet = selectedBulkService?.service_category === 'CARGO' ? cargoMasterSheet : passengerMasterSheet;
+  const bulkRequiredSpecs = getRequiredBulkFields(resolvedBulkSchema, bulkMasterSheet);
+
   const bulkMutation = useMutation({
     mutationFn: (rows: BookingBulkRow[]) =>
       apiClient<BookingBulkCreateResponse>('/api/v1/bookings/bulk', {
         method: 'POST',
-        body: JSON.stringify({ bookings: rows }),
+        body: JSON.stringify({
+          bookings: rows.map(({ _preview: _ignored, ...payload }) => payload),
+        }),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
@@ -795,11 +730,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
   const handleBulkFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
+    if (!file || !bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = ev.target?.result as string;
-      const { rows, error } = parseBookingCsv(text);
+      const { rows, error } = parseDynamicBookingCsv(text, bulkRequiredSpecs, {
+        customerId: bulkCustomerId,
+        bookingType: selectedBulkService.code as BookingType,
+        serviceType: selectedBulkService.service_category,
+        rateCardVersionId: bulkRateCardVersionId,
+      });
       setBulkParseError(error || '');
       setBulkRows(rows);
       setBulkResult(null);
@@ -809,13 +749,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
   const closeBulk = () => {
     setIsBulkOpen(false);
+    setBulkCustomerId('');
+    setBulkServiceCode('');
+    setBulkRateCardVersionId('');
     setBulkRows([]);
     setBulkParseError('');
     setBulkResult(null);
     if (fileRef.current) fileRef.current.value = '';
   };
 
-  const validBulkRows = bulkRows.filter((r) => !getBulkBookingRowError(r));
+  const validBulkRows = bulkRows.filter((r) => getDynamicBulkRowMissing(r, bulkRequiredSpecs).length === 0);
 
   const openServiceProviderRequest = () => {
     setFormError('');
@@ -838,9 +781,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   };
 
   const openServiceProviderBulk = () => {
+    setBulkCustomerId('');
+    setBulkServiceCode('');
+    setBulkRateCardVersionId('');
     setBulkParseError('');
     setBulkRows([]);
     setBulkResult(null);
+    if (fileRef.current) fileRef.current.value = '';
     setIsBulkOpen(true);
   };
 
@@ -2055,7 +2002,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               {hasServiceSelection && !isSchemaLoading && (
                 <>
               {/* R4 + R5 + R6: Multi-Passenger OR Multi-Cargo Details */}
-              {isStandardFieldVisible('route_info') && (
+              {hasVisibleRouteSection && (
                 <div className="space-y-3">
                   {(isSubFieldVisible('route_info', 'route_info.route_code') ||
                     isSubFieldVisible('route_info', 'route_info.start_odometer') ||
@@ -2120,6 +2067,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   )}
 
                   {requestForm.service_type === 'PASSENGER' ? (
+                    hasVisiblePaxFields ? (
                     <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -2193,7 +2141,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         ))}
                       </div>
                     </div>
-                  ) : (
+                    ) : null
+                  ) : hasVisibleCargoFields ? (
                     <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2">
@@ -2322,14 +2271,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         ))}
                       </div>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               )}
 
               {/* Make this a Recurring Roster toggle + Schedule */}
-              {(isStandardFieldVisible('duty_start_time') || isStandardFieldVisible('duty_end_time') || isStandardFieldVisible('route_info')) && (
+              {(isStandardFieldVisible('duty_start_time') || isStandardFieldVisible('duty_end_time') || hasVisibleRouteSection) && (
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-                {isStandardFieldVisible('route_info') && (
+                {hasVisibleRouteSection && (
                 <label className="flex items-center gap-2 text-xs font-semibold text-indigo-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -2564,19 +2513,19 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               )}
 
               {/* R7: Vehicle & Driver Requirements (Collapsible) */}
-              {(isStandardFieldVisible('vehicle_requirements') || isStandardFieldVisible('driver_requirements')) && <div className="rounded-xl border border-slate-800 bg-slate-950/60">
+              {(hasVisibleVehicleSubFields || hasVisibleDriverSubFields) && <div className="rounded-xl border border-slate-800 bg-slate-950/60">
                 <button
                   type="button"
                   onClick={() => setShowRequirements(!showRequirements)}
                   className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 hover:text-white"
                 >
                   <span>Vehicle &amp; Driver Requirements</span>
-                  {showRequirements ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {effectiveShowRequirements ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                 </button>
-                {showRequirements && (
+                {effectiveShowRequirements && (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4 border-t border-slate-800 p-4 text-xs">
                     {/* Vehicle Requirements */}
-                    {isStandardFieldVisible('vehicle_requirements') && <div className="space-y-2.5">
+                    {hasVisibleVehicleSubFields && <div className="space-y-2.5">
                       <div className="font-semibold text-slate-300">Vehicle Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_type') && (
@@ -2733,7 +2682,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     </div>}
 
                     {/* Driver Requirements */}
-                    {isStandardFieldVisible('driver_requirements') && <div className="space-y-2.5">
+                    {hasVisibleDriverSubFields && <div className="space-y-2.5">
                       <div className="font-semibold text-slate-300">Driver Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
                         {isSubFieldVisible('driver_requirements', 'driver_requirements.license_class') && (
@@ -2826,16 +2775,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               </div>}
 
               {/* R10: Multi-Stop Waypoints (Collapsible) */}
-              {isStandardFieldVisible('intermediate_stops') && <div className="rounded-xl border border-slate-800 bg-slate-950/60">
+              {hasVisibleStopsSubFields && <div className="rounded-xl border border-slate-800 bg-slate-950/60">
                 <button
                   type="button"
                   onClick={() => setShowStops(!showStops)}
                   className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 hover:text-white"
                 >
                   <span>Multi-Stop Waypoints ({formStops.length})</span>
-                  {showStops ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                  {effectiveShowStops ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                 </button>
-                {showStops && (
+                {effectiveShowStops && (
                   <div className="border-t border-slate-800 p-4 space-y-2.5 text-xs">
                     <div className="flex justify-end">
                       <button
@@ -2949,6 +2898,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 schema={resolvedRequestSchema}
                 values={requestCustomValues}
                 onChange={setRequestCustomValues}
+                requiredOnly={isCreateMode}
               />
                 </>
               )}
@@ -3026,9 +2976,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       <FormModal
         isOpen={isBulkOpen}
         onClose={closeBulk}
-        size="compact"
+        size="wide"
         title="Bulk Import Bookings"
-        subtitle="Upload a CSV to create confirmed bookings in bulk (up to 5,000 rows)."
+        subtitle="Select Customer, Service, and Rate-Card Version to download the dynamic CSV template of required fields and upload up to 5,000 bookings."
         footer={
           <>
             <button
@@ -3041,7 +2991,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             {!bulkResult && (
               <button
                 type="button"
-                disabled={bulkRows.length === 0 || bulkMutation.isPending}
+                disabled={
+                  bulkRows.length === 0 ||
+                  !bulkCustomerId ||
+                  !bulkServiceCode ||
+                  !bulkRateCardVersionId ||
+                  bulkMutation.isPending
+                }
                 onClick={() => bulkMutation.mutate(bulkRows)}
                 className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
               >
@@ -3051,24 +3007,137 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           </>
         }
       >
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">Customer / Client *</label>
+                <select
+                  required
+                  value={bulkCustomerId}
+                  onChange={(e) => {
+                    setBulkCustomerId(e.target.value);
+                    setBulkServiceCode('');
+                    setBulkRateCardVersionId('');
+                    setBulkRows([]);
+                    setBulkParseError('');
+                    setBulkResult(null);
+                    if (fileRef.current) fileRef.current.value = '';
+                  }}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                >
+                  <option value="">Select a customer...</option>
+                  {customers?.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.zolexora_id || c.client_code || c.id} — {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-medium text-slate-400">Booking Type (Our Services) *</label>
+                  {selectedBulkService && (
+                    <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] font-semibold text-silver-300">
+                      {selectedBulkService.service_category}
+                    </span>
+                  )}
+                </div>
+                <select
+                  required
+                  value={bulkServiceCode}
+                  disabled={!bulkCustomerId}
+                  onChange={(e) => {
+                    setBulkServiceCode(e.target.value);
+                    setBulkRateCardVersionId('');
+                    setBulkRows([]);
+                    setBulkParseError('');
+                    setBulkResult(null);
+                    if (fileRef.current) fileRef.current.value = '';
+                  }}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">{bulkOrgServices.length === 0 && bulkCustomerId ? 'No active services' : 'Select a service...'}</option>
+                  {bulkOrgServices
+                    .filter(
+                      (s) =>
+                        (serviceConfig.passenger && s.service_category === 'PASSENGER') ||
+                        (serviceConfig.cargo && s.service_category === 'CARGO'),
+                    )
+                    .map((s) => (
+                      <option key={s.id} value={s.code}>
+                        {s.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
+                <select
+                  required
+                  value={bulkRateCardVersionId}
+                  disabled={!bulkCustomerId || !bulkServiceCode || isRateCardsLoading}
+                  onChange={(e) => {
+                    setBulkRateCardVersionId(e.target.value);
+                    setBulkRows((prev) => prev.map((row) => ({ ...row, rate_card_version_id: e.target.value })));
+                  }}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <option value="">
+                    {isRateCardsLoading ? 'Loading rate cards...' : 'Select rate-card version'}
+                  </option>
+                  {selectableBulkRateCardVersions.map((version) => (
+                    <option key={version.id} value={version.id}>
+                      {version.cardName} · v{version.version_number} · {version.currency}
+                    </option>
+                  ))}
+                </select>
+                {bulkCustomerId && bulkServiceCode && !isRateCardsLoading && selectableBulkRateCardVersions.length === 0 && (
+                  <p className="mt-1 text-[11px] text-amber-400">
+                    No active paired rate-card version is available for this client and service.
+                  </p>
+                )}
+              </div>
+            </div>
 
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-3 text-xs">
-              <span className="text-slate-400">
-                Match clients strictly by <strong className="text-slate-200">Client Zolexora ID</strong> (e.g. <span className="font-mono text-silver-300">user@zolexora.com</span>). Night-shift passenger bookings auto-generate a Boarding PIN &amp; Escort flag.
-              </span>
+              <div className="space-y-1 text-slate-400">
+                <div>
+                  Only <strong className="text-slate-200">Required</strong> fields for the selected service are included in the dynamic CSV template (optional fields can be filled later when editing the duty/booking).
+                </div>
+                {bulkCustomerId && selectedBulkService && !isBulkSchemaLoading && (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {bulkRequiredSpecs.length === 0 ? (
+                      <span className="text-amber-300">No required booking fields configured on this service yet.</span>
+                    ) : (
+                      bulkRequiredSpecs.map((spec) => (
+                        <span
+                          key={spec.key}
+                          className="rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-cyan-200"
+                        >
+                          {spec.header}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
-                onClick={() =>
-                  downloadBookingTemplate(
-                    customers?.find((c) => c.zolexora_id || c.client_code)?.zolexora_id || customers?.find((c) => c.client_code)?.client_code || 'user@zolexora.com',
-                    serviceConfig.passenger,
-                    serviceConfig.cargo
-                  )
+                disabled={
+                  !bulkCustomerId ||
+                  !selectedBulkService ||
+                  !bulkRateCardVersionId ||
+                  isBulkSchemaLoading ||
+                  bulkRequiredSpecs.length === 0
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-silver-300 hover:bg-slate-700 hover:text-white transition shrink-0"
+                onClick={() =>
+                  downloadDynamicBookingTemplate(bulkRequiredSpecs, selectedBulkService?.code || 'booking')
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-silver-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 transition shrink-0"
               >
                 <Download className="h-3.5 w-3.5" />
-                Download Template
+                Download Dynamic CSV
               </button>
             </div>
 
@@ -3077,8 +3146,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 ref={fileRef}
                 type="file"
                 accept=".csv,text/csv"
+                disabled={
+                  !bulkCustomerId ||
+                  !selectedBulkService ||
+                  !bulkRateCardVersionId ||
+                  isBulkSchemaLoading ||
+                  bulkRequiredSpecs.length === 0
+                }
                 onChange={handleBulkFileChange}
-                className="block w-full text-xs text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-700 cursor-pointer"
+                className="block w-full text-xs text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-700 disabled:opacity-40 cursor-pointer"
               />
               {bulkParseError && (
                 <p className="mt-2 flex items-center gap-1 text-xs text-red-400">
@@ -3099,28 +3175,36 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   <table className="w-full text-left text-xs text-slate-300">
                     <thead className="bg-slate-800/80 text-slate-400">
                       <tr>
-                <th className="px-3 py-2">Client Zolexora ID</th>
-                        <th className="px-3 py-2">Type</th>
-                        <th className="px-3 py-2">Route</th>
-                        <th className="px-3 py-2">Duty Start Time</th>
+                        <th className="px-3 py-2">#</th>
+                        {bulkRequiredSpecs.map((spec) => (
+                          <th key={spec.key} className="px-3 py-2 whitespace-nowrap">
+                            {spec.header}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-800/60">
                       {bulkRows.slice(0, 5).map((r, i) => {
-                        const rowErr = getBulkBookingRowError(r);
+                        const missing = getDynamicBulkRowMissing(r, bulkRequiredSpecs);
+                        const preview = (r._preview as Record<string, string> | undefined) ?? {};
                         return (
-                          <tr key={i} className={rowErr ? 'bg-red-500/10' : ''}>
-                            <td className="px-3 py-2 font-mono font-medium text-white">
-                              {r.client_code || <span className="text-red-400 font-sans">(missing)</span>}
-                              {rowErr && <div className="text-[10px] font-sans text-red-400">{rowErr}</div>}
+                          <tr key={i} className={missing.length > 0 ? 'bg-red-500/10' : ''}>
+                            <td className="px-3 py-2 font-mono text-slate-400">
+                              {i + 1}
+                              {missing.length > 0 && (
+                                <div className="text-[10px] font-sans text-red-400">
+                                  Missing: {missing.join(', ')}
+                                </div>
+                              )}
                             </td>
-                            <td className="px-3 py-2 font-mono">
-                              {r.booking_type} · {r.service_type}
-                            </td>
-                            <td className="px-3 py-2 max-w-[220px] truncate">
-                              {r.pickup_address} → {r.drop_address}
-                            </td>
-                            <td className="px-3 py-2 font-mono">{r.duty_start_time || '—'}</td>
+                            {bulkRequiredSpecs.map((spec) => {
+                              const cellVal = preview[spec.key];
+                              return (
+                                <td key={spec.key} className="px-3 py-2 max-w-[200px] truncate font-mono">
+                                  {cellVal ? cellVal : <span className="text-red-400 font-sans">(missing)</span>}
+                                </td>
+                              );
+                            })}
                           </tr>
                         );
                       })}
