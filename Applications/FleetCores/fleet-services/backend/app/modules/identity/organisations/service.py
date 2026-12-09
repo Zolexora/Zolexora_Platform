@@ -5,6 +5,7 @@ import uuid
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from app.core.config import settings
+from app.auth.dependencies import invalidate_auth_caches
 from app.db.session import set_tenant_context
 
 from app.modules.core.platform.models import (
@@ -345,5 +346,6 @@ async def transfer_commander(
     db.add(audit)
     
     await db.commit()
+    invalidate_auth_caches(org_id=org_id)
     
     return {"message": "Commander authority transferred successfully"}

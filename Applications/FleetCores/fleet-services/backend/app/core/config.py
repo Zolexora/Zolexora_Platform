@@ -90,9 +90,6 @@ class Settings(BaseSettings):
             return url.replace("postgres://", "postgresql+asyncpg://", 1)
         return url
 
-    # Test suite only: signs HS256 test tokens (ignored unless NODE_ENV=test)
-    JWT_SECRET: Optional[str] = Field(default=None, validation_alias="JWT_SECRET")
-
     # Payment Gateway (Cashfree)
     CASHFREE_APP_ID: Optional[str] = Field(default=None, validation_alias="CASHFREE_APP_ID")
     CASHFREE_SECRET_KEY: Optional[str] = Field(default=None, validation_alias="CASHFREE_SECRET_KEY")
@@ -120,8 +117,6 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_email_transport(self):
-        if self.ENVIRONMENT == "test" and not self.JWT_SECRET:
-            raise ValueError("JWT_SECRET must be injected by Infisical when NODE_ENV=test")
         has_router = bool(self.ADMINCORE_EMAIL_ROUTER_URL)
         has_product_key = bool(self.ADMINCORE_EMAIL_PRODUCT_KEY)
         if has_router != has_product_key:

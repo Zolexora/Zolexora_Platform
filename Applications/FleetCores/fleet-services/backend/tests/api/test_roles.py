@@ -3,19 +3,9 @@ from httpx import AsyncClient, ASGITransport
 from sqlalchemy import text
 from app.main import app
 import uuid
-import jwt
-from app.core.config import settings
 from app.db.session import AsyncSessionLocal, rls_bypass
 from app.modules.identity.organisations.membership_models import OrganisationMember, MemberStatus
-
-def make_test_token(user_id: uuid.UUID, email: str) -> str:
-    payload = {
-        "sub": str(user_id),
-        "email": email,
-        "aud": "authenticated",
-        "exp": 9999999999,
-    }
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
+from auth_support import token as make_test_token
 
 @pytest.fixture(autouse=True)
 def mock_audit(monkeypatch):

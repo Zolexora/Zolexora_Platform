@@ -1,22 +1,12 @@
 import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
-import jwt
 from sqlalchemy import text
 
-from app.core.config import settings
 from app.db.session import AsyncSessionLocal, rls_bypass
 from app.main import app
+from auth_support import token as _make_token
 
-
-def _make_token(user_id: uuid.UUID, email: str) -> str:
-    payload = {
-        "sub": str(user_id),
-        "email": email,
-        "aud": "authenticated",
-        "exp": 9999999999,
-    }
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 
 @pytest.mark.asyncio

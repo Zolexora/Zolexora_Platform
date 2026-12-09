@@ -8,6 +8,7 @@
 2. **No fallbacks** — never use shell defaults (`${VAR:-default}`), Python defaults (`os.environ.setdefault(...)`, `Field(default=...)` for secrets/URLs), or JS fallbacks (`process.env.X || "..."`).
 3. **No hardcoded test env blocks** — never put `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `AUTH_SECRET`, or stub settings directly in GitHub Actions `env:`, `services:`, `conftest.py`, or test helpers.
 4. **No `.env` files** — never create, commit, or source `.env` or `.env.example` files.
+5. **No test environments or test credentials** — tests must run against the existing product environment selected by `.infisical.json`; never require a separate `test` environment, `NODE_ENV=test`, a test JWT secret, or a test-only service credential. For external boundaries, use deterministic in-process mocks that preserve the production interface.
 
 ## Required Usage
 

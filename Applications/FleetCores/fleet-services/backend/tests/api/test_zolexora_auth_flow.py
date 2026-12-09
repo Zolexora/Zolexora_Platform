@@ -2,14 +2,8 @@
 import uuid
 
 from httpx import ASGITransport, AsyncClient
-import jwt
-
-from app.core.config import settings
 from app.main import app
-
-
-def token(uid: uuid.UUID, email: str, **claims) -> str:
-    return jwt.encode({"uid": str(uid), "email": email, **claims}, settings.JWT_SECRET, algorithm="HS256")
+from auth_support import token
 
 
 def auth(t: str) -> dict:

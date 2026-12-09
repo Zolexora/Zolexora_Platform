@@ -3,17 +3,12 @@ import datetime
 import uuid
 
 from httpx import ASGITransport, AsyncClient
-import jwt
-
-from app.core.config import settings
 from app.main import app
+from auth_support import token as make_token
 
 
 def token(uid: uuid.UUID, email: str | None, **claims) -> str:
-    payload = {"uid": str(uid), **claims}
-    if email is not None:
-        payload["email"] = email
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
+    return make_token(uid, email, **claims)
 
 
 def auth(t: str) -> dict[str, str]:

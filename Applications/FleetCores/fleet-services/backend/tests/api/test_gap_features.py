@@ -9,14 +9,12 @@ import datetime
 import uuid
 
 from httpx import ASGITransport, AsyncClient
-import jwt
-
-from app.core.config import settings
 from app.main import app
+from auth_support import token
 
 
 def _auth(uid: uuid.UUID, email: str) -> dict[str, str]:
-    tok = jwt.encode({"uid": str(uid), "email": email}, settings.JWT_SECRET, algorithm="HS256")
+    tok = token(uid, email)
     return {"Authorization": f"Bearer {tok}"}
 
 

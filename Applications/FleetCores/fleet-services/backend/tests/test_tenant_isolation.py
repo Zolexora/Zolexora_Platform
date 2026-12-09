@@ -1,19 +1,9 @@
 import uuid
 
-import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
-from app.core.config import settings
 from app.main import app
-
-def make_test_token(user_id: uuid.UUID, email: str) -> str:
-    payload = {
-        "sub": str(user_id),
-        "email": email,
-        "aud": "authenticated",
-        "exp": 9999999999,
-    }
-    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
+from auth_support import token as make_test_token
 
 @pytest.mark.asyncio
 async def test_cross_tenant_isolation_boundary():

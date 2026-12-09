@@ -11,7 +11,6 @@ import time
 from typing import Any, Dict, Optional
 
 import httpx
-import jwt
 from app.core.config import settings
 
 CACHE_TTL_SECONDS = 5
@@ -49,13 +48,6 @@ class InvalidToken(Exception):
     """The auth service rejected the token (-> 401)."""
 
 
-def _test_token(token: str) -> Dict[str, Any]:
-    # Test suite only: HS256 tokens signed with JWT_SECRET, shaped like the auth service user.
-    claims = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"], options={"verify_aud": False})
-    uid = claims.get("uid") or claims.get("sub")
-    return {**claims, "uid": uid}
-
-
 def auth_service_url() -> str:
     """One Infisical value works with and without Docker: a local auth service is
     host.docker.internal from our container (FLEETCORES_IN_DOCKER=1) and localhost otherwise."""
@@ -66,12 +58,6 @@ def auth_service_url() -> str:
 
 async def introspect(token: str) -> Dict[str, Any]:
     """Returns the auth service user ({uid, email, org_id, role, permissions, is_platform_admin})."""
-    if settings.ENVIRONMENT == "test" and settings.JWT_SECRET:
-        try:
-            return _test_token(token)
-        except Exception as e:
-            raise InvalidToken(str(e)) from e
-
     key = hashlib.sha256(token.encode()).hexdigest()
     hit = _cache.get(key)
     now = time.monotonic()
@@ -157,8 +143,8 @@ async def reserve_or_verify_partner_id(
 ) -> Optional[str]:
     """Calls auth-service POST /api/v1/partners/reserve-id to verify a connected org
     or reserve a Track 2 external partner handle (c/v/sp<8-digits>@zolexora.com).
-    Returns None in test environment or when AUTH_SERVICE_URL / token is absent."""
-    if settings.ENVIRONMENT == "test" or not bearer_token:
+    Returns None when AUTH_SERVICE_URL or the caller token is absent."""
+    if not bearer_token:
         return None
     base = auth_service_url()
     if not base:
