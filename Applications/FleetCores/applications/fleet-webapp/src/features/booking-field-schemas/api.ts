@@ -50,6 +50,7 @@ export interface MasterSheetJsonField {
   not_allowed: string[];
   is_array_item: boolean;
   system_managed: boolean;
+  service_configurable?: boolean;
   rate_card_role?: RateCardRole;
   calculation_formula?: CalculationFormula | null;
 }
@@ -180,7 +181,6 @@ export const PRESET_DEFAULTS: Record<PresetType, Record<string, StandardFieldRul
 };
 
 export const STANDARD_FIELD_LABELS: Record<string, string> = {
-  rate_card_version: 'Rate-card version',
   duty_start_time: 'Duty start time',
   duty_end_time: 'Duty end time',
   route_info: 'Route & Passenger / Cargo',
@@ -199,7 +199,6 @@ export const SERVICE_BOOKING_FIELD_KEYS = [
   'duty_start_time',
   'duty_end_time',
   'route_info',
-  'rate_card_version',
   'intermediate_stops',
   'vehicle_requirements',
   'driver_requirements',
@@ -214,7 +213,7 @@ export const SERVICE_BOOKING_FIELD_KEYS = [
 export const SERVICE_BOOKING_FIELD_GROUPS = [
   {
     label: 'Schedule & Route',
-    fields: ['duty_start_time', 'duty_end_time', 'route_info', 'rate_card_version'],
+    fields: ['duty_start_time', 'duty_end_time', 'route_info'],
   },
   {
     label: 'Operations',
@@ -227,7 +226,6 @@ export const SERVICE_BOOKING_FIELD_GROUPS = [
 ] as const;
 
 export const STANDARD_FIELD_DESCRIPTIONS: Record<string, string> = {
-  rate_card_version: 'Select a proposed card version during booking.',
   duty_start_time: 'Scheduled duty start date and time.',
   duty_end_time: 'Planned duty end date and time.',
   route_info: 'Pickup/drop addresses and passenger or cargo items.',

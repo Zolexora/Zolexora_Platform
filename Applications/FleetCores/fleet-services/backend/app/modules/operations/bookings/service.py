@@ -342,10 +342,89 @@ def _has_route_addresses(value: Any) -> bool:
     return len(pickup) >= 3 and len(drop) >= 3
 
 
+_JSONB_PARENT_FIELD_KEY = {
+    "route_info": "route_info",
+    "vehicle_requirements": "vehicle_requirements",
+    "driver_requirements": "driver_requirements",
+    "stops": "intermediate_stops",
+}
+
+
+def _validate_jsonb_subfield_rule(
+    standard_fields: dict[str, Any],
+    values: dict[str, Any],
+    path: str,
+    rule: str,
+) -> None:
+    raw_parent, sub_path = path.split(".", 1)
+    parent_col = raw_parent[:-2] if raw_parent.endswith("[]") else raw_parent
+    parent_key = _JSONB_PARENT_FIELD_KEY.get(parent_col)
+    if not parent_key or standard_fields.get(parent_key) == "HIDDEN":
+        return
+
+    parent_val = values.get(parent_key)
+    if parent_val is None and parent_col != parent_key:
+        parent_val = values.get(parent_col)
+    if raw_parent.endswith("[]"):
+        items = [item for item in (parent_val or []) if isinstance(item, dict)] if isinstance(parent_val, list) else []
+        extracted = [item.get(sub_path) for item in items]
+        if rule == "HIDDEN" and any(_has_booking_field_value(v) for v in extracted):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{path} is not enabled for this service.",
+            )
+        if rule == "REQUIRED" and items and any(not _has_booking_field_value(v) for v in extracted):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{path} is required for this service.",
+            )
+        return
+
+    if not isinstance(parent_val, dict):
+        parent_val = {}
+
+    if "[]." in sub_path:
+        arr_key, item_key = sub_path.split("[].", 1)
+        if arr_key not in parent_val:
+            return
+        items = [item for item in (parent_val.get(arr_key) or []) if isinstance(item, dict)]
+        extracted = [item.get(item_key) for item in items]
+        if rule == "HIDDEN" and any(_has_booking_field_value(v) for v in extracted):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{path} is not enabled for this service.",
+            )
+        if rule == "REQUIRED" and (not items or any(not _has_booking_field_value(v) for v in extracted)):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"{path} is required for this service.",
+            )
+        return
+
+    val = parent_val.get(sub_path)
+    has_val = _has_booking_field_value(val)
+    if rule == "HIDDEN" and has_val:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"{path} is not enabled for this service.",
+        )
+    if rule == "REQUIRED" and not has_val:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"{path} is required for this service.",
+        )
+
+
 def validate_booking_standard_fields(resolved_schema: Any, values: dict[str, Any]) -> None:
     """Apply a service's built-in field rules to every booking entry path."""
-    for field, rule in (resolved_schema.standard_fields or {}).items():
+    standard_fields = resolved_schema.standard_fields or {}
+    for field, rule in standard_fields.items():
+        if "." in field:
+            _validate_jsonb_subfield_rule(standard_fields, values, field, rule)
+            continue
         if field not in values:
+            continue
+        if field == "rate_card_version" and rule == "HIDDEN":
             continue
         value = values.get(field)
         has_val = _has_route_addresses(value) if field == "route_info" else _has_booking_field_value(value)

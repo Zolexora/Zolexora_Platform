@@ -50,7 +50,7 @@ def _merge_standard_fields(
     merged: Dict[str, StandardFieldRule] = {}
     for src in (base, extra):
         for field_key, rule in src.items():
-            if rule not in _RULE_PRIORITY:
+            if field_key == "rate_card_version" or rule not in _RULE_PRIORITY:
                 continue
             existing = merged.get(field_key)
             if existing is None or _RULE_PRIORITY[rule] > _RULE_PRIORITY[existing]:

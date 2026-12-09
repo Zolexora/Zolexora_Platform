@@ -17,7 +17,6 @@ from app.modules.operations.operating_units.models import OperatingUnit, Operati
 
 
 SERVICE_CONFIGURABLE_BOOKING_FIELDS = frozenset({
-    "rate_card_version",
     "duty_start_time",
     "duty_end_time",
     "route_info",
@@ -116,13 +115,17 @@ def _slug_code(name: str) -> str:
 
 
 def _validate_standard_fields(fields: dict[str, StandardFieldRule]) -> dict[str, StandardFieldRule]:
-    unknown = set(fields) - SERVICE_CONFIGURABLE_BOOKING_FIELDS
+    from app.modules.operations.booking_field_schemas.master_sheet import get_service_configurable_jsonb_paths
+
+    cleaned = {k: v for k, v in fields.items() if k != "rate_card_version"}
+    allowed = SERVICE_CONFIGURABLE_BOOKING_FIELDS | get_service_configurable_jsonb_paths()
+    unknown = set(cleaned) - allowed
     if unknown:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unknown service booking field(s): {', '.join(sorted(unknown))}",
         )
-    return fields
+    return cleaned
 
 
 router = APIRouter(prefix="/api/v1/services", tags=["Our Services"])

@@ -53,7 +53,7 @@ _DB_COLUMN_METADATA: List[Dict[str, Any]] = [
     {"key": "duty_start_time", "label": "Duty Start Time", "export": True, "system": False, "service_key": "duty_start_time"},
     {"key": "duty_end_time", "label": "Duty End Time", "export": True, "system": False, "service_key": "duty_end_time"},
     {"key": "route_info", "label": "Route & Passenger / Cargo", "export": True, "system": False, "service_key": "route_info"},
-    {"key": "rate_card_version_id", "label": "Rate-Card Version", "export": False, "system": False, "service_key": "rate_card_version"},
+    {"key": "rate_card_version_id", "label": "Rate-Card Version", "export": False, "system": True},
     {"key": "stops", "label": "Intermediate Stops", "export": False, "system": False, "service_key": "intermediate_stops"},
     {"key": "vehicle_requirements", "label": "Vehicle Requirements", "export": True, "system": False, "service_key": "vehicle_requirements"},
     {"key": "driver_requirements", "label": "Driver Requirements", "export": True, "system": False, "service_key": "driver_requirements"},
@@ -574,6 +574,25 @@ def _jsonb_path(parent_key: str, sub_key: str, *, is_array_item: bool) -> str:
     return f"{parent_key}.{sub_key}"
 
 
+def get_service_configurable_jsonb_paths() -> frozenset[str]:
+    """Return every non-system JSONB subfield path under service-configurable booking columns."""
+    meta_by_key = {m["key"]: m for m in _DB_COLUMN_METADATA}
+    paths: set[str] = set()
+    for parent_key, meta in meta_by_key.items():
+        if not meta.get("service_key"):
+            continue
+        sub_lists = (
+            (_PASSENGER_ROUTE_INFO_SUBFIELDS, _CARGO_ROUTE_INFO_SUBFIELDS)
+            if parent_key == "route_info"
+            else (_JSONB_SUBFIELD_SPECS.get(parent_key, []),)
+        )
+        for subs in sub_lists:
+            for sub in subs:
+                if not sub.get("system"):
+                    paths.add(_jsonb_path(parent_key, sub["key"], is_array_item=bool(sub.get("is_array_item"))))
+    return frozenset(paths)
+
+
 def _normalize_category(category: Optional[str]) -> MasterSheetCategory:
     return "CARGO" if str(category or "").upper() == "CARGO" else "PASSENGER"
 
@@ -819,6 +838,7 @@ async def get_master_sheet(
                         not_allowed=_clean_values(sub_saved.get("not_allowed", [])) if sub_supports else [],
                         is_array_item=bool(sub["is_array_item"]),
                         system_managed=sub_sys,
+                        service_configurable=bool(spec["service_configurable"] and not sub_sys),
                         rate_card_role=sub_role,
                         calculation_formula=sub_formula,
                     )

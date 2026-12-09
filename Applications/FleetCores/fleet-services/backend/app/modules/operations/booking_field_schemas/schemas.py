@@ -193,6 +193,7 @@ class MasterSheetJsonFieldResponse(BaseModel):
     not_allowed: List[str] = Field(default_factory=list)
     is_array_item: bool = False
     system_managed: bool = False
+    service_configurable: bool = False
     rate_card_role: RateCardRole = "NONE"
     calculation_formula: Optional[CalculationFormula] = None
 

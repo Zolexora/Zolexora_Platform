@@ -761,8 +761,9 @@ export function MasterSheetModal({
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
-              <table className="w-full min-w-[1440px] table-fixed text-left text-xs text-slate-300">
+              <table className="w-full min-w-[1650px] table-fixed text-left text-xs text-slate-300">
                 <colgroup>
+                  <col className="w-[210px]" />
                   <col className="w-[240px]" />
                   <col className="w-[220px]" />
                   <col className="w-[120px]" />
@@ -774,7 +775,8 @@ export function MasterSheetModal({
                 </colgroup>
                 <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400">
                   <tr>
-                    <th className="px-3 py-2.5">Column Header</th>
+                    <th className="px-3 py-2.5">Main Column Header</th>
+                    <th className="px-3 py-2.5">Sub Column Header</th>
                     <th className="px-3 py-2.5">Key / Path</th>
                     <th className="px-3 py-2.5">DB Type</th>
                     <th className="px-3 py-2.5">Use in Export Sheet</th>
@@ -841,6 +843,7 @@ export function MasterSheetModal({
                               />
                             </div>
                           </td>
+                          <td className="px-3 py-2 text-slate-600">—</td>
                           <td className="px-3 py-2 font-mono text-[11px] text-cyan-300 truncate" title={col.key}>
                             {col.key}
                           </td>
@@ -958,42 +961,44 @@ export function MasterSheetModal({
                         </tr>
                         {isExpanded && subRows.length === 0 && isCustomFieldsCol && (
                           <tr className="bg-slate-900/30">
-                            <td colSpan={8} className="px-8 py-2 text-[11px] text-slate-500">
+                            <td colSpan={9} className="px-8 py-2 text-[11px] text-slate-500">
                               ↳ No extra columns inside <code className="font-mono text-cyan-300">custom_fields</code> yet — add them in Additional Master Sheet Columns below.
                             </td>
                           </tr>
                         )}
                         {isExpanded && subRows.map((jf, jfIdx) => (
                           <tr key={`${col.key}:${jf.key}`} className="bg-slate-900/35 hover:bg-slate-900/55">
-                            <td className="py-2 pl-8 pr-3">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-cyan-500/70">↳</span>
-                                {isCustomFieldsCol ? (
-                                  <span className="text-xs font-medium text-slate-200">{jf.label}</span>
-                                ) : (
-                                  <input
-                                    type="text"
-                                    value={jf.label}
-                                    onChange={(e) =>
-                                      setDbCols((prev) =>
-                                        prev.map((row, i) =>
-                                          i === idx
-                                            ? {
-                                                ...row,
-                                                json_fields: row.json_fields.map((sub, si) =>
-                                                  si === jfIdx ? { ...sub, label: e.target.value } : sub
-                                                ),
-                                              }
-                                            : row
-                                        )
+                            <td className="py-2 pl-7 pr-3">
+                              <span className="block truncate text-xs text-slate-400" title={col.label || col.key}>
+                                ↳ {col.label || col.key}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              {isCustomFieldsCol ? (
+                                <span className="text-xs font-medium text-slate-200">{jf.label}</span>
+                              ) : (
+                                <input
+                                  type="text"
+                                  value={jf.label}
+                                  onChange={(e) =>
+                                    setDbCols((prev) =>
+                                      prev.map((row, i) =>
+                                        i === idx
+                                          ? {
+                                              ...row,
+                                              json_fields: row.json_fields.map((sub, si) =>
+                                                si === jfIdx ? { ...sub, label: e.target.value } : sub
+                                              ),
+                                            }
+                                          : row
                                       )
-                                    }
-                                    className={inputCls}
-                                  />
-                                )}
-                              </div>
+                                    )
+                                  }
+                                  className={inputCls}
+                                />
+                              )}
                               {(jf.group || jf.description) && (
-                                <div className="mt-1 flex flex-wrap items-start gap-1.5 pl-4">
+                                <div className="mt-1 flex flex-wrap items-start gap-1.5">
                                   {jf.group && (
                                     <span className="shrink-0 rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
                                       {jf.group}

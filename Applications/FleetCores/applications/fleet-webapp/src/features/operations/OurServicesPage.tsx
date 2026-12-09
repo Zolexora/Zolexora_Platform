@@ -151,13 +151,14 @@ export function OurServicesPage() {
 
   const openEdit = (svc: OrganisationService) => {
     setEditing(svc);
+    const { rate_card_version: _ignoredRateCardRule, ...cleanStandardFields } = svc.standard_fields || {};
     setForm({
       name: svc.name,
       service_category: svc.service_category,
       description: svc.description || '',
       operating_unit_id: svc.operating_unit_id || '',
       client_id: svc.client_id || '',
-      standard_fields: svc.standard_fields || {},
+      standard_fields: cleanStandardFields,
       custom_fields: svc.custom_fields || [],
       is_active: svc.is_active,
     });
@@ -496,19 +497,21 @@ export function OurServicesPage() {
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/70">
-              <table className="w-full min-w-[1228px] table-fixed text-left text-xs text-slate-300">
+              <table className="w-full min-w-[1441px] table-fixed text-left text-xs text-slate-300">
                 <colgroup>
-                  <col className="w-[260px]" />
+                  <col className="w-[210px]" />
+                  <col className="w-[240px]" />
                   <col className="w-[230px]" />
                   <col className="w-[125px]" />
                   <col className="w-[140px]" />
                   <col className="w-[162px]" />
                   <col className="w-[162px]" />
-                  <col className="w-[149px]" />
+                  <col className="w-[172px]" />
                 </colgroup>
                 <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400">
                   <tr>
-                    <th className="px-3 py-2.5">Column Header</th>
+                    <th className="px-3 py-2.5">Main Column Header</th>
+                    <th className="px-3 py-2.5">Sub Column Header</th>
                     <th className="px-3 py-2.5">Key / Path</th>
                     <th className="px-3 py-2.5">DB Type</th>
                     <th className="px-3 py-2.5">Use in Export Sheet</th>
@@ -561,6 +564,7 @@ export function OurServicesPage() {
                               <span className="truncate" title={col.label}>{col.label}</span>
                             </div>
                           </td>
+                          <td className="px-3 py-2 text-slate-600">—</td>
                           <td className="px-3 py-2 font-mono text-[11px] text-cyan-300 truncate" title={col.key}>
                             {col.key}
                           </td>
@@ -607,16 +611,24 @@ export function OurServicesPage() {
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             {col.service_configurable && fieldKey && rule ? (
                               <select
+                                aria-label={`${col.label} Booking Requirement`}
                                 value={rule}
-                                onChange={(e) =>
-                                  setForm({
-                                    ...form,
-                                    standard_fields: {
-                                      ...(form.standard_fields || {}),
-                                      [fieldKey]: e.target.value as StandardFieldRule,
-                                    },
-                                  })
-                                }
+                                onChange={(e) => {
+                                  const nextRule = e.target.value as StandardFieldRule;
+                                  const nextFields: Record<string, StandardFieldRule> = {
+                                    ...(form.standard_fields || {}),
+                                    [fieldKey]: nextRule,
+                                  };
+                                  for (const jf of col.json_fields ?? []) {
+                                    if (jf.system_managed || jf.service_configurable === false) continue;
+                                    if (nextRule === 'HIDDEN') {
+                                      delete nextFields[jf.path];
+                                    } else if (nextFields[jf.path] === 'HIDDEN') {
+                                      delete nextFields[jf.path];
+                                    }
+                                  }
+                                  setForm({ ...form, standard_fields: nextFields });
+                                }}
                                 className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
                               >
                                 <option value="HIDDEN">Hidden</option>
@@ -627,7 +639,8 @@ export function OurServicesPage() {
                               <span className="text-[11px] font-medium text-cyan-300">Per column below</span>
                             ) : col.system_managed ? (
                               <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-400">
-                                <Lock className="h-3 w-3" /> System field
+                                <Lock className="h-3 w-3" />{' '}
+                                {col.key === 'rate_card_version_id' ? 'System field · Required' : 'System field'}
                               </span>
                             ) : (
                               <span className="inline-flex items-center rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-300">
@@ -638,20 +651,22 @@ export function OurServicesPage() {
                         </tr>
                         {isExpanded && subRows.length === 0 && isCustomFieldsCol && (
                           <tr className="bg-slate-900/30">
-                            <td colSpan={7} className="px-8 py-2 text-[11px] text-slate-500">
+                            <td colSpan={8} className="px-8 py-2 text-[11px] text-slate-500">
                               ↳ No extra columns inside <code className="font-mono text-cyan-300">custom_fields</code> yet — add them via Configure Master Sheet.
                             </td>
                           </tr>
                         )}
                         {isExpanded && subRows.map((jf) => (
                           <tr key={`${col.key}:${jf.key}`} className="bg-slate-900/35 hover:bg-slate-900/55">
-                            <td className="py-2 pl-8 pr-3">
-                              <div className="flex items-center gap-1.5">
-                                <span className="text-cyan-500/70">↳</span>
-                                <span className="text-xs font-medium text-slate-200">{jf.label}</span>
-                              </div>
+                            <td className="py-2 pl-7 pr-3">
+                              <span className="block truncate text-xs text-slate-400" title={col.label}>
+                                ↳ {col.label}
+                              </span>
+                            </td>
+                            <td className="px-3 py-2">
+                              <div className="text-xs font-medium text-slate-200">{jf.label}</div>
                               {(jf.group || jf.description) && (
-                                <div className="mt-1 flex flex-wrap items-start gap-1.5 pl-4">
+                                <div className="mt-1 flex flex-wrap items-start gap-1.5">
                                   {jf.group && (
                                     <span className="shrink-0 rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
                                       {jf.group}
@@ -709,7 +724,49 @@ export function OurServicesPage() {
                               )}
                             </td>
                             <td className="px-3 py-1.5 text-right text-[11px] text-slate-500">
-                              {isCustomFieldsCol ? 'Configure below' : '—'}
+                              {isCustomFieldsCol ? (
+                                'Configure below'
+                              ) : col.service_configurable &&
+                                fieldKey &&
+                                !('system_managed' in jf && jf.system_managed) &&
+                                (!('service_configurable' in jf) || jf.service_configurable !== false) ? (
+                                (() => {
+                                  const isCoreRouteAddr =
+                                    jf.path === 'route_info.passengers[].pickup_address' ||
+                                    jf.path === 'route_info.passengers[].drop_address' ||
+                                    jf.path === 'route_info.cargo_items[].pickup_address' ||
+                                    jf.path === 'route_info.cargo_items[].drop_address';
+                                  const explicitSubRule = (form.standard_fields || {})[jf.path];
+                                  const subRule: StandardFieldRule =
+                                    explicitSubRule ?? (rule === 'HIDDEN' ? 'HIDDEN' : rule === 'REQUIRED' && isCoreRouteAddr ? 'REQUIRED' : 'OPTIONAL');
+                                  return (
+                                    <select
+                                      aria-label={`${jf.label} Booking Requirement`}
+                                      value={subRule}
+                                      onChange={(e) => {
+                                        const nextSubRule = e.target.value as StandardFieldRule;
+                                        const nextFields: Record<string, StandardFieldRule> = {
+                                          ...(form.standard_fields || {}),
+                                          [jf.path]: nextSubRule,
+                                        };
+                                        if (nextSubRule !== 'HIDDEN' && (!rule || rule === 'HIDDEN')) {
+                                          nextFields[fieldKey] = 'OPTIONAL';
+                                        }
+                                        setForm({ ...form, standard_fields: nextFields });
+                                      }}
+                                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
+                                    >
+                                      <option value="HIDDEN">Hidden</option>
+                                      <option value="OPTIONAL">Optional</option>
+                                      <option value="REQUIRED">Required</option>
+                                    </select>
+                                  );
+                                })()
+                              ) : (
+                                <span className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2 py-0.5 text-[11px] text-slate-400">
+                                  <Lock className="h-3 w-3" /> System field
+                                </span>
+                              )}
                             </td>
                           </tr>
                         ))}
@@ -783,13 +840,13 @@ export function OurServicesPage() {
                   </colgroup>
                   <thead className="border-b border-slate-800 bg-slate-900/90 text-[11px] uppercase tracking-wider text-slate-400">
                     <tr>
-                      <th className="px-3 py-2.5">Column Header *</th>
-                      <th className="px-3 py-2.5">Key *</th>
+                      <th className="px-3 py-2.5">Column Header</th>
+                      <th className="px-3 py-2.5">Key</th>
                       <th className="px-3 py-2.5">Type</th>
                       <th className="px-3 py-2.5">Use in Export Sheet</th>
                       <th className="px-3 py-2.5">Allowed Values (Software)</th>
                       <th className="px-3 py-2.5">Not Allowed Values (Software)</th>
-                      <th className="px-3 py-2.5 text-right">Booking Form</th>
+                      <th className="px-3 py-2.5 text-right">Booking Requirement</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
@@ -800,37 +857,42 @@ export function OurServicesPage() {
                       const isAutoField = masterRole === 'VALUE_STORING' || masterRole === 'CALCULATE_VALUE';
                       const currentMode = existing?.field_mode ?? (existing?.required ? 'REQUIRED' : 'OPTIONAL');
                       const supportsAllowed = col.field_type !== 'boolean' && !isAutoField;
+                      const setCustomRequirement = (next: 'HIDDEN' | 'OPTIONAL' | 'REQUIRED' | 'AUTO') => {
+                        const current = (form.custom_fields || []) as CustomFieldDefinition[];
+                        if (next === 'HIDDEN') {
+                          setForm({ ...form, custom_fields: current.filter((f) => f.key !== col.key) });
+                          return;
+                        }
+                        const fieldMode: CustomFieldDefinition['field_mode'] =
+                          next === 'AUTO'
+                            ? masterRole === 'VALUE_STORING'
+                              ? 'CALCULATED'
+                              : 'OPTIONAL'
+                            : next;
+                        const nextDef: CustomFieldDefinition = {
+                          key: col.key,
+                          label: col.label,
+                          type: col.field_type,
+                          required: next === 'REQUIRED',
+                          field_mode: fieldMode,
+                          rate_card_role: masterRole,
+                          calculation_formula: col.calculation_formula ?? null,
+                          use_in_export: col.use_in_export,
+                          allowed: col.allowed,
+                          not_allowed: col.not_allowed,
+                        };
+                        const exists = current.some((f) => f.key === col.key);
+                        setForm({
+                          ...form,
+                          custom_fields: exists
+                            ? current.map((f) => (f.key === col.key ? nextDef : f))
+                            : [...current, nextDef],
+                        });
+                      };
                       return (
                         <tr key={col.key} className="hover:bg-slate-900/40">
                           <td className="px-3 py-2 font-medium text-white">
-                            <label className="flex items-center gap-2 cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={selected}
-                                onChange={(e) => {
-                                  const current = (form.custom_fields || []) as CustomFieldDefinition[];
-                                  if (e.target.checked) {
-                                    const nextDef: CustomFieldDefinition = {
-                                      key: col.key,
-                                      label: col.label,
-                                      type: col.field_type,
-                                      required: false,
-                                      field_mode: masterRole === 'VALUE_STORING' ? 'CALCULATED' : 'OPTIONAL',
-                                      rate_card_role: masterRole,
-                                      calculation_formula: col.calculation_formula ?? null,
-                                      use_in_export: col.use_in_export,
-                                      allowed: col.allowed,
-                                      not_allowed: col.not_allowed,
-                                    };
-                                    setForm({ ...form, custom_fields: [...current, nextDef] });
-                                  } else {
-                                    setForm({ ...form, custom_fields: current.filter((f) => f.key !== col.key) });
-                                  }
-                                }}
-                                className="rounded border-slate-700 shrink-0"
-                              />
-                              <span className="truncate" title={col.label}>{col.label}</span>
-                            </label>
+                            <span className="block truncate" title={col.label}>{col.label}</span>
                           </td>
                           <td className="px-3 py-2 font-mono text-[11px] text-cyan-300 truncate" title={col.key}>
                             {col.key}
@@ -877,28 +939,28 @@ export function OurServicesPage() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
-                            {!selected ? (
-                              <span className="text-slate-500">Hidden</span>
-                            ) : isAutoField ? (
-                              <span className="inline-flex items-center rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-300">
-                                {masterRole === 'VALUE_STORING' ? 'Auto (Ratecard)' : 'Auto (Formula)'}
-                              </span>
-                            ) : (
+                            {isAutoField ? (
                               <select
-                                aria-label={`${col.label} Booking Form`}
-                                value={currentMode === 'REQUIRED' ? 'REQUIRED' : 'OPTIONAL'}
-                                onChange={(e) => {
-                                  const mode = e.target.value as 'OPTIONAL' | 'REQUIRED';
-                                  const current = (form.custom_fields || []) as CustomFieldDefinition[];
-                                  setForm({
-                                    ...form,
-                                    custom_fields: current.map((f) =>
-                                      f.key === col.key ? { ...f, field_mode: mode, required: mode === 'REQUIRED' } : f
-                                    ),
-                                  });
-                                }}
+                                aria-label={`${col.label} Booking Requirement`}
+                                value={selected ? 'AUTO' : 'HIDDEN'}
+                                onChange={(e) => setCustomRequirement(e.target.value as 'HIDDEN' | 'AUTO')}
                                 className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
                               >
+                                <option value="HIDDEN">Hidden</option>
+                                <option value="AUTO">
+                                  {masterRole === 'VALUE_STORING' ? 'Auto (Ratecard)' : 'Auto (Formula)'}
+                                </option>
+                              </select>
+                            ) : (
+                              <select
+                                aria-label={`${col.label} Booking Requirement`}
+                                value={!selected ? 'HIDDEN' : currentMode === 'REQUIRED' ? 'REQUIRED' : 'OPTIONAL'}
+                                onChange={(e) =>
+                                  setCustomRequirement(e.target.value as 'HIDDEN' | 'OPTIONAL' | 'REQUIRED')
+                                }
+                                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
+                              >
+                                <option value="HIDDEN">Hidden</option>
                                 <option value="OPTIONAL">Optional</option>
                                 <option value="REQUIRED">Required</option>
                               </select>

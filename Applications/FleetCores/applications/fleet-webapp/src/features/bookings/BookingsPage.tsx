@@ -432,12 +432,6 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     enabled: isRequestModalOpen && isRecurringRoster,
   });
 
-  const { data: rosterVehicles = [] } = useQuery({
-    queryKey: ['vehicles'],
-    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
-    enabled: isRequestModalOpen && isRecurringRoster,
-  });
-
   const { data: orgServices = [] } = useQuery({
     queryKey: ['organisation-services', 'active', requestForm.customer_id],
     queryFn: () => apiClient<OrganisationService[]>(`/api/v1/services?active_only=true&client_id=${encodeURIComponent(requestForm.customer_id)}`),
@@ -469,6 +463,25 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     hasServiceSelection ? (resolvedRequestSchema?.standard_fields?.[field] ?? 'HIDDEN') : 'HIDDEN';
   const isStandardFieldVisible = (field: string) => hasServiceSelection && standardFieldRule(field) !== 'HIDDEN';
   const isStandardFieldRequired = (field: string) => hasServiceSelection && standardFieldRule(field) === 'REQUIRED';
+  const isSubFieldVisible = (parentField: string, subPath: string) =>
+    isStandardFieldVisible(parentField) && (resolvedRequestSchema?.standard_fields?.[subPath] ?? 'OPTIONAL') !== 'HIDDEN';
+  const isSubFieldRequired = (parentField: string, subPath: string, fallbackRequired = false) =>
+    isStandardFieldVisible(parentField) &&
+    ((resolvedRequestSchema?.standard_fields?.[subPath] ?? (fallbackRequired ? 'REQUIRED' : 'OPTIONAL')) === 'REQUIRED');
+  const pVis = (f: string) => isSubFieldVisible('route_info', `route_info.passengers[].${f}`);
+  const pReq = (f: string, fallback = false) => isSubFieldRequired('route_info', `route_info.passengers[].${f}`, fallback);
+  const cVis = (f: string) => isSubFieldVisible('route_info', `route_info.cargo_items[].${f}`);
+  const cReq = (f: string, fallback = false) => isSubFieldRequired('route_info', `route_info.cargo_items[].${f}`, fallback);
+  const sVis = (f: string) => isSubFieldVisible('intermediate_stops', `stops[].${f}`);
+  const sReq = (f: string) => isSubFieldRequired('intermediate_stops', `stops[].${f}`);
+
+  const { data: rosterVehicles = [] } = useQuery({
+    queryKey: ['vehicles'],
+    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
+    enabled:
+      isRequestModalOpen &&
+      (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')),
+  });
 
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
     queryKey: ['bookings'],
@@ -499,48 +512,73 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       const ri = data.route_info || {};
       const optNum = (v: unknown) => (v !== '' && v !== undefined && v !== null && !Number.isNaN(Number(v)) ? Number(v) : undefined);
       const cleanPassengers: BookingPassengerEntry[] = (ri.passengers || [])
-        .filter((p) => p.name?.trim() || p.phone?.trim() || p.employee_id?.trim() || p.pickup_address?.trim() || p.drop_address?.trim())
-        .map((p) => ({
-          name: (p.name || '').trim(),
-          ...(p.gender?.trim() ? { gender: p.gender.trim() } : {}),
-          ...(p.phone?.trim() ? { phone: p.phone.trim() } : {}),
-          ...(p.email?.trim() ? { email: p.email.trim() } : {}),
-          ...(p.employee_id?.trim() ? { employee_id: p.employee_id.trim() } : {}),
-          ...(p.boarding_pin?.trim() ? { boarding_pin: p.boarding_pin.trim() } : {}),
-          ...(p.pickup_address?.trim() ? { pickup_address: p.pickup_address.trim() } : {}),
-          ...(optNum(p.pickup_lat) !== undefined ? { pickup_lat: optNum(p.pickup_lat) } : {}),
-          ...(optNum(p.pickup_lng) !== undefined ? { pickup_lng: optNum(p.pickup_lng) } : {}),
-          ...(p.drop_address?.trim() ? { drop_address: p.drop_address.trim() } : {}),
-          ...(optNum(p.drop_lat) !== undefined ? { drop_lat: optNum(p.drop_lat) } : {}),
-          ...(optNum(p.drop_lng) !== undefined ? { drop_lng: optNum(p.drop_lng) } : {}),
-          ...(p.actual_pickup_time?.trim() ? { actual_pickup_time: p.actual_pickup_time.trim() } : {}),
-          ...(p.actual_drop_time?.trim() ? { actual_drop_time: p.actual_drop_time.trim() } : {}),
-          ...(optNum(p.start_odometer) !== undefined ? { start_odometer: optNum(p.start_odometer) } : {}),
-          ...(optNum(p.end_odometer) !== undefined ? { end_odometer: optNum(p.end_odometer) } : {}),
-        }));
+        .filter(
+          (p) =>
+            (pVis('name') && p.name?.trim()) ||
+            (pVis('phone') && p.phone?.trim()) ||
+            (pVis('employee_id') && p.employee_id?.trim()) ||
+            (pVis('pickup_address') && p.pickup_address?.trim()) ||
+            (pVis('drop_address') && p.drop_address?.trim()) ||
+            (pVis('email') && p.email?.trim()) ||
+            (pVis('gender') && p.gender?.trim()),
+        )
+        .map(
+          (p) =>
+            ({
+              ...(pVis('name') ? { name: (p.name || '').trim() } : {}),
+              ...(pVis('gender') && p.gender?.trim() ? { gender: p.gender.trim() } : {}),
+              ...(pVis('phone') && p.phone?.trim() ? { phone: p.phone.trim() } : {}),
+              ...(pVis('email') && p.email?.trim() ? { email: p.email.trim() } : {}),
+              ...(pVis('employee_id') && p.employee_id?.trim() ? { employee_id: p.employee_id.trim() } : {}),
+              ...(pVis('boarding_pin') && p.boarding_pin?.trim() ? { boarding_pin: p.boarding_pin.trim() } : {}),
+              ...(pVis('pickup_address') && p.pickup_address?.trim() ? { pickup_address: p.pickup_address.trim() } : {}),
+              ...(pVis('pickup_lat') && optNum(p.pickup_lat) !== undefined ? { pickup_lat: optNum(p.pickup_lat) } : {}),
+              ...(pVis('pickup_lng') && optNum(p.pickup_lng) !== undefined ? { pickup_lng: optNum(p.pickup_lng) } : {}),
+              ...(pVis('drop_address') && p.drop_address?.trim() ? { drop_address: p.drop_address.trim() } : {}),
+              ...(pVis('drop_lat') && optNum(p.drop_lat) !== undefined ? { drop_lat: optNum(p.drop_lat) } : {}),
+              ...(pVis('drop_lng') && optNum(p.drop_lng) !== undefined ? { drop_lng: optNum(p.drop_lng) } : {}),
+              ...(pVis('actual_pickup_time') && p.actual_pickup_time?.trim() ? { actual_pickup_time: p.actual_pickup_time.trim() } : {}),
+              ...(pVis('actual_drop_time') && p.actual_drop_time?.trim() ? { actual_drop_time: p.actual_drop_time.trim() } : {}),
+              ...(pVis('start_odometer') && optNum(p.start_odometer) !== undefined ? { start_odometer: optNum(p.start_odometer) } : {}),
+              ...(pVis('end_odometer') && optNum(p.end_odometer) !== undefined ? { end_odometer: optNum(p.end_odometer) } : {}),
+            }) as BookingPassengerEntry,
+        );
       const cleanCargo: BookingCargoItem[] = (ri.cargo_items || [])
-        .filter((c) => c.material?.trim() || c.pickup_address?.trim() || c.drop_address?.trim())
-        .map((c) => ({
-          material: (c.material || '').trim(),
-          ...(optNum(c.weight_kg) !== undefined ? { weight_kg: optNum(c.weight_kg) } : {}),
-          ...(optNum(c.quantity) !== undefined ? { quantity: optNum(c.quantity) } : {}),
-          ...(c.notes?.trim() ? { notes: c.notes.trim() } : {}),
-          ...(c.pickup_address?.trim() ? { pickup_address: c.pickup_address.trim() } : {}),
-          ...(optNum(c.pickup_lat) !== undefined ? { pickup_lat: optNum(c.pickup_lat) } : {}),
-          ...(optNum(c.pickup_lng) !== undefined ? { pickup_lng: optNum(c.pickup_lng) } : {}),
-          ...(c.drop_address?.trim() ? { drop_address: c.drop_address.trim() } : {}),
-          ...(optNum(c.drop_lat) !== undefined ? { drop_lat: optNum(c.drop_lat) } : {}),
-          ...(optNum(c.drop_lng) !== undefined ? { drop_lng: optNum(c.drop_lng) } : {}),
-          ...(c.actual_pickup_time?.trim() ? { actual_pickup_time: c.actual_pickup_time.trim() } : {}),
-          ...(c.actual_drop_time?.trim() ? { actual_drop_time: c.actual_drop_time.trim() } : {}),
-          ...(optNum(c.start_odometer) !== undefined ? { start_odometer: optNum(c.start_odometer) } : {}),
-          ...(optNum(c.end_odometer) !== undefined ? { end_odometer: optNum(c.end_odometer) } : {}),
-        }));
+        .filter(
+          (c) =>
+            (cVis('material') && c.material?.trim()) ||
+            (cVis('pickup_address') && c.pickup_address?.trim()) ||
+            (cVis('drop_address') && c.drop_address?.trim()) ||
+            (cVis('notes') && c.notes?.trim()),
+        )
+        .map(
+          (c) =>
+            ({
+              ...(cVis('material') ? { material: (c.material || '').trim() } : {}),
+              ...(cVis('weight_kg') && optNum(c.weight_kg) !== undefined ? { weight_kg: optNum(c.weight_kg) } : {}),
+              ...(cVis('quantity') && optNum(c.quantity) !== undefined ? { quantity: optNum(c.quantity) } : {}),
+              ...(cVis('notes') && c.notes?.trim() ? { notes: c.notes.trim() } : {}),
+              ...(cVis('pickup_address') && c.pickup_address?.trim() ? { pickup_address: c.pickup_address.trim() } : {}),
+              ...(cVis('pickup_lat') && optNum(c.pickup_lat) !== undefined ? { pickup_lat: optNum(c.pickup_lat) } : {}),
+              ...(cVis('pickup_lng') && optNum(c.pickup_lng) !== undefined ? { pickup_lng: optNum(c.pickup_lng) } : {}),
+              ...(cVis('drop_address') && c.drop_address?.trim() ? { drop_address: c.drop_address.trim() } : {}),
+              ...(cVis('drop_lat') && optNum(c.drop_lat) !== undefined ? { drop_lat: optNum(c.drop_lat) } : {}),
+              ...(cVis('drop_lng') && optNum(c.drop_lng) !== undefined ? { drop_lng: optNum(c.drop_lng) } : {}),
+              ...(cVis('actual_pickup_time') && c.actual_pickup_time?.trim() ? { actual_pickup_time: c.actual_pickup_time.trim() } : {}),
+              ...(cVis('actual_drop_time') && c.actual_drop_time?.trim() ? { actual_drop_time: c.actual_drop_time.trim() } : {}),
+              ...(cVis('start_odometer') && optNum(c.start_odometer) !== undefined ? { start_odometer: optNum(c.start_odometer) } : {}),
+              ...(cVis('end_odometer') && optNum(c.end_odometer) !== undefined ? { end_odometer: optNum(c.end_odometer) } : {}),
+            }) as BookingCargoItem,
+        );
 
       const cleanRouteInfo: Record<string, any> = {
-        ...(ri.route_code?.trim() ? { route_code: ri.route_code.trim() } : {}),
-        ...(optNum(ri.start_odometer) !== undefined ? { start_odometer: optNum(ri.start_odometer) } : {}),
-        ...(optNum(ri.end_odometer) !== undefined ? { end_odometer: optNum(ri.end_odometer) } : {}),
+        ...(isSubFieldVisible('route_info', 'route_info.route_code') && ri.route_code?.trim() ? { route_code: ri.route_code.trim() } : {}),
+        ...(isSubFieldVisible('route_info', 'route_info.start_odometer') && optNum(ri.start_odometer) !== undefined
+          ? { start_odometer: optNum(ri.start_odometer) }
+          : {}),
+        ...(isSubFieldVisible('route_info', 'route_info.end_odometer') && optNum(ri.end_odometer) !== undefined
+          ? { end_odometer: optNum(ri.end_odometer) }
+          : {}),
         ...(data.service_type === 'PASSENGER'
           ? {
               passengers: cleanPassengers,
@@ -559,35 +597,41 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
       const vReq = data.vehicle_requirements || {};
       const cleanVehicleReq: Record<string, any> = {
-        ...(vReq.vehicle_type ? { vehicle_type: vReq.vehicle_type } : {}),
-        ...(vReq.min_capacity ? { min_capacity: Number(vReq.min_capacity) } : {}),
-        ...(vReq.body_type ? { body_type: vReq.body_type } : {}),
-        ...(vReq.vehicle_registration_number?.trim()
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_type') && vReq.vehicle_type ? { vehicle_type: vReq.vehicle_type } : {}),
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.min_capacity') && vReq.min_capacity ? { min_capacity: Number(vReq.min_capacity) } : {}),
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.body_type') && vReq.body_type ? { body_type: vReq.body_type } : {}),
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number') && vReq.vehicle_registration_number?.trim()
           ? { vehicle_registration_number: vReq.vehicle_registration_number.trim() }
           : {}),
-        ...(vReq.vehicle_owner?.trim() ? { vehicle_owner: vReq.vehicle_owner.trim() } : {}),
-        ...(vReq.ac_required ? { ac_required: true } : {}),
-        ...(vReq.notes?.trim() ? { notes: vReq.notes.trim() } : {}),
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_owner') && vReq.vehicle_owner?.trim()
+          ? { vehicle_owner: vReq.vehicle_owner.trim() }
+          : {}),
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.ac_required') && vReq.ac_required ? { ac_required: true } : {}),
+        ...(isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.notes') && vReq.notes?.trim() ? { notes: vReq.notes.trim() } : {}),
       };
 
       const dReq = data.driver_requirements || {};
       const cleanDriverReq: Record<string, any> = {
-        ...(dReq.license_class ? { license_class: dReq.license_class } : {}),
-        ...(dReq.language?.trim() ? { language: dReq.language.trim() } : {}),
-        ...(dReq.uniform_required ? { uniform_required: true } : {}),
-        ...(dReq.badge_required ? { badge_required: true } : {}),
-        ...(dReq.notes?.trim() ? { notes: dReq.notes.trim() } : {}),
+        ...(isSubFieldVisible('driver_requirements', 'driver_requirements.license_class') && dReq.license_class ? { license_class: dReq.license_class } : {}),
+        ...(isSubFieldVisible('driver_requirements', 'driver_requirements.language') && dReq.language?.trim() ? { language: dReq.language.trim() } : {}),
+        ...(isSubFieldVisible('driver_requirements', 'driver_requirements.uniform_required') && dReq.uniform_required ? { uniform_required: true } : {}),
+        ...(isSubFieldVisible('driver_requirements', 'driver_requirements.badge_required') && dReq.badge_required ? { badge_required: true } : {}),
+        ...(isSubFieldVisible('driver_requirements', 'driver_requirements.notes') && dReq.notes?.trim() ? { notes: dReq.notes.trim() } : {}),
       };
 
       const cleanStops = (data.stops || [])
-        .filter((s) => s.address?.trim().length >= 3)
+        .filter((s) =>
+          sVis('address')
+            ? s.address?.trim().length >= 3
+            : Boolean((sVis('contact_name') && s.contact_name?.trim()) || (sVis('contact_phone') && s.contact_phone?.trim()) || (sVis('employee_id') && s.employee_id?.trim())),
+        )
         .map((s, idx) => ({
           seq: idx + 1,
-          stop_type: s.stop_type,
-          address: s.address.trim(),
-          contact_name: s.contact_name?.trim() || null,
-          contact_phone: s.contact_phone?.trim() || null,
-          employee_id: s.employee_id?.trim() || null,
+          ...(sVis('stop_type') ? { stop_type: s.stop_type } : {}),
+          ...(sVis('address') ? { address: s.address.trim() } : {}),
+          ...(sVis('contact_name') ? { contact_name: s.contact_name?.trim() || null } : {}),
+          ...(sVis('contact_phone') ? { contact_phone: s.contact_phone?.trim() || null } : {}),
+          ...(sVis('employee_id') ? { employee_id: s.employee_id?.trim() || null } : {}),
         }));
 
       if (isRecurringRoster) {
@@ -646,7 +690,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           : {}),
         schema_name: resolvedRequestSchema?.schema_name ?? undefined,
         custom_fields: requestCustomValues,
-        rate_card_version_id: isStandardFieldVisible('rate_card_version') ? (data.rate_card_version_id || undefined) : undefined,
+        rate_card_version_id: data.rate_card_version_id || undefined,
         status: amendingBooking ? 'DRAFT' : (data.status ?? initialStatus),
       };
       return apiClient<Booking>(amendingBooking ? `/api/v1/bookings/${amendingBooking.id}/amend` : '/api/v1/bookings', {
@@ -1965,10 +2009,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </select>
                 </div>
 
-                {isStandardFieldVisible('rate_card_version') && <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version</label>
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
                   <select
-                    required={isStandardFieldRequired('rate_card_version')}
+                    required
                     value={requestForm.rate_card_version_id ?? ''}
                     disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading}
                     onChange={(e) => setRequestForm({
@@ -1978,7 +2022,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">
-                      {isRateCardsLoading ? 'Loading rate cards...' : 'Select automatically at confirmation'}
+                      {isRateCardsLoading ? 'Loading rate cards...' : 'Select rate-card version'}
                     </option>
                     {selectableRateCardVersions.map((version) => (
                       <option key={version.id} value={version.id}>
@@ -1989,9 +2033,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   <p className="mt-1 text-[11px] text-slate-500">
                     {requestForm.customer_id && requestForm.booking_type && !isRateCardsLoading && selectableRateCardVersions.length === 0
                       ? 'No active paired rate-card version is available for this client and service.'
-                      : 'A selected version is checked now and locked again when the booking is confirmed.'}
+                      : 'Required system field: checked now and locked when the booking is confirmed.'}
                   </p>
-                </div>}
+                </div>
               </div>
 
               {!hasServiceSelection && (
@@ -2013,13 +2057,18 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               {/* R4 + R5 + R6: Multi-Passenger OR Multi-Cargo Details */}
               {isStandardFieldVisible('route_info') && (
                 <div className="space-y-3">
+                  {(isSubFieldVisible('route_info', 'route_info.route_code') ||
+                    isSubFieldVisible('route_info', 'route_info.start_odometer') ||
+                    isSubFieldVisible('route_info', 'route_info.end_odometer')) && (
                   <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                    {isSubFieldVisible('route_info', 'route_info.route_code') && (
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Route Code (optional)
+                        Route Code {isSubFieldRequired('route_info', 'route_info.route_code') ? '*' : '(optional)'}
                       </label>
                       <input
                         type="text"
+                        required={isSubFieldRequired('route_info', 'route_info.route_code')}
                         placeholder="e.g. RT-BLR-01"
                         value={requestForm.route_info?.route_code ?? ''}
                         onChange={(e) =>
@@ -2028,14 +2077,17 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                       />
                     </div>
+                    )}
+                    {isSubFieldVisible('route_info', 'route_info.start_odometer') && (
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Duty Start Odometer (km)
+                        Duty Start Odometer (km) {isSubFieldRequired('route_info', 'route_info.start_odometer') ? '*' : ''}
                       </label>
                       <input
                         type="number"
                         step="any"
                         min={0}
+                        required={isSubFieldRequired('route_info', 'route_info.start_odometer')}
                         placeholder="e.g. 42150"
                         value={requestForm.route_info?.start_odometer ?? ''}
                         onChange={(e) =>
@@ -2044,14 +2096,17 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                       />
                     </div>
+                    )}
+                    {isSubFieldVisible('route_info', 'route_info.end_odometer') && (
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Duty End Odometer (km)
+                        Duty End Odometer (km) {isSubFieldRequired('route_info', 'route_info.end_odometer') ? '*' : ''}
                       </label>
                       <input
                         type="number"
                         step="any"
                         min={0}
+                        required={isSubFieldRequired('route_info', 'route_info.end_odometer')}
                         placeholder="e.g. 42210"
                         value={requestForm.route_info?.end_odometer ?? ''}
                         onChange={(e) =>
@@ -2060,7 +2115,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
                       />
                     </div>
+                    )}
                   </div>
+                  )}
 
                   {requestForm.service_type === 'PASSENGER' ? (
                     <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
@@ -2099,35 +2156,39 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               </button>
                             </div>
                             <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-                              <input type="text" placeholder="Passenger name" value={p.name ?? ''} onChange={(e) => updatePassenger(idx, { name: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
-                              <select aria-label={`Passenger ${idx + 1} gender`} value={p.gender ?? ''} onChange={(e) => updatePassenger(idx, { gender: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-white">
-                                <option value="">Gender</option>
-                                <option value="FEMALE">Female</option>
-                                <option value="MALE">Male</option>
-                                <option value="OTHER">Other</option>
-                              </select>
-                              <input type="text" placeholder="Phone (+91...)" value={p.phone ?? ''} onChange={(e) => updatePassenger(idx, { phone: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
-                              <input type="email" placeholder="Email (optional)" value={p.email ?? ''} onChange={(e) => updatePassenger(idx, { email: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
-                              <input type="text" placeholder="Employee ID" value={p.employee_id ?? ''} onChange={(e) => updatePassenger(idx, { employee_id: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
-                              <input type="text" maxLength={8} placeholder="PIN (auto)" value={p.boarding_pin ?? ''} onChange={(e) => updatePassenger(idx, { boarding_pin: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-600" />
-                              <input type="text" required={idx === 0 && isStandardFieldRequired('route_info')} placeholder="Pickup address" value={p.pickup_address ?? ''} onChange={(e) => updatePassenger(idx, { pickup_address: e.target.value })} className="md:col-span-5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
-                              <input type="text" required={idx === 0 && isStandardFieldRequired('route_info')} placeholder="Drop / destination" value={p.drop_address ?? ''} onChange={(e) => updatePassenger(idx, { drop_address: e.target.value })} className="md:col-span-5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />
+                              {pVis('name') && <input type="text" required={pReq('name')} placeholder="Passenger name" value={p.name ?? ''} onChange={(e) => updatePassenger(idx, { name: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
+                              {pVis('gender') && (
+                                <select aria-label={`Passenger ${idx + 1} gender`} required={pReq('gender')} value={p.gender ?? ''} onChange={(e) => updatePassenger(idx, { gender: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-white">
+                                  <option value="">Gender</option>
+                                  <option value="FEMALE">Female</option>
+                                  <option value="MALE">Male</option>
+                                  <option value="OTHER">Other</option>
+                                </select>
+                              )}
+                              {pVis('phone') && <input type="text" required={pReq('phone')} placeholder="Phone (+91...)" value={p.phone ?? ''} onChange={(e) => updatePassenger(idx, { phone: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
+                              {pVis('email') && <input type="email" required={pReq('email')} placeholder="Email (optional)" value={p.email ?? ''} onChange={(e) => updatePassenger(idx, { email: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
+                              {pVis('employee_id') && <input type="text" required={pReq('employee_id')} placeholder="Employee ID" value={p.employee_id ?? ''} onChange={(e) => updatePassenger(idx, { employee_id: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
+                              {pVis('boarding_pin') && <input type="text" required={pReq('boarding_pin')} maxLength={8} placeholder="PIN (auto)" value={p.boarding_pin ?? ''} onChange={(e) => updatePassenger(idx, { boarding_pin: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white placeholder-slate-600" />}
+                              {pVis('pickup_address') && <input type="text" required={idx === 0 && pReq('pickup_address', isStandardFieldRequired('route_info'))} placeholder="Pickup address" value={p.pickup_address ?? ''} onChange={(e) => updatePassenger(idx, { pickup_address: e.target.value })} className="md:col-span-5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
+                              {pVis('drop_address') && <input type="text" required={idx === 0 && pReq('drop_address', isStandardFieldRequired('route_info'))} placeholder="Drop / destination" value={p.drop_address ?? ''} onChange={(e) => updatePassenger(idx, { drop_address: e.target.value })} className="md:col-span-5 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
                             </div>
-                            <details className="pt-1">
-                              <summary className="cursor-pointer text-[11px] text-slate-400 hover:text-cyan-300">
-                                GPS coordinates, odometer &amp; actual pickup/drop timestamps
-                              </summary>
-                              <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-                                <input type="number" step="any" placeholder="Pickup lat" value={p.pickup_lat ?? ''} onChange={(e) => updatePassenger(idx, { pickup_lat: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" placeholder="Pickup lng" value={p.pickup_lng ?? ''} onChange={(e) => updatePassenger(idx, { pickup_lng: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" placeholder="Drop lat" value={p.drop_lat ?? ''} onChange={(e) => updatePassenger(idx, { drop_lat: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" placeholder="Drop lng" value={p.drop_lng ?? ''} onChange={(e) => updatePassenger(idx, { drop_lng: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" min={0} placeholder="Boarding odometer (km)" value={p.start_odometer ?? ''} onChange={(e) => updatePassenger(idx, { start_odometer: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" min={0} placeholder="Drop odometer (km)" value={p.end_odometer ?? ''} onChange={(e) => updatePassenger(idx, { end_odometer: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="datetime-local" title="Actual pickup time" value={p.actual_pickup_time ?? ''} onChange={(e) => updatePassenger(idx, { actual_pickup_time: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />
-                                <input type="datetime-local" title="Actual drop time" value={p.actual_drop_time ?? ''} onChange={(e) => updatePassenger(idx, { actual_drop_time: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />
-                              </div>
-                            </details>
+                            {(['pickup_lat', 'pickup_lng', 'drop_lat', 'drop_lng', 'start_odometer', 'end_odometer', 'actual_pickup_time', 'actual_drop_time'] as const).some(pVis) && (
+                              <details className="pt-1">
+                                <summary className="cursor-pointer text-[11px] text-slate-400 hover:text-cyan-300">
+                                  GPS coordinates, odometer &amp; actual pickup/drop timestamps
+                                </summary>
+                                <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
+                                  {pVis('pickup_lat') && <input type="number" step="any" required={pReq('pickup_lat')} placeholder="Pickup lat" value={p.pickup_lat ?? ''} onChange={(e) => updatePassenger(idx, { pickup_lat: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {pVis('pickup_lng') && <input type="number" step="any" required={pReq('pickup_lng')} placeholder="Pickup lng" value={p.pickup_lng ?? ''} onChange={(e) => updatePassenger(idx, { pickup_lng: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {pVis('drop_lat') && <input type="number" step="any" required={pReq('drop_lat')} placeholder="Drop lat" value={p.drop_lat ?? ''} onChange={(e) => updatePassenger(idx, { drop_lat: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {pVis('drop_lng') && <input type="number" step="any" required={pReq('drop_lng')} placeholder="Drop lng" value={p.drop_lng ?? ''} onChange={(e) => updatePassenger(idx, { drop_lng: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {pVis('start_odometer') && <input type="number" step="any" min={0} required={pReq('start_odometer')} placeholder="Boarding odometer (km)" value={p.start_odometer ?? ''} onChange={(e) => updatePassenger(idx, { start_odometer: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {pVis('end_odometer') && <input type="number" step="any" min={0} required={pReq('end_odometer')} placeholder="Drop odometer (km)" value={p.end_odometer ?? ''} onChange={(e) => updatePassenger(idx, { end_odometer: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {pVis('actual_pickup_time') && <input type="datetime-local" required={pReq('actual_pickup_time')} title="Actual pickup time" value={p.actual_pickup_time ?? ''} onChange={(e) => updatePassenger(idx, { actual_pickup_time: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />}
+                                  {pVis('actual_drop_time') && <input type="datetime-local" required={pReq('actual_drop_time')} title="Actual drop time" value={p.actual_drop_time ?? ''} onChange={(e) => updatePassenger(idx, { actual_drop_time: e.target.value })} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />}
+                                </div>
+                              </details>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -2167,78 +2228,96 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               </button>
                             </div>
                             <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
-                              <input
-                                type="text"
-                                placeholder="Material / Description"
-                                value={c.material ?? ''}
-                                onChange={(e) =>
-                                  updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, material: e.target.value } : row)))
-                                }
-                                className="md:col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                              />
-                              <input
-                                type="number"
-                                placeholder="Weight (kg)"
-                                value={c.weight_kg ?? ''}
-                                onChange={(e) =>
-                                  updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, weight_kg: e.target.value } : row)))
-                                }
-                                className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                              />
-                              <input
-                                type="number"
-                                placeholder="Qty / Pkgs"
-                                value={c.quantity ?? ''}
-                                onChange={(e) =>
-                                  updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, quantity: e.target.value } : row)))
-                                }
-                                className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                              />
-                              <input
-                                type="text"
-                                placeholder="Handling notes"
-                                value={c.notes ?? ''}
-                                onChange={(e) =>
-                                  updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, notes: e.target.value } : row)))
-                                }
-                                className="md:col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                              />
-                              <input
-                                type="text"
-                                required={idx === 0 && isStandardFieldRequired('route_info')}
-                                placeholder="Pickup address"
-                                value={c.pickup_address ?? ''}
-                                onChange={(e) =>
-                                  updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, pickup_address: e.target.value } : row)))
-                                }
-                                className="md:col-span-6 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                              />
-                              <input
-                                type="text"
-                                required={idx === 0 && isStandardFieldRequired('route_info')}
-                                placeholder="Drop / destination"
-                                value={c.drop_address ?? ''}
-                                onChange={(e) =>
-                                  updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, drop_address: e.target.value } : row)))
-                                }
-                                className="md:col-span-6 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
-                              />
+                              {cVis('material') && (
+                                <input
+                                  type="text"
+                                  required={cReq('material')}
+                                  placeholder="Material / Description"
+                                  value={c.material ?? ''}
+                                  onChange={(e) =>
+                                    updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, material: e.target.value } : row)))
+                                  }
+                                  className="md:col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                                />
+                              )}
+                              {cVis('weight_kg') && (
+                                <input
+                                  type="number"
+                                  required={cReq('weight_kg')}
+                                  placeholder="Weight (kg)"
+                                  value={c.weight_kg ?? ''}
+                                  onChange={(e) =>
+                                    updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, weight_kg: e.target.value } : row)))
+                                  }
+                                  className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                                />
+                              )}
+                              {cVis('quantity') && (
+                                <input
+                                  type="number"
+                                  required={cReq('quantity')}
+                                  placeholder="Qty / Pkgs"
+                                  value={c.quantity ?? ''}
+                                  onChange={(e) =>
+                                    updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, quantity: e.target.value } : row)))
+                                  }
+                                  className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                                />
+                              )}
+                              {cVis('notes') && (
+                                <input
+                                  type="text"
+                                  required={cReq('notes')}
+                                  placeholder="Handling notes"
+                                  value={c.notes ?? ''}
+                                  onChange={(e) =>
+                                    updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, notes: e.target.value } : row)))
+                                  }
+                                  className="md:col-span-4 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                                />
+                              )}
+                              {cVis('pickup_address') && (
+                                <input
+                                  type="text"
+                                  required={idx === 0 && cReq('pickup_address', isStandardFieldRequired('route_info'))}
+                                  placeholder="Pickup address"
+                                  value={c.pickup_address ?? ''}
+                                  onChange={(e) =>
+                                    updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, pickup_address: e.target.value } : row)))
+                                  }
+                                  className="md:col-span-6 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                                />
+                              )}
+                              {cVis('drop_address') && (
+                                <input
+                                  type="text"
+                                  required={idx === 0 && cReq('drop_address', isStandardFieldRequired('route_info'))}
+                                  placeholder="Drop / destination"
+                                  value={c.drop_address ?? ''}
+                                  onChange={(e) =>
+                                    updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, drop_address: e.target.value } : row)))
+                                  }
+                                  className="md:col-span-6 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600"
+                                />
+                              )}
                             </div>
-                            <details className="pt-1">
-                              <summary className="cursor-pointer text-[11px] text-slate-400 hover:text-cyan-300">
-                                GPS coordinates, odometer &amp; actual pickup/drop timestamps
-                              </summary>
-                              <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
-                                <input type="number" step="any" placeholder="Pickup lat" value={c.pickup_lat ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, pickup_lat: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" placeholder="Pickup lng" value={c.pickup_lng ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, pickup_lng: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" placeholder="Drop lat" value={c.drop_lat ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, drop_lat: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" placeholder="Drop lng" value={c.drop_lng ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, drop_lng: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" min={0} placeholder="Pickup odometer (km)" value={c.start_odometer ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, start_odometer: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="number" step="any" min={0} placeholder="Delivery odometer (km)" value={c.end_odometer ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, end_odometer: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />
-                                <input type="datetime-local" title="Actual pickup time" value={c.actual_pickup_time ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, actual_pickup_time: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />
-                                <input type="datetime-local" title="Actual drop time" value={c.actual_drop_time ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, actual_drop_time: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />
-                              </div>
-                            </details>
+                            {(['pickup_lat', 'pickup_lng', 'drop_lat', 'drop_lng', 'start_odometer', 'end_odometer', 'actual_pickup_time', 'actual_drop_time'] as const).some(cVis) && (
+                              <details className="pt-1">
+                                <summary className="cursor-pointer text-[11px] text-slate-400 hover:text-cyan-300">
+                                  GPS coordinates, odometer &amp; actual pickup/drop timestamps
+                                </summary>
+                                <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-4">
+                                  {cVis('pickup_lat') && <input type="number" step="any" required={cReq('pickup_lat')} placeholder="Pickup lat" value={c.pickup_lat ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, pickup_lat: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {cVis('pickup_lng') && <input type="number" step="any" required={cReq('pickup_lng')} placeholder="Pickup lng" value={c.pickup_lng ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, pickup_lng: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {cVis('drop_lat') && <input type="number" step="any" required={cReq('drop_lat')} placeholder="Drop lat" value={c.drop_lat ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, drop_lat: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {cVis('drop_lng') && <input type="number" step="any" required={cReq('drop_lng')} placeholder="Drop lng" value={c.drop_lng ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, drop_lng: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {cVis('start_odometer') && <input type="number" step="any" min={0} required={cReq('start_odometer')} placeholder="Pickup odometer (km)" value={c.start_odometer ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, start_odometer: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {cVis('end_odometer') && <input type="number" step="any" min={0} required={cReq('end_odometer')} placeholder="Delivery odometer (km)" value={c.end_odometer ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, end_odometer: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white placeholder-slate-600" />}
+                                  {cVis('actual_pickup_time') && <input type="datetime-local" required={cReq('actual_pickup_time')} title="Actual pickup time" value={c.actual_pickup_time ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, actual_pickup_time: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />}
+                                  {cVis('actual_drop_time') && <input type="datetime-local" required={cReq('actual_drop_time')} title="Actual drop time" value={c.actual_drop_time ?? ''} onChange={(e) => updateCargoItems(cargoItems.map((row, i) => (i === idx ? { ...row, actual_drop_time: e.target.value } : row)))} className="rounded-lg border border-slate-800 bg-slate-950 px-2 py-1 text-[11px] text-white" />}
+                                </div>
+                              </details>
+                            )}
                           </div>
                         ))}
                       </div>
@@ -2500,7 +2579,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     {isStandardFieldVisible('vehicle_requirements') && <div className="space-y-2.5">
                       <div className="font-semibold text-slate-300">Vehicle Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
+                        {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_type') && (
                         <select
+                          required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_type')}
                           value={requestForm.vehicle_requirements?.vehicle_type ?? ''}
                           onChange={(e) =>
                             setRequestForm({
@@ -2510,7 +2591,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           }
                           className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white"
                         >
-                          <option value="">Any Vehicle Type</option>
+                          <option value="">{isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_type') ? 'Select Vehicle Type *' : 'Any Vehicle Type'}</option>
                           <option value="SEDAN">Sedan</option>
                           <option value="SUV">SUV</option>
                           <option value="TEMPO_TRAVELLER">Tempo Traveller</option>
@@ -2518,10 +2599,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           <option value="BUS">Bus</option>
                           <option value="TRUCK">Truck</option>
                         </select>
+                        )}
+                        {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.min_capacity') && (
                         <input
                           type="number"
                           min={1}
-                          placeholder="Min Capacity"
+                          required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.min_capacity')}
+                          placeholder={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.min_capacity') ? 'Min Capacity *' : 'Min Capacity'}
                           value={requestForm.vehicle_requirements?.min_capacity ?? ''}
                           onChange={(e) =>
                             setRequestForm({
@@ -2531,9 +2615,12 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           }
                           className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                         />
+                        )}
                       </div>
                       <div className="grid grid-cols-2 gap-2 items-center">
+                        {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.body_type') && (
                         <select
+                          required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.body_type')}
                           value={requestForm.vehicle_requirements?.body_type ?? ''}
                           onChange={(e) =>
                             setRequestForm({
@@ -2543,15 +2630,18 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           }
                           className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white"
                         >
-                          <option value="">Any Body Type</option>
+                          <option value="">{isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.body_type') ? 'Select Body Type *' : 'Any Body Type'}</option>
                           <option value="CLOSED">Closed</option>
                           <option value="OPEN">Open</option>
                           <option value="REFRIGERATED">Refrigerated</option>
                           <option value="FLATBED">Flatbed</option>
                         </select>
+                        )}
+                        {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.ac_required') && (
                         <label className="flex items-center gap-2 text-slate-300">
                           <input
                             type="checkbox"
+                            required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.ac_required')}
                             checked={Boolean(requestForm.vehicle_requirements?.ac_required)}
                             onChange={(e) =>
                               setRequestForm({
@@ -2560,28 +2650,60 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               })
                             }
                           />
-                          AC Required
+                          AC Required {isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.ac_required') ? '*' : ''}
                         </label>
+                        )}
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          placeholder="Vehicle Reg. Number"
+                        {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number') && (
+                        <select
+                          aria-label="Vehicle Registration Number"
+                          required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')}
                           value={requestForm.vehicle_requirements?.vehicle_registration_number ?? ''}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            const reg = e.target.value;
+                            const matched = rosterVehicles.find((v) => v.registration_number === reg);
                             setRequestForm({
                               ...requestForm,
                               vehicle_requirements: {
                                 ...requestForm.vehicle_requirements,
-                                vehicle_registration_number: e.target.value,
+                                vehicle_registration_number: reg,
+                                ...(matched && isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_owner')
+                                  ? { vehicle_owner: matched.vendor_name || matched.ownership_type }
+                                  : {}),
                               },
-                            })
-                          }
-                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-white placeholder-slate-600"
-                        />
+                            });
+                          }}
+                          className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 font-mono text-white"
+                        >
+                          <option value="">
+                            {isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')
+                              ? 'Select Vehicle Reg. Number *'
+                              : 'Any Vehicle Reg. Number'}
+                          </option>
+                          {requestForm.vehicle_requirements?.vehicle_registration_number &&
+                            !rosterVehicles.some(
+                              (v) => v.registration_number === requestForm.vehicle_requirements?.vehicle_registration_number,
+                            ) && (
+                              <option value={requestForm.vehicle_requirements.vehicle_registration_number}>
+                                {requestForm.vehicle_requirements.vehicle_registration_number}
+                              </option>
+                            )}
+                          {rosterVehicles
+                            .filter((v) => v.status !== 'DECOMMISSIONED')
+                            .map((v) => (
+                              <option key={v.id} value={v.registration_number}>
+                                {v.registration_number} — {v.custom_vehicle_type || v.vehicle_type}
+                                {v.vendor_name ? ` (${v.vendor_name})` : ` (${v.ownership_type})`}
+                              </option>
+                            ))}
+                        </select>
+                        )}
+                        {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_owner') && (
                         <input
                           type="text"
-                          placeholder="Vehicle Owner (Own / Vendor / Client)"
+                          required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_owner')}
+                          placeholder={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_owner') ? 'Vehicle Owner *' : 'Vehicle Owner (Own / Vendor / Client)'}
                           value={requestForm.vehicle_requirements?.vehicle_owner ?? ''}
                           onChange={(e) =>
                             setRequestForm({
@@ -2591,10 +2713,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           }
                           className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                         />
+                        )}
                       </div>
+                      {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.notes') && (
                       <input
                         type="text"
-                        placeholder="Vehicle special notes..."
+                        required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.notes')}
+                        placeholder={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.notes') ? 'Vehicle special notes *' : 'Vehicle special notes...'}
                         value={requestForm.vehicle_requirements?.notes ?? ''}
                         onChange={(e) =>
                           setRequestForm({
@@ -2604,13 +2729,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         }
                         className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                       />
+                      )}
                     </div>}
 
                     {/* Driver Requirements */}
                     {isStandardFieldVisible('driver_requirements') && <div className="space-y-2.5">
                       <div className="font-semibold text-slate-300">Driver Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
+                        {isSubFieldVisible('driver_requirements', 'driver_requirements.license_class') && (
                         <select
+                          required={isSubFieldRequired('driver_requirements', 'driver_requirements.license_class')}
                           value={requestForm.driver_requirements?.license_class ?? ''}
                           onChange={(e) =>
                             setRequestForm({
@@ -2620,15 +2748,18 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           }
                           className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white"
                         >
-                          <option value="">Any License Class</option>
+                          <option value="">{isSubFieldRequired('driver_requirements', 'driver_requirements.license_class') ? 'Select License Class *' : 'Any License Class'}</option>
                           <option value="LMV">LMV</option>
                           <option value="HMV">HMV</option>
                           <option value="HPMV">HPMV</option>
                           <option value="TRANSPORT">Transport</option>
                         </select>
+                        )}
+                        {isSubFieldVisible('driver_requirements', 'driver_requirements.language') && (
                         <input
                           type="text"
-                          placeholder="Language (e.g. Hindi/English)"
+                          required={isSubFieldRequired('driver_requirements', 'driver_requirements.language')}
+                          placeholder={isSubFieldRequired('driver_requirements', 'driver_requirements.language') ? 'Language *' : 'Language (e.g. Hindi/English)'}
                           value={requestForm.driver_requirements?.language ?? ''}
                           onChange={(e) =>
                             setRequestForm({
@@ -2638,11 +2769,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           }
                           className="rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                         />
+                        )}
                       </div>
                       <div className="flex items-center gap-4">
+                        {isSubFieldVisible('driver_requirements', 'driver_requirements.uniform_required') && (
                         <label className="flex items-center gap-2 text-slate-300">
                           <input
                             type="checkbox"
+                            required={isSubFieldRequired('driver_requirements', 'driver_requirements.uniform_required')}
                             checked={Boolean(requestForm.driver_requirements?.uniform_required)}
                             onChange={(e) =>
                               setRequestForm({
@@ -2651,11 +2785,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               })
                             }
                           />
-                          Uniform Required
+                          Uniform Required {isSubFieldRequired('driver_requirements', 'driver_requirements.uniform_required') ? '*' : ''}
                         </label>
+                        )}
+                        {isSubFieldVisible('driver_requirements', 'driver_requirements.badge_required') && (
                         <label className="flex items-center gap-2 text-slate-300">
                           <input
                             type="checkbox"
+                            required={isSubFieldRequired('driver_requirements', 'driver_requirements.badge_required')}
                             checked={Boolean(requestForm.driver_requirements?.badge_required)}
                             onChange={(e) =>
                               setRequestForm({
@@ -2664,12 +2801,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               })
                             }
                           />
-                          Badge Required
+                          Badge Required {isSubFieldRequired('driver_requirements', 'driver_requirements.badge_required') ? '*' : ''}
                         </label>
+                        )}
                       </div>
+                      {isSubFieldVisible('driver_requirements', 'driver_requirements.notes') && (
                       <input
                         type="text"
-                        placeholder="Driver special notes..."
+                        required={isSubFieldRequired('driver_requirements', 'driver_requirements.notes')}
+                        placeholder={isSubFieldRequired('driver_requirements', 'driver_requirements.notes') ? 'Driver special notes *' : 'Driver special notes...'}
                         value={requestForm.driver_requirements?.notes ?? ''}
                         onChange={(e) =>
                           setRequestForm({
@@ -2679,6 +2819,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         }
                         className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-white placeholder-slate-600"
                       />
+                      )}
                     </div>}
                   </div>
                 )}
@@ -2716,52 +2857,67 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       formStops.map((st, idx) => (
                         <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                           <span className="col-span-1 font-mono text-slate-400">#{idx + 1}</span>
-                          <select
-                            value={st.stop_type}
-                            onChange={(e) =>
-                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, stop_type: e.target.value as 'PICKUP' | 'DROP' } : row)))
-                            }
-                            className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white"
-                          >
-                            <option value="PICKUP">PICKUP</option>
-                            <option value="DROP">DROP</option>
-                          </select>
-                          <input
-                            type="text"
-                            placeholder="Stop Address *"
-                            value={st.address}
-                            onChange={(e) =>
-                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, address: e.target.value } : row)))
-                            }
-                            className="col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Contact Name"
-                            value={st.contact_name ?? ''}
-                            onChange={(e) =>
-                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, contact_name: e.target.value } : row)))
-                            }
-                            className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Phone"
-                            value={st.contact_phone ?? ''}
-                            onChange={(e) =>
-                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, contact_phone: e.target.value } : row)))
-                            }
-                            className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
-                          />
-                          <input
-                            type="text"
-                            placeholder="Emp ID"
-                            value={st.employee_id ?? ''}
-                            onChange={(e) =>
-                              updateStops(formStops.map((row, i) => (i === idx ? { ...row, employee_id: e.target.value } : row)))
-                            }
-                            className="col-span-1 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
-                          />
+                          {sVis('stop_type') && (
+                            <select
+                              required={sReq('stop_type')}
+                              value={st.stop_type}
+                              onChange={(e) =>
+                                updateStops(formStops.map((row, i) => (i === idx ? { ...row, stop_type: e.target.value as 'PICKUP' | 'DROP' } : row)))
+                              }
+                              className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white"
+                            >
+                              <option value="PICKUP">PICKUP</option>
+                              <option value="DROP">DROP</option>
+                            </select>
+                          )}
+                          {sVis('address') && (
+                            <input
+                              type="text"
+                              required={sReq('address')}
+                              placeholder="Stop Address *"
+                              value={st.address}
+                              onChange={(e) =>
+                                updateStops(formStops.map((row, i) => (i === idx ? { ...row, address: e.target.value } : row)))
+                              }
+                              className="col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                            />
+                          )}
+                          {sVis('contact_name') && (
+                            <input
+                              type="text"
+                              required={sReq('contact_name')}
+                              placeholder="Contact Name"
+                              value={st.contact_name ?? ''}
+                              onChange={(e) =>
+                                updateStops(formStops.map((row, i) => (i === idx ? { ...row, contact_name: e.target.value } : row)))
+                              }
+                              className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                            />
+                          )}
+                          {sVis('contact_phone') && (
+                            <input
+                              type="text"
+                              required={sReq('contact_phone')}
+                              placeholder="Phone"
+                              value={st.contact_phone ?? ''}
+                              onChange={(e) =>
+                                updateStops(formStops.map((row, i) => (i === idx ? { ...row, contact_phone: e.target.value } : row)))
+                              }
+                              className="col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                            />
+                          )}
+                          {sVis('employee_id') && (
+                            <input
+                              type="text"
+                              required={sReq('employee_id')}
+                              placeholder="Emp ID"
+                              value={st.employee_id ?? ''}
+                              onChange={(e) =>
+                                updateStops(formStops.map((row, i) => (i === idx ? { ...row, employee_id: e.target.value } : row)))
+                              }
+                              className="col-span-1 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-white placeholder-slate-600"
+                            />
+                          )}
                           <button
                             type="button"
                             onClick={() => updateStops(formStops.filter((_, i) => i !== idx))}
