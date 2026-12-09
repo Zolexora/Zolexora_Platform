@@ -1,10 +1,14 @@
 import enum
 import uuid
 import datetime
+from typing import TYPE_CHECKING
 from sqlalchemy import Enum, ForeignKey, UniqueConstraint, DateTime, Index, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.modules.identity.organisations.models import Organisation
 
 
 class MemberStatus(str, enum.Enum):

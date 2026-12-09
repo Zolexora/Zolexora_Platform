@@ -12,7 +12,7 @@ import pytest
 from app.core.passenger_notify import _dispatch_external, _resolve_passenger_push_tokens
 from app.core.push import send_passenger_boarding_pin_push
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
-from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, FinancialSnapshotLine, RateCardRule, RateCardVersion
+from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, FinancialSnapshotLine, RateCardRule
 from app.modules.finance.billing.engine import FinancialEngine
 from app.modules.finance.invoices.enums import InvoiceStatus
 from app.modules.finance.invoices.routes import auto_generate_trip_invoice, build_invoice_from_records

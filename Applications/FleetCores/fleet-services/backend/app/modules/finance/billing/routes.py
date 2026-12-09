@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, List, Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import OrgContext, require_org_any_permission

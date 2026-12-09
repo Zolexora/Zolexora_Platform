@@ -362,7 +362,7 @@ async def _resolve_member_permissions(
         .where(
             RoleAssignment.organisation_id == org_id,
             RoleAssignment.member_id == member_id,
-            RoleAssignment.is_active == True,
+            RoleAssignment.is_active,
         )
         .options(
             joinedload(RoleAssignment.role_version).selectinload(OrganisationRoleVersion.permissions),

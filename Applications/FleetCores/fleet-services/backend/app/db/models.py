@@ -52,6 +52,35 @@ from app.modules.operations.operating_units.models import (
 )
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.fleet.drivers.models import Driver
+from app.modules.core.audit.models import AuditLog
+from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceVerification
+from app.modules.crm.clients.models import Client, ClientLocation, ClientLocationOUHistory, ClientStatus
+from app.modules.crm.customers.models import Customer
+from app.modules.crm.vendors.models import Vendor, VendorStatus, VendorType
+from app.modules.finance.billing.models import (
+    BillingRecord,
+    FinancialSnapshot,
+    FinancialSnapshotLine,
+    RateCard,
+    RateCardRule,
+    RateCardVersion,
+)
+from app.modules.finance.expenses.models import Expense
+from app.modules.finance.invoices.models import (
+    FinancialAdjustmentNote,
+    FinancialAdjustmentNoteLine,
+    FinancialAdjustmentNoteTaxLine,
+    Invoice,
+    InvoiceLine,
+    InvoiceTaxLine,
+)
+from app.modules.finance.payables.models import Payable, PayableLine, Settlement, VendorSettlementStatement
+from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentEvent
+from app.modules.finance.pl.models import FinancialAuditLog, FinancialPeriod
+from app.modules.operations.bookings.models import Booking, BookingSequence
+from app.modules.operations.duties.models import Duty, DutyAssignment
+from app.modules.operations.ride_requests.models import RideRequest
+from app.modules.operations.trips.models import Trip, TripEvent
 
 __all__ = [
     "Base",
@@ -105,9 +134,6 @@ __all__ = [
     "OperatingUnitStatus"
 ]
 
-from app.modules.crm.clients.models import Client, ClientLocation, ClientLocationOUHistory, ClientStatus
-from app.modules.crm.vendors.models import Vendor, VendorStatus, VendorType
-
 __all__.extend([
     "Client",
     "ClientLocation",
@@ -117,26 +143,6 @@ __all__.extend([
     "VendorStatus",
     "VendorType"
 ])
-
-# Operations, finance and compliance models (schema defined by Alembic migrations)
-from app.modules.core.audit.models import AuditLog
-from app.modules.crm.customers.models import Customer
-from app.modules.operations.bookings.models import Booking, BookingSequence
-from app.modules.operations.ride_requests.models import RideRequest
-from app.modules.operations.duties.models import Duty, DutyAssignment
-from app.modules.operations.trips.models import Trip, TripEvent
-from app.modules.finance.billing.models import (
-    BillingRecord, FinancialSnapshot, FinancialSnapshotLine, RateCard, RateCardVersion, RateCardRule,
-)
-from app.modules.finance.expenses.models import Expense
-from app.modules.finance.invoices.models import (
-    Invoice, InvoiceLine, InvoiceTaxLine,
-    FinancialAdjustmentNote, FinancialAdjustmentNoteLine, FinancialAdjustmentNoteTaxLine,
-)
-from app.modules.finance.payables.models import Payable, PayableLine, Settlement, VendorSettlementStatement
-from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentEvent
-from app.modules.finance.pl.models import FinancialPeriod, FinancialAuditLog
-from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceVerification
 
 __all__.extend([
     "AuditLog", "Customer", "Booking", "BookingSequence", "RideRequest", "Duty", "DutyAssignment", "Trip", "TripEvent",

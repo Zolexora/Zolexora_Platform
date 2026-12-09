@@ -169,15 +169,15 @@ class ApplicationRuntimeService:
             ]
             form_rows = [
                 {"entity_type": f.entity_type, "form_name": f.form_name, "fields_config_json": f.fields_config_json, "sections_json": f.sections_json}
-                for f in (await db.execute(select(ApplicationForm).where(ApplicationForm.application_id == app_def.id, ApplicationForm.is_active == True))).scalars().all()
+                for f in (await db.execute(select(ApplicationForm).where(ApplicationForm.application_id == app_def.id, ApplicationForm.is_active))).scalars().all()
             ]
             wf_rows = [
                 {"entity_type": w.entity_type, "workflow_name": w.workflow_name, "definition_json": w.definition_json}
-                for w in (await db.execute(select(ApplicationWorkflow).where(ApplicationWorkflow.application_id == app_def.id, ApplicationWorkflow.is_active == True))).scalars().all()
+                for w in (await db.execute(select(ApplicationWorkflow).where(ApplicationWorkflow.application_id == app_def.id, ApplicationWorkflow.is_active))).scalars().all()
             ]
             rule_rows = [
                 {"entity_type": r.entity_type, "rule_name": r.rule_name, "conditions_json": r.conditions_json, "actions_json": r.actions_json, "priority": r.priority}
-                for r in (await db.execute(select(ApplicationRule).where(ApplicationRule.application_id == app_def.id, ApplicationRule.is_active == True))).scalars().all()
+                for r in (await db.execute(select(ApplicationRule).where(ApplicationRule.application_id == app_def.id, ApplicationRule.is_active))).scalars().all()
             ]
             appr_rows = [
                 {"entity_type": a.entity_type, "approval_chain_json": a.approval_chain_json}

@@ -12,7 +12,7 @@ def make_test_token(user_id: uuid.UUID, email: str) -> str:
         "aud": "authenticated",
         "exp": 9999999999,
     }
-    return jwt.encode(payload, settings.JWT_SECRET or "test-jwt-secret-for-testing", algorithm="HS256")
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 @pytest.mark.asyncio
 async def test_commander_transfer_flow():

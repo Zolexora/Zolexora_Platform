@@ -1,6 +1,6 @@
 import uuid
 from sqlalchemy import Column, String, DateTime, ForeignKey, Enum, Integer, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 from app.db.base import Base
 import enum
@@ -112,8 +112,6 @@ class PlatformAuditLog(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
 
-
-from sqlalchemy.dialects.postgresql import JSONB
 
 class TenantMigrationJob(Base):
     __tablename__ = "tenant_migration_jobs"

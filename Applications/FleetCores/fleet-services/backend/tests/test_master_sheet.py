@@ -8,7 +8,6 @@ from app.modules.operations.booking_field_schemas.master_sheet import (
     upsert_master_sheet,
 )
 from app.modules.operations.booking_field_schemas.schemas import (
-    CustomFieldDefinition,
     MasterSheetDbColumnUpdate,
     MasterSheetJsonFieldUpdate,
     MasterSheetMergedColumn,

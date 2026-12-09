@@ -12,7 +12,6 @@ from typing import Any, Dict, Optional
 
 import httpx
 import jwt
-
 from app.core.config import settings
 
 CACHE_TTL_SECONDS = 5
@@ -50,19 +49,19 @@ class InvalidToken(Exception):
     """The auth service rejected the token (-> 401)."""
 
 
+def _test_token(token: str) -> Dict[str, Any]:
+    # Test suite only: HS256 tokens signed with JWT_SECRET, shaped like the auth service user.
+    claims = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"], options={"verify_aud": False})
+    uid = claims.get("uid") or claims.get("sub")
+    return {**claims, "uid": uid}
+
+
 def auth_service_url() -> str:
     """One Infisical value works with and without Docker: a local auth service is
     host.docker.internal from our container (FLEETCORES_IN_DOCKER=1) and localhost otherwise."""
     url = (settings.AUTH_SERVICE_URL or "").rstrip("/")
     a, b = ("localhost", "host.docker.internal") if settings.FLEETCORES_IN_DOCKER else ("host.docker.internal", "localhost")
     return url.replace(f"//{a}:", f"//{b}:", 1)
-
-
-def _test_token(token: str) -> Dict[str, Any]:
-    # Test suite only: HS256 tokens signed with JWT_SECRET, shaped like the auth service user.
-    claims = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"], options={"verify_aud": False})
-    uid = claims.get("uid") or claims.get("sub")
-    return {**claims, "uid": uid}
 
 
 async def introspect(token: str) -> Dict[str, Any]:

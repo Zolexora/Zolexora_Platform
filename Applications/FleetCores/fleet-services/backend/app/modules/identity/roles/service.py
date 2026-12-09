@@ -93,7 +93,7 @@ def _validate_capabilities(perms: list) -> None:
 async def list_platform_templates(db: AsyncSession) -> list[PlatformRoleTemplate]:
     stmt = (
         select(PlatformRoleTemplate)
-        .where(PlatformRoleTemplate.is_active == True)
+        .where(PlatformRoleTemplate.is_active)
         .options(selectinload(PlatformRoleTemplate.permissions))
         .order_by(PlatformRoleTemplate.name)
     )
@@ -139,7 +139,7 @@ async def list_roles(org_id: uuid.UUID, db: AsyncSession) -> list[RoleResponse]:
 
     count_stmt = (
         select(RoleAssignment.role_id, func.count(RoleAssignment.id))
-        .where(RoleAssignment.organisation_id == org_id, RoleAssignment.is_active == True)
+        .where(RoleAssignment.organisation_id == org_id, RoleAssignment.is_active)
         .group_by(RoleAssignment.role_id)
     )
     member_counts = dict((await db.execute(count_stmt)).all())
@@ -341,7 +341,7 @@ async def archive_role(
     # Check no active assignments reference this role
     assign_stmt = select(func.count(RoleAssignment.id)).where(
         RoleAssignment.role_id == role_id,
-        RoleAssignment.is_active == True,
+        RoleAssignment.is_active,
     )
     count = (await db.execute(assign_stmt)).scalar_one()
     if count > 0:
@@ -380,7 +380,7 @@ async def assign_role_to_member(
     existing_stmt = select(RoleAssignment).where(
         RoleAssignment.member_id == member_id,
         RoleAssignment.organisation_id == org_id,
-        RoleAssignment.is_active == True,
+        RoleAssignment.is_active,
     )
     existing = (await db.execute(existing_stmt)).scalar_one_or_none()
     if existing:
@@ -543,7 +543,7 @@ async def resolve_effective_permissions(
         .where(
             RoleAssignment.organisation_id == org_id,
             RoleAssignment.member_id == member_id,
-            RoleAssignment.is_active == True,
+            RoleAssignment.is_active,
         )
         .options(joinedload(RoleAssignment.role_version).selectinload(OrganisationRoleVersion.permissions))
         .options(joinedload(RoleAssignment.role))
@@ -599,7 +599,7 @@ async def list_members_with_roles(org_id: uuid.UUID, db: AsyncSession) -> list[M
     # Get all active assignments for this org
     assign_stmt = (
         select(RoleAssignment)
-        .where(RoleAssignment.organisation_id == org_id, RoleAssignment.is_active == True)
+        .where(RoleAssignment.organisation_id == org_id, RoleAssignment.is_active)
         .options(selectinload(RoleAssignment.role))
     )
     assignments = (await db.execute(assign_stmt)).scalars().all()

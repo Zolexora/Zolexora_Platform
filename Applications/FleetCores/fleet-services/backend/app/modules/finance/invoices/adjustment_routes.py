@@ -59,9 +59,9 @@ async def create_adjustment_note(
     )
     
     subtotal = Decimal("0.0")
-    for l in request.lines:
-        subtotal += l.amount
-        note.lines.append(FinancialAdjustmentNoteLine(description=l.description, amount=l.amount))
+    for line in request.lines:
+        subtotal += line.amount
+        note.lines.append(FinancialAdjustmentNoteLine(description=line.description, amount=line.amount))
         
     tax_amount = Decimal("0.0")
     for tl in request.tax_lines:

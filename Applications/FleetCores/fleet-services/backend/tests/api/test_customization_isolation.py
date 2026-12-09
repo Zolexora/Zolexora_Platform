@@ -1,4 +1,3 @@
-from app.modules.core.customization.models import OrganisationApplication, ApplicationType, ApplicationStatus
 import uuid
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -15,8 +14,7 @@ def make_test_token(user_id: uuid.UUID, email: str) -> str:
         "aud": "authenticated",
         "exp": 9999999999,
     }
-    secret = settings.JWT_SECRET or "test-jwt-secret-for-testing"
-    return jwt.encode(payload, secret, algorithm="HS256")
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 @pytest.mark.asyncio
 async def test_application_definition_isolation():
@@ -32,7 +30,6 @@ async def test_application_definition_isolation():
             headers={"Authorization": f"Bearer {token_a}"},
         )
         assert res_a.status_code == 201
-        org_a_id = res_a.json()["organisation"]["id"]
 
         # Create Organisation B with User B
         user_b = uuid.uuid4()

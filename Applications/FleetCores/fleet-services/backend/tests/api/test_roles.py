@@ -6,7 +6,6 @@ import uuid
 import jwt
 from app.core.config import settings
 from app.db.session import AsyncSessionLocal, rls_bypass
-from app.modules.identity.organisations.models import Organisation, OrganisationStatus, OrganisationType
 from app.modules.identity.organisations.membership_models import OrganisationMember, MemberStatus
 
 def make_test_token(user_id: uuid.UUID, email: str) -> str:
@@ -16,7 +15,7 @@ def make_test_token(user_id: uuid.UUID, email: str) -> str:
         "aud": "authenticated",
         "exp": 9999999999,
     }
-    return jwt.encode(payload, settings.JWT_SECRET or "test-jwt-secret-for-testing", algorithm="HS256")
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 @pytest.fixture(autouse=True)
 def mock_audit(monkeypatch):

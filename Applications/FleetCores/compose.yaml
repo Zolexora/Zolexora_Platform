@@ -20,10 +20,10 @@ services:
       # NODE_ENV unset => backend runs in production mode (strict auth, no /docs).
       - NODE_ENV
       # Every token is verified by the Zolexora auth service; platform admins are its is_platform_admin users.
-      - AUTH_SERVICE_URL=${FLEETCORES_AUTH_SERVICE_URL:-${AUTH_SERVICE_URL:?FLEETCORES_AUTH_SERVICE_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - AUTH_SERVICE_URL=${FLEETCORES_AUTH_SERVICE_URL:?FLEETCORES_AUTH_SERVICE_URL missing - run via CmdHelper/setup/with-infisical.sh}
       - FLEETCORES_PRODUCT_KEY
       - FLEETCORES_IN_DOCKER=1
-      - CORS_ORIGINS=${FLEETCORES_CORS_ORIGINS:-${CORS_ORIGINS:?FLEETCORES_CORS_ORIGINS missing - run via CmdHelper/setup/with-infisical.sh}}
+      - CORS_ORIGINS=${FLEETCORES_CORS_ORIGINS:?FLEETCORES_CORS_ORIGINS missing - run via CmdHelper/setup/with-infisical.sh}
       - OPERATIONS_TIMEZONE
       - REDIS_URL
       - REDIS_DATABASE_R1_HOST
@@ -32,7 +32,7 @@ services:
       - REDIS_DATABASE_R1_PASSWORD
       - REDIS_DB
       - REDIS_USE_SSL
-      - SENTRY_DSN=${FLEETCORES_SENTRY_DSN:-${SENTRY_DSN:-}}
+      - SENTRY_DSN
       - ADMINCORE_EMAIL_ROUTER_URL
       - ADMINCORE_EMAIL_PRODUCT_KEY
       - RESEND_API_KEY
@@ -81,9 +81,9 @@ services:
       - ./entrypoint-env.sh:/docker-entrypoint.d/40-env-config.sh:ro
     environment:
       # Sign-in goes through the Zolexora auth service & myaccount portal; values come from Infisical.
-      - AUTH_SERVICE_PUBLIC_URL=${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?FLEETCORES_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - AUTH_SERVICE_PUBLIC_URL=${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:?FLEETCORES_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}
       - MYACCOUNT_PUBLIC_URL
-      - TURNSTILE_SITE_KEY=${FLEETCORES_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?FLEETCORES_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}}
+      - TURNSTILE_SITE_KEY=${FLEETCORES_TURNSTILE_SITE_KEY:?FLEETCORES_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}
       # Firebase web app (Track 1 Google / phone verification).
       - NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY=${NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY:?NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_API_KEY missing - run via CmdHelper/setup/with-infisical.sh}
       - NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN=${NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN:?NEXT_PUBLIC_FLEETCORES_CLIENT_FIREBASE_AUTH_DOMAIN missing - run via CmdHelper/setup/with-infisical.sh}
@@ -114,9 +114,9 @@ services:
       - ./entrypoint-env.sh:/docker-entrypoint.d/40-env-config.sh:ro
     environment:
       # Sign-in goes through the Zolexora auth service & myaccount portal; values come from Infisical.
-      - AUTH_SERVICE_PUBLIC_URL=${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:-${AUTH_SERVICE_PUBLIC_URL:?FLEETCORES_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}}
+      - AUTH_SERVICE_PUBLIC_URL=${FLEETCORES_AUTH_SERVICE_PUBLIC_URL:?FLEETCORES_AUTH_SERVICE_PUBLIC_URL missing - run via CmdHelper/setup/with-infisical.sh}
       - MYACCOUNT_PUBLIC_URL
-      - TURNSTILE_SITE_KEY=${FLEETCORES_TURNSTILE_SITE_KEY:-${TURNSTILE_SITE_KEY:?FLEETCORES_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}}
+      - TURNSTILE_SITE_KEY=${FLEETCORES_TURNSTILE_SITE_KEY:?FLEETCORES_TURNSTILE_SITE_KEY missing - run via CmdHelper/setup/with-infisical.sh}
     deploy:
       resources:
         limits:

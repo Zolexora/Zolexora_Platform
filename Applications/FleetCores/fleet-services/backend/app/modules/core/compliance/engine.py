@@ -32,7 +32,7 @@ class ComplianceEngine:
         entities[ComplianceEntityType.ORGANISATION] = organisation_id
 
         stmt = select(ComplianceRequirement).where(
-            ComplianceRequirement.active == True,
+            ComplianceRequirement.active,
             or_(
                 ComplianceRequirement.organisation_id == organisation_id,
                 ComplianceRequirement.organisation_id.is_(None)

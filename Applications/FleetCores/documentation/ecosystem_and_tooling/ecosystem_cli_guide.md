@@ -444,7 +444,7 @@ CLOUDINARY_CLOUD_NAME=yfsczn8k
 NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME=yfsczn8k
 
 # Render
-RENDER_API_KEY=rnd_qlPqh1tmyFH2KupYnoxP3OSBSYMO
+# Render API credentials are managed in Infisical at /FleetCores. Never record them here.
 RENDER_WORKSPACE_ID=tea-dah3ndu1egvs73cf1bng
 
 # Cloudflare

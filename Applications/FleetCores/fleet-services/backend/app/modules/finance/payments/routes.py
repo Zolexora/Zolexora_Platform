@@ -1,6 +1,9 @@
+import csv
+import datetime
+import io
 import uuid
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -138,11 +141,6 @@ async def get_payment(
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
     return payment
-
-import csv
-import io
-import datetime
-from fastapi import UploadFile, File
 
 @router.post("/reconcile-statement")
 async def reconcile_bank_statement(

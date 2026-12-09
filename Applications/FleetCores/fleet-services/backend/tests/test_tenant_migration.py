@@ -1,7 +1,11 @@
+import jwt
 import pytest
+from app.core.config import settings
+from app.main import app
 from uuid import uuid4
 from datetime import datetime, timezone
 from decimal import Decimal
+from httpx import ASGITransport, AsyncClient
 from app.services.tenant_migration.transformer import TenantDataTransformer
 from app.services.tenant_migration.importer import TenantDataImporter
 from app.modules.core.platform.models import ProviderType
@@ -32,11 +36,6 @@ def test_migration_type_transformations():
     assert TenantDataTransformer.transform_value(False) == 0
 
 
-from httpx import ASGITransport, AsyncClient
-import jwt
-from app.main import app
-from app.core.config import settings
-
 def make_test_token(user_id: uuid4, email: str = "test@zolexora.com") -> str:
     payload = {
         "sub": str(user_id),
@@ -44,8 +43,7 @@ def make_test_token(user_id: uuid4, email: str = "test@zolexora.com") -> str:
         "aud": "authenticated",
         "exp": 9999999999,
     }
-    secret = settings.JWT_SECRET or "test-jwt-secret-for-testing"
-    return jwt.encode(payload, secret, algorithm="HS256")
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 @pytest.mark.asyncio
 async def test_migration_idempotency_and_state_machine():

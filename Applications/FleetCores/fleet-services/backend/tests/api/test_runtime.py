@@ -2,8 +2,6 @@ import pytest
 from httpx import AsyncClient, ASGITransport
 import uuid
 from app.main import app
-from app.db.session import AsyncSessionLocal
-from sqlalchemy import text
 import jwt
 from app.core.config import settings
 
@@ -14,8 +12,7 @@ def make_test_token(user_id: uuid.UUID, email: str) -> str:
         "aud": "authenticated",
         "exp": 9999999999,
     }
-    secret = settings.JWT_SECRET or "test-jwt-secret-for-testing"
-    return jwt.encode(payload, secret, algorithm="HS256")
+    return jwt.encode(payload, settings.JWT_SECRET, algorithm="HS256")
 
 @pytest.mark.asyncio
 async def test_runtime_isolation():

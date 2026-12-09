@@ -120,6 +120,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_email_transport(self):
+        if self.ENVIRONMENT == "test" and not self.JWT_SECRET:
+            raise ValueError("JWT_SECRET must be injected by Infisical when NODE_ENV=test")
         has_router = bool(self.ADMINCORE_EMAIL_ROUTER_URL)
         has_product_key = bool(self.ADMINCORE_EMAIL_PRODUCT_KEY)
         if has_router != has_product_key:

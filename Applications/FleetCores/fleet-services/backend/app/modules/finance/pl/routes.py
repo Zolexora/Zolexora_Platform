@@ -3,6 +3,7 @@ import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 
@@ -13,6 +14,7 @@ from app.modules.finance.pl.schemas import PnLSummaryResponse
 from app.modules.finance.invoices.models import Invoice, InvoiceStatus
 from app.modules.finance.payables.models import Payable, PayableStatus
 from app.modules.finance.expenses.models import Expense
+from app.modules.finance.pl.models import FinancialPeriod, PeriodStatus
 
 router = APIRouter(prefix="/pl", tags=["Profit & Loss"])
 
@@ -103,9 +105,6 @@ async def get_pnl_summary(
         gross_profit=gross_profit,
         gross_margin_percentage=margin_pct
     )
-
-from app.modules.finance.pl.models import FinancialPeriod, PeriodStatus
-from pydantic import BaseModel
 
 class PeriodCreateSchema(BaseModel):
     period_name: str

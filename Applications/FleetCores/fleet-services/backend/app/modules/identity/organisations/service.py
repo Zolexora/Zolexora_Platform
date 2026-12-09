@@ -1,4 +1,6 @@
+import datetime
 import logging
+import secrets
 import uuid
 from fastapi import HTTPException, status
 from sqlalchemy import select
@@ -19,10 +21,11 @@ from app.modules.core.platform.models import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity.organisations.models import Organisation, OrganisationStatus
-from app.modules.identity.organisations.membership_models import OrganisationMember, MemberStatus
+from app.modules.identity.organisations.membership_models import OrganisationInvitation, OrganisationMember, MemberStatus
 from app.modules.identity.organisations.schemas import (
     MemberInviteRequest,
     MemberResponse,
+    CommanderTransferRequest,
     OnboardingRequest,
     OnboardingResponse,
     OrganisationResponse,
@@ -245,8 +248,6 @@ async def invite_member(
     req: MemberInviteRequest,
     db: AsyncSession,
 ) -> MemberResponse:
-    import datetime, secrets
-    from app.modules.identity.organisations.membership_models import OrganisationInvitation
     
     # Check if user already invited
     existing_invite_stmt = select(OrganisationInvitation).where(
@@ -275,8 +276,6 @@ async def invite_member(
     await db.refresh(invitation)
 
     return {"message": "Invitation sent successfully", "invitation_id": invitation.id}
-
-from app.modules.identity.organisations.schemas import CommanderTransferRequest
 
 async def transfer_commander(
     org_id: uuid.UUID,

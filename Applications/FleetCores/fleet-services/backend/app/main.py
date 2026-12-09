@@ -11,7 +11,39 @@ import sentry_sdk
 from app.core.config import settings
 from app.core.logging import setup_logging
 from app.core.storage import StorageError
+from app.db import models as _db_models  # noqa: F401
 from app.modules.core.health.routes import router as health_router
+from app.modules.core.compliance.routes import router as compliance_router
+from app.modules.core.customization.routes import router as customization_router
+from app.modules.core.devices.routes import router as devices_router
+from app.modules.core.platform.admin_routes import router as admin_router
+from app.modules.core.platform.routes import router as platform_router
+from app.modules.crm.clients.routes import router as clients_router
+from app.modules.crm.vendors.routes import router as vendors_router
+from app.modules.finance.billing.routes import router as billing_router
+from app.modules.finance.expenses.routes import router as expenses_router
+from app.modules.finance.invoices.adjustment_routes import router as adjustments_router
+from app.modules.finance.invoices.routes import router as invoices_router
+from app.modules.finance.payables.routes import router as payables_router
+from app.modules.finance.payments.routes import router as payments_router
+from app.modules.finance.pl.routes import router as pl_router
+from app.modules.fleet.drivers.routes import router as drivers_router
+from app.modules.fleet.vehicles.routes import router as vehicles_router
+from app.modules.identity.organisations.routes import router as organisations_router
+from app.modules.identity.roles.routes import router as roles_router
+from app.modules.identity.users.routes import router as users_router
+from app.modules.integrations.fastag.routes import router as fastag_router
+from app.modules.operations.booking_field_schemas.routes import router as booking_field_schemas_router
+from app.modules.operations.bookings.routes import router as bookings_router
+from app.modules.operations.bookings.services_catalog import router as services_catalog_router
+from app.modules.operations.dispatch.routes import router as dispatch_router
+from app.modules.operations.duties.routes import router as duties_router
+from app.modules.operations.operating_units.routes import router as operating_units_router
+from app.modules.operations.ride_requests.routes import router as ride_requests_router
+from app.modules.operations.rosters.routes import router as rosters_router
+from app.modules.operations.trips.routes import router as trips_router
+from app.modules.operations.trips.share_routes import public_router as trips_public_router
+from app.modules.operations.trips.share_routes import share_router as trips_share_router
 
 setup_logging()
 logger = logging.getLogger("zolexora.api")
@@ -110,40 +142,6 @@ async def global_exception_handler(request: Request, exc: Exception):
             }
         },
     )
-
-from app.db import models as _db_models  # noqa: F401
-
-# Mount Routers
-from app.modules.identity.organisations.routes import router as organisations_router
-from app.modules.identity.users.routes import router as users_router
-from app.modules.identity.roles.routes import router as roles_router
-from app.modules.fleet.vehicles.routes import router as vehicles_router
-from app.modules.operations.bookings.routes import router as bookings_router
-from app.modules.operations.ride_requests.routes import router as ride_requests_router
-from app.modules.operations.booking_field_schemas.routes import router as booking_field_schemas_router
-from app.modules.operations.bookings.services_catalog import router as services_catalog_router
-from app.modules.operations.duties.routes import router as duties_router
-from app.modules.core.customization.routes import router as customization_router
-from app.modules.finance.billing.routes import router as billing_router
-from app.modules.core.platform.routes import router as platform_router
-from app.modules.core.platform.admin_routes import router as admin_router
-from app.modules.crm.clients.routes import router as clients_router
-from app.modules.operations.operating_units.routes import router as operating_units_router
-from app.modules.crm.vendors.routes import router as vendors_router
-from app.modules.fleet.drivers.routes import router as drivers_router
-from app.modules.operations.trips.routes import router as trips_router
-from app.modules.operations.trips.share_routes import share_router as trips_share_router, public_router as trips_public_router
-from app.modules.operations.dispatch.routes import router as dispatch_router
-from app.modules.core.compliance.routes import router as compliance_router
-from app.modules.finance.invoices.routes import router as invoices_router
-from app.modules.finance.invoices.adjustment_routes import router as adjustments_router
-from app.modules.finance.payments.routes import router as payments_router
-from app.modules.finance.payables.routes import router as payables_router
-from app.modules.finance.expenses.routes import router as expenses_router
-from app.modules.finance.pl.routes import router as pl_router
-from app.modules.core.devices.routes import router as devices_router
-from app.modules.integrations.fastag.routes import router as fastag_router
-from app.modules.operations.rosters.routes import router as rosters_router
 
 app.include_router(health_router)
 app.include_router(health_router, prefix="/api")
