@@ -284,6 +284,7 @@ class RateQuoteRequest(BaseModel):
     booking_type: Optional[str] = None
     service_code: Optional[str] = None
     service_type: Optional[str] = None
+    vehicle_type: Optional[str] = None
     distance_km: Decimal = Decimal("0")
     duration_hours: Decimal = Decimal("0")
     waiting_minutes: Decimal = Decimal("0")
@@ -295,6 +296,10 @@ class RateQuoteRequest(BaseModel):
     stop_count: Decimal = Decimal("0")
     pickup_zone: Optional[str] = None
     drop_zone: Optional[str] = None
+    route_info: dict[str, Any] = Field(default_factory=dict)
+    vehicle_requirements: dict[str, Any] = Field(default_factory=dict)
+    driver_requirements: dict[str, Any] = Field(default_factory=dict)
+    escort_required: Optional[bool] = None
     custom_fields: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -328,10 +333,11 @@ async def quote_rate_card(
     )).scalars().first()
     if not version:
         raise HTTPException(status_code=422, detail="No rate card version is effective at the requested duty start time")
+    vehicle_req = payload.vehicle_requirements if isinstance(payload.vehicle_requirements, dict) else {}
     facts = {
         "booking_type": service_code,
         "service_type": payload.service_type,
-        "vehicle_type": None,
+        "vehicle_type": payload.vehicle_type or vehicle_req.get("vehicle_type") or vehicle_req.get("type"),
         "vendor_id": None,
         "pickup_zone": payload.pickup_zone,
         "drop_zone": payload.drop_zone,
@@ -347,6 +353,17 @@ async def quote_rate_card(
         "cargo_weight_kg": payload.cargo_weight_kg,
         "stop_count": payload.stop_count,
         "custom_fields": payload.custom_fields,
+        "booking_record": {
+            "customer_id": str(card.customer_id) if card.customer_id else None,
+            "booking_type": service_code,
+            "service_type": payload.service_type,
+            "duty_start_time": duty_start_time.isoformat(),
+            "route_info": payload.route_info,
+            "vehicle_requirements": vehicle_req,
+            "driver_requirements": payload.driver_requirements,
+            "escort_required": payload.escort_required,
+            "custom_fields": payload.custom_fields,
+        },
         "cancelled": False,
     }
     paired = FinancialEngine.evaluate_pair(version, facts)
@@ -722,6 +739,60 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
 
 
 _CSV_REQUIRED_COLUMNS = {"rate_card_name", "client_id", "service_id", "calculated_value_column", "base_amount"}
+_CSV_OPTIONAL_RULE_FIELDS = {
+    "rule_type", "quantity_included", "rate_per_unit", "is_percentage",
+    "percentage_value", "application_mode", "priority",
+}
+_CSV_OPTIONAL_CONDITION_FIELDS = {
+    "booking_type", "service_type", "pickup_zone", "drop_zone", "weekday",
+    "min_distance_km", "max_distance_km", "min_duration_hours", "max_duration_hours",
+    "min_passenger_count", "max_passenger_count", "min_cargo_weight_kg", "max_cargo_weight_kg",
+    "min_stops", "max_stops", "time_from", "time_to", "slab_min_km", "slab_max_km",
+}
+
+
+def _parse_csv_bool(raw: str) -> bool:
+    norm = raw.strip().lower()
+    if norm in ("true", "1", "yes", "y"):
+        return True
+    if norm in ("false", "0", "no", "n", ""):
+        return False
+    raise ValueError(f"Invalid boolean value '{raw}'")
+
+
+async def _read_rate_card_csv_rows(source: UploadFile, side: str) -> list[dict[str, str]]:
+    if not source.filename or not source.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=422, detail=f"Upload a {side.lower()} .csv file")
+    raw = await source.read()
+    if not raw or len(raw) > 1_000_000:
+        raise HTTPException(status_code=422, detail=f"{side.title()} CSV must be between 1 byte and 1 MB")
+    try:
+        reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail=f"{side.title()} CSV must be UTF-8 encoded") from exc
+    headers = {header.strip().lower() for header in reader.fieldnames or [] if header}
+    missing = _CSV_REQUIRED_COLUMNS - headers
+    if missing:
+        raise HTTPException(status_code=422, detail=f"{side.title()} CSV is missing columns: {', '.join(sorted(missing))}")
+    if side == "VENDOR" and not headers.intersection({"vendor_name", "vendor_code", "vendor_id"}):
+        raise HTTPException(status_code=422, detail="Vendor CSV is missing column: vendor_name (or vendor_code / vendor_id)")
+
+    parsed: list[dict[str, str]] = []
+    for row_idx, row in enumerate(reader, start=2):
+        if None in row and any((v or "").strip() for v in row[None] or []):
+            raise HTTPException(status_code=422, detail=f"{side.title()} CSV row {row_idx} has extra column(s) beyond the header")
+        cleaned = {
+            key.strip().lower(): (value or "").strip()
+            for key, value in row.items()
+            if key is not None and key.strip()
+        }
+        if not any(cleaned.values()):
+            continue
+        cleaned["side"] = side
+        parsed.append(cleaned)
+    if not parsed:
+        raise HTTPException(status_code=422, detail=f"{side.title()} CSV must contain at least one rule row")
+    return parsed
 
 
 @router.post("/rate-cards/import-csv", status_code=status.HTTP_201_CREATED)
@@ -729,35 +800,11 @@ async def import_rate_card_csv(
     client_file: Optional[UploadFile] = File(None),
     vendor_file: Optional[UploadFile] = File(None),
     rate_card_id: Optional[uuid.UUID] = Form(None),
+    selected_client_id: Optional[uuid.UUID] = Form(None),
+    selected_service_id: Optional[uuid.UUID] = Form(None),
     ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.create", "finance.billing.generate")),
 ):
     """Import a client CSV (new rate card) or a vendor CSV linked to an existing rate_card_id."""
-    async def read_rows(source: UploadFile, side: str) -> list[dict[str, str]]:
-        if not source.filename or not source.filename.lower().endswith(".csv"):
-            raise HTTPException(status_code=422, detail=f"Upload a {side.lower()} .csv file")
-        raw = await source.read()
-        if not raw or len(raw) > 1_000_000:
-            raise HTTPException(status_code=422, detail=f"{side.title()} CSV must be between 1 byte and 1 MB")
-        try:
-            reader = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
-        except UnicodeDecodeError as exc:
-            raise HTTPException(status_code=422, detail=f"{side.title()} CSV must be UTF-8 encoded") from exc
-        headers = {header.strip().lower() for header in reader.fieldnames or [] if header}
-        missing = _CSV_REQUIRED_COLUMNS - headers
-        if missing:
-            raise HTTPException(status_code=422, detail=f"{side.title()} CSV is missing columns: {', '.join(sorted(missing))}")
-        if side == "VENDOR" and "vendor_name" not in headers:
-            raise HTTPException(status_code=422, detail="Vendor CSV is missing column: vendor_name")
-        parsed = [
-            {(key or "").strip().lower(): (value or "").strip() for key, value in row.items()}
-            for row in reader
-        ]
-        if not parsed:
-            raise HTTPException(status_code=422, detail=f"{side.title()} CSV must contain at least one rule row")
-        for row in parsed:
-            row["side"] = side
-        return parsed
-
     if rate_card_id is not None:
         if client_file is not None:
             raise HTTPException(status_code=422, detail="Upload only the vendor CSV when linking to an existing rate card")
@@ -769,13 +816,13 @@ async def import_rate_card_csv(
         if not linked_card:
             raise HTTPException(status_code=404, detail="Linked rate card not found")
         client_rows = []
-        vendor_rows = await read_rows(vendor_file, "VENDOR")
+        vendor_rows = await _read_rate_card_csv_rows(vendor_file, "VENDOR")
     else:
         if client_file is None:
             raise HTTPException(status_code=422, detail="Upload a client .csv file (or choose an existing rate card for a vendor CSV)")
         linked_card = None
-        client_rows = await read_rows(client_file, "CUSTOMER")
-        vendor_rows = await read_rows(vendor_file, "VENDOR") if vendor_file is not None else []
+        client_rows = await _read_rate_card_csv_rows(client_file, "CUSTOMER")
+        vendor_rows = await _read_rate_card_csv_rows(vendor_file, "VENDOR") if vendor_file is not None else []
 
     rows = [*client_rows, *vendor_rows]
     if len(rows) > 500:
@@ -784,7 +831,8 @@ async def import_rate_card_csv(
     for key in ("rate_card_name", "client_id", "service_id"):
         if len(metadata[key]) != 1 or not next(iter(metadata[key]), ""):
             raise HTTPException(status_code=422, detail=f"All rows must use one non-empty {key}")
-    if len(metadata["currency"]) > 1:
+    non_empty_currencies = {c for c in metadata["currency"] if c}
+    if len(non_empty_currencies) > 1:
         raise HTTPException(status_code=422, detail="All rows must use the same currency")
 
     try:
@@ -792,6 +840,11 @@ async def import_rate_card_csv(
         service_id = uuid.UUID(next(iter(metadata["service_id"])))
     except ValueError as exc:
         raise HTTPException(status_code=422, detail="client_id and service_id must be valid UUIDs") from exc
+    if selected_client_id is not None and customer_id != selected_client_id:
+        raise HTTPException(status_code=422, detail="Uploaded CSV client_id does not match the selected Client")
+    if selected_service_id is not None and service_id != selected_service_id:
+        raise HTTPException(status_code=422, detail="Uploaded CSV service_id does not match the selected Service")
+
     service = (await ctx.db.execute(
         select(OrganisationService).where(
             OrganisationService.id == service_id,
@@ -806,20 +859,22 @@ async def import_rate_card_csv(
                 status_code=422,
                 detail="Vendor CSV client_id and service_id must match the linked rate card",
             )
+        if non_empty_currencies:
+            csv_currency = next(iter(non_empty_currencies)).upper()
+            if csv_currency != (linked_card.currency or "INR").upper():
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"Vendor CSV currency '{csv_currency}' must match linked rate card currency '{linked_card.currency}'",
+                )
+
     pricing_schema = await resolve_effective_schema(
         ctx.db,
         ctx.organisation_id,
         customer_id=customer_id,
         service_code=service.code,
     )
-    deciding_source = pricing_schema.deciding_factor_fields or [
-        f for f in pricing_schema.custom_fields
-        if f.field_mode != "CALCULATED" and getattr(f, "rate_card_role", "NONE") not in ("VALUE_STORING", "CALCULATE_VALUE")
-    ]
-    value_storing_source = pricing_schema.value_storing_fields or [
-        f for f in pricing_schema.custom_fields
-        if f.field_mode == "CALCULATED" and f.type == "number"
-    ]
+    deciding_source = list(pricing_schema.deciding_factor_fields)
+    value_storing_source = list(pricing_schema.value_storing_fields)
     pricing_fields = {field.key.lower(): field.key for field in deciding_source}
     output_key_lookup = {
         field.key.lower(): field.key
@@ -836,7 +891,13 @@ async def import_rate_card_csv(
             label_key = field.label.strip().lower()
             if output_label_counts.get(label_key) == 1:
                 output_key_lookup.setdefault(label_key, field.key)
-    accepted_columns = _CSV_REQUIRED_COLUMNS | {"currency", "vendor_name"} | set(pricing_fields) | {field.key.lower() for field in value_storing_source}
+    accepted_columns = (
+        _CSV_REQUIRED_COLUMNS
+        | {"currency", "vendor_name", "vendor_code", "vendor_id"}
+        | _CSV_OPTIONAL_RULE_FIELDS
+        | _CSV_OPTIONAL_CONDITION_FIELDS
+        | set(pricing_fields)
+    )
     for side, source_rows in (("Customer", client_rows), ("Vendor", vendor_rows)):
         if not source_rows:
             continue
@@ -849,21 +910,23 @@ async def import_rate_card_csv(
 
     customer_rules: list[RuleIn] = []
     vendor_rules: dict[uuid.UUID, list[RuleIn]] = {}
-    vendor_names = {
-        row.get("vendor_name", "").strip().lower()
-        for row in rows
-        if row.get("side", "").upper() == "VENDOR" and row.get("vendor_name", "").strip()
-    }
-    vendor_matches_by_name: dict[str, list[uuid.UUID]] = {}
-    if vendor_names:
+    vendor_by_id: dict[uuid.UUID, uuid.UUID] = {}
+    vendor_by_code: dict[str, list[uuid.UUID]] = {}
+    vendor_by_name: dict[str, list[uuid.UUID]] = {}
+    if vendor_rows:
         vendor_rows_result = await ctx.db.execute(
-            select(Vendor.id, Vendor.name).where(
+            select(Vendor.id, Vendor.name, Vendor.vendor_code, Vendor.zolexora_id).where(
                 Vendor.organisation_id == ctx.organisation_id,
-                func.lower(func.trim(Vendor.name)).in_(vendor_names),
             )
         )
-        for vendor_id, vendor_name in vendor_rows_result.all():
-            vendor_matches_by_name.setdefault(vendor_name.strip().lower(), []).append(vendor_id)
+        for vid, vname, vcode, z_id in vendor_rows_result.all():
+            vendor_by_id[vid] = vid
+            if vname:
+                vendor_by_name.setdefault(vname.strip().lower(), []).append(vid)
+            if vcode:
+                vendor_by_code.setdefault(vcode.strip().lower(), []).append(vid)
+            if z_id:
+                vendor_by_code.setdefault(z_id.strip().lower(), []).append(vid)
 
     for row_number, row in enumerate(rows, start=2):
         side = row.get("side", "").upper()
@@ -875,45 +938,72 @@ async def import_rate_card_csv(
                 raw_output_col.lower(),
                 pricing_fields.get(raw_output_col.lower(), raw_output_col),
             )
+            custom_conds = {
+                field_key: row[header]
+                for header, field_key in pricing_fields.items()
+                if row.get(header, "").strip()
+            }
+            extra_conds = {
+                cond_key: row[cond_key]
+                for cond_key in _CSV_OPTIONAL_CONDITION_FIELDS
+                if row.get(cond_key, "").strip()
+            }
+            app_mode = (row.get("application_mode") or "EXCLUSIVE").strip().upper()
+            conflict_grp = (f"BASE_RATE:{output_field_key}" if output_field_key else "BASE_RATE") if app_mode == "EXCLUSIVE" else None
+            rule_type_raw = (row.get("rule_type") or "FIXED_TRIP").strip().upper()
+            priority_raw = row.get("priority", "").strip()
             rule = RuleIn.model_validate({
-                "rule_type": "FIXED_TRIP",
+                "rule_type": rule_type_raw,
                 "name": output_field_key,
                 "base_amount": row.get("base_amount"),
-                "quantity_included": "0",
-                "rate_per_unit": "0",
-                "is_percentage": False,
-                "percentage_value": "0",
+                "quantity_included": row.get("quantity_included") or "0",
+                "rate_per_unit": row.get("rate_per_unit") or "0",
+                "is_percentage": _parse_csv_bool(row.get("is_percentage", "")),
+                "percentage_value": row.get("percentage_value") or "0",
                 "sequence": row_number * 10,
-                "application_mode": "EXCLUSIVE",
-                "conflict_group": f"BASE_RATE:{output_field_key}" if output_field_key else "BASE_RATE",
-                "priority": 0,
+                "application_mode": app_mode,
+                "conflict_group": conflict_grp,
+                "priority": int(priority_raw) if priority_raw else 0,
                 "conditions": {
-                    **({
-                        "custom_fields": {
-                            field_key: row[header]
-                            for header, field_key in pricing_fields.items()
-                            if row.get(header, "").strip()
-                        },
-                    } if any(row.get(header, "").strip() for header in pricing_fields) else {}),
+                    **({"custom_fields": custom_conds} if custom_conds else {}),
+                    **extra_conds,
                     "output_field_key": output_field_key,
                 },
             })
         except (ValidationError, ValueError) as exc:
             raise HTTPException(status_code=422, detail=f"Row {row_number}: {exc}") from exc
         if side == "CUSTOMER":
-            if row.get("vendor_name"):
-                raise HTTPException(status_code=422, detail=f"Row {row_number}: customer rules cannot set vendor_name")
+            if row.get("vendor_name") or row.get("vendor_code") or row.get("vendor_id"):
+                raise HTTPException(status_code=422, detail=f"Row {row_number}: customer rules cannot set vendor columns")
             customer_rules.append(rule)
         else:
+            raw_vid = row.get("vendor_id", "").strip()
+            raw_vcode = row.get("vendor_code", "").strip()
             vendor_name = row.get("vendor_name", "").strip()
-            if not vendor_name:
-                raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor_name is required for vendor rules")
-            vendor_matches = vendor_matches_by_name.get(vendor_name.lower(), [])
-            if len(vendor_matches) != 1:
-                detail = "not found" if not vendor_matches else "ambiguous"
-                raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor '{vendor_name}' is {detail}")
-            vendor_id = vendor_matches[0]
-            vendor_rules.setdefault(vendor_id, []).append(rule)
+            resolved_vid: Optional[uuid.UUID] = None
+            if raw_vid:
+                try:
+                    parsed_vid = uuid.UUID(raw_vid)
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=f"Row {row_number}: invalid vendor_id '{raw_vid}'") from exc
+                if parsed_vid not in vendor_by_id:
+                    raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor_id '{raw_vid}' not found")
+                resolved_vid = parsed_vid
+            elif raw_vcode:
+                code_matches = vendor_by_code.get(raw_vcode.lower(), [])
+                if len(code_matches) != 1:
+                    detail = "not found" if not code_matches else "ambiguous"
+                    raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor_code '{raw_vcode}' is {detail}")
+                resolved_vid = code_matches[0]
+            elif vendor_name:
+                name_matches = vendor_by_name.get(vendor_name.lower(), [])
+                if len(name_matches) != 1:
+                    detail = "not found" if not name_matches else "ambiguous (specify vendor_code or vendor_id)"
+                    raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor '{vendor_name}' is {detail}")
+                resolved_vid = name_matches[0]
+            else:
+                raise HTTPException(status_code=422, detail=f"Row {row_number}: vendor_name, vendor_code, or vendor_id is required for vendor rules")
+            vendor_rules.setdefault(resolved_vid, []).append(rule)
 
     if linked_card is not None:
         schedules = [VendorScheduleIn(vendor_id=vid, rules=vrules) for vid, vrules in vendor_rules.items()]
@@ -927,7 +1017,7 @@ async def import_rate_card_csv(
             name=next(iter(metadata["rate_card_name"])),
             customer_id=customer_id,
             service_id=service_id,
-            currency=next(iter(metadata["currency"])) or "INR",
+            currency=(next(iter(non_empty_currencies)) if non_empty_currencies else "INR").upper(),
             initial_version=VersionIn(
                 customer_rules=customer_rules,
                 vendor_schedules=[VendorScheduleIn(vendor_id=vendor_id, rules=rules) for vendor_id, rules in vendor_rules.items()],

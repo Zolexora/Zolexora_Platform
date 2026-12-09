@@ -247,3 +247,63 @@ def test_multiple_calculated_fields_on_same_deciding_factors_allowed_and_evaluat
         "trip_amount": Decimal("1200.00"),
         "guard_rate": Decimal("300.00"),
     }
+
+
+@pytest.mark.asyncio
+async def test_read_rate_card_csv_rows_skips_blank_lines_and_rejects_extra_cells():
+    from app.modules.finance.billing.routes import _read_rate_card_csv_rows
+
+    class _FakeUpload:
+        def __init__(self, filename: str, payload: bytes):
+            self.filename = filename
+            self._payload = payload
+
+        async def read(self) -> bytes:
+            return self._payload
+
+    csv_with_blanks = (
+        "rate_card_name,client_id,service_id,vendor_code,calculated_value_column,base_amount\n"
+        f"RC,{uuid.uuid4()},{uuid.uuid4()},VND-01,vendor_cost,900\n"
+        ",,,,\n"
+    ).encode("utf-8")
+    rows = await _read_rate_card_csv_rows(_FakeUpload("vendor.csv", csv_with_blanks), "VENDOR")
+    assert len(rows) == 1
+    assert rows[0]["vendor_code"] == "VND-01"
+
+    csv_with_extra_cell = (
+        "rate_card_name,client_id,service_id,calculated_value_column,base_amount\n"
+        f"RC,{uuid.uuid4()},{uuid.uuid4()},trip_amount,1200,EXTRA_STRAY_VALUE\n"
+    ).encode("utf-8")
+    with pytest.raises(HTTPException, match="extra column"):
+        await _read_rate_card_csv_rows(_FakeUpload("client.csv", csv_with_extra_cell), "CUSTOMER")
+
+
+def test_financial_engine_matches_jsonb_deciding_factor_from_booking_record():
+    rule = RateCardRule(
+        id=uuid.uuid4(),
+        rate_card_version_id=uuid.uuid4(),
+        side="CUSTOMER",
+        vendor_id=None,
+        rule_type=RateRuleType.FIXED_TRIP,
+        name="trip_amount",
+        base_amount=Decimal("1500"),
+        quantity_included=Decimal("0"),
+        rate_per_unit=Decimal("0"),
+        is_percentage=False,
+        percentage_value=Decimal("0"),
+        sequence=10,
+        application_mode="EXCLUSIVE",
+        conflict_group="BASE_RATE:trip_amount",
+        conditions={
+            "custom_fields": {"vehicle_requirements.vehicle_type": "SUV"},
+            "output_field_key": "trip_amount",
+        },
+    )
+    facts = {
+        "custom_fields": {},
+        "booking_record": {
+            "vehicle_requirements": {"vehicle_type": "SUV"},
+            "escort_required": True,
+        },
+    }
+    assert FinancialEngine.rule_matches(rule, facts) is True

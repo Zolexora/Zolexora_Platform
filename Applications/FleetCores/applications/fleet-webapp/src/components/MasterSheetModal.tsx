@@ -1519,7 +1519,7 @@ export function MasterSheetModal({
                                 >
                                   <option value="NONE">None</option>
                                   <option value="DECIDING_FACTOR">RateCard Deciding Factor</option>
-                                  <option value="VALUE_STORING">RateCard Calculated Value</option>
+                                  <option value="VALUE_STORING">RateCard Storing Value</option>
                                   <option value="CALCULATE_VALUE">Calculated Value</option>
                                 </select>
                                 {role === 'CALCULATE_VALUE' && (
