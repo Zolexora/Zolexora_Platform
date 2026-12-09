@@ -1,7 +1,7 @@
 import uuid
 import datetime
 from decimal import Decimal
-from typing import List
+from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
@@ -13,7 +13,15 @@ from app.auth.dependencies import (
     require_any_permission,
     require_permission,
 )
-from app.modules.finance.invoices.models import FinancialAdjustmentNote, FinancialAdjustmentNoteLine, FinancialAdjustmentNoteTaxLine, NoteStatus, NoteType, Invoice
+from app.modules.finance.invoices.models import (
+    FinancialAdjustmentNote,
+    FinancialAdjustmentNoteLine,
+    FinancialAdjustmentNoteTaxLine,
+    Invoice,
+    InvoiceStatus,
+    NoteStatus,
+    NoteType,
+)
 from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreateRequest, AdjustmentNoteResponse
 
 router = APIRouter(prefix="/adjustments", tags=["Adjustments"])
@@ -42,6 +50,8 @@ async def create_adjustment_note(
     invoice = invoice_query.scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED, InvoiceStatus.VOID):
+        raise HTTPException(status_code=400, detail=f"Cannot issue adjustment note for a {invoice.status.value} invoice")
     if invoice.customer_id != request.customer_id:
         raise HTTPException(status_code=400, detail="Adjustment customer must match the invoice customer")
         
@@ -71,7 +81,16 @@ async def create_adjustment_note(
     note.subtotal = subtotal
     note.tax_amount = tax_amount
     note.grand_total = subtotal + tax_amount
-    
+
+    if note.note_type == NoteType.CREDIT:
+        invoice.amount_due = max(Decimal("0.00"), invoice.amount_due - note.grand_total)
+        if invoice.amount_due == 0 and invoice.status in (InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID):
+            invoice.status = InvoiceStatus.PAID
+    elif note.note_type == NoteType.DEBIT:
+        invoice.amount_due += note.grand_total
+        if invoice.status == InvoiceStatus.PAID and invoice.amount_due > 0:
+            invoice.status = InvoiceStatus.PARTIALLY_PAID if invoice.amount_paid > 0 else InvoiceStatus.FINALIZED
+
     db.add(note)
     await db.commit()
     await db.refresh(note)
@@ -79,7 +98,7 @@ async def create_adjustment_note(
 
 @router.get("", response_model=List[AdjustmentNoteResponse])
 async def list_adjustment_notes(
-    note_type: NoteType = None,
+    note_type: Optional[NoteType] = None,
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_ADJUSTMENT_VIEW_DEP),
 ):

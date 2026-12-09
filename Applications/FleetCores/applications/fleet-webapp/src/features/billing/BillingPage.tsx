@@ -1,6 +1,7 @@
-import { useState, } from 'react';
+import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, AlertCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 
 export function BillingPage() {
@@ -40,10 +41,10 @@ export function BillingPage() {
       queryClient.invalidateQueries({ queryKey: ['receivables'] });
       queryClient.invalidateQueries({ queryKey: ['pnl'] });
       setSelectedIds([]);
-      alert('Invoice created successfully! View it in the Invoices tab.');
+      toast.success('Invoice created successfully! View it in the Invoices tab.');
     },
     onError: (err: any) => {
-      alert(`Error creating invoice: ${err.message || 'Unknown error'}`);
+      toast.error(`Error creating invoice: ${err.message || 'Unknown error'}`);
     }
   });
 
@@ -139,7 +140,7 @@ export function BillingPage() {
                       className="rounded border-slate-700 bg-slate-800 text-navy-300 focus:ring-navy-500" 
                     />
                   </td>
-                  <td className="p-4 text-slate-300 font-mono text-xs">{record.duty_id.split('-')[0]}</td>
+                  <td className="p-4 text-slate-300 font-mono text-xs">{record.duty_number || record.duty_id.split('-')[0]}</td>
                   <td className="p-4 text-slate-300 font-medium">{record.customer_name || 'Unknown'}</td>
                   <td className="p-4 text-slate-300 text-right"><IndianRupee className="inline h-3 w-3 text-slate-500"/> {record.snapshot?.taxable_amount || 0}</td>
                   <td className="p-4 text-slate-300 text-right"><IndianRupee className="inline h-3 w-3 text-slate-500"/> {record.snapshot?.tax_amount || 0}</td>

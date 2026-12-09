@@ -14,7 +14,7 @@ from app.auth.dependencies import (
     require_permission,
 )
 from app.modules.finance.invoices.schemas import InvoiceCreateRequest, InvoiceResponse
-from app.modules.finance.invoices.models import Invoice, InvoiceLine, InvoiceStatus
+from app.modules.finance.invoices.models import Invoice, InvoiceLine, InvoiceStatus, InvoiceTaxLine
 from app.modules.finance.billing.models import BillingRecord, BillingStatus, FinancialSnapshot
 import datetime
 
@@ -70,6 +70,7 @@ async def build_invoice_from_records(
     discount_amount = Decimal("0.00")
     grand_total = Decimal("0.00")
     invoice_lines: List[InvoiceLine] = []
+    tax_lines: List[InvoiceTaxLine] = []
 
     for r in records:
         snap: FinancialSnapshot = r.snapshot
@@ -80,7 +81,16 @@ async def build_invoice_from_records(
         grand_total += snap.grand_total
 
         for s_line in snap.lines:
-            if not s_line.is_tax:
+            if s_line.is_tax:
+                tax_lines.append(
+                    InvoiceTaxLine(
+                        tax_name=s_line.description[:64],
+                        tax_rate=s_line.unit_rate,
+                        taxable_amount=snap.taxable_amount,
+                        tax_amount=s_line.amount,
+                    )
+                )
+            else:
                 invoice_lines.append(
                     InvoiceLine(
                         billing_record_id=r.id,
@@ -99,6 +109,7 @@ async def build_invoice_from_records(
     invoice.grand_total = grand_total
     invoice.amount_due = grand_total
     invoice.lines = invoice_lines
+    invoice.tax_lines = tax_lines
 
     db.add(invoice)
     await db.flush()
@@ -267,6 +278,7 @@ async def auto_generate_trip_invoice(
             if pairs:
                 schema_tag = f"[{booking.schema_name}] " if getattr(booking, "schema_name", None) else ""
                 custom_summary = f" | {schema_tag}{pairs}"
+        trip_label = trip.trip_number if trip else duty.duty_number
         await build_invoice_from_records(
             db,
             organisation_id=org_id,
@@ -275,13 +287,13 @@ async def auto_generate_trip_invoice(
             invoice_date=now,
             due_date=now + datetime.timedelta(days=14),
             created_by_user_id=actor_id,
-            notes=f"Auto-generated on completion of trip {trip.trip_number}; pricing run {pricing_run_id}{custom_summary}",
+            notes=f"Auto-generated on completion of {'trip' if trip else 'duty'} {trip_label}; pricing run {pricing_run_id}{custom_summary}",
         )
 
         await db.commit()
     except Exception as exc:
         await db.rollback()
-        log.warning("Auto invoice generation skipped for trip %s: %s", trip.id, exc)
+        log.warning("Auto invoice generation skipped for %s: %s", trip.id if trip else duty.id, exc)
 
 
 @router.post("", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)

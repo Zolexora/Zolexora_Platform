@@ -14,8 +14,11 @@ from app.core.push import send_passenger_boarding_pin_push
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
 from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, FinancialSnapshotLine, RateCardRule
 from app.modules.finance.billing.engine import FinancialEngine
-from app.modules.finance.invoices.enums import InvoiceStatus
+from app.modules.finance.invoices.enums import InvoiceStatus, NoteType
+from app.modules.finance.invoices.models import Invoice
 from app.modules.finance.invoices.routes import auto_generate_trip_invoice, build_invoice_from_records
+from app.modules.finance.invoices.adjustment_routes import create_adjustment_note
+from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreateRequest, AdjustmentNoteLineSchema
 
 
 @pytest.mark.asyncio
@@ -92,6 +95,9 @@ async def test_build_invoice_from_records_aggregates_and_marks_invoiced():
     assert invoice.amount_due == Decimal("2520.00")
     assert len(invoice.lines) == 1
     assert invoice.lines[0].description == "Base Trip Package"
+    assert len(invoice.tax_lines) == 1
+    assert invoice.tax_lines[0].tax_name == "GST 5%"
+    assert invoice.tax_lines[0].tax_amount == Decimal("120.00")
     assert record.status == BillingStatus.INVOICED
     assert record.invoice_id == invoice.id
 
@@ -154,6 +160,76 @@ async def test_auto_generate_trip_invoice_skips_when_already_billed():
 
     await auto_generate_trip_invoice(db, uuid.uuid4(), duty, trip, uuid.uuid4())
     db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_adjustment_note_updates_invoice_balance():
+    org_id = uuid.uuid4()
+    customer_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    invoice = Invoice(
+        id=uuid.uuid4(),
+        organisation_id=org_id,
+        customer_id=customer_id,
+        invoice_number="INV-TEST0001",
+        invoice_date=datetime.datetime.now(datetime.timezone.utc),
+        due_date=datetime.datetime.now(datetime.timezone.utc),
+        subtotal=Decimal("1000.00"),
+        taxable_amount=Decimal("1000.00"),
+        tax_amount=Decimal("0.00"),
+        grand_total=Decimal("1000.00"),
+        amount_paid=Decimal("0.00"),
+        amount_due=Decimal("1000.00"),
+        status=InvoiceStatus.FINALIZED,
+    )
+    db = MagicMock()
+    res = MagicMock()
+    res.scalar_one_or_none.return_value = invoice
+    db.execute = AsyncMock(return_value=res)
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    ctx_org = SimpleNamespace(organisation_id=org_id)
+    ctx_user = SimpleNamespace(id=user_id)
+
+    req = AdjustmentNoteCreateRequest(
+        customer_id=customer_id,
+        invoice_id=invoice.id,
+        note_type=NoteType.CREDIT,
+        note_date=datetime.date.today(),
+        reason="SLA penalty credit",
+        lines=[AdjustmentNoteLineSchema(description="Late pickup credit", amount=Decimal("250.00"))],
+        tax_lines=[],
+    )
+    note = await create_adjustment_note(req, db=db, current_org_user=ctx_org, current_user=ctx_user)
+    assert note.grand_total == Decimal("250.00")
+    assert invoice.amount_due == Decimal("750.00")
+    assert invoice.status == InvoiceStatus.FINALIZED
+
+    req_full = AdjustmentNoteCreateRequest(
+        customer_id=customer_id,
+        invoice_id=invoice.id,
+        note_type=NoteType.CREDIT,
+        note_date=datetime.date.today(),
+        reason="Full writeoff",
+        lines=[AdjustmentNoteLineSchema(description="Writeoff", amount=Decimal("750.00"))],
+        tax_lines=[],
+    )
+    await create_adjustment_note(req_full, db=db, current_org_user=ctx_org, current_user=ctx_user)
+    assert invoice.amount_due == Decimal("0.00")
+    assert invoice.status == InvoiceStatus.PAID
+
+
+def test_finance_and_billing_routes_registered():
+    import app.main as app_mod
+
+    spec_paths = app_mod.app.openapi()["paths"]
+    assert "get" in spec_paths["/api/v1/billing"]
+    assert "get" in spec_paths["/api/v1/payables/settlements/history"]
+    assert "get" in spec_paths["/api/v1/payables/statements"]
+    assert "post" in spec_paths["/api/v1/payables/statements"]
+    assert "post" in spec_paths["/api/v1/adjustments"]
 
 
 @pytest.mark.asyncio

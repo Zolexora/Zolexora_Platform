@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, Download, XCircle, PlusCircle, MinusCircle } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 
 export function InvoicesPage() {
   const queryClient = useQueryClient();
-  const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
+  const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   
@@ -27,19 +28,21 @@ export function InvoicesPage() {
       queryClient.invalidateQueries({ queryKey: ['billing'] });
       queryClient.invalidateQueries({ queryKey: ['receivables'] });
       queryClient.invalidateQueries({ queryKey: ['pnl'] });
-      alert('Invoice finalized successfully.');
-    }
+      toast.success('Invoice finalized successfully.');
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const pdfMutation = useMutation({
     mutationFn: (id: string) => apiClient<{pdf_url: string}>(`/api/v1/invoices/${id}/pdf`, { method: 'POST' }),
     onSuccess: (data) => {
       window.open(data.pdf_url, '_blank');
-    }
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const cancelMutation = useMutation({
-    mutationFn: () => apiClient(`/api/v1/invoices/${selectedInvoiceId}/cancel?reason=${encodeURIComponent(cancelReason)}`, { method: 'POST' }),
+    mutationFn: () => apiClient(`/api/v1/invoices/${selectedInvoice?.id}/cancel?reason=${encodeURIComponent(cancelReason)}`, { method: 'POST' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['billing'] });
@@ -47,19 +50,23 @@ export function InvoicesPage() {
       queryClient.invalidateQueries({ queryKey: ['pnl'] });
       setCancelModalOpen(false);
       setCancelReason('');
-      setSelectedInvoiceId(null);
-      alert('Invoice cancelled successfully.');
-    }
+      setSelectedInvoice(null);
+      toast.success('Invoice cancelled successfully.');
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const adjMutation = useMutation({
     mutationFn: () => apiClient('/api/v1/adjustments', {
       method: 'POST',
       body: JSON.stringify({
-        invoice_id: selectedInvoiceId,
-        adjustment_type: adjType,
-        amount: parseFloat(adjAmount),
-        reason: adjReason
+        customer_id: selectedInvoice?.customer_id,
+        invoice_id: selectedInvoice?.id,
+        note_type: adjType,
+        note_date: new Date().toISOString().split('T')[0],
+        reason: adjReason,
+        lines: [{ description: adjReason, amount: parseFloat(adjAmount) }],
+        tax_lines: [],
       })
     }),
     onSuccess: () => {
@@ -69,19 +76,20 @@ export function InvoicesPage() {
       setAdjModalOpen(false);
       setAdjAmount('');
       setAdjReason('');
-      setSelectedInvoiceId(null);
-      alert('Adjustment note created successfully.');
-    }
+      setSelectedInvoice(null);
+      toast.success('Adjustment note created and invoice balance updated.');
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
-  const openCancel = (id: string) => {
-    setSelectedInvoiceId(id);
+  const openCancel = (invoice: any) => {
+    setSelectedInvoice(invoice);
     setCancelReason('');
     setCancelModalOpen(true);
   };
 
-  const openAdj = (id: string, type: 'CREDIT' | 'DEBIT') => {
-    setSelectedInvoiceId(id);
+  const openAdj = (invoice: any, type: 'CREDIT' | 'DEBIT') => {
+    setSelectedInvoice(invoice);
     setAdjType(type);
     setAdjAmount('');
     setAdjReason('');
@@ -170,14 +178,14 @@ export function InvoicesPage() {
                             <Download className="h-4 w-4" />
                           </button>
                           <button 
-                            onClick={() => openAdj(invoice.id, 'CREDIT')}
+                            onClick={() => openAdj(invoice, 'CREDIT')}
                             title="Credit Note"
                             className="rounded-md bg-navy-600/20 p-1 text-silver-400 hover:bg-navy-600/30"
                           >
                             <MinusCircle className="h-4 w-4" />
                           </button>
                           <button 
-                            onClick={() => openAdj(invoice.id, 'DEBIT')}
+                            onClick={() => openAdj(invoice, 'DEBIT')}
                             title="Debit Note"
                             className="rounded-md bg-navy-600/20 p-1 text-silver-400 hover:bg-navy-600/30"
                           >
@@ -187,7 +195,7 @@ export function InvoicesPage() {
                       )}
                       {['FINALIZED'].includes(invoice.status) && (
                         <button 
-                          onClick={() => openCancel(invoice.id)}
+                          onClick={() => openCancel(invoice)}
                           title="Cancel Invoice"
                           className="rounded-md bg-red-600/20 p-1 text-red-400 hover:bg-red-600/30"
                         >

@@ -29,8 +29,9 @@ def generate_invoice_pdf_bytes(invoice: Invoice, organisation, customer) -> byte
     c.drawString(50, height - 120, "Bill To:")
     c.setFont("Helvetica", 10)
     c.drawString(50, height - 135, f"{customer.name}")
-    if hasattr(customer, 'address') and customer.address:
-        c.drawString(50, height - 150, customer.address)
+    cust_address = getattr(customer, "billing_address", None) or getattr(customer, "address", None)
+    if cust_address:
+        c.drawString(50, height - 150, cust_address)
 
     # Line Items Header
     y = height - 200

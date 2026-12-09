@@ -602,6 +602,11 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
         duty.actual_end_time = now
     _audit(ctx, duty, f"DUTY_{target.value}", previous)
     resp = await _commit_and_broadcast(ctx, duty, f"duty.{target.value.lower()}")
+    if target == DutyStatus.DUTY_COMPLETED:
+        from app.modules.finance.invoices.routes import auto_generate_trip_invoice
+
+        trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
+        await auto_generate_trip_invoice(ctx.db, ctx.organisation_id, duty, trip, ctx.user_id)
     if target in (DutyStatus.DISPATCHED, DutyStatus.ARRIVED_PICKUP):
         await notify_passengers_for_duty(
             ctx.db,

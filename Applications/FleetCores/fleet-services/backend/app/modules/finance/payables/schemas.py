@@ -36,14 +36,18 @@ class PayableResponse(BaseModel):
     id: uuid.UUID
     organisation_id: uuid.UUID
     vendor_id: Optional[uuid.UUID]
+    vendor_name: Optional[str] = None
     driver_id: Optional[uuid.UUID]
+    driver_name: Optional[str] = None
     duty_id: Optional[uuid.UUID]
+    duty_number: Optional[str] = None
     financial_snapshot_id: Optional[uuid.UUID] = None
     reference_number: str
     subtotal: Decimal
     deductions: Decimal
     advances: Decimal
     grand_total: Decimal
+    settled_amount: Decimal = Decimal("0.00")
     currency: str
     status: str
     notes: Optional[str]
@@ -67,4 +71,42 @@ class SettlementResponse(BaseModel):
     settlement_date: datetime.datetime
     payment_reference: Optional[str]
     notes: Optional[str]
+    created_at: datetime.datetime
+
+
+class SettlementHistoryResponse(SettlementResponse):
+    payable_reference: str
+    payee_name: Optional[str] = None
+    vendor_id: Optional[uuid.UUID] = None
+    driver_id: Optional[uuid.UUID] = None
+    currency: str = "INR"
+
+
+class VendorSettlementStatementCreateRequest(BaseModel):
+    vendor_id: Optional[uuid.UUID] = None
+    driver_id: Optional[uuid.UUID] = None
+    period_start: Optional[datetime.date] = None
+    period_end: Optional[datetime.date] = None
+    statement_date: datetime.date = Field(default_factory=datetime.date.today)
+
+
+class VendorSettlementStatementResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organisation_id: uuid.UUID
+    statement_number: str
+    statement_date: datetime.datetime
+    gross_payable: Decimal
+    total_deductions: Decimal
+    total_advances: Decimal
+    net_payable: Decimal
+    currency: str
+    vendor_id: Optional[uuid.UUID] = None
+    vendor_name: Optional[str] = None
+    driver_id: Optional[uuid.UUID] = None
+    driver_name: Optional[str] = None
+    period_start: Optional[datetime.datetime] = None
+    period_end: Optional[datetime.datetime] = None
+    pdf_url: Optional[str] = None
     created_at: datetime.datetime

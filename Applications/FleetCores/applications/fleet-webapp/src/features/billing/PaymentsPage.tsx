@@ -1,13 +1,24 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, IndianRupee, Plus, Upload } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 
+interface ReconcileResponse {
+  status: string;
+  message: string;
+  matched_payments: number;
+  unmatched_rows: number;
+  errors: string[];
+}
+
 export function PaymentsPage() {
   const queryClient = useQueryClient();
+  const csvInputRef = useRef<HTMLInputElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  
+  const [reconcileResult, setReconcileResult] = useState<ReconcileResponse | null>(null);
+
   // Simple form state
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState('');
@@ -23,14 +34,13 @@ export function PaymentsPage() {
     queryKey: ['invoices'],
     queryFn: () => apiClient<any[]>('/api/v1/invoices')
   });
-  
+
   const allocatableInvoices = invoices?.filter(i => ['FINALIZED', 'PARTIALLY_PAID'].includes(i.status)) || [];
 
   const createMutation = useMutation({
     mutationFn: () => apiClient('/api/v1/payments', {
       method: 'POST',
       body: JSON.stringify({
-        // Payments are attributed to the allocated invoice's customer; unallocated receipts have none
         customer_id: allocatableInvoices.find((i) => i.id === invoiceId)?.customer_id ?? null,
         provider: "BANK",
         provider_transaction_id: refId,
@@ -47,34 +57,87 @@ export function PaymentsPage() {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['receivables'] });
       setModalOpen(false);
-      alert('Payment recorded successfully.');
-    }
+      setAmount('');
+      setRefId('');
+      setInvoiceId('');
+      toast.success('Payment recorded successfully.');
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
+
+  const reconcileMutation = useMutation({
+    mutationFn: (file: File) => {
+      const formData = new FormData();
+      formData.append('file', file);
+      return apiClient<ReconcileResponse>('/api/v1/payments/reconcile-statement', {
+        method: 'POST',
+        body: formData,
+      });
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['payments'] });
+      setReconcileResult(res);
+      toast.success(`Reconciled ${res.matched_payments} payment(s)`);
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const handleReconcileFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    reconcileMutation.mutate(file);
+    e.target.value = '';
+  };
 
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-white">Customer Payments</h1>
-          <p className="text-sm text-slate-400">Record payments received and allocate to invoices.</p>
+          <p className="text-sm text-slate-400">Record payments received, allocate to invoices, and reconcile bank CSV statements.</p>
         </div>
         <div className="flex gap-3">
-          <button 
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv,text/csv"
+            onChange={handleReconcileFileChange}
+            className="hidden"
+          />
+          <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-navy-600 transition"
           >
             <Plus className="h-4 w-4" />
             Record Payment
           </button>
-          <button 
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 transition"
-            onClick={() => alert("CSV Upload reconciliation coming soon!")}
+          <button
+            onClick={() => csvInputRef.current?.click()}
+            disabled={reconcileMutation.isPending}
+            title="Upload CSV with columns: date, amount, reference_number"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700 transition disabled:opacity-50"
           >
             <Upload className="h-4 w-4" />
-            Reconcile CSV
+            {reconcileMutation.isPending ? 'Reconciling...' : 'Reconcile CSV'}
           </button>
         </div>
       </div>
+
+      {reconcileResult && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 text-sm space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-white">
+              Bank Statement Reconciliation: {reconcileResult.matched_payments} matched, {reconcileResult.unmatched_rows} unmatched
+            </span>
+            <button onClick={() => setReconcileResult(null)} className="text-xs text-slate-400 hover:text-white">Dismiss</button>
+          </div>
+          {reconcileResult.errors.length > 0 && (
+            <ul className="list-disc pl-5 text-xs text-amber-300 space-y-0.5">
+              {reconcileResult.errors.map((err, i) => <li key={i}>{err}</li>)}
+            </ul>
+          )}
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center p-12">

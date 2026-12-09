@@ -5,7 +5,7 @@ import json
 import uuid
 from decimal import Decimal
 from typing import Any, List, Literal, Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -14,11 +14,12 @@ from app.auth.dependencies import OrgContext, require_org_any_permission
 from app.core.audit import record_audit
 from app.modules.crm.clients.models import Client
 from app.modules.crm.vendors.models import Vendor
-from app.modules.finance.billing.enums import RateRuleType
-from app.modules.finance.billing.models import RateCard, RateCardRule, RateCardVersion
+from app.modules.finance.billing.enums import BillingStatus, RateRuleType
+from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, RateCard, RateCardRule, RateCardVersion
 from app.modules.finance.billing.engine import FinancialEngine
 from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.service import resolve_effective_schema
+from app.modules.operations.duties.models import Duty
 
 router = APIRouter(tags=["Billing"], prefix="/api/v1")
 
@@ -1149,3 +1150,56 @@ async def update_rate_card_rules(
                  {"version_number": version_number, "rules": audit_rules})
     await ctx.db.commit()
     return {"status": "success", "version_number": version_number}
+
+
+@router.get("/billing")
+async def list_billing_records(
+    status: Optional[BillingStatus] = Query(None),
+    customer_id: Optional[uuid.UUID] = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    ctx: OrgContext = Depends(require_org_any_permission("finance.billing.view", "finance.billing.generate", "reports.finance.view")),
+):
+    """List billing records (pending and invoiced) with customer/duty labels and financial snapshots."""
+    stmt = (
+        select(BillingRecord, Client.name, Duty.duty_number)
+        .outerjoin(Client, Client.id == BillingRecord.customer_id)
+        .outerjoin(Duty, Duty.id == BillingRecord.duty_id)
+        .options(selectinload(BillingRecord.snapshot).selectinload(FinancialSnapshot.lines))
+        .where(BillingRecord.organisation_id == ctx.organisation_id)
+    )
+    if status is not None:
+        stmt = stmt.where(BillingRecord.status == status)
+    if customer_id is not None:
+        stmt = stmt.where(BillingRecord.customer_id == customer_id)
+    stmt = stmt.order_by(BillingRecord.created_at.desc()).offset(skip).limit(limit)
+    rows = (await ctx.db.execute(stmt)).all()
+
+    out = []
+    for br, customer_name, duty_number in rows:
+        snap = br.snapshot
+        out.append({
+            "id": br.id,
+            "organisation_id": br.organisation_id,
+            "customer_id": br.customer_id,
+            "customer_name": customer_name,
+            "duty_id": br.duty_id,
+            "duty_number": duty_number,
+            "status": br.status.value if hasattr(br.status, "value") else str(br.status),
+            "snapshot_id": br.snapshot_id,
+            "invoice_id": br.invoice_id,
+            "created_at": br.created_at,
+            "updated_at": br.updated_at,
+            "snapshot": {
+                "id": snap.id,
+                "subtotal": snap.subtotal,
+                "discount_amount": snap.discount_amount,
+                "surcharge_amount": snap.surcharge_amount,
+                "taxable_amount": snap.taxable_amount,
+                "tax_amount": snap.tax_amount,
+                "grand_total": snap.grand_total,
+                "currency": snap.currency,
+                "is_finalized": snap.is_finalized,
+            } if snap else None,
+        })
+    return out

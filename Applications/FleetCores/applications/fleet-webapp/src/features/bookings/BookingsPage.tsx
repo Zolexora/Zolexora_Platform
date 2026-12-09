@@ -30,6 +30,7 @@ import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
 import { FormModal } from '../../components/FormModal';
 import { RequestCaptainModal, YatraaGoIntakePanel } from './RideMarketSection';
+import { RecurringRostersModal } from './RecurringRostersModal';
 import {
   getMasterSheet,
   resolveBookingFieldSchema,
@@ -279,6 +280,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [formError, setFormError] = useState('');
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
+  const [isRostersOpen, setIsRostersOpen] = useState(false);
 
   // Bulk import state
   const [isBulkOpen, setIsBulkOpen] = useState(false);
@@ -961,7 +963,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           <h1 className="text-2xl font-bold text-white">Bookings</h1>
           <p className="text-sm text-slate-400">Manage trip bookings, booking requests, and generate duty rosters.</p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIsRostersOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2.5 text-sm font-semibold text-indigo-200 hover:bg-indigo-500/20 transition"
+          >
+            <CalendarClock className="h-4 w-4" />
+            Recurring Schedules
+          </button>
           <button
             onClick={() => {
               if (!bookings || bookings.length === 0) return;
@@ -1353,6 +1363,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       )}
 
       <RequestCaptainModal booking={captainBooking} onClose={() => setCaptainBooking(null)} />
+      <RecurringRostersModal
+        isOpen={isRostersOpen}
+        onClose={() => setIsRostersOpen(false)}
+        customers={customers || []}
+      />
 
       {/* ── Booking Detail Modal ───────────────────────────────────────────── */}
       {selectedBooking && (

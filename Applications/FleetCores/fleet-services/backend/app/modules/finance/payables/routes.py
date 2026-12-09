@@ -1,7 +1,9 @@
+import datetime
+from decimal import Decimal
 from types import SimpleNamespace
 import uuid
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
@@ -14,10 +16,21 @@ from app.auth.dependencies import (
     require_permission,
 )
 from app.modules.finance.payables.schemas import (
-    PayableCreateRequest, PayableResponse,
-    SettlementCreateRequest, SettlementResponse
+    PayableCreateRequest,
+    PayableResponse,
+    SettlementCreateRequest,
+    SettlementHistoryResponse,
+    SettlementResponse,
+    VendorSettlementStatementCreateRequest,
+    VendorSettlementStatementResponse,
 )
-from app.modules.finance.payables.models import Payable, PayableLine, PayableStatus, Settlement
+from app.modules.finance.payables.models import (
+    Payable,
+    PayableLine,
+    PayableStatus,
+    Settlement,
+    VendorSettlementStatement,
+)
 
 from app.modules.finance.invoices.pdf_service import generate_vendor_payable_pdf_bytes
 from app.core.storage import upload_document_to_r2
@@ -117,6 +130,37 @@ async def create_payable(
     return payable
 
 
+async def _enrich_payables(db: AsyncSession, payables: List[Payable]) -> List[PayableResponse]:
+    if not payables:
+        return []
+    vendor_ids = {p.vendor_id for p in payables if p.vendor_id}
+    driver_ids = {p.driver_id for p in payables if p.driver_id}
+    duty_ids = {p.duty_id for p in payables if p.duty_id}
+    payable_ids = [p.id for p in payables]
+
+    vendor_names = dict((await db.execute(select(Vendor.id, Vendor.name).where(Vendor.id.in_(vendor_ids)))).all()) if vendor_ids else {}
+    driver_names = dict((await db.execute(select(Driver.id, Driver.full_name).where(Driver.id.in_(driver_ids)))).all()) if driver_ids else {}
+    duty_numbers = dict((await db.execute(select(Duty.id, Duty.duty_number).where(Duty.id.in_(duty_ids)))).all()) if duty_ids else {}
+    settled_rows = (
+        await db.execute(
+            select(Settlement.payable_id, func.coalesce(func.sum(Settlement.amount), 0))
+            .where(Settlement.payable_id.in_(payable_ids))
+            .group_by(Settlement.payable_id)
+        )
+    ).all()
+    settled_by_payable = {pid: Decimal(str(total)) for pid, total in settled_rows}
+
+    out: List[PayableResponse] = []
+    for p in payables:
+        item = PayableResponse.model_validate(p)
+        item.vendor_name = vendor_names.get(p.vendor_id) if p.vendor_id else None
+        item.driver_name = driver_names.get(p.driver_id) if p.driver_id else None
+        item.duty_number = duty_numbers.get(p.duty_id) if p.duty_id else None
+        item.settled_amount = settled_by_payable.get(p.id, Decimal("0.00"))
+        out.append(item)
+    return out
+
+
 @router.get("", response_model=List[PayableResponse])
 async def list_payables(
     skip: int = 0,
@@ -132,7 +176,154 @@ async def list_payables(
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
     )
-    return query.scalars().all()
+    return await _enrich_payables(db, list(query.scalars().all()))
+
+
+@router.get("/settlements/history", response_model=List[SettlementHistoryResponse])
+async def list_settlement_history(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
+):
+    """List all vendor/driver payout settlements across the organisation."""
+    rows = (
+        await db.execute(
+            select(Settlement, Payable, Vendor.name, Driver.full_name)
+            .join(Payable, Payable.id == Settlement.payable_id)
+            .outerjoin(Vendor, Vendor.id == Payable.vendor_id)
+            .outerjoin(Driver, Driver.id == Payable.driver_id)
+            .where(Payable.organisation_id == current_org_user.organisation_id)
+            .order_by(Settlement.settlement_date.desc(), Settlement.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+        )
+    ).all()
+    return [
+        SettlementHistoryResponse(
+            id=s.id,
+            payable_id=s.payable_id,
+            amount=s.amount,
+            settlement_date=s.settlement_date,
+            payment_reference=s.payment_reference,
+            notes=s.notes,
+            created_at=s.created_at,
+            payable_reference=p.reference_number,
+            payee_name=vendor_name or driver_name,
+            vendor_id=p.vendor_id,
+            driver_id=p.driver_id,
+            currency=p.currency,
+        )
+        for s, p, vendor_name, driver_name in rows
+    ]
+
+
+@router.get("/statements", response_model=List[VendorSettlementStatementResponse])
+async def list_settlement_statements(
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
+):
+    rows = (
+        await db.execute(
+            select(VendorSettlementStatement, Vendor.name, Driver.full_name)
+            .outerjoin(Vendor, Vendor.id == VendorSettlementStatement.vendor_id)
+            .outerjoin(Driver, Driver.id == VendorSettlementStatement.driver_id)
+            .where(VendorSettlementStatement.organisation_id == current_org_user.organisation_id)
+            .order_by(VendorSettlementStatement.statement_date.desc(), VendorSettlementStatement.created_at.desc())
+        )
+    ).all()
+    out: List[VendorSettlementStatementResponse] = []
+    for stmt_row, v_name, d_name in rows:
+        item = VendorSettlementStatementResponse.model_validate(stmt_row)
+        item.vendor_name = v_name
+        item.driver_name = d_name
+        out.append(item)
+    return out
+
+
+@router.post("/statements", response_model=VendorSettlementStatementResponse, status_code=status.HTTP_201_CREATED)
+async def create_settlement_statement(
+    request: VendorSettlementStatementCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
+    current_user: AuthenticatedUser = Depends(get_current_user),
+):
+    """Aggregate APPROVED/SETTLED payables for a vendor or driver into a VendorSettlementStatement."""
+    if bool(request.vendor_id) == bool(request.driver_id):
+        raise HTTPException(status_code=400, detail="Specify exactly one of vendor_id or driver_id")
+
+    vendor_name = None
+    driver_name = None
+    if request.vendor_id:
+        vendor_name = await db.scalar(
+            select(Vendor.name).where(Vendor.id == request.vendor_id, Vendor.organisation_id == current_org_user.organisation_id)
+        )
+        if vendor_name is None:
+            raise HTTPException(status_code=404, detail="Vendor not found in organisation")
+    else:
+        driver_name = await db.scalar(
+            select(Driver.full_name).where(Driver.id == request.driver_id, Driver.organisation_id == current_org_user.organisation_id)
+        )
+        if driver_name is None:
+            raise HTTPException(status_code=404, detail="Driver not found in organisation")
+
+    p_stmt = select(Payable).where(
+        Payable.organisation_id == current_org_user.organisation_id,
+        Payable.status.in_([PayableStatus.APPROVED, PayableStatus.SETTLED]),
+    )
+    if request.vendor_id:
+        p_stmt = p_stmt.where(Payable.vendor_id == request.vendor_id)
+    else:
+        p_stmt = p_stmt.where(Payable.driver_id == request.driver_id)
+
+    period_start_dt = (
+        datetime.datetime.combine(request.period_start, datetime.time.min, tzinfo=datetime.timezone.utc)
+        if request.period_start
+        else None
+    )
+    period_end_dt = (
+        datetime.datetime.combine(request.period_end, datetime.time.max, tzinfo=datetime.timezone.utc)
+        if request.period_end
+        else None
+    )
+    if period_start_dt:
+        p_stmt = p_stmt.where(Payable.created_at >= period_start_dt)
+    if period_end_dt:
+        p_stmt = p_stmt.where(Payable.created_at <= period_end_dt)
+
+    payables = list((await db.execute(p_stmt)).scalars().all())
+    if not payables:
+        raise HTTPException(status_code=400, detail="No approved or settled payables found for the selected payee and period")
+
+    gross = sum((p.subtotal for p in payables), Decimal("0.00"))
+    deductions = sum((p.deductions for p in payables), Decimal("0.00"))
+    advances = sum((p.advances for p in payables), Decimal("0.00"))
+    net = sum((p.grand_total for p in payables), Decimal("0.00"))
+    stmt_date_dt = datetime.datetime.combine(request.statement_date, datetime.time.min, tzinfo=datetime.timezone.utc)
+
+    statement = VendorSettlementStatement(
+        organisation_id=current_org_user.organisation_id,
+        vendor_id=request.vendor_id,
+        driver_id=request.driver_id,
+        statement_number=f"VSS-{request.statement_date.year}-{uuid.uuid4().hex[:6].upper()}",
+        statement_date=stmt_date_dt,
+        period_start=period_start_dt,
+        period_end=period_end_dt,
+        gross_payable=gross,
+        total_deductions=deductions,
+        total_advances=advances,
+        net_payable=net,
+        currency=payables[0].currency,
+        created_by_user_id=current_user.id,
+    )
+    db.add(statement)
+    await db.commit()
+    await db.refresh(statement)
+
+    resp = VendorSettlementStatementResponse.model_validate(statement)
+    resp.vendor_name = vendor_name
+    resp.driver_name = driver_name
+    return resp
 
 
 @router.get("/{payable_id}", response_model=PayableResponse)
@@ -149,7 +340,7 @@ async def get_payable(
     payable = query.scalar_one_or_none()
     if not payable:
         raise HTTPException(status_code=404, detail="Payable not found")
-    return payable
+    return (await _enrich_payables(db, [payable]))[0]
 
 
 @router.post("/{payable_id}/approve")
@@ -280,7 +471,7 @@ async def generate_payable_pdf(
         driver = d_query.scalar_one_or_none()
         if driver:
             # The PDF only needs a payee name
-            vendor = SimpleNamespace(name=f"{driver.first_name} {driver.last_name}")
+            vendor = SimpleNamespace(name=driver.full_name)
             
     pdf_bytes = generate_vendor_payable_pdf_bytes(payable, org, vendor)
     
