@@ -718,7 +718,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       apiClient<BookingBulkCreateResponse>('/api/v1/bookings/bulk', {
         method: 'POST',
         body: JSON.stringify({
-          bookings: rows.map(({ _preview: _ignored, ...payload }) => payload),
+          bookings: rows.map(({
+            _preview: _p,
+            _missingFields: _m,
+            _employeeCount: _e,
+            _bookingGroup: _g,
+            ...payload
+          }) => payload),
         }),
       }),
     onSuccess: (res) => {
@@ -3104,6 +3110,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               <div className="space-y-1 text-slate-400">
                 <div>
                   Only <strong className="text-slate-200">Required</strong> fields for the selected service are included in the dynamic CSV template (optional fields can be filled later when editing the duty/booking).
+                  {selectedBulkService?.service_category === 'PASSENGER' && (
+                    <span className="ml-1 text-cyan-300/90">
+                      Use the optional <code className="font-mono text-cyan-200">booking_group</code> column (e.g. <code className="font-mono">TRIP-1</code>) on multiple employee rows to combine them into one booking.
+                    </span>
+                  )}
                 </div>
                 {bulkCustomerId && selectedBulkService && !isBulkSchemaLoading && (
                   <div className="flex flex-wrap gap-1.5 pt-1">
@@ -3132,7 +3143,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   bulkRequiredSpecs.length === 0
                 }
                 onClick={() =>
-                  downloadDynamicBookingTemplate(bulkRequiredSpecs, selectedBulkService?.code || 'booking')
+                  downloadDynamicBookingTemplate(
+                    bulkRequiredSpecs,
+                    selectedBulkService?.code || 'booking',
+                    selectedBulkService?.service_category === 'PASSENGER',
+                  )
                 }
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 font-medium text-silver-300 hover:bg-slate-700 hover:text-white disabled:opacity-40 transition shrink-0"
               >
@@ -3168,8 +3183,17 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               <div className="space-y-2">
                 <p className="text-xs text-slate-400">
                   Previewing {Math.min(5, bulkRows.length)} of{' '}
-                  <span className="font-semibold text-white">{bulkRows.length}</span> rows (
-                  <span className="text-silver-300">{validBulkRows.length} valid</span>)
+                  <span className="font-semibold text-white">{bulkRows.length}</span> booking{bulkRows.length === 1 ? '' : 's'} (
+                  <span className="text-silver-300">{validBulkRows.length} valid</span>
+                  {bulkRows.some((r) => (r._employeeCount ?? 1) > 1) && (
+                    <>
+                      {' · '}
+                      <span className="text-cyan-300">
+                        {bulkRows.reduce((sum, r) => sum + Number(r._employeeCount ?? 1), 0)} employees total
+                      </span>
+                    </>
+                  )}
+                  )
                 </p>
                 <div className="overflow-x-auto rounded-lg border border-slate-800">
                   <table className="w-full text-left text-xs text-slate-300">
@@ -3189,8 +3213,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         const preview = (r._preview as Record<string, string> | undefined) ?? {};
                         return (
                           <tr key={i} className={missing.length > 0 ? 'bg-red-500/10' : ''}>
-                            <td className="px-3 py-2 font-mono text-slate-400">
+                            <td className="px-3 py-2 font-mono text-slate-400 whitespace-nowrap">
                               {i + 1}
+                              {(r._bookingGroup || Number(r._employeeCount ?? 1) > 1) && (
+                                <div className="text-[10px] font-sans text-cyan-300">
+                                  {r._bookingGroup ? `${String(r._bookingGroup)} · ` : ''}
+                                  {Number(r._employeeCount ?? 1)} emp
+                                </div>
+                              )}
                               {missing.length > 0 && (
                                 <div className="text-[10px] font-sans text-red-400">
                                   Missing: {missing.join(', ')}

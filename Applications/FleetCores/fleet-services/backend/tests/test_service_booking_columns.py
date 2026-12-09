@@ -453,3 +453,95 @@ async def test_rate_card_fields_filtered_by_service_booking_requirements(monkeyp
         "hidden_factor",
     ]
     assert [f.key for f in res_b.value_storing_fields] == ["hidden_amount"]
+
+
+def test_prepare_bulk_items_groups_multiple_employees_into_one_booking():
+    from app.modules.operations.bookings.service import _parse_bulk_datetime, _prepare_bulk_items
+
+    dt1 = _parse_bulk_datetime("31-10-2026 22:00")
+    assert (dt1.year, dt1.month, dt1.day, dt1.hour, dt1.minute) == (2026, 10, 31, 22, 0)
+    dt2 = _parse_bulk_datetime("01/11/2026 00:45")
+    assert (dt2.year, dt2.month, dt2.day, dt2.hour, dt2.minute) == (2026, 11, 1, 0, 45)
+
+    items = [
+        {
+            "booking_group": "TRIP-1",
+            "booking_type": "AIR_INDIA_ETS",
+            "duty_start_time": "31-10-2026 22:00",
+            "vehicle_requirements.vehicle_type": "SUV",
+            "custom_fields.landmark": "MALVIYA NAGAR",
+            "custom_fields.flight_number": "AI111( WB )",
+            "route_info.passengers[].employee_id": "EMP-101",
+            "route_info.passengers[].name": "Ananya",
+            "route_info.passengers[].pickup_address": "Sector 18",
+            "route_info.passengers[].drop_address": "IGI T3",
+        },
+        {
+            "booking_group": "TRIP-1",
+            "booking_type": "AIR_INDIA_ETS",
+            "custom_fields.landmark": "MEHRAULI",
+            "custom_fields.flight_number": "NA( NB )",
+            "escort_required": True,
+            "route_info.passengers[].employee_id": "EMP-102",
+            "route_info.passengers[].name": "Rahul",
+            "route_info.passengers[].pickup_address": "Sector 62",
+            "route_info.passengers[].drop_address": "IGI T3",
+        },
+        {
+            "duty_start_time": "2026-12-10 11:00",
+            "route_info.passengers[].name": "Solo Rider",
+            "route_info.passengers[].pickup_address": "Dwarka",
+            "route_info.passengers[].drop_address": "Aerocity",
+        },
+        {
+            "booking_group": "TRIP-CONFLICT",
+            "booking_type": "SVC_A",
+            "route_info.passengers[].name": "Emp A",
+        },
+        {
+            "booking_group": "TRIP-CONFLICT",
+            "booking_type": "SVC_B",
+            "route_info.passengers[].name": "Emp B",
+        },
+    ]
+
+    prepared = _prepare_bulk_items(items)
+    assert len(prepared) == 3
+
+    idx1, grp1, merged1, err1 = prepared[0]
+    assert idx1 == 1
+    assert grp1 == "TRIP-1"
+    assert err1 is None
+    assert merged1["duty_start_time"] == "31-10-2026 22:00"
+    assert merged1["vehicle_requirements"] == {"vehicle_type": "SUV"}
+    assert merged1["escort_required"] is True
+    assert merged1["custom_fields"] == {
+        "landmark": "MALVIYA NAGAR, MEHRAULI",
+        "flight_number": "AI111( WB ), NA( NB )",
+    }
+    assert merged1["route_info"]["count"] == 2
+    assert merged1["route_info"]["passengers"] == [
+        {
+            "employee_id": "EMP-101",
+            "name": "Ananya",
+            "pickup_address": "Sector 18",
+            "drop_address": "IGI T3",
+        },
+        {
+            "employee_id": "EMP-102",
+            "name": "Rahul",
+            "pickup_address": "Sector 62",
+            "drop_address": "IGI T3",
+        },
+    ]
+
+    idx2, grp2, single2, err2 = prepared[1]
+    assert idx2 == 3
+    assert grp2 is None
+    assert err2 is None
+    assert single2["route_info.passengers[].name"] == "Solo Rider"
+
+    idx3, grp3, _merged3, err3 = prepared[2]
+    assert idx3 == 4
+    assert grp3 == "TRIP-CONFLICT"
+    assert err3 is not None and "conflicting" in err3.lower()

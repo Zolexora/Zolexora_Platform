@@ -4,7 +4,7 @@ import {
   type MasterSheetResponse,
   type ResolvedBookingFieldSchema,
 } from '../booking-field-schemas/api';
-import type { BookingBulkRow, BookingServiceType, BookingType } from '../../types';
+import type { BookingBulkRow, BookingServiceType, BookingStop, BookingType } from '../../types';
 
 export interface BulkCsvFieldSpec {
   key: string;
@@ -60,12 +60,54 @@ const LEGACY_HEADER_ALIASES: Record<string, string> = {
   'eway_bill_valid_until': 'eway_bill_valid_until',
   'instructions': 'operational_instructions',
   'operational_instructions': 'operational_instructions',
+  'booking group': 'booking_group',
+  'booking_group': 'booking_group',
+  'trip ref': 'booking_group',
+  'trip_ref': 'booking_group',
+  'trip group': 'booking_group',
+  'trip_group': 'booking_group',
+  'trip id': 'booking_group',
+  'trip_id': 'booking_group',
+  'group id': 'booking_group',
+  'group_id': 'booking_group',
+  'route group': 'booking_group',
+  'route_group': 'booking_group',
 };
 
 function escapeCsvCell(val: string | number | undefined): string {
   const s = val !== undefined && val !== null ? String(val) : '';
   if (s.includes(',') || s.includes('"') || s.includes('\n')) return `"${s.replace(/"/g, '""')}"`;
   return s;
+}
+
+export function splitCsvRecords(text: string): string[] {
+  const records: string[] = [];
+  let cur = '';
+  let inQuotes = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"') {
+      if (inQuotes && text[i + 1] === '"') {
+        cur += '""';
+        i++;
+      } else {
+        inQuotes = !inQuotes;
+        cur += ch;
+      }
+    } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      if (cur.trim().length > 0) records.push(cur);
+      cur = '';
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim().length > 0) records.push(cur);
+  return records;
+}
+
+function cleanCsvCellValue(raw: string | undefined): string {
+  return (raw ?? '').replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 export function splitCsvLine(line: string): string[] {
@@ -82,13 +124,13 @@ export function splitCsvLine(line: string): string[] {
         inQuotes = !inQuotes;
       }
     } else if (ch === ',' && !inQuotes) {
-      cols.push(cur.trim());
+      cols.push(cleanCsvCellValue(cur));
       cur = '';
     } else {
       cur += ch;
     }
   }
-  cols.push(cur.trim());
+  cols.push(cleanCsvCellValue(cur));
   return cols;
 }
 
@@ -198,10 +240,16 @@ export function getRequiredBulkFields(
   });
 }
 
-export function downloadDynamicBookingTemplate(specs: BulkCsvFieldSpec[], serviceCode: string) {
+export function downloadDynamicBookingTemplate(
+  specs: BulkCsvFieldSpec[],
+  serviceCode: string,
+  includeBookingGroup = false,
+) {
   if (specs.length === 0) return;
-  const headerLine = specs.map((s) => escapeCsvCell(s.header)).join(',');
-  const sampleLine = specs.map((s) => escapeCsvCell(s.sample)).join(',');
+  const headers = includeBookingGroup ? ['booking_group', ...specs.map((s) => s.header)] : specs.map((s) => s.header);
+  const samples = includeBookingGroup ? ['TRIP-1', ...specs.map((s) => s.sample)] : specs.map((s) => s.sample);
+  const headerLine = headers.map((h) => escapeCsvCell(h)).join(',');
+  const sampleLine = samples.map((v) => escapeCsvCell(v)).join(',');
   const csv = `${headerLine}\n${sampleLine}`;
   const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   const a = document.createElement('a');
@@ -209,6 +257,42 @@ export function downloadDynamicBookingTemplate(specs: BulkCsvFieldSpec[], servic
   a.download = `booking_${serviceCode.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_template.csv`;
   a.click();
   URL.revokeObjectURL(url);
+}
+
+const PASSENGER_ITEM_KEYS = new Set(['passenger_name', 'passenger_phone', 'pickup_address', 'drop_address']);
+const CARGO_ITEM_KEYS = new Set(['cargo_material', 'cargo_weight_kg', 'pickup_address', 'drop_address']);
+
+function isPerEmployeeOrItemKey(key: string, serviceType: BookingServiceType): boolean {
+  if (key.startsWith('route_info.passengers[].') || key.startsWith('route_info.cargo_items[].')) return true;
+  if (serviceType === 'CARGO') return CARGO_ITEM_KEYS.has(key);
+  return PASSENGER_ITEM_KEYS.has(key);
+}
+
+function buildPassengerOrCargoEntry(
+  row: Record<string, unknown>,
+  serviceType: BookingServiceType,
+): Record<string, unknown> {
+  const item: Record<string, unknown> = {};
+  if (serviceType === 'CARGO') {
+    for (const [k, v] of Object.entries(row)) {
+      if (k.startsWith('route_info.cargo_items[].') && v !== undefined && String(v).trim() !== '') {
+        item[k.split('[].')[1]] = v;
+      }
+    }
+    if (row.cargo_material && !item.material) item.material = row.cargo_material;
+    if (row.cargo_weight_kg !== undefined && item.weight_kg === undefined) item.weight_kg = row.cargo_weight_kg;
+  } else {
+    for (const [k, v] of Object.entries(row)) {
+      if (k.startsWith('route_info.passengers[].') && v !== undefined && String(v).trim() !== '') {
+        item[k.split('[].')[1]] = v;
+      }
+    }
+    if (row.passenger_name && !item.name) item.name = row.passenger_name;
+    if (row.passenger_phone && !item.phone) item.phone = row.passenger_phone;
+  }
+  if (row.pickup_address && !item.pickup_address) item.pickup_address = row.pickup_address;
+  if (row.drop_address && !item.drop_address) item.drop_address = row.drop_address;
+  return item;
 }
 
 export function parseDynamicBookingCsv(
@@ -221,8 +305,8 @@ export function parseDynamicBookingCsv(
     rateCardVersionId: string;
   },
 ): { rows: BookingBulkRow[]; error?: string } {
-  const cleaned = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const lines = cleaned.split('\n').filter((line) => line.trim().length > 0);
+  const cleaned = text.replace(/^\uFEFF/, '');
+  const lines = splitCsvRecords(cleaned);
   if (lines.length < 2) {
     return { rows: [], error: 'CSV must have a header row and at least one data row.' };
   }
@@ -265,7 +349,14 @@ export function parseDynamicBookingCsv(
     };
   }
 
-  const rows: BookingBulkRow[] = [];
+  interface ParsedEntry {
+    lineNum: number;
+    row: BookingBulkRow;
+    preview: Record<string, string>;
+    groupKey: string;
+  }
+
+  const rawEntries: ParsedEntry[] = [];
   for (let i = 1; i < lines.length; i++) {
     const cols = splitCsvLine(lines[i]);
     if (cols.every((c) => !c.trim())) continue;
@@ -276,7 +367,6 @@ export function parseDynamicBookingCsv(
       booking_type: context.bookingType,
       service_type: context.serviceType,
       rate_card_version_id: context.rateCardVersionId,
-      _preview: preview,
     };
 
     mappedHeaders.forEach((key, colIdx) => {
@@ -299,13 +389,198 @@ export function parseDynamicBookingCsv(
       }
     });
 
-    rows.push(row);
+    rawEntries.push({
+      lineNum: i + 1,
+      row,
+      preview,
+      groupKey: String(row.booking_group ?? '').trim(),
+    });
+  }
+
+  const grouped = new Map<string, ParsedEntry[]>();
+  const sequence: Array<{ kind: 'single'; entry: ParsedEntry } | { kind: 'group'; key: string }> = [];
+  for (const entry of rawEntries) {
+    if (!entry.groupKey) {
+      sequence.push({ kind: 'single', entry });
+    } else {
+      const list = grouped.get(entry.groupKey);
+      if (list) {
+        list.push(entry);
+      } else {
+        grouped.set(entry.groupKey, [entry]);
+        sequence.push({ kind: 'group', key: entry.groupKey });
+      }
+    }
+  }
+
+  const rows: BookingBulkRow[] = [];
+  for (const token of sequence) {
+    if (token.kind === 'single') {
+      const { row, preview } = token.entry;
+      const missingFields = specs
+        .filter((spec) => !String(preview[spec.key] ?? '').trim())
+        .map((spec) => spec.header);
+      rows.push({
+        ...row,
+        _preview: preview,
+        _employeeCount: 1,
+        _missingFields: missingFields,
+      });
+      continue;
+    }
+
+    const entries = grouped.get(token.key)!;
+    if (entries.length === 1) {
+      const { row, preview, groupKey } = entries[0];
+      const missingFields = specs
+        .filter((spec) => !String(preview[spec.key] ?? '').trim())
+        .map((spec) => spec.header);
+      rows.push({
+        ...row,
+        _preview: preview,
+        _bookingGroup: groupKey,
+        _employeeCount: 1,
+        _missingFields: missingFields,
+      });
+      continue;
+    }
+
+    const mergedPreview: Record<string, string> = {};
+    const mergedRow: BookingBulkRow = {
+      customer_id: context.customerId,
+      booking_type: context.bookingType,
+      service_type: context.serviceType,
+      rate_card_version_id: context.rateCardVersionId,
+      booking_group: token.key,
+    };
+    const itemArray: Record<string, unknown>[] = [];
+    const stopsList: BookingStop[] = [];
+    const itemSummaries: Record<string, string[]> = {};
+
+    for (const { lineNum, row, preview } of entries) {
+      const entryItem = buildPassengerOrCargoEntry(row, context.serviceType);
+      if (Object.keys(entryItem).length > 0) itemArray.push(entryItem);
+
+      const stopObj: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(row)) {
+        if (k.startsWith('stops[].') && v !== undefined && String(v).trim() !== '') {
+          stopObj[k.split('[].')[1]] = v;
+        }
+      }
+      if (Object.keys(stopObj).length > 0) {
+        stopsList.push({
+          ...stopObj,
+          seq: stopsList.length + 1,
+          stop_type: String(stopObj.stop_type || '').toUpperCase() === 'DROP' ? 'DROP' : 'PICKUP',
+          address: String(stopObj.address ?? ''),
+        });
+      }
+
+      for (const spec of specs) {
+        if (isPerEmployeeOrItemKey(spec.key, context.serviceType)) {
+          const v = preview[spec.key];
+          if (v) {
+            itemSummaries[spec.key] = [...(itemSummaries[spec.key] ?? []), v];
+          }
+        }
+      }
+
+      for (const [k, v] of Object.entries(row)) {
+        if (
+          k === 'booking_group' ||
+          k === 'passenger_count' ||
+          k.startsWith('stops[].') ||
+          isPerEmployeeOrItemKey(k, context.serviceType) ||
+          v === undefined
+        ) {
+          continue;
+        }
+        if (
+          (k === 'customer_id' || k === 'booking_type' || k === 'service_type' || k === 'rate_card_version_id') &&
+          k in mergedRow &&
+          mergedRow[k] !== v
+        ) {
+          return {
+            rows: [],
+            error: `CSV row ${lineNum} (booking_group "${token.key}") conflicts with row ${entries[0].lineNum} on "${k}".`,
+          };
+        }
+        if (k === 'escort_required') {
+          mergedRow[k] = Boolean(mergedRow[k]) || Boolean(v);
+        } else if (k.startsWith('custom_fields.')) {
+          const prevStr = String(mergedRow[k] ?? '').trim();
+          const nextStr = String(v).trim();
+          if (!prevStr) {
+            mergedRow[k] = v;
+          } else if (nextStr) {
+            const seen = prevStr.split(',').map((s) => s.trim().toLowerCase());
+            if (!seen.includes(nextStr.toLowerCase())) {
+              mergedRow[k] = `${prevStr}, ${nextStr}`;
+            }
+          }
+        } else if (!(k in mergedRow)) {
+          mergedRow[k] = v;
+        }
+      }
+      for (const [k, v] of Object.entries(preview)) {
+        if (!v || k.startsWith('stops[].') || isPerEmployeeOrItemKey(k, context.serviceType)) continue;
+        if (k.startsWith('custom_fields.')) {
+          const prevStr = String(mergedPreview[k] ?? '').trim();
+          const nextStr = v.trim();
+          if (!prevStr) {
+            mergedPreview[k] = nextStr;
+          } else {
+            const seen = prevStr.split(',').map((s) => s.trim().toLowerCase());
+            if (!seen.includes(nextStr.toLowerCase())) {
+              mergedPreview[k] = `${prevStr}, ${nextStr}`;
+            }
+          }
+        } else if (!mergedPreview[k]) {
+          mergedPreview[k] = v;
+        }
+      }
+    }
+
+    for (const [k, vals] of Object.entries(itemSummaries)) {
+      mergedPreview[k] = vals.length > 1 ? `${vals[0]} (+${vals.length - 1})` : vals[0];
+    }
+
+    if (context.serviceType === 'CARGO') {
+      if (itemArray.length > 0) mergedRow.route_info = { cargo_items: itemArray };
+    } else {
+      if (itemArray.length > 0) {
+        mergedRow.route_info = { passengers: itemArray, count: itemArray.length };
+      }
+    }
+    if (stopsList.length > 0) mergedRow.stops = stopsList;
+
+    const missingSet = new Set<string>();
+    for (const spec of specs) {
+      if (isPerEmployeeOrItemKey(spec.key, context.serviceType)) {
+        if (entries.some(({ preview }) => !String(preview[spec.key] ?? '').trim())) {
+          missingSet.add(spec.header);
+        }
+      } else if (!String(mergedPreview[spec.key] ?? '').trim()) {
+        missingSet.add(spec.header);
+      }
+    }
+
+    rows.push({
+      ...mergedRow,
+      _preview: mergedPreview,
+      _bookingGroup: token.key,
+      _employeeCount: entries.length,
+      _missingFields: Array.from(missingSet),
+    });
   }
 
   return { rows };
 }
 
 export function getDynamicBulkRowMissing(row: BookingBulkRow, specs: BulkCsvFieldSpec[]): string[] {
+  if (Array.isArray(row._missingFields)) {
+    return row._missingFields as string[];
+  }
   const preview = (row._preview as Record<string, string> | undefined) ?? {};
   const missing: string[] = [];
   for (const spec of specs) {

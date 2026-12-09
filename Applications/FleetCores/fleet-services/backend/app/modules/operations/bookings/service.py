@@ -650,14 +650,38 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     return BookingResponse.model_validate(booking)
 
 
+_BULK_DATETIME_FORMATS = (
+    "%d-%m-%Y %H:%M:%S",
+    "%d-%m-%Y %H:%M",
+    "%d-%m-%Y",
+    "%d/%m/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%d %H:%M",
+    "%Y/%m/%d",
+)
+
+
 def _parse_bulk_datetime(val: Any) -> datetime.datetime:
     if isinstance(val, datetime.datetime):
         return val if val.tzinfo else val.replace(tzinfo=datetime.timezone.utc)
     s = str(val).strip()
     if not s:
         raise ValueError("duty_start_time is required")
-    normalized = s.replace(" ", "T", 1) if len(s) >= 16 and s[10] == " " else s
-    dt = datetime.datetime.fromisoformat(normalized)
+    dt: Optional[datetime.datetime] = None
+    try:
+        normalized = s.replace(" ", "T", 1) if len(s) >= 16 and s[4] == "-" and s[10] == " " else s
+        dt = datetime.datetime.fromisoformat(normalized)
+    except ValueError:
+        for fmt in _BULK_DATETIME_FORMATS:
+            try:
+                dt = datetime.datetime.strptime(s, fmt)
+                break
+            except ValueError:
+                continue
+    if dt is None:
+        raise ValueError(f"Unsupported datetime format: {s}")
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=IST)
     return dt
@@ -781,6 +805,146 @@ def _extract_bulk_row_fields(cleaned: dict[str, Any], svc_type: str) -> dict[str
     }
 
 
+_PASSENGER_ITEM_BULK_KEYS = {"passenger_name", "passenger_phone", "pickup_address", "drop_address", "cargo_material", "cargo_weight_kg"}
+
+
+_GROUP_IDENTITY_KEYS = frozenset({
+    "customer_id",
+    "client_code",
+    "client_zolexora_id",
+    "booking_type",
+    "service_type",
+    "rate_card_version_id",
+})
+
+
+def _merge_distinct_csv_text(existing: Any, incoming: Any) -> Any:
+    if isinstance(existing, str) and isinstance(incoming, str):
+        prev_clean = existing.strip()
+        next_clean = incoming.strip()
+        if not prev_clean:
+            return next_clean
+        if not next_clean:
+            return prev_clean
+        seen = {part.strip().casefold() for part in prev_clean.split(",") if part.strip()}
+        if next_clean.casefold() in seen:
+            return prev_clean
+        return f"{prev_clean}, {next_clean}"
+    return existing
+
+
+def _prepare_bulk_items(items: list[dict[str, Any]]) -> list[tuple[int, Optional[str], dict[str, Any], Optional[str]]]:
+    """Expand ungrouped rows and merge rows sharing a non-empty booking_group/trip_ref into one booking."""
+    prepared: list[tuple[int, Optional[str], dict[str, Any], Optional[str]]] = []
+    grouped: dict[str, dict[str, Any]] = {}
+    order: list[tuple[str, Any]] = []
+
+    for idx, raw in enumerate(items, start=1):
+        cleaned = {
+            k: (v.strip() if isinstance(v, str) else v)
+            for k, v in raw.items()
+            if v is not None and not (isinstance(v, str) and v.strip() == "")
+        }
+        group_id = str(cleaned.get("booking_group") or cleaned.get("trip_ref") or "").strip()
+        if not group_id:
+            prepared_entry = ("single", (idx, None, cleaned, None))
+            order.append(prepared_entry)
+            continue
+
+        if group_id not in grouped:
+            grouped[group_id] = {
+                "first_idx": idx,
+                "entries": [],
+            }
+            order.append(("group", group_id))
+        grouped[group_id]["entries"].append((idx, cleaned))
+
+    def _merge_nested_dict(target: dict[str, Any], incoming: dict[str, Any], *, join_diffs: bool = False) -> None:
+        for k, v in incoming.items():
+            if k not in target:
+                target[k] = v
+            elif join_diffs:
+                target[k] = _merge_distinct_csv_text(target[k], v)
+
+    for kind, token in order:
+        if kind == "single":
+            prepared.append(token)
+            continue
+        group_id = str(token)
+        entries = grouped[group_id]["entries"]
+        first_idx = grouped[group_id]["first_idx"]
+        if len(entries) == 1:
+            row_idx, single_cleaned = entries[0]
+            prepared.append((row_idx, group_id, single_cleaned, None))
+            continue
+
+        merged: dict[str, Any] = {}
+        merged_ri: dict[str, Any] = {}
+        merged_v_req: dict[str, Any] = {}
+        merged_d_req: dict[str, Any] = {}
+        merged_custom: dict[str, Any] = {}
+        merged_passengers: list[dict[str, Any]] = []
+        merged_cargo: list[dict[str, Any]] = []
+        merged_stops: list[dict[str, Any]] = []
+        conflict_err: Optional[str] = None
+
+        for row_idx, entry in entries:
+            svc_type = str(entry.get("service_type") or merged.get("service_type") or "PASSENGER").upper()
+            extracted = _extract_bulk_row_fields(entry, svc_type)
+            entry_ri = dict(extracted["route_info"])
+            pax_list = entry_ri.pop("passengers", None)
+            cargo_list = entry_ri.pop("cargo_items", None)
+            entry_ri.pop("count", None)
+            if isinstance(pax_list, list):
+                merged_passengers.extend(p for p in pax_list if isinstance(p, dict))
+            if isinstance(cargo_list, list):
+                merged_cargo.extend(c for c in cargo_list if isinstance(c, dict))
+            for stop in extracted["stops"]:
+                if isinstance(stop, dict):
+                    stop_copy = dict(stop)
+                    stop_copy["seq"] = len(merged_stops) + 1
+                    merged_stops.append(stop_copy)
+
+            _merge_nested_dict(merged_ri, entry_ri)
+            _merge_nested_dict(merged_v_req, extracted["vehicle_requirements"])
+            _merge_nested_dict(merged_d_req, extracted["driver_requirements"])
+            _merge_nested_dict(merged_custom, extracted["custom_fields"], join_diffs=True)
+
+            for key, val in entry.items():
+                if (
+                    key in ("booking_group", "trip_ref", "route_info", "vehicle_requirements", "driver_requirements", "stops", "custom_fields", "passenger_count")
+                    or key in _PASSENGER_ITEM_BULK_KEYS
+                    or key.startswith(("route_info.", "vehicle_requirements.", "driver_requirements.", "stops[].", "custom_fields."))
+                ):
+                    continue
+                if key in _GROUP_IDENTITY_KEYS and key in merged and merged[key] != val:
+                    conflict_err = f"Booking group '{group_id}' (row {row_idx}) has conflicting '{key}'"
+                    break
+                if key == "escort_required":
+                    prev_b = _coerce_bulk_bool(merged.get(key))
+                    next_b = _coerce_bulk_bool(val)
+                    merged[key] = bool(prev_b) or bool(next_b)
+                elif key not in merged:
+                    merged[key] = val
+            if conflict_err:
+                break
+
+        if not conflict_err:
+            if merged_passengers:
+                merged_ri["passengers"] = merged_passengers
+                merged_ri["count"] = len(merged_passengers)
+            if merged_cargo:
+                merged_ri["cargo_items"] = merged_cargo
+            merged["route_info"] = merged_ri
+            merged["vehicle_requirements"] = merged_v_req
+            merged["driver_requirements"] = merged_d_req
+            merged["stops"] = merged_stops
+            merged["custom_fields"] = merged_custom
+        prepared.append((first_idx, group_id, merged, conflict_err))
+
+    return prepared
+
+
 async def bulk_create_bookings(
     ctx: OrgContext,
     items: list[dict[str, Any]],
@@ -806,16 +970,14 @@ async def bulk_create_bookings(
     schema_cache: dict[tuple[uuid.UUID, str], Any] = {}
     rate_cache: dict[tuple[uuid.UUID, str, uuid.UUID], Any] = {}
 
-    for idx, raw in enumerate(items, start=1):
-        cleaned = {
-            k: (v.strip() if isinstance(v, str) else v)
-            for k, v in raw.items()
-            if v is not None and not (isinstance(v, str) and v.strip() == "")
-        }
+    for idx, group_ref, cleaned, pre_error in _prepare_bulk_items(items):
         public_id_raw = str(cleaned.get("client_zolexora_id") or "").strip()
         public_id = public_id_raw.lower() if "@" in public_id_raw else public_id_raw.upper()
         code_raw = str(cleaned.get("client_code") or "").strip().upper()
-        ref = public_id or code_raw or (str(cleaned.get("pickup_address") or "").strip() or None)
+        ref = group_ref or public_id or code_raw or (str(cleaned.get("pickup_address") or "").strip() or None)
+        if pre_error:
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error=pre_error))
+            continue
 
         resolved_cid: Optional[uuid.UUID] = None
         if cleaned.get("customer_id"):
