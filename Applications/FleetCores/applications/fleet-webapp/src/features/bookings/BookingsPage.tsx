@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -24,6 +24,7 @@ import {
   ChevronDown,
   ChevronUp,
   Check,
+  Loader2,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
@@ -37,6 +38,7 @@ import {
 import { downloadBookingsCSV } from './exportBookingsCsv';
 import {
   downloadDynamicBookingTemplate,
+  formatBulkRowRejectionLines,
   getDynamicBulkRowMissing,
   getRequiredBulkFields,
   parseDynamicBookingCsv,
@@ -286,6 +288,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [bulkRows, setBulkRows] = useState<BookingBulkRow[]>([]);
   const [bulkParseError, setBulkParseError] = useState('');
   const [bulkResult, setBulkResult] = useState<BookingBulkCreateResponse | null>(null);
+  const [bulkProgress, setBulkProgress] = useState(0);
+  const [bulkElapsedSeconds, setBulkElapsedSeconds] = useState(0);
 
   // Booking form state
   const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType, initialStatus));
@@ -723,16 +727,44 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             _missingFields: _m,
             _employeeCount: _e,
             _bookingGroup: _g,
+            _csvLines: _l,
             ...payload
           }) => payload),
         }),
       }),
     onSuccess: (res) => {
+      setBulkProgress(100);
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setBulkParseError('');
       setBulkResult(res);
     },
-    onError: (err: Error) => setBulkParseError(err.message),
+    onError: (err: Error) => {
+      setBulkProgress(0);
+      setBulkParseError(err.message);
+    },
   });
+
+  useEffect(() => {
+    if (!bulkMutation.isPending) return;
+    setBulkProgress(8);
+    setBulkElapsedSeconds(0);
+    const progressTimer = window.setInterval(() => {
+      setBulkProgress((prev) => Math.min(94, prev + Math.max(0.5, (94 - prev) * 0.08)));
+    }, 250);
+    const elapsedTimer = window.setInterval(() => {
+      setBulkElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.clearInterval(progressTimer);
+      window.clearInterval(elapsedTimer);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [bulkMutation.isPending]);
 
   const handleBulkFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -765,6 +797,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   };
 
   const validBulkRows = bulkRows.filter((r) => getDynamicBulkRowMissing(r, bulkRequiredSpecs).length === 0);
+  const bulkRejectionMessages = formatBulkRowRejectionLines(bulkRows, bulkRequiredSpecs);
 
   const openServiceProviderRequest = () => {
     setFormError('');
@@ -2981,7 +3014,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       {/* ── Bulk Import Bookings Modal ─────────────────────────────────────── */}
       <FormModal
         isOpen={isBulkOpen}
-        onClose={closeBulk}
+        onClose={bulkMutation.isPending ? () => {} : closeBulk}
+        locked={bulkMutation.isPending}
         size="wide"
         title="Bulk Import Bookings"
         subtitle="Select Customer, Service, and Rate-Card Version to download the dynamic CSV template of required fields and upload up to 5,000 bookings."
@@ -2989,8 +3023,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           <>
             <button
               type="button"
+              disabled={bulkMutation.isPending}
               onClick={closeBulk}
-              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40 transition"
             >
               {bulkResult ? 'Close' : 'Cancel'}
             </button>
@@ -2999,20 +3034,34 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 type="button"
                 disabled={
                   bulkRows.length === 0 ||
+                  bulkRejectionMessages.length > 0 ||
                   !bulkCustomerId ||
                   !bulkServiceCode ||
                   !bulkRateCardVersionId ||
                   bulkMutation.isPending
                 }
-                onClick={() => bulkMutation.mutate(bulkRows)}
+                onClick={() => {
+                  setBulkParseError('');
+                  bulkMutation.mutate(bulkRows);
+                }}
                 className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 disabled:opacity-50 transition"
               >
-                {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length} Bookings`}
+                {bulkMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Importing ({Math.round(bulkProgress)}%)...
+                  </>
+                ) : bulkRejectionMessages.length > 0 ? (
+                  `Fix ${bulkRejectionMessages.length} Error${bulkRejectionMessages.length === 1 ? '' : 's'} to Import`
+                ) : (
+                  `Import ${bulkRows.length} Bookings`
+                )}
               </button>
             )}
           </>
         }
       >
+            <fieldset disabled={bulkMutation.isPending} className="space-y-4 disabled:opacity-60">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Customer / Client *</label>
@@ -3172,12 +3221,31 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 className="block w-full text-xs text-slate-400 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-4 file:py-2 file:text-xs file:font-semibold file:text-white hover:file:bg-slate-700 disabled:opacity-40 cursor-pointer"
               />
               {bulkParseError && (
-                <p className="mt-2 flex items-center gap-1 text-xs text-red-400">
-                  <AlertCircle className="h-3.5 w-3.5" />
-                  {bulkParseError}
-                </p>
+                <div className="mt-2 flex items-start gap-2 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-300">
+                  <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+                  <div className="whitespace-pre-line max-h-40 overflow-y-auto">{bulkParseError}</div>
+                </div>
               )}
             </div>
+
+            {bulkRows.length > 0 && bulkRejectionMessages.length > 0 && !bulkResult && (
+              <div className="space-y-1.5 rounded-xl border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+                <div className="flex items-center gap-1.5 font-semibold text-red-300">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+                  Upload blocked: {bulkRejectionMessages.length} of {bulkRows.length} bookings have missing required fields. Fix all rows in the CSV before importing:
+                </div>
+                <ul className="max-h-36 list-disc space-y-0.5 overflow-y-auto pl-5 font-mono text-[11px] text-red-200">
+                  {bulkRejectionMessages.slice(0, 25).map((msg, idx) => (
+                    <li key={idx}>{msg}</li>
+                  ))}
+                  {bulkRejectionMessages.length > 25 && (
+                    <li className="font-sans text-red-300">
+                      ...and {bulkRejectionMessages.length - 25} more invalid row(s).
+                    </li>
+                  )}
+                </ul>
+              </div>
+            )}
 
             {bulkRows.length > 0 && !bulkResult && (
               <div className="space-y-2">
@@ -3282,7 +3350,56 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 )}
               </div>
             )}
+            </fieldset>
       </FormModal>
+
+      {isBulkOpen && bulkMutation.isPending && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Importing bookings"
+          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md cursor-wait"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-cyan-500/30 bg-slate-900 p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-300">
+                <Loader2 className="h-5 w-5 animate-spin" />
+              </div>
+              <div>
+                <h4 className="text-sm font-semibold text-white">
+                  Importing {bulkRows.length} booking{bulkRows.length === 1 ? '' : 's'}
+                </h4>
+                <p className="text-xs text-slate-400">
+                  {bulkRows.reduce((sum, r) => sum + Number(r._employeeCount ?? 1), 0)} employee record(s) · {bulkElapsedSeconds}s elapsed
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-cyan-200">
+                  {bulkProgress < 35
+                    ? 'Validating CSV rows and required fields...'
+                    : bulkProgress < 70
+                      ? 'Checking Master Sheet rules and formulas...'
+                      : 'Saving bookings atomically to database...'}
+                </span>
+                <span className="font-mono font-semibold text-white">{Math.round(bulkProgress)}%</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-300"
+                  style={{ width: `${Math.round(bulkProgress)}%` }}
+                />
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-400">
+              All controls are locked until the import finishes or is rejected. Do not close or refresh this tab.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

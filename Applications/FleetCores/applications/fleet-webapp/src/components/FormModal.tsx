@@ -16,6 +16,7 @@ export interface FormModalProps {
   zIndexClass?: string;
   footer?: ReactNode;
   bodyClassName?: string;
+  locked?: boolean;
   children: ReactNode;
 }
 
@@ -48,6 +49,7 @@ export function FormModal({
   zIndexClass = 'z-50',
   footer,
   bodyClassName = 'space-y-4',
+  locked = false,
   children,
 }: FormModalProps) {
   if (!isOpen) return null;
@@ -79,9 +81,10 @@ export function FormModal({
             {headerActions}
             <button
               type="button"
-              onClick={onClose}
+              disabled={locked}
+              onClick={locked ? undefined : onClose}
               aria-label="Close modal"
-              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
+              className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white disabled:pointer-events-none disabled:opacity-40"
             >
               <X className="h-5 w-5" />
             </button>

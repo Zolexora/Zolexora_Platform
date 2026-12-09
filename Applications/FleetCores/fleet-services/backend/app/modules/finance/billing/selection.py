@@ -16,6 +16,7 @@ async def select_rate_card_version(
     service_code: str,
     effective_at: datetime.datetime,
     requested_version_id: uuid.UUID | None = None,
+    require_vendor: bool = False,
 ) -> tuple[RateCard, RateCardVersion] | None:
     if effective_at.tzinfo is None:
         effective_at = effective_at.replace(tzinfo=datetime.timezone.utc)
@@ -38,15 +39,18 @@ async def select_rate_card_version(
                     RateCardRule.side == "CUSTOMER",
                 )
             ),
+        )
+    )
+    if require_vendor:
+        query = query.where(
             exists(
                 select(RateCardRule.id).where(
                     RateCardRule.rate_card_version_id == RateCardVersion.id,
                     RateCardRule.side == "VENDOR",
                     RateCardRule.vendor_id.is_not(None),
                 )
-            ),
+            )
         )
-    )
     if requested_version_id:
         query = query.where(RateCardVersion.id == requested_version_id)
     else:

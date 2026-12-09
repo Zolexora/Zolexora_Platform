@@ -80,10 +80,17 @@ function escapeCsvCell(val: string | number | undefined): string {
   return s;
 }
 
-export function splitCsvRecords(text: string): string[] {
-  const records: string[] = [];
+interface CsvRecord {
+  text: string;
+  startLine: number;
+}
+
+function splitCsvRecordsWithLines(text: string): { records: CsvRecord[]; unclosedQuote: boolean } {
+  const records: CsvRecord[] = [];
   let cur = '';
   let inQuotes = false;
+  let lineNum = 1;
+  let recordStartLine = 1;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (ch === '"') {
@@ -96,14 +103,21 @@ export function splitCsvRecords(text: string): string[] {
       }
     } else if ((ch === '\n' || ch === '\r') && !inQuotes) {
       if (ch === '\r' && text[i + 1] === '\n') i++;
-      if (cur.trim().length > 0) records.push(cur);
+      if (cur.trim().length > 0) records.push({ text: cur, startLine: recordStartLine });
       cur = '';
+      lineNum++;
+      recordStartLine = lineNum;
     } else {
+      if (ch === '\n') lineNum++;
       cur += ch;
     }
   }
-  if (cur.trim().length > 0) records.push(cur);
-  return records;
+  if (cur.trim().length > 0) records.push({ text: cur, startLine: recordStartLine });
+  return { records, unclosedQuote: inQuotes };
+}
+
+export function splitCsvRecords(text: string): string[] {
+  return splitCsvRecordsWithLines(text).records.map((r) => r.text);
 }
 
 function cleanCsvCellValue(raw: string | undefined): string {
@@ -306,9 +320,12 @@ export function parseDynamicBookingCsv(
   },
 ): { rows: BookingBulkRow[]; error?: string } {
   const cleaned = text.replace(/^\uFEFF/, '');
-  const lines = splitCsvRecords(cleaned);
-  if (lines.length < 2) {
-    return { rows: [], error: 'CSV must have a header row and at least one data row.' };
+  const { records, unclosedQuote } = splitCsvRecordsWithLines(cleaned);
+  if (unclosedQuote) {
+    return { rows: [], error: 'CSV rejected: unclosed quotation mark found. Fix quotes in the CSV and re-upload.' };
+  }
+  if (records.length < 2) {
+    return { rows: [], error: 'CSV rejected: file must have a header row and at least one data row.' };
   }
 
   const specByToken = new Map<string, BulkCsvFieldSpec>();
@@ -321,7 +338,7 @@ export function parseDynamicBookingCsv(
     }
   }
 
-  const rawHeaders = splitCsvLine(lines[0]);
+  const rawHeaders = splitCsvLine(records[0].text);
   const mappedHeaders = rawHeaders.map((rawHeader) => {
     const norm = rawHeader.trim().toLowerCase();
     const matched = specByToken.get(norm);
@@ -357,9 +374,16 @@ export function parseDynamicBookingCsv(
   }
 
   const rawEntries: ParsedEntry[] = [];
-  for (let i = 1; i < lines.length; i++) {
-    const cols = splitCsvLine(lines[i]);
+  for (let i = 1; i < records.length; i++) {
+    const rec = records[i];
+    const cols = splitCsvLine(rec.text);
     if (cols.every((c) => !c.trim())) continue;
+    if (cols.length > rawHeaders.length && cols.slice(rawHeaders.length).some((c) => c.length > 0)) {
+      return {
+        rows: [],
+        error: `CSV rejected: line ${rec.startLine} has extra value(s) beyond the ${rawHeaders.length} header columns.`,
+      };
+    }
 
     const preview: Record<string, string> = {};
     const row: BookingBulkRow = {
@@ -390,7 +414,7 @@ export function parseDynamicBookingCsv(
     });
 
     rawEntries.push({
-      lineNum: i + 1,
+      lineNum: rec.startLine,
       row,
       preview,
       groupKey: String(row.booking_group ?? '').trim(),
@@ -416,7 +440,7 @@ export function parseDynamicBookingCsv(
   const rows: BookingBulkRow[] = [];
   for (const token of sequence) {
     if (token.kind === 'single') {
-      const { row, preview } = token.entry;
+      const { row, preview, lineNum } = token.entry;
       const missingFields = specs
         .filter((spec) => !String(preview[spec.key] ?? '').trim())
         .map((spec) => spec.header);
@@ -425,13 +449,14 @@ export function parseDynamicBookingCsv(
         _preview: preview,
         _employeeCount: 1,
         _missingFields: missingFields,
+        _csvLines: [lineNum],
       });
       continue;
     }
 
     const entries = grouped.get(token.key)!;
     if (entries.length === 1) {
-      const { row, preview, groupKey } = entries[0];
+      const { row, preview, groupKey, lineNum } = entries[0];
       const missingFields = specs
         .filter((spec) => !String(preview[spec.key] ?? '').trim())
         .map((spec) => spec.header);
@@ -441,6 +466,7 @@ export function parseDynamicBookingCsv(
         _bookingGroup: groupKey,
         _employeeCount: 1,
         _missingFields: missingFields,
+        _csvLines: [lineNum],
       });
       continue;
     }
@@ -571,10 +597,25 @@ export function parseDynamicBookingCsv(
       _bookingGroup: token.key,
       _employeeCount: entries.length,
       _missingFields: Array.from(missingSet),
+      _csvLines: entries.map((e) => e.lineNum),
     });
   }
 
   return { rows };
+}
+
+export function formatBulkRowRejectionLines(rows: BookingBulkRow[], specs: BulkCsvFieldSpec[]): string[] {
+  const messages: string[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const r = rows[i];
+    const missing = getDynamicBulkRowMissing(r, specs);
+    if (!missing.length) continue;
+    const csvLines = Array.isArray(r._csvLines) ? (r._csvLines as number[]) : [i + 2];
+    const lineDesc = csvLines.length > 1 ? `Lines ${csvLines.join(', ')}` : `Line ${csvLines[0]}`;
+    const grp = r._bookingGroup ? ` (${String(r._bookingGroup)})` : '';
+    messages.push(`${lineDesc}${grp}: Missing ${missing.join(', ')}`);
+  }
+  return messages;
 }
 
 export function getDynamicBulkRowMissing(row: BookingBulkRow, specs: BulkCsvFieldSpec[]): string[] {

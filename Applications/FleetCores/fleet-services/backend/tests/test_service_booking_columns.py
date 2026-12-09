@@ -545,3 +545,107 @@ def test_prepare_bulk_items_groups_multiple_employees_into_one_booking():
     assert idx3 == 4
     assert grp3 == "TRIP-CONFLICT"
     assert err3 is not None and "conflicting" in err3.lower()
+
+
+@pytest.mark.asyncio
+async def test_bulk_create_bookings_rejects_entire_csv_atomically_on_any_row_error(monkeypatch):
+    from app.modules.operations.booking_field_schemas import schemas as field_schemas
+    from app.modules.operations.bookings import service as booking_service
+
+    client_id = uuid.uuid4()
+    org_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+
+    class _FakeExec:
+        def __init__(self, rows=None):
+            self._rows = rows or []
+
+        def all(self):
+            return self._rows
+
+    batch_called = False
+    commit_called = False
+
+    class _FakeDb:
+        async def execute(self, _stmt):
+            return _FakeExec([SimpleNamespace(id=client_id, client_code="AI", zolexora_id="AI")])
+
+        async def commit(self):
+            nonlocal commit_called
+            commit_called = True
+
+    async def fake_resolve_schema(_db, _org_id, customer_id=None, service_code=None):
+        return field_schemas.ResolvedBookingFieldSchemaResponse(
+            standard_fields={
+                "duty_start_time": "REQUIRED",
+                "route_info": "REQUIRED",
+                "route_info.passengers[].pickup_address": "REQUIRED",
+                "route_info.passengers[].drop_address": "REQUIRED",
+            },
+            custom_fields=[
+                field_schemas.CustomFieldDefinition(
+                    key="landmark",
+                    label="LANDMARK",
+                    type="text",
+                    required=True,
+                    field_mode="REQUIRED",
+                )
+            ],
+        )
+
+    async def fake_master_row(_db, _org_id, _cat):
+        return None
+
+    async def fake_master_sheet(_db, _org_id, category="PASSENGER"):
+        return field_schemas.MasterSheetResponse(columns=[])
+
+    async def fake_batch_numbers(_db, _org_id, count):
+        nonlocal batch_called
+        batch_called = True
+        return [f"BK-2026-{i:06d}" for i in range(1, count + 1)]
+
+    monkeypatch.setattr(booking_service, "resolve_effective_schema", fake_resolve_schema)
+    monkeypatch.setattr(
+        "app.modules.operations.booking_field_schemas.master_sheet._get_master_sheet_row",
+        fake_master_row,
+    )
+    monkeypatch.setattr(
+        "app.modules.operations.booking_field_schemas.master_sheet.get_master_sheet",
+        fake_master_sheet,
+    )
+    monkeypatch.setattr(booking_service, "next_booking_numbers_batch", fake_batch_numbers)
+
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, db=_FakeDb())
+    items = [
+        {
+            "booking_group": "Trip-1",
+            "customer_id": str(client_id),
+            "booking_type": "ETS",
+            "service_type": "PASSENGER",
+            "duty_start_time": "31-10-2026 22:00",
+            "route_info.passengers[].pickup_address": "Gurugram",
+            "route_info.passengers[].drop_address": "Terminal-3",
+            "custom_fields.landmark": "Sector 82",
+        },
+        {
+            "booking_group": "Trip-26",
+            "customer_id": str(client_id),
+            "booking_type": "ETS",
+            "service_type": "PASSENGER",
+            "duty_start_time": "01-11-2026 02:30",
+            "route_info.passengers[].pickup_address": "Dwarka",
+            "route_info.passengers[].drop_address": "Terminal-3",
+            # Missing required landmark!
+        },
+    ]
+
+    with pytest.raises(HTTPException) as exc:
+        await booking_service.bulk_create_bookings(ctx, items)
+
+    assert exc.value.status_code == 422
+    detail = str(exc.value.detail)
+    assert "No bookings were imported" in detail
+    assert "Trip-26" in detail
+    assert "LANDMARK" in detail
+    assert batch_called is False
+    assert commit_called is False

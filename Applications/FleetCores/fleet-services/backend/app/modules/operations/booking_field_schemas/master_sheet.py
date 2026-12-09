@@ -1199,16 +1199,11 @@ def _iter_json_path_values(container: Any, sub_key: str) -> List[Any]:
     return []
 
 
-async def validate_master_db_column_rules(
-    db: AsyncSession,
-    organisation_id: uuid.UUID,
+def validate_master_db_column_rules_from_row(
+    row: BookingFieldSchema | None,
     values: Dict[str, Any],
-    *,
-    category: str = "PASSENGER",
 ) -> None:
-    """Enforce software-level allowed / not_allowed rules on booking DB and JSONB subfield columns."""
-    norm = _normalize_category(category)
-    row = await _get_master_sheet_row(db, organisation_id, norm)
+    """Enforce software-level allowed / not_allowed rules using a pre-loaded Master Sheet row."""
     if row is None or not isinstance(row.standard_fields, dict):
         return
     cols = row.standard_fields.get("columns")
@@ -1228,6 +1223,19 @@ async def validate_master_db_column_rules(
                 sub_label = str(sub_rule.get("label") or f"{db_key}.{sub_key}")
                 for item_val in _iter_json_path_values(raw_val, sub_key):
                     _enforce_value_rule(item_val, sub_label, sub_rule)
+
+
+async def validate_master_db_column_rules(
+    db: AsyncSession,
+    organisation_id: uuid.UUID,
+    values: Dict[str, Any],
+    *,
+    category: str = "PASSENGER",
+) -> None:
+    """Enforce software-level allowed / not_allowed rules on booking DB and JSONB subfield columns."""
+    norm = _normalize_category(category)
+    row = await _get_master_sheet_row(db, organisation_id, norm)
+    validate_master_db_column_rules_from_row(row, values)
 
 
 async def get_master_sheet_rate_card_config(
@@ -1301,14 +1309,11 @@ async def get_master_sheet_rate_card_config(
     return deciding, value_storing, calculated
 
 
-async def apply_master_sheet_calculations(
-    db: AsyncSession,
-    organisation_id: uuid.UUID,
-    category: str,
+def apply_master_sheet_calculations_from_sheet(
+    ms: MasterSheetResponse,
     booking_data: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Evaluate all CALCULATE_VALUE Master Sheet formulas against booking data and return updated custom_fields."""
-    ms = await get_master_sheet(db, organisation_id, category=category)
+    """Evaluate all CALCULATE_VALUE formulas using a pre-loaded MasterSheetResponse."""
     formula_specs: List[tuple[str, str, int, str]] = []
     jsonb_targets: Dict[str, tuple[str, str]] = {}
 
@@ -1351,3 +1356,14 @@ async def apply_master_sheet_calculations(
             current_custom[target_key] = computed_val
     booking_data["custom_fields"] = current_custom
     return current_custom
+
+
+async def apply_master_sheet_calculations(
+    db: AsyncSession,
+    organisation_id: uuid.UUID,
+    category: str,
+    booking_data: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Evaluate all CALCULATE_VALUE Master Sheet formulas against booking data and return updated custom_fields."""
+    ms = await get_master_sheet(db, organisation_id, category=category)
+    return apply_master_sheet_calculations_from_sheet(ms, booking_data)

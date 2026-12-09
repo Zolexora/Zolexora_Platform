@@ -36,20 +36,32 @@ IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 logger = logging.getLogger(__name__)
 
 
-async def next_booking_number(db: AsyncSession, service_provider_id: uuid.UUID) -> str:
-    """Atomically allocate a sequential per-provider, per-year booking number (IST year)."""
+async def next_booking_numbers_batch(
+    db: AsyncSession,
+    service_provider_id: uuid.UUID,
+    count: int,
+) -> list[str]:
+    """Atomically allocate `count` sequential booking numbers in a single DB query (IST year)."""
+    if count <= 0:
+        return []
     year = datetime.datetime.now(IST).year
     stmt = (
         pg_insert(BookingSequence)
-        .values(service_provider_id=service_provider_id, year=year, last_seq=1)
+        .values(service_provider_id=service_provider_id, year=year, last_seq=count)
         .on_conflict_do_update(
             index_elements=[BookingSequence.service_provider_id, BookingSequence.year],
-            set_={"last_seq": BookingSequence.last_seq + 1},
+            set_={"last_seq": BookingSequence.last_seq + count},
         )
         .returning(BookingSequence.last_seq)
     )
-    seq = (await db.execute(stmt)).scalar_one()
-    return f"BK-{year}-{seq:06d}"
+    end_seq = (await db.execute(stmt)).scalar_one()
+    start_seq = end_seq - count + 1
+    return [f"BK-{year}-{seq:06d}" for seq in range(start_seq, end_seq + 1)]
+
+
+async def next_booking_number(db: AsyncSession, service_provider_id: uuid.UUID) -> str:
+    """Atomically allocate one sequential per-provider, per-year booking number (IST year)."""
+    return (await next_booking_numbers_batch(db, service_provider_id, 1))[0]
 
 
 def make_audit_entry(event: str, user_id: Optional[uuid.UUID]) -> dict[str, Any]:
@@ -945,10 +957,29 @@ def _prepare_bulk_items(items: list[dict[str, Any]]) -> list[tuple[int, Optional
     return prepared
 
 
+def _format_bulk_rejection_detail(errors: list[BookingBulkItemError]) -> str:
+    summary = f"CSV upload rejected: {len(errors)} invalid booking row(s) found. No bookings were imported."
+    details = [
+        f"• Row {e.row}{f' ({e.reference})' if e.reference else ''}: {e.error}"
+        for e in errors[:25]
+    ]
+    if len(errors) > 25:
+        details.append(f"• ...and {len(errors) - 25} more error(s).")
+    return "\n".join([summary, *details])
+
+
 async def bulk_create_bookings(
     ctx: OrgContext,
     items: list[dict[str, Any]],
 ) -> BookingBulkCreateResponse:
+    from app.modules.operations.booking_field_schemas.master_sheet import (
+        _get_master_sheet_row,
+        _normalize_category,
+        apply_master_sheet_calculations_from_sheet,
+        get_master_sheet,
+        validate_master_db_column_rules_from_row,
+    )
+
     clients_rows = (
         await ctx.db.execute(
             select(Client.id, Client.client_code, Client.zolexora_id).where(
@@ -965,10 +996,12 @@ async def bulk_create_bookings(
         if r.zolexora_id
     }
 
-    created_bookings: list[Booking] = []
+    validated_entries: list[tuple[dict[str, Any], Any]] = []
     errors: list[BookingBulkItemError] = []
     schema_cache: dict[tuple[uuid.UUID, str], Any] = {}
     rate_cache: dict[tuple[uuid.UUID, str, uuid.UUID], Any] = {}
+    master_row_cache: dict[str, Any] = {}
+    master_sheet_cache: dict[str, Any] = {}
 
     for idx, group_ref, cleaned, pre_error in _prepare_bulk_items(items):
         public_id_raw = str(cleaned.get("client_zolexora_id") or "").strip()
@@ -1001,7 +1034,7 @@ async def bulk_create_bookings(
             try:
                 duty_start = _parse_bulk_datetime(raw_start)
             except Exception:
-                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_start_time (use YYYY-MM-DD HH:MM or ISO)"))
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_start_time (use YYYY-MM-DD HH:MM, DD-MM-YYYY HH:MM, or ISO)"))
                 continue
 
         duty_end: Optional[datetime.datetime] = None
@@ -1109,8 +1142,10 @@ async def bulk_create_bookings(
                 "escort_guard_name": req.escort_guard_name,
                 "boarding_pin": req.boarding_pin,
             })
-            from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
-            await validate_master_db_column_rules(ctx.db, ctx.organisation_id, {
+            norm_cat = _normalize_category(req.service_type.value)
+            if norm_cat not in master_row_cache:
+                master_row_cache[norm_cat] = await _get_master_sheet_row(ctx.db, ctx.organisation_id, norm_cat)
+            validate_master_db_column_rules_from_row(master_row_cache[norm_cat], {
                 "route_info": req.route_info,
                 "vehicle_requirements": req.vehicle_requirements,
                 "driver_requirements": req.driver_requirements,
@@ -1119,7 +1154,13 @@ async def bulk_create_bookings(
                 "escort_guard_name": req.escort_guard_name,
                 "boarding_pin": req.boarding_pin,
                 "source": req.source,
-            }, category=req.service_type.value)
+            })
+            if norm_cat not in master_sheet_cache:
+                master_sheet_cache[norm_cat] = await get_master_sheet(ctx.db, ctx.organisation_id, category=norm_cat)
+            data = req.model_dump(exclude={"status"})
+            if selected_rate:
+                data["rate_card_version_id"] = selected_rate[1].id
+            data["custom_fields"] = apply_master_sheet_calculations_from_sheet(master_sheet_cache[norm_cat], data)
         except (ValidationError, HTTPException) as exc:
             if isinstance(exc, HTTPException):
                 errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
@@ -1127,14 +1168,10 @@ async def bulk_create_bookings(
             msg = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
             errors.append(BookingBulkItemError(row=idx, reference=ref, error=msg))
             continue
+        except Exception as exc:
+            errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc)))
+            continue
 
-        data = req.model_dump(exclude={"status"})
-        if selected_rate:
-            data["rate_card_version_id"] = selected_rate[1].id
-        from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
-        data["custom_fields"] = await apply_master_sheet_calculations(
-            ctx.db, ctx.organisation_id, req.service_type.value, data
-        )
         pin, escort = passenger_safety_defaults(
             req.service_type.value,
             req.duty_start_time,
@@ -1143,8 +1180,18 @@ async def bulk_create_bookings(
         )
         data["boarding_pin"] = pin
         data["escort_required"] = escort
+        validated_entries.append((data, selected_rate))
 
-        booking_number = await next_booking_number(ctx.db, ctx.organisation_id)
+    # Reject the entire CSV atomically if any row has an error.
+    if errors:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=_format_bulk_rejection_detail(errors),
+        )
+
+    booking_numbers = await next_booking_numbers_batch(ctx.db, ctx.organisation_id, len(validated_entries))
+    created_bookings: list[Booking] = []
+    for booking_number, (data, selected_rate) in zip(booking_numbers, validated_entries):
         booking = Booking(
             **data,
             booking_number=booking_number,
@@ -1157,27 +1204,34 @@ async def bulk_create_bookings(
         ctx.db.add(booking)
         created_bookings.append(booking)
 
+    serialized_created: list[BookingResponse] = []
     if created_bookings:
-        await ctx.db.flush()
-        for b in created_bookings:
-            record_audit(
-                ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", b.id,
-                {"booking_number": b.booking_number, "customer_id": str(b.customer_id), "source": "BULK_CSV"},
-            )
-        await ctx.db.commit()
-        for b in created_bookings:
-            await ctx.db.refresh(b)
+        try:
+            await ctx.db.flush()
+            for b in created_bookings:
+                record_audit(
+                    ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", b.id,
+                    {"booking_number": b.booking_number, "customer_id": str(b.customer_id), "source": "BULK_CSV"},
+                )
+            serialized_created = [BookingResponse.model_validate(b) for b in created_bookings]
+            await ctx.db.commit()
+        except Exception as exc:
+            await ctx.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"CSV upload rejected due to database validation error (0 bookings imported): {exc}",
+            ) from exc
         await ws_manager.broadcast_to_org(
             ctx.organisation_id,
             "bookings.bulk_created",
-            {"count": len(created_bookings)},
+            {"count": len(serialized_created)},
         )
 
     return BookingBulkCreateResponse(
-        created_count=len(created_bookings),
-        failed_count=len(errors),
-        created=[BookingResponse.model_validate(b) for b in created_bookings],
-        errors=errors,
+        created_count=len(serialized_created),
+        failed_count=0,
+        created=serialized_created,
+        errors=[],
     )
 
 

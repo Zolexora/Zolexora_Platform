@@ -160,12 +160,25 @@ async def test_rate_card_selection_uses_exact_client_service_and_effective_time(
         effective_at=datetime.datetime(2026, 11, 30, tzinfo=datetime.timezone.utc),
     ) is None
 
-    sql = str(db.statement.compile(dialect=postgresql.dialect()))
+    sql = str(db.statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
     assert "rate_cards.customer_id =" in sql
     assert "rate_cards.customer_id IS NULL" not in sql
     assert "rate_cards.booking_type =" in sql
     assert "rate_card_versions.effective_from <=" in sql
     assert "rate_card_versions.effective_to >" in sql
+    assert "'CUSTOMER'" in sql
+    assert "'VENDOR'" not in sql
+
+    await select_rate_card_version(
+        db,
+        organisation_id=uuid.uuid4(),
+        customer_id=uuid.uuid4(),
+        service_code="SPOT",
+        effective_at=datetime.datetime(2026, 11, 30, tzinfo=datetime.timezone.utc),
+        require_vendor=True,
+    )
+    sql_vendor = str(db.statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
+    assert "'VENDOR'" in sql_vendor
 
 
 def test_all_declarative_models_are_registered_for_tests():
