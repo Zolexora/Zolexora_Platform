@@ -13,16 +13,16 @@ const COMPARISON = [
 export function PricingPage() {
   return (
     <div>
-      <section className="border-b border-[var(--border-subtle)] py-20 md:py-24">
+      <section className="border-b border-[var(--border)] py-20 md:py-24">
         <div className="max-w-6xl mx-auto px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <p className="text-xs font-medium uppercase tracking-widest text-[var(--accent)]">
               Pricing &amp; Plans
             </p>
-            <h1 className="mt-3 text-4xl sm:text-5xl font-semibold tracking-[-0.03em] text-[var(--text-primary)]">
+            <h1 className="mt-3 text-4xl sm:text-5xl font-semibold tracking-[-0.03em] text-[var(--ink)]">
               Transparent licensing built to scale with your fleet.
             </h1>
-            <p className="mt-4 text-sm sm:text-base text-[var(--text-secondary)]">
+            <p className="mt-4 text-sm sm:text-base text-[var(--muted)]">
               Choose monthly flexibility or save 10% across every plan — including Enterprise (₹2.25 L/mo) — with yearly billing.
             </p>
           </div>
@@ -34,12 +34,12 @@ export function PricingPage() {
       {/* Comparison Matrix */}
       <section className="py-20">
         <div className="max-w-5xl mx-auto px-6 lg:px-8">
-          <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)] mb-8">
+          <h2 className="text-xl font-semibold tracking-tight text-[var(--ink)] mb-8">
             Plan comparison
           </h2>
-          <div className="overflow-x-auto rounded-2xl border border-[var(--border-subtle)]">
+          <div className="overflow-x-auto rounded-2xl border border-[var(--border)]">
             <table className="w-full text-left text-xs">
-              <thead className="bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] text-[var(--text-secondary)]">
+              <thead className="bg-[var(--surface-solid)] border-b border-[var(--border)] text-[var(--muted)]">
                 <tr>
                   <th className="py-3.5 px-5 font-medium">Capability</th>
                   <th className="py-3.5 px-5 font-medium">Fleet Core (₹80k)</th>
@@ -47,13 +47,13 @@ export function PricingPage() {
                   <th className="py-3.5 px-5 font-medium">Enterprise (₹2.5L)</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tbody className="divide-y divide-[var(--border)]">
                 {COMPARISON.map((row) => (
-                  <tr key={row.feature} className="bg-[var(--bg-page)]">
-                    <td className="py-3.5 px-5 font-medium text-[var(--text-primary)]">{row.feature}</td>
-                    <td className="py-3.5 px-5 text-[var(--text-secondary)]">{row.core}</td>
-                    <td className="py-3.5 px-5 text-[var(--text-secondary)]">{row.scale}</td>
-                    <td className="py-3.5 px-5 text-[var(--text-primary)] font-medium">{row.ent}</td>
+                  <tr key={row.feature} className="bg-[var(--page-bg)]">
+                    <td className="py-3.5 px-5 font-medium text-[var(--ink)]">{row.feature}</td>
+                    <td className="py-3.5 px-5 text-[var(--muted)]">{row.core}</td>
+                    <td className="py-3.5 px-5 text-[var(--muted)]">{row.scale}</td>
+                    <td className="py-3.5 px-5 text-[var(--ink)] font-medium">{row.ent}</td>
                   </tr>
                 ))}
               </tbody>

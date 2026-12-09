@@ -105,7 +105,7 @@ async def test_postgres_engine_row_level_security():
 
 
 @pytest.mark.asyncio
-async def test_shift_rosters_rls_isolation():
+async def test_booking_templates_rls_isolation():
     """Template booking rows (merged shift rosters) must be invisible across tenants."""
     org_a = uuid.uuid4()
     org_b = uuid.uuid4()

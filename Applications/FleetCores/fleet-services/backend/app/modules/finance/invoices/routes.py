@@ -218,7 +218,7 @@ async def auto_generate_trip_invoice(
                     pricing_run_id=pricing_run_id,
                 )
             except HTTPException as exc:
-                if exc.status_code != status.HTTP_422_UNPROCESSABLE_ENTITY:
+                if exc.status_code != status.HTTP_422_UNPROCESSABLE_CONTENT:
                     raise
                 log.warning("No vendor rate schedule for vendor %s on rate card %s", vendor_id, rate_card.id)
             else:

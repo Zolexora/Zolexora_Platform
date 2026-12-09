@@ -1,11 +1,14 @@
-import { LogOut, Building2, Users, ShieldAlert, ShieldCheck, Menu } from 'lucide-react';
+import { LogOut, Building2, Users, ShieldAlert, ShieldCheck, Menu, Sun, Moon } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useAdminAuth } from '../features/auth/useAdminAuth';
+import type { ThemeMode } from '../hooks/useTheme';
 
 interface AdminLayoutProps {
   children: ReactNode;
   activeTab: string;
   onTabChange: (tab: string) => void;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
 }
 
 const NAV = [
@@ -13,7 +16,7 @@ const NAV = [
   { id: 'members',  label: 'Members',  icon: Users },
 ];
 
-export function AdminLayout({ children, activeTab, onTabChange }: AdminLayoutProps) {
+export function AdminLayout({ children, activeTab, onTabChange, theme, onToggleTheme }: AdminLayoutProps) {
   const { user, signOut } = useAdminAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [logoFailed, setLogoFailed] = useState(false);
@@ -65,6 +68,9 @@ export function AdminLayout({ children, activeTab, onTabChange }: AdminLayoutPro
               <p className="truncate text-xs font-medium text-silver-200">{user?.email}</p>
               <p className="text-[10px] text-silver-600">Platform Admin</p>
             </div>
+            <button onClick={onToggleTheme} className="rounded-lg p-1.5 text-silver-600 hover:bg-silver-900 hover:text-silver-300 transition" title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'} aria-label="Toggle color theme">
+              {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+            </button>
             <button onClick={signOut} className="rounded-lg p-1.5 text-silver-600 hover:bg-silver-900 hover:text-silver-300 transition" title="Sign out">
               <LogOut className="h-3.5 w-3.5" />
             </button>

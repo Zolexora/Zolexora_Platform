@@ -429,7 +429,7 @@ async def test_gap_features_end_to_end():
         assert start_csv.status_code == 201, start_csv.text
         notify_res = await client.post(
             f"/api/v1/duties/{csv_duty_id}/notify-passengers",
-            json={"public_origin": "https://tms.zolexora.com"},
+            json={"public_origin": "https://fleetcores.zolexora.com"},
             headers=headers,
         )
         assert notify_res.status_code == 200, notify_res.text

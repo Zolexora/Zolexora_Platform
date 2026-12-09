@@ -164,7 +164,7 @@ async def _select_confirmed_rate_card_version(
     )
     if not selected:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No active paired rate card is available for this client and service.",
         )
     return selected[1].id

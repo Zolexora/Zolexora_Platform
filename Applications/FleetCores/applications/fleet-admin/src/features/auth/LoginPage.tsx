@@ -4,7 +4,9 @@ import { TurnstileWidget } from '@zolexora/auth-client/turnstile';
 import { useAdminAuth } from './useAdminAuth';
 import { TURNSTILE_SITE_KEY } from '../../lib/runtime';
 
-export function LoginPage() {
+import type { ThemeMode } from '../../hooks/useTheme';
+
+export function LoginPage({ theme = 'dark' }: { theme?: ThemeMode }) {
   const { signIn } = useAdminAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -84,7 +86,7 @@ export function LoginPage() {
               <TurnstileWidget
                 siteKey={TURNSTILE_SITE_KEY()}
                 action="track3-admin-login"
-                theme="dark"
+                theme={theme}
                 onVerify={(tok) => setTurnstileToken(tok)}
                 onExpire={() => setTurnstileToken('')}
               />

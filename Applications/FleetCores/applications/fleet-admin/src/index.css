@@ -1,18 +1,20 @@
 @import "tailwindcss";
+@import "@zolexora/design-system/tokens.css";
+
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
 
-  /* ── Zolexora Fleetcores Brand Palette ── */
-  --color-brand-navy:      #0B1F3A;   /* Primary brand */
-  --color-brand-black:     #080C14;   /* Deep backgrounds */
-  --color-brand-silver:    #CBD5E1;   /* Metallic details */
-  --color-brand-white:     #FFFFFF;   /* Contrast surfaces */
-  --color-brand-pure:      #000000;   /* Pure black */
-  --color-brand-near:      #0A0A0A;   /* Near black */
-  --color-brand-charcoal:  #404040;   /* Charcoal gray */
+  /* ── Zolexora Fleetcores Tailwind utility compatibility palette ── */
+  --color-brand-navy:      #0B1F3A;
+  --color-brand-black:     #080C14;
+  --color-brand-silver:    #CBD5E1;
+  --color-brand-white:     #FFFFFF;
+  --color-brand-pure:      #000000;
+  --color-brand-near:      #0A0A0A;
+  --color-brand-charcoal:  #404040;
 
-  /* Navy shades */
   --color-navy-50:   #E8EEF5;
   --color-navy-100:  #C5D2E4;
   --color-navy-200:  #9DB4D0;
@@ -25,7 +27,6 @@
   --color-navy-900:  #030A14;
   --color-navy-950:  #01050A;
 
-  /* Silver shades */
   --color-silver-50:  #F8F9FB;
   --color-silver-100: #EEF1F5;
   --color-silver-200: #DDE3EB;
@@ -38,7 +39,6 @@
   --color-silver-900: #222B3A;
   --color-silver-950: #111620;
 
-  /* Map Tailwind slate → brand silver for class compatibility */
   --color-slate-50:  #F8F9FB;
   --color-slate-100: #EEF1F5;
   --color-slate-200: #DDE3EB;
@@ -52,22 +52,41 @@
   --color-slate-950: #080C14;
 }
 
-:root {
-  color-scheme: dark;
-}
+/* Map dark-authored Tailwind utilities onto @zolexora/design-system tokens in light mode. */
+:root:not(.dark):not([data-theme="dark"]) .bg-brand-black { background-color: var(--page-bg); }
+:root:not(.dark):not([data-theme="dark"]) [class*="bg-brand-near"] { background-color: var(--surface-solid); }
+:root:not(.dark):not([data-theme="dark"]) [class*="bg-silver-900"] { background-color: var(--surface-soft); }
+:root:not(.dark):not([data-theme="dark"]) [class*="bg-navy-900"],
+:root:not(.dark):not([data-theme="dark"]) [class*="bg-navy-800"] { background-color: var(--accent-soft); }
+:root:not(.dark):not([data-theme="dark"]) .text-white,
+:root:not(.dark):not([data-theme="dark"]) .text-silver-200,
+:root:not(.dark):not([data-theme="dark"]) .text-silver-300 { color: var(--ink); }
+:root:not(.dark):not([data-theme="dark"]) .text-silver-400,
+:root:not(.dark):not([data-theme="dark"]) .text-silver-500,
+:root:not(.dark):not([data-theme="dark"]) .text-silver-600,
+:root:not(.dark):not([data-theme="dark"]) .text-silver-700 { color: var(--muted); }
+:root:not(.dark):not([data-theme="dark"]) .bg-navy-600.text-white,
+:root:not(.dark):not([data-theme="dark"]) .bg-navy-600 .text-white { color: var(--accent-ink); }
+:root:not(.dark):not([data-theme="dark"]) [class*="border-silver-"],
+:root:not(.dark):not([data-theme="dark"]) [class*="border-navy-"] { border-color: var(--border); }
+:root:not(.dark):not([data-theme="dark"]) .hover\:bg-silver-900:hover,
+:root:not(.dark):not([data-theme="dark"]) .hover\:bg-silver-900\/40:hover { background-color: var(--surface-soft); }
+:root:not(.dark):not([data-theme="dark"]) .hover\:text-white:hover,
+:root:not(.dark):not([data-theme="dark"]) .hover\:text-silver-300:hover { color: var(--ink); }
 
 body {
   margin: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background-color: #080C14;
-  color: #CBD5E1;
+  background-color: var(--page-bg);
+  color: var(--ink);
+  transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-/* Scrollbar — premium monochrome */
+/* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: #080C14; }
-::-webkit-scrollbar-thumb { background: #404040; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #CBD5E1; }
+::-webkit-scrollbar-track { background: var(--page-bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
 /* Selection */
-::selection { background: #0B1F3A; color: #CBD5E1; }
+::selection { background: var(--accent); color: var(--accent-ink); }

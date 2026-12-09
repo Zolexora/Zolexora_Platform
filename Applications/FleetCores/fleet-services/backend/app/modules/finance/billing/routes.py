@@ -93,12 +93,12 @@ async def _validate_custom_field_conditions(
                         detail=f"Ratecard value storing column '{output_field_key}' is not available for this service",
                     )
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Ratecard value storing column '{fields[output_field_key].label}' must be marked as Ratecard Value Storing (number) in Master Sheet",
                 )
             if isinstance(selected, dict) and output_field_key in selected:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail="A Ratecard Value Storing column cannot also be a rate-deciding condition",
                 )
         if not selected:
@@ -109,11 +109,11 @@ async def _validate_custom_field_conditions(
             if bad_calc:
                 label = fields[bad_calc[0]].label if bad_calc[0] in fields else bad_calc[0]
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Calculated field '{label}' cannot decide a rate",
                 )
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Unknown pricing deciding factor field(s): {', '.join(sorted(unknown))}",
             )
         for field_key, expected in selected.items():
@@ -122,7 +122,7 @@ async def _validate_custom_field_conditions(
             values = expected if isinstance(expected, list) else [expected]
             if allowed and any(str(value).casefold() not in {item.casefold() for item in allowed} for value in values):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Rate condition for '{factor.label}' must use one of: {', '.join(allowed)}",
                 )
 
@@ -146,7 +146,7 @@ def _validate_unique_rule_combinations(groups: list[tuple[str, list["RuleIn"]]])
             previous = seen.get(key)
             if previous:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=(
                         f"{group_name} rules {previous} and {index} use the same "
                         "calculated column and rate-deciding booking-column combination"
@@ -656,7 +656,7 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
         if customer_name is None:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found in organisation")
     else:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A client is required for a paired rate card")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A client is required for a paired rate card")
     service = (await ctx.db.execute(
         select(OrganisationService).where(
             OrganisationService.id == payload.service_id,
@@ -666,7 +666,7 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
         )
     )).scalars().first()
     if service is None:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Select an active service for this client")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Select an active service for this client")
 
     vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
     if vendor_ids:

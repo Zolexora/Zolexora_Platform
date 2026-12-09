@@ -371,7 +371,7 @@ async def create_booking(
     await ensure_customer(ctx, req.customer_id)
     if req.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="New bookings must start as DRAFT or REQUESTED. Confirm the booking to lock its rate card.",
         )
     selected_rate = None
@@ -537,7 +537,7 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     data = req.model_dump(exclude_unset=True)
     if "status" in data:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Use the booking submit, confirm, or cancel action to change status.",
         )
     if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED) and set(data) - {"escort_guard_name"}:
@@ -848,7 +848,7 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
     )
     if not selected_rate:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No active paired rate card is available for this client and service. Create or activate one before confirming.",
         )
     booking.rate_card_version_id = selected_rate[1].id

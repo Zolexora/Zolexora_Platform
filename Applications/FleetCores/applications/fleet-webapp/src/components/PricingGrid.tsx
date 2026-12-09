@@ -77,14 +77,14 @@ export function PricingGrid() {
     <div>
       {/* Billing period switch */}
       <div className="flex justify-center mb-12">
-        <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)]">
+        <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)]">
           <button
             type="button"
             onClick={() => setBilling('monthly')}
             className={`px-4 py-2 rounded-lg text-xs font-medium transition ${
               billing === 'monthly'
-                ? 'bg-[var(--bg-elevated)] text-[var(--text-primary)] shadow-sm border border-[var(--border-subtle)]'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--surface-soft)] text-[var(--ink)] shadow-sm border border-[var(--border)]'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             Monthly billing
@@ -94,15 +94,15 @@ export function PricingGrid() {
             onClick={() => setBilling('yearly')}
             className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition ${
               billing === 'yearly'
-                ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] shadow-sm'
-                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                : 'text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <span>Yearly billing</span>
             <span
               className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
                 billing === 'yearly'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'bg-[var(--accent-soft)] text-[var(--accent)]'
               }`}
             >
@@ -119,40 +119,40 @@ export function PricingGrid() {
             key={plan.name}
             className={`rounded-2xl p-8 flex flex-col transition border ${
               plan.highlighted
-                ? 'border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl ring-1 ring-[var(--border-subtle)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-page)] hover:border-[var(--border-strong)]'
+                ? 'border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl ring-1 ring-[var(--border)]'
+                : 'border-[var(--border)] bg-[var(--page-bg)] hover:border-[var(--border)]'
             }`}
           >
             <div className="flex items-center justify-between gap-2 min-h-[24px]">
-              <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              <h3 className="text-base font-semibold tracking-tight text-[var(--ink)]">
                 {plan.name}
               </h3>
               {plan.badge && (
-                <span className="inline-flex items-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
+                <span className="inline-flex items-center rounded-full border border-[var(--border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent)]">
                   {plan.badge}
                 </span>
               )}
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)] min-h-[36px]">
+            <p className="mt-3 text-xs leading-relaxed text-[var(--muted)] min-h-[36px]">
               {plan.tagline}
             </p>
 
-            <div className="mt-7 pb-7 border-b border-[var(--border-subtle)]">
+            <div className="mt-7 pb-7 border-b border-[var(--border)]">
               <div className="flex items-baseline gap-1.5">
-                <span className="text-4xl font-semibold tracking-tight tabular-nums text-[var(--text-primary)]">
+                <span className="text-4xl font-semibold tracking-tight tabular-nums text-[var(--ink)]">
                   {billing === 'yearly' ? plan.yearlyMonthlyPrice : plan.monthlyPrice}
                 </span>
-                <span className="text-xs text-[var(--text-muted)]">/ month</span>
+                <span className="text-xs text-[var(--muted)]">/ month</span>
               </div>
-              <p className="mt-2 text-[11px] text-[var(--text-muted)]">
+              <p className="mt-2 text-[11px] text-[var(--muted)]">
                 {billing === 'yearly'
                   ? plan.yearlyTotalNote
                   : 'Billed monthly · Switch to yearly for 10% off'}
               </p>
             </div>
 
-            <ul className="mt-7 space-y-3 text-xs text-[var(--text-secondary)] flex-1">
+            <ul className="mt-7 space-y-3 text-xs text-[var(--muted)] flex-1">
               {plan.features.map((feat) => (
                 <li key={feat} className="flex items-start gap-2.5">
                   <Check className="h-3.5 w-3.5 text-[var(--accent)] shrink-0 mt-0.5" />
@@ -165,8 +165,8 @@ export function PricingGrid() {
               to={plan.ctaLink}
               className={`mt-8 inline-flex items-center justify-center gap-2 rounded-xl py-3 px-4 text-xs font-semibold transition ${
                 plan.highlighted
-                  ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] hover:opacity-90'
-                  : 'border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)] hover:opacity-90'
+                  : 'border border-[var(--border)] bg-[var(--surface-solid)] text-[var(--ink)] hover:bg-[var(--surface-soft)]'
               }`}
             >
               <span>{plan.ctaLabel}</span>

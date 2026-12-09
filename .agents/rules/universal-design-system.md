@@ -1,32 +1,24 @@
-# Universal Zolexora design system
+# Universal Zolexora Design System Rule
 
-This rule applies to every web application in the repository.
+**`@zolexora/design-system` ([WorkSpace/design-system/src/tokens.css](../../WorkSpace/design-system/src/tokens.css)) is the ONLY source of truth for ALL web color palettes, semantic tokens, and light/dark theme contracts across the Zolexora Platform.**
 
-## Single source of truth
+## Strict Prohibitions
 
-- The canonical web theme package is `@zolexora/design-system`.
-- Its source of truth is `WorkSpace/design-system/src/tokens.css`.
-- Every web app must import `@zolexora/design-system/tokens.css` before its own CSS.
-- A theme, palette, spacing, or semantic color change starts in the shared package. Do not copy the token block into an app.
+1. **No duplicate token blocks** — never copy or redefine `:root` / `[data-theme="dark"]` palette tokens locally in an app's CSS (`--bg-page`, `--text-primary`, etc.) instead of importing `@zolexora/design-system/tokens.css`.
+2. **No hard-coded theme hexes** — never introduce hard-coded background, surface, border, or text hex values in new UI or entry CSS when a canonical design token exists.
+3. **No partial theme toggles** — never toggle only `data-theme` or only `.dark`; never hardcode a dark-only or light-only default that ignores the user's saved choice or OS `prefers-color-scheme` on first visit.
+4. **No cross-app CSS coupling** — shared components must consume canonical semantic tokens, never another application's CSS selectors or local token names.
 
-## Theme contract
+## Required Usage
 
-- Use semantic variables (`--page-bg`, `--surface`, `--surface-solid`, `--surface-soft`, `--ink`, `--muted`, `--border`, `--accent`, `--accent-soft`, and `--ring`).
-- Theme providers must toggle both the `dark` class and `data-theme="dark"` on `<html>`.
-- Persist the user's theme choice using the app's existing settings mechanism and respect the system preference on first visit.
-- New UI must not introduce hard-coded palette hex values when a design token exists. Product-specific colors require a documented exception.
-- Shared components must consume semantic tokens, not another application's CSS selectors or local token names.
+- **Web package & CSS entry:** Every web app must declare `"@zolexora/design-system": "workspace:*"` in `package.json` and import `@zolexora/design-system/tokens.css` immediately after Tailwind and before any app-specific CSS (`@import "@zolexora/design-system/tokens.css";`).
+- **Canonical semantic variables:** Build UI using `--page-bg`, `--surface`, `--surface-solid`, `--surface-soft`, `--ink`, `--muted`, `--border`, `--accent`, `--accent-ink`, `--accent-soft`, `--ring`, `--success`, `--warning`, and `--danger` (plus their `-soft` / `-border` variants).
+- **Theme contract on `<html>`:** Theme providers and inline anti-FOUC bootstrap scripts must toggle **both** `document.documentElement.classList.toggle('dark', isDark)` and `document.documentElement.dataset.theme = isDark ? 'dark' : 'light'`, persist the user's choice, and fall back to `window.matchMedia('(prefers-color-scheme: dark)')` on first visit (and OS changes until the user explicitly chooses).
+- **Tailwind v4 dark variant:** Apps using Tailwind CSS v4 must declare `@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));`.
+- **Native / mobile apps:** Map the same semantic roles (`pageBg`, `surface`, `ink`, `muted`, `border`, `accent`) into platform-native theme objects; never invent a conflicting Zolexora brand palette.
 
-## Change procedure
+## Change & Exception Procedure
 
-1. Edit the shared token package.
-2. Confirm every affected web consumer imports the package.
-3. Run the relevant consumer typecheck/build commands.
-4. Record intentional product-specific exceptions in the architecture documentation.
-
-Mobile/native apps may map the same semantic names into platform-native theme systems; they must not invent a conflicting Zolexora brand palette.
-
-Existing product-local palettes are migration debt. When an existing app is
-updated, migrate its touched UI to the shared package rather than expanding the
-local palette; do not silently replace a product's entire visual identity in an
-unrelated change.
+1. Edit [WorkSpace/design-system/src/tokens.css](../../WorkSpace/design-system/src/tokens.css) first for any shared palette or semantic token change.
+2. Confirm every affected web consumer imports `@zolexora/design-system/tokens.css` and run consumer `typecheck` / `build` checks.
+3. Any intentional product-specific color exception must be explicitly documented in [Documents/architecture.md](../../Documents/architecture.md#universal-design-system). Existing product-local palettes are migration debt and must be migrated to `@zolexora/design-system` whenever touched.

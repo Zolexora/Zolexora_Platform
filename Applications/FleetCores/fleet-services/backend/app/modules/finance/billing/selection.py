@@ -60,7 +60,7 @@ async def select_rate_card_version(
         return row
     if requested_version_id:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="The selected rate card version is inactive, out of date, or does not match this client and service.",
         )
     return None

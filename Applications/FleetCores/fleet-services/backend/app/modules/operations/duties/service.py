@@ -112,7 +112,7 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
     if booking.status != BookingStatus.CONFIRMED or booking.rate_card_version_id is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Confirm the booking and lock its rate card before creating a duty.",
         )
     driver_id = req.driver_id
@@ -386,7 +386,7 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
         driver_id = driver.id
     if not driver_id:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="driver_id or driver_zolexora_id is required")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="driver_id or driver_zolexora_id is required")
     await _ensure_in_org(ctx, Driver, driver_id, "Driver")
     await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
 

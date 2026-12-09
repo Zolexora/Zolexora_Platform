@@ -27,16 +27,16 @@ export function PublicLayout() {
   }, [pathname]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-page)] text-[var(--text-primary)] font-sans antialiased">
+    <div className="min-h-screen flex flex-col bg-[var(--page-bg)] text-[var(--ink)] font-sans antialiased">
       {/* Header */}
-      <header className="sticky top-0 z-50 backdrop-blur-xl bg-[var(--bg-glass)] border-b border-[var(--border-subtle)]">
+      <header className="sticky top-0 z-50 backdrop-blur-xl bg-[var(--surface)] border-b border-[var(--border)]">
         <div className="max-w-6xl mx-auto px-6 lg:px-8 h-16 flex items-center justify-between">
           <Link to="/" className="flex items-center gap-2.5 group">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] transition group-hover:border-[var(--accent)]">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] text-[var(--ink)] transition group-hover:border-[var(--accent)]">
               <Truck className="h-4 w-4" />
             </div>
             <span className="text-[15px] font-semibold tracking-tight">Zolexora</span>
-            <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]">
+            <span className="text-[10px] font-semibold tracking-wider uppercase px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--surface-solid)] text-[var(--muted)]">
               Fleetcores
             </span>
           </Link>
@@ -50,8 +50,8 @@ export function PublicLayout() {
                 className={({ isActive }) =>
                   `transition ${
                     isActive
-                      ? 'text-[var(--text-primary)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                      ? 'text-[var(--ink)]'
+                      : 'text-[var(--muted)] hover:text-[var(--ink)]'
                   }`
                 }
               >
@@ -66,14 +66,14 @@ export function PublicLayout() {
               onClick={toggle}
               aria-label="Toggle color theme"
               title={theme === 'dark' ? 'Switch to Light mode' : 'Switch to Dark mode'}
-              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--border-strong)] transition"
+              className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] text-[var(--muted)] hover:text-[var(--ink)] hover:border-[var(--border)] transition"
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
 
             <Link
               to="/authentication"
-              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] font-medium bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] hover:opacity-90 transition"
+              className="hidden sm:inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] font-medium bg-[var(--accent)] text-[var(--accent-ink)] hover:opacity-90 transition"
             >
               Get started
               <ArrowRight className="h-3.5 w-3.5" />
@@ -83,7 +83,7 @@ export function PublicLayout() {
               type="button"
               onClick={() => setMobileOpen((o) => !o)}
               aria-label="Toggle navigation menu"
-              className="md:hidden p-1.5 rounded-lg border border-[var(--border-subtle)] text-[var(--text-secondary)]"
+              className="md:hidden p-1.5 rounded-lg border border-[var(--border)] text-[var(--muted)]"
             >
               {mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
@@ -92,7 +92,7 @@ export function PublicLayout() {
 
         {/* Mobile drawer */}
         {mobileOpen && (
-          <div className="md:hidden border-t border-[var(--border-subtle)] bg-[var(--bg-page)] px-6 py-5 space-y-4">
+          <div className="md:hidden border-t border-[var(--border)] bg-[var(--page-bg)] px-6 py-5 space-y-4">
             <nav className="flex flex-col gap-3 text-sm font-medium">
               {NAV_LINKS.map((item) => (
                 <NavLink
@@ -100,17 +100,17 @@ export function PublicLayout() {
                   to={item.to}
                   end={item.to === '/'}
                   className={({ isActive }) =>
-                    isActive ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+                    isActive ? 'text-[var(--ink)]' : 'text-[var(--muted)]'
                   }
                 >
                   {item.label}
                 </NavLink>
               ))}
             </nav>
-            <div className="pt-4 border-t border-[var(--border-subtle)] flex flex-col gap-2">
+            <div className="pt-4 border-t border-[var(--border)] flex flex-col gap-2">
               <Link
                 to="/authentication"
-                className="text-center py-2.5 rounded-lg bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] text-sm font-medium"
+                className="text-center py-2.5 rounded-lg bg-[var(--accent)] text-[var(--accent-ink)] text-sm font-medium"
               >
                 Get started
               </Link>
@@ -125,49 +125,49 @@ export function PublicLayout() {
       </main>
 
       {/* Editorial Footer */}
-      <footer className="border-t border-[var(--border-subtle)] bg-[var(--bg-page)]">
+      <footer className="border-t border-[var(--border)] bg-[var(--page-bg)]">
         <div className="max-w-6xl mx-auto px-6 lg:px-8 py-14">
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-8 pb-12 border-b border-[var(--border-subtle)]">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-8 pb-12 border-b border-[var(--border)]">
             <div className="col-span-2">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)]">
+                <div className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-solid)]">
                   <Truck className="h-3.5 w-3.5" />
                 </div>
                 <span className="text-sm font-semibold tracking-tight">Zolexora Fleetcores</span>
               </div>
-              <p className="mt-3 text-xs leading-relaxed text-[var(--text-secondary)] max-w-xs">
+              <p className="mt-3 text-xs leading-relaxed text-[var(--muted)] max-w-xs">
                 Transport management architecture uniting fleet operators and enterprise clients on a single deterministic ledger.
               </p>
             </div>
 
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)] mb-3">Platform</h4>
-              <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
-                <li><Link to="/our-services" className="hover:text-[var(--text-primary)] transition">Our Services</Link></li>
-                <li><Link to="/solutions" className="hover:text-[var(--text-primary)] transition">Solutions</Link></li>
-                <li><Link to="/pricing" className="hover:text-[var(--text-primary)] transition">Pricing</Link></li>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink)] mb-3">Platform</h4>
+              <ul className="space-y-2 text-xs text-[var(--muted)]">
+                <li><Link to="/our-services" className="hover:text-[var(--ink)] transition">Our Services</Link></li>
+                <li><Link to="/solutions" className="hover:text-[var(--ink)] transition">Solutions</Link></li>
+                <li><Link to="/pricing" className="hover:text-[var(--ink)] transition">Pricing</Link></li>
               </ul>
             </div>
 
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)] mb-3">Company</h4>
-              <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
-                <li><Link to="/about" className="hover:text-[var(--text-primary)] transition">About</Link></li>
-                <li><Link to="/contact" className="hover:text-[var(--text-primary)] transition">Contact</Link></li>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink)] mb-3">Company</h4>
+              <ul className="space-y-2 text-xs text-[var(--muted)]">
+                <li><Link to="/about" className="hover:text-[var(--ink)] transition">About</Link></li>
+                <li><Link to="/contact" className="hover:text-[var(--ink)] transition">Contact</Link></li>
               </ul>
             </div>
 
             <div>
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-primary)] mb-3">Access</h4>
-              <ul className="space-y-2 text-xs text-[var(--text-secondary)]">
-                <li><Link to="/authentication" className="hover:text-[var(--text-primary)] transition">Service Provider Portal</Link></li>
-                <li><Link to="/authentication" className="hover:text-[var(--text-primary)] transition">Client Portal</Link></li>
-                <li><Link to="/authentication" className="hover:text-[var(--text-primary)] transition">Zolexora Account Sign In</Link></li>
+              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--ink)] mb-3">Access</h4>
+              <ul className="space-y-2 text-xs text-[var(--muted)]">
+                <li><Link to="/authentication" className="hover:text-[var(--ink)] transition">Service Provider Portal</Link></li>
+                <li><Link to="/authentication" className="hover:text-[var(--ink)] transition">Client Portal</Link></li>
+                <li><Link to="/authentication" className="hover:text-[var(--ink)] transition">Zolexora Account Sign In</Link></li>
               </ul>
             </div>
           </div>
 
-          <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--text-muted)]">
+          <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[var(--muted)]">
             <span>© 2026 Zolexora Platform Inc. All rights reserved.</span>
             <span>Built for Indian commercial freight & enterprise transport.</span>
           </div>

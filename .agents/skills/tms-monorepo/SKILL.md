@@ -48,7 +48,7 @@ The `bookings` table was refactored in `f10000000028_bookings_refactor_merge_req
 | `created_at`, `updated_at`, `created_by_user_id` | **Removed** — replaced by `audit_timestamps` JSONB array (`[{event, at, user_id}]`) |
 | `expected_completion_datetime` | Renamed to `drop_datetime` |
 | `estimated_pricing` | **Removed** — no longer in schema, booking field presets, or frontend |
-| `rate_card_version_id` | **NOT NULL** — always required; migration backfills via PL/pgSQL loop |
+| `rate_card_version_id` | **Nullable** on `DRAFT` / `REQUESTED` (locked on `CONFIRMED` via `g10000000031`); backfilled on legacy rows in `f10000000028` |
 
 ### New tables / models
 
@@ -91,5 +91,5 @@ booking.route_info?.cargo_items
 2. Never commit `.env` files; all secrets and runtime env vars come from Infisical (`/FleetCores`).
 3. Ensure `AUTH_SERVICE_PUBLIC_URL` / `TURNSTILE_SITE_KEY` match `CORS_ORIGIN` and `TURNSTILE_EXPECTED_HOSTNAMES` in `Applications/AuthGuard`.
 4. `booking.vendor_id` does **not exist** — vendor is derived from vehicle/driver assignments in invoicing.
-5. `rate_card_version_id` is NOT NULL in DB — always pass a valid one on `BookingCreate`; `service.py` auto-resolves via `select_rate_card_version(service_code=...)` → `resolve_rate_card_version_id()`.
+5. `rate_card_version_id` is nullable on `DRAFT`/`REQUESTED` bookings and locked when confirming (`g10000000031`); `service.py` auto-resolves via `select_rate_card_version(service_code=...)` → `resolve_rate_card_version_id()`.
 6. After schema changes, run `alembic upgrade head` inside `fleet-services/backend` with Infisical secrets injected.

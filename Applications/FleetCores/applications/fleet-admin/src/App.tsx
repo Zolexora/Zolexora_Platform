@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { ZolexoraAuthProvider } from '@zolexora/auth-client/react';
+import { useTheme } from './hooks/useTheme';
 import { useAdminAuth } from './features/auth/useAdminAuth';
 import { AUTH_SERVICE_PUBLIC_URL, TURNSTILE_SITE_KEY } from './lib/runtime';
 import { LoginPage } from './features/auth/LoginPage';
@@ -14,6 +15,7 @@ const queryClient = new QueryClient();
 
 function AdminPortal() {
   const { user, isLoading } = useAdminAuth();
+  const { theme, toggle: toggleTheme } = useTheme();
   const [activeTab, setActiveTab] = useState('tenants');
 
   if (isLoading) {
@@ -26,11 +28,11 @@ function AdminPortal() {
   }
 
   if (!user) {
-    return <LoginPage />;
+    return <LoginPage theme={theme} />;
   }
 
   return (
-    <AdminLayout activeTab={activeTab} onTabChange={setActiveTab}>
+    <AdminLayout activeTab={activeTab} onTabChange={setActiveTab} theme={theme} onToggleTheme={toggleTheme}>
       {activeTab === 'tenants' && <TenantsPage />}
       {activeTab === 'members' && <MembersPage />}
     </AdminLayout>

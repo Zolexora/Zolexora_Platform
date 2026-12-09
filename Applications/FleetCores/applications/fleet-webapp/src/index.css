@@ -1,7 +1,8 @@
 @import "tailwindcss";
+@import "@zolexora/design-system/tokens.css";
 
-/* Scope Tailwind `dark:` utilities to the app theme rather than OS preference */
-@custom-variant dark (&:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *));
+/* Scope Tailwind `dark:` utilities to the canonical .dark / data-theme="dark" contract */
+@custom-variant dark (&:where(.dark, .dark *, [data-theme="dark"], [data-theme="dark"] *));
 
 @theme {
   --font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
@@ -55,64 +56,23 @@
   --color-slate-950: #080C14;
 }
 
-/* ── Semantic theme tokens (Dark Obsidian default + Crisp Light mode) ── */
-:root {
-  color-scheme: dark;
-
-  --bg-page:        #05070B;
-  --bg-surface:     #0B0F17;
-  --bg-elevated:    #121824;
-  --bg-glass:       rgba(5, 7, 11, 0.78);
-  --text-primary:   #F8FAFC;
-  --text-secondary: #94A3B8;
-  --text-muted:     #64748B;
-  --border-subtle:  rgba(255, 255, 255, 0.08);
-  --border-strong:  rgba(255, 255, 255, 0.18);
-  --btn-primary-bg: #F8FAFC;
-  --btn-primary-fg: #05070B;
-  --accent:         #A3E635;
-  --accent-fg:      #05070B;
-  --accent-soft:    rgba(163, 230, 53, 0.10);
-  --accent-border:  rgba(163, 230, 53, 0.28);
-  --grid-line:      rgba(255, 255, 255, 0.03);
-}
-
 [data-theme="light"] {
-  color-scheme: light;
-
-  --bg-page:        #F1F5F9;
-  --bg-surface:     #FFFFFF;
-  --bg-elevated:    #E2E8F0;
-  --bg-glass:       rgba(255, 255, 255, 0.90);
-  --text-primary:   #0F172A;
-  --text-secondary: #334155;
-  --text-muted:     #475569;
-  --border-subtle:  rgba(15, 23, 42, 0.14);
-  --border-strong:  rgba(15, 23, 42, 0.28);
-  --btn-primary-bg: #0B1F3A;
-  --btn-primary-fg: #FFFFFF;
-  --accent:         #4D7C0F;
-  --accent-fg:      #FFFFFF;
-  --accent-soft:    rgba(101, 163, 13, 0.10);
-  --accent-border:  rgba(101, 163, 13, 0.30);
-  --grid-line:      rgba(15, 23, 42, 0.04);
-
   /* Light-mode surface palette mapped onto existing slate/brand utilities */
-  --color-slate-50:  #FFFFFF;
-  --color-slate-100: #F8FAFC;
-  --color-slate-200: #F1F5F9;
-  --color-slate-300: #E2E8F0;
-  --color-slate-400: #CBD5E1;
-  --color-slate-500: #94A3B8;
-  --color-slate-600: #64748B;
-  --color-slate-700: #CBD5E1;
-  --color-slate-800: #E2E8F0;
-  --color-slate-900: #FFFFFF;
-  --color-slate-950: #F1F5F9;
+  --color-slate-50:  var(--surface-solid);
+  --color-slate-100: var(--surface-soft);
+  --color-slate-200: var(--page-bg);
+  --color-slate-300: var(--border);
+  --color-slate-400: var(--border);
+  --color-slate-500: var(--muted);
+  --color-slate-600: var(--muted);
+  --color-slate-700: var(--border);
+  --color-slate-800: var(--border);
+  --color-slate-900: var(--surface-solid);
+  --color-slate-950: var(--page-bg);
 
-  --color-brand-black:    #FFFFFF;
-  --color-brand-near:     #F8FAFC;
-  --color-brand-charcoal: #CBD5E1;
+  --color-brand-black:    var(--surface-solid);
+  --color-brand-near:     var(--surface-soft);
+  --color-brand-charcoal: var(--border);
 }
 
 /* Neutral & heading ink overrides for accessible light-mode contrast */
@@ -317,17 +277,17 @@
 body {
   margin: 0;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background-color: var(--bg-page);
-  color: var(--text-primary);
+  background-color: var(--page-bg);
+  color: var(--ink);
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
 /* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
-::-webkit-scrollbar-track { background: var(--bg-page); }
-::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+::-webkit-scrollbar-track { background: var(--page-bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 
 /* Selection */
-::selection { background: var(--accent); color: var(--accent-fg); }
+::selection { background: var(--accent); color: var(--accent-ink); }
 

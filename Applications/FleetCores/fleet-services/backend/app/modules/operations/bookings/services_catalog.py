@@ -119,7 +119,7 @@ def _validate_standard_fields(fields: dict[str, StandardFieldRule]) -> dict[str,
     unknown = set(fields) - SERVICE_CONFIGURABLE_BOOKING_FIELDS
     if unknown:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Unknown service booking field(s): {', '.join(sorted(unknown))}",
         )
     return fields
@@ -211,7 +211,7 @@ async def _resolve_service_custom_fields(
     missing = [f.key for f in fields if f.key not in master_columns]
     if missing:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Column(s) must be defined in Configure Master Sheet first: {', '.join(missing)}",
         )
     resolved: list[dict] = []
@@ -221,7 +221,7 @@ async def _resolve_service_custom_fields(
         if master_def.rate_card_role == "VALUE_STORING" or master_def.field_mode == "CALCULATED" or requested_mode == "CALCULATED":
             if master_def.type != "number":
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Calculated column '{master_def.label}' must be numeric in Master Sheet.",
                 )
             mode = "CALCULATED" if (master_def.rate_card_role == "VALUE_STORING" or master_def.field_mode == "CALCULATED") else requested_mode

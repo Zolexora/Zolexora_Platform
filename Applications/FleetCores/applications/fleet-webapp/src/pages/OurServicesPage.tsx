@@ -74,38 +74,38 @@ export function OurServicesPage() {
   return (
     <div>
       {/* Header */}
-      <section className="border-b border-[var(--border-subtle)] py-20 md:py-28">
+      <section className="border-b border-[var(--border)] py-20 md:py-28">
         <div className="max-w-5xl mx-auto px-6 lg:px-8">
           <p className="text-xs font-medium uppercase tracking-widest text-[var(--accent)]">
             Our Services
           </p>
-          <h1 className="mt-3 text-4xl sm:text-5xl font-semibold tracking-[-0.03em] text-[var(--text-primary)] max-w-3xl leading-[1.08]">
+          <h1 className="mt-3 text-4xl sm:text-5xl font-semibold tracking-[-0.03em] text-[var(--ink)] max-w-3xl leading-[1.08]">
             Every operational service, engineered for both sides of freight.
           </h1>
-          <p className="mt-5 text-base text-[var(--text-secondary)] max-w-2xl leading-relaxed">
+          <p className="mt-5 text-base text-[var(--muted)] max-w-2xl leading-relaxed">
             Zolexora Fleetcores delivers distinct modules for Service Providers operating fleets and Clients procuring transport.
           </p>
         </div>
       </section>
 
       {/* Service Provider Suite */}
-      <section className="border-b border-[var(--border-subtle)] py-20">
+      <section className="border-b border-[var(--border)] py-20">
         <div className="max-w-6xl mx-auto px-6 lg:px-8">
           <div className="flex items-center justify-between gap-4 mb-12">
             <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] flex items-center justify-center">
-                <Truck className="h-4 w-4 text-[var(--text-primary)]" />
+              <div className="h-9 w-9 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] flex items-center justify-center">
+                <Truck className="h-4 w-4 text-[var(--ink)]" />
               </div>
               <div>
-                <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+                <h2 className="text-xl font-semibold tracking-tight text-[var(--ink)]">
                   Service Provider Suite
                 </h2>
-                <p className="text-xs text-[var(--text-muted)]">Available inside /sp/* workspaces</p>
+                <p className="text-xs text-[var(--muted)]">Available inside /sp/* workspaces</p>
               </div>
             </div>
             <Link
               to="/authentication"
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-primary)] border border-[var(--border-strong)] rounded-lg px-3.5 py-2 hover:bg-[var(--bg-surface)] transition"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-[var(--ink)] border border-[var(--border)] rounded-lg px-3.5 py-2 hover:bg-[var(--surface-solid)] transition"
             >
               Launch SP Workspace <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -115,13 +115,13 @@ export function OurServicesPage() {
             {SP_SERVICES.map(({ icon: Icon, title, desc }) => (
               <div
                 key={title}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 space-y-3"
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)] p-7 space-y-3"
               >
-                <div className="h-9 w-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-page)] flex items-center justify-center text-[var(--accent)]">
+                <div className="h-9 w-9 rounded-lg border border-[var(--border)] bg-[var(--page-bg)] flex items-center justify-center text-[var(--accent)]">
                   <Icon className="h-4 w-4" />
                 </div>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
-                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{desc}</p>
+                <h3 className="text-sm font-semibold text-[var(--ink)]">{title}</h3>
+                <p className="text-xs leading-relaxed text-[var(--muted)]">{desc}</p>
               </div>
             ))}
           </div>
@@ -129,23 +129,23 @@ export function OurServicesPage() {
       </section>
 
       {/* Client Portal Suite */}
-      <section className="border-b border-[var(--border-subtle)] py-20">
+      <section className="border-b border-[var(--border)] py-20">
         <div className="max-w-6xl mx-auto px-6 lg:px-8">
           <div className="flex items-center justify-between gap-4 mb-12">
             <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] flex items-center justify-center">
+              <div className="h-9 w-9 rounded-lg border border-[var(--border)] bg-[var(--accent-soft)] flex items-center justify-center">
                 <Building2 className="h-4 w-4 text-[var(--accent)]" />
               </div>
               <div>
-                <h2 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
+                <h2 className="text-xl font-semibold tracking-tight text-[var(--ink)]">
                   Client Portal Suite
                 </h2>
-                <p className="text-xs text-[var(--text-muted)]">Available inside /client/* workspaces</p>
+                <p className="text-xs text-[var(--muted)]">Available inside /client/* workspaces</p>
               </div>
             </div>
             <Link
               to="/authentication"
-              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] rounded-lg px-3.5 py-2 hover:opacity-90 transition"
+              className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium bg-[var(--accent)] text-[var(--accent-ink)] rounded-lg px-3.5 py-2 hover:opacity-90 transition"
             >
               Open Client Portal <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -155,13 +155,13 @@ export function OurServicesPage() {
             {CLIENT_SERVICES.map(({ icon: Icon, title, desc }) => (
               <div
                 key={title}
-                className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-7 space-y-3"
+                className="rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)] p-7 space-y-3"
               >
-                <div className="h-9 w-9 rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] flex items-center justify-center text-[var(--accent)]">
+                <div className="h-9 w-9 rounded-lg border border-[var(--border)] bg-[var(--accent-soft)] flex items-center justify-center text-[var(--accent)]">
                   <Icon className="h-4 w-4" />
                 </div>
-                <h3 className="text-sm font-semibold text-[var(--text-primary)]">{title}</h3>
-                <p className="text-xs leading-relaxed text-[var(--text-secondary)]">{desc}</p>
+                <h3 className="text-sm font-semibold text-[var(--ink)]">{title}</h3>
+                <p className="text-xs leading-relaxed text-[var(--muted)]">{desc}</p>
               </div>
             ))}
           </div>

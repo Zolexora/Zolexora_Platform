@@ -91,14 +91,14 @@ export function LandingPage() {
   return (
     <div>
       {/* ── EDITORIAL HERO ────────────────────────────────────────────── */}
-      <section className="relative overflow-hidden border-b border-[var(--border-subtle)]">
+      <section className="relative overflow-hidden border-b border-[var(--border)]">
         {/* Precision grid backdrop */}
         <div
           aria-hidden
           className="pointer-events-none absolute inset-0"
           style={{
             backgroundImage:
-              'linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px)',
+              'linear-gradient(to right, color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--border) 35%, transparent) 1px, transparent 1px)',
             backgroundSize: '64px 64px',
           }}
         />
@@ -109,29 +109,29 @@ export function LandingPage() {
         />
 
         <div className="relative max-w-5xl mx-auto px-6 lg:px-8 pt-20 pb-24 md:pt-28 md:pb-32 text-center">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-1 text-xs font-medium text-[var(--text-secondary)] mb-8">
+          <div className="inline-flex items-center gap-2 rounded-full border border-[var(--border)] bg-[var(--surface-solid)] px-3.5 py-1 text-xs font-medium text-[var(--muted)] mb-8">
             <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
             <span>Transport Operating System · v2.0 Dual Workspace</span>
           </div>
 
-          <h1 className="text-4xl sm:text-6xl md:text-[68px] font-semibold tracking-[-0.035em] leading-[1.04] text-[var(--text-primary)] max-w-4xl mx-auto">
+          <h1 className="text-4xl sm:text-6xl md:text-[68px] font-semibold tracking-[-0.035em] leading-[1.04] text-[var(--ink)] max-w-4xl mx-auto">
             Precision software for modern freight &amp; fleet logistics.
           </h1>
 
-          <p className="mt-6 text-base sm:text-lg text-[var(--text-secondary)] max-w-2xl mx-auto leading-relaxed font-normal">
+          <p className="mt-6 text-base sm:text-lg text-[var(--muted)] max-w-2xl mx-auto leading-relaxed font-normal">
             Purpose-built interfaces for Service Providers managing fleets and Clients booking transport — unified by automated dispatch, compliance lockouts, and deterministic billing.
           </p>
 
           {/* ── INTERACTIVE SP VS CLIENT SWITCHER ── */}
           <div className="mt-16 max-w-4xl mx-auto">
-            <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] mb-5">
+            <div className="inline-flex items-center p-1 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] mb-5">
               <button
                 type="button"
                 onClick={() => setActiveTab('sp')}
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition ${
                   activeTab === 'sp'
-                    ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 <Truck className="h-3.5 w-3.5" />
@@ -142,8 +142,8 @@ export function LandingPage() {
                 onClick={() => setActiveTab('client')}
                 className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition ${
                   activeTab === 'client'
-                    ? 'bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] shadow-sm'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    ? 'bg-[var(--accent)] text-[var(--accent-ink)] shadow-sm'
+                    : 'text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 <Building2 className="h-3.5 w-3.5" />
@@ -152,18 +152,18 @@ export function LandingPage() {
             </div>
 
             {/* Linear-style App Window */}
-            <div className="rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)] shadow-2xl overflow-hidden text-left">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-solid)] shadow-2xl overflow-hidden text-left">
               {/* Window chrome */}
-              <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border-subtle)] bg-[var(--bg-elevated)]">
+              <div className="flex items-center justify-between px-5 py-3 border-b border-[var(--border)] bg-[var(--surface-soft)]">
                 <div className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--border-strong)]" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--border-strong)]" />
-                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--border-strong)]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--border)]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--border)]" />
+                  <span className="h-2.5 w-2.5 rounded-full bg-[var(--border)]" />
                 </div>
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                <span className="font-mono text-[11px] text-[var(--muted)]">
                   app.zolexora.com{preview.route}
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-medium text-[var(--accent)]">
                   {preview.badge}
                 </span>
               </div>
@@ -171,18 +171,18 @@ export function LandingPage() {
               <div className="p-6 sm:p-8 space-y-6">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
-                    <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+                    <h2 className="text-base font-semibold tracking-tight text-[var(--ink)]">
                       {preview.headline}
                     </h2>
-                    <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+                    <p className="text-xs text-[var(--muted)] mt-0.5">
                       Real-time tenant state synchronized across operations and accounting.
                     </p>
                   </div>
                   <div className="grid grid-cols-3 gap-4 sm:gap-6">
                     {preview.metrics.map((m) => (
                       <div key={m.label} className="text-left sm:text-right">
-                        <div className="text-[11px] text-[var(--text-muted)]">{m.label}</div>
-                        <div className="text-sm font-semibold tabular-nums text-[var(--text-primary)] mt-0.5">
+                        <div className="text-[11px] text-[var(--muted)]">{m.label}</div>
+                        <div className="text-sm font-semibold tabular-nums text-[var(--ink)] mt-0.5">
                           {m.value}
                         </div>
                       </div>
@@ -191,26 +191,26 @@ export function LandingPage() {
                 </div>
 
                 {/* Data rows */}
-                <div className="divide-y divide-[var(--border-subtle)] rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-page)]">
+                <div className="divide-y divide-[var(--border)] rounded-xl border border-[var(--border)] bg-[var(--page-bg)]">
                   {preview.rows.map((row) => (
                     <div
                       key={row.id}
                       className="px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                     >
                       <div className="flex items-start sm:items-center gap-3 min-w-0">
-                        <span className="font-mono text-[11px] font-medium px-2 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shrink-0">
+                        <span className="font-mono text-[11px] font-medium px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--surface-solid)] text-[var(--muted)] shrink-0">
                           {row.id}
                         </span>
                         <div className="min-w-0">
-                          <div className="text-xs font-medium text-[var(--text-primary)] truncate">
+                          <div className="text-xs font-medium text-[var(--ink)] truncate">
                             {row.primary}
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)] truncate">
+                          <div className="text-[11px] text-[var(--muted)] truncate">
                             {row.secondary}
                           </div>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)] shrink-0">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--muted)] shrink-0">
                         <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent)]" />
                         {row.status}
                       </span>
@@ -218,7 +218,7 @@ export function LandingPage() {
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--text-muted)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-[var(--muted)]">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" />
                     {preview.footerLeft}
@@ -232,26 +232,26 @@ export function LandingPage() {
       </section>
 
       {/* ── CORE CAPABILITIES (EDITORIAL 3-COLUMN) ────────────────────── */}
-      <section className="py-24 border-b border-[var(--border-subtle)]">
+      <section className="py-24 border-b border-[var(--border)]">
         <div className="max-w-6xl mx-auto px-6 lg:px-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
             <div className="max-w-xl">
               <p className="text-xs font-medium uppercase tracking-widest text-[var(--accent)]">
                 Architecture
               </p>
-              <h2 className="mt-2.5 text-3xl font-semibold tracking-tight text-[var(--text-primary)]">
+              <h2 className="mt-2.5 text-3xl font-semibold tracking-tight text-[var(--ink)]">
                 Built for speed from dispatch to settlement.
               </h2>
             </div>
             <Link
               to="/our-services"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] transition"
             >
               View all platform services <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-px rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--border-subtle)]">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-px rounded-2xl overflow-hidden border border-[var(--border)] bg-[var(--border)]">
             {[
               {
                 icon: Compass,
@@ -269,14 +269,14 @@ export function LandingPage() {
                 body: 'Clients onboard cleanly into /client/* to place transport requests, track active trips, and download invoices without clutter.',
               },
             ].map(({ icon: Icon, title, body }) => (
-              <div key={title} className="bg-[var(--bg-page)] p-8 sm:p-10 space-y-4">
-                <div className="h-9 w-9 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] flex items-center justify-center text-[var(--accent)]">
+              <div key={title} className="bg-[var(--page-bg)] p-8 sm:p-10 space-y-4">
+                <div className="h-9 w-9 rounded-lg border border-[var(--border)] bg-[var(--surface-solid)] flex items-center justify-center text-[var(--accent)]">
                   <Icon className="h-4 w-4" />
                 </div>
-                <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+                <h3 className="text-base font-semibold tracking-tight text-[var(--ink)]">
                   {title}
                 </h3>
-                <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{body}</p>
+                <p className="text-sm leading-relaxed text-[var(--muted)]">{body}</p>
               </div>
             ))}
           </div>
@@ -284,16 +284,16 @@ export function LandingPage() {
       </section>
 
       {/* ── PRICING PREVIEW ────────────────────────────────────────────── */}
-      <section id="pricing" className="py-24 border-b border-[var(--border-subtle)]">
+      <section id="pricing" className="py-24 border-b border-[var(--border)]">
         <div className="max-w-6xl mx-auto px-6 lg:px-8">
           <div className="text-center max-w-2xl mx-auto mb-12">
             <p className="text-xs font-medium uppercase tracking-widest text-[var(--accent)]">
               Pricing
             </p>
-            <h2 className="mt-2.5 text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--text-primary)]">
+            <h2 className="mt-2.5 text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--ink)]">
               Predictable enterprise licensing
             </h2>
-            <p className="mt-3 text-sm text-[var(--text-secondary)]">
+            <p className="mt-3 text-sm text-[var(--muted)]">
               Flat monthly workspace plans with 10% savings on annual billing across every tier.
             </p>
           </div>
@@ -303,7 +303,7 @@ export function LandingPage() {
           <div className="mt-8 text-center">
             <Link
               to="/pricing"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)] transition"
             >
               Compare full plan specifications <ArrowRight className="h-3.5 w-3.5" />
             </Link>
@@ -312,32 +312,32 @@ export function LandingPage() {
       </section>
 
       {/* ── FAQ ────────────────────────────────────────────────────────── */}
-      <section className="py-24 border-b border-[var(--border-subtle)]">
+      <section className="py-24 border-b border-[var(--border)]">
         <div className="max-w-3xl mx-auto px-6">
           <div className="mb-12">
             <p className="text-xs font-medium uppercase tracking-widest text-[var(--accent)]">FAQ</p>
-            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">
+            <h2 className="mt-2 text-2xl font-semibold tracking-tight text-[var(--ink)]">
               Common questions
             </h2>
           </div>
 
-          <div className="divide-y divide-[var(--border-subtle)] border-y border-[var(--border-subtle)]">
+          <div className="divide-y divide-[var(--border)] border-y border-[var(--border)]">
             {FAQS.map((item, idx) => (
               <div key={item.q}>
                 <button
                   type="button"
                   onClick={() => setOpenFaq(openFaq === idx ? null : idx)}
-                  className="w-full py-5 flex items-center justify-between text-left text-sm font-medium text-[var(--text-primary)]"
+                  className="w-full py-5 flex items-center justify-between text-left text-sm font-medium text-[var(--ink)]"
                 >
                   <span>{item.q}</span>
                   <ChevronDown
-                    className={`h-4 w-4 text-[var(--text-muted)] shrink-0 ml-4 transition-transform ${
-                      openFaq === idx ? 'rotate-180 text-[var(--text-primary)]' : ''
+                    className={`h-4 w-4 text-[var(--muted)] shrink-0 ml-4 transition-transform ${
+                      openFaq === idx ? 'rotate-180 text-[var(--ink)]' : ''
                     }`}
                   />
                 </button>
                 {openFaq === idx && (
-                  <p className="pb-5 text-xs sm:text-sm leading-relaxed text-[var(--text-secondary)]">
+                  <p className="pb-5 text-xs sm:text-sm leading-relaxed text-[var(--muted)]">
                     {item.a}
                   </p>
                 )}
@@ -350,7 +350,7 @@ export function LandingPage() {
       {/* ── FINAL CTA ──────────────────────────────────────────────────── */}
       <section className="py-24">
         <div className="max-w-4xl mx-auto px-6 text-center">
-          <div className="inline-flex items-center gap-4 text-xs text-[var(--text-secondary)] mb-6">
+          <div className="inline-flex items-center gap-4 text-xs text-[var(--muted)] mb-6">
             <span className="inline-flex items-center gap-1.5">
               <Clock className="h-3.5 w-3.5 text-[var(--accent)]" /> 3-minute onboarding
             </span>
@@ -358,22 +358,22 @@ export function LandingPage() {
               <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" /> Strict tenant isolation
             </span>
           </div>
-          <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--text-primary)]">
+          <h2 className="text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--ink)]">
             Ready to run logistics with zero friction?
           </h2>
-          <p className="mt-3 text-sm text-[var(--text-secondary)] max-w-lg mx-auto">
+          <p className="mt-3 text-sm text-[var(--muted)] max-w-lg mx-auto">
             Launch your Service Provider command center or Client booking portal today.
           </p>
           <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
             <Link
               to="/authentication"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--btn-primary-bg)] text-[var(--btn-primary-fg)] px-6 py-3 text-sm font-medium hover:opacity-90 transition"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl bg-[var(--accent)] text-[var(--accent-ink)] px-6 py-3 text-sm font-medium hover:opacity-90 transition"
             >
               Get started <ArrowRight className="h-4 w-4" />
             </Link>
             <Link
               to="/contact"
-              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-3 text-sm font-medium text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition"
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-solid)] px-6 py-3 text-sm font-medium text-[var(--ink)] hover:bg-[var(--surface-soft)] transition"
             >
               Schedule a demo
             </Link>

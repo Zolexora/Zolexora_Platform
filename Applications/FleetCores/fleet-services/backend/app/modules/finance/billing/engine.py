@@ -455,9 +455,9 @@ class FinancialEngine:
         Evaluate a duty against a rate card version to produce a deterministic FinancialSnapshot.
         """
         if side not in ("CUSTOMER", "VENDOR"):
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid rate schedule side")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Invalid rate schedule side")
         if side == "VENDOR" and vendor_id is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="A vendor is required to calculate vendor rates")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A vendor is required to calculate vendor rates")
         facts = cls.extract_operational_facts(duty, trip, booking, vendor_id, vehicle_type)
         
         # Lock in rules ordered by sequence
@@ -468,7 +468,7 @@ class FinancialEngine:
             facts,
         )
         if not rules:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"No {side.lower()} rate schedule matches this booking")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=f"No {side.lower()} rate schedule matches this booking")
         
         snapshot = FinancialSnapshot(
             organisation_id=duty.organisation_id,

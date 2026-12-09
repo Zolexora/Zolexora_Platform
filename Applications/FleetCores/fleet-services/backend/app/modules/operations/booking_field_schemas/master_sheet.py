@@ -892,38 +892,38 @@ async def upsert_master_sheet(
         spec = specs.get(col_upd.key)
         if spec is None:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Unknown booking database column '{col_upd.key}'",
             )
         allowed = _clean_values(col_upd.allowed)
         not_allowed = _clean_values(col_upd.not_allowed)
         if not spec["supports_allowed_rules"] and (allowed or not_allowed):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Allowed/Not Allowed rules are not supported for database column '{col_upd.key}' ({spec['db_type']})",
             )
         overlap = {v.lower() for v in allowed} & {v.lower() for v in not_allowed}
         if overlap:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"'{col_upd.key}' has overlapping allowed and not_allowed values",
             )
         col_role: RateCardRole = "NONE" if spec["system_managed"] else col_upd.rate_card_role
         if col_role == "VALUE_STORING":
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Ratecard Value Storing is only supported on numeric Additional Master Sheet columns (not '{col_upd.key}').",
             )
         col_formula_dump: Optional[Dict[str, Any]] = None
         if col_role == "CALCULATE_VALUE":
             if spec["db_type"] == "JSONB":
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Configure Calculate Value on individual sub-fields inside '{col_upd.key}' rather than the JSONB container.",
                 )
             if col_upd.calculation_formula is None or not col_upd.calculation_formula.expression.strip():
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Calculated field '{col_upd.key}' requires a calculation formula.",
                 )
             col_formula_dump = col_upd.calculation_formula.model_dump()
@@ -935,26 +935,26 @@ async def upsert_master_sheet(
             sub_spec = jf_specs.get(jf_upd.key)
             if sub_spec is None:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Unknown JSONB field '{jf_upd.key}' for column '{col_upd.key}'",
                 )
             jf_allowed = _clean_values(jf_upd.allowed)
             jf_not_allowed = _clean_values(jf_upd.not_allowed)
             if not sub_spec["supports_allowed"] and (jf_allowed or jf_not_allowed):
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Allowed/Not Allowed rules are not supported for JSONB field '{col_upd.key}.{jf_upd.key}' ({sub_spec['data_type']})",
                 )
             jf_overlap = {v.lower() for v in jf_allowed} & {v.lower() for v in jf_not_allowed}
             if jf_overlap:
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"'{col_upd.key}.{jf_upd.key}' has overlapping allowed and not_allowed values",
                 )
             sub_role: RateCardRole = "NONE" if sub_spec.get("system") else jf_upd.rate_card_role
             if sub_role == "VALUE_STORING":
                 raise HTTPException(
-                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                     detail=f"Ratecard Value Storing is only supported on numeric Additional Master Sheet columns (not '{col_upd.key}.{jf_upd.key}').",
                 )
             sub_formula_dump: Optional[Dict[str, Any]] = None
@@ -962,12 +962,12 @@ async def upsert_master_sheet(
             if sub_role == "CALCULATE_VALUE":
                 if sub_spec.get("is_array_item"):
                     raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail=f"Array item sub-field '{sub_path}' cannot store a single top-level formula.",
                     )
                 if jf_upd.calculation_formula is None or not jf_upd.calculation_formula.expression.strip():
                     raise HTTPException(
-                        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                         detail=f"Calculated sub-field '{sub_path}' requires a calculation formula.",
                     )
                 sub_formula_dump = jf_upd.calculation_formula.model_dump()
@@ -995,18 +995,18 @@ async def upsert_master_sheet(
     for cf in payload.custom_columns:
         if cf.key in specs:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Key '{cf.key}' already exists on the bookings table",
             )
         if cf.key in custom_by_key:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Duplicate Master Sheet column key '{cf.key}'",
             )
         supports_allowed = _custom_supports_allowed_rules(cf)
         if not supports_allowed and (cf.allowed or cf.not_allowed):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Allowed/Not Allowed values are not supported for '{cf.label}' ({cf.type})",
             )
         if cf.rate_card_role == "CALCULATE_VALUE" and cf.calculation_formula is not None:
@@ -1022,7 +1022,7 @@ async def upsert_master_sheet(
         try:
             topological_sort_formulas(formula_exprs)
         except FormulaError as exc:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)) from exc
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(exc)) from exc
 
     valid_merge_paths: set[str] = set()
     for spec in specs.values():
@@ -1038,17 +1038,17 @@ async def upsert_master_sheet(
     for m in payload.merged_columns:
         if m.key in seen_merged_keys:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Duplicate merged column key '{m.key}'",
             )
         if m.first_path == m.second_path:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Merged column '{m.label}' must combine two different columns",
             )
         if m.first_path not in valid_merge_paths or m.second_path not in valid_merge_paths:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Merged column '{m.label}' references an unknown column path",
             )
         seen_merged_keys.add(m.key)
@@ -1148,13 +1148,13 @@ def _enforce_value_rule(raw_val: Any, label: str, rule: Dict[str, Any]) -> None:
     not_allowed = [str(v).strip() for v in (rule.get("not_allowed") or []) if str(v).strip()]
     if any(item.lower() == low for item in not_allowed):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Value '{text}' is not allowed for '{label}'.",
         )
     allowed = [str(v).strip() for v in (rule.get("allowed") or []) if str(v).strip()]
     if allowed and not any(item.lower() == low for item in allowed):
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Value '{text}' for '{label}' must be one of: {', '.join(allowed)}.",
         )
 

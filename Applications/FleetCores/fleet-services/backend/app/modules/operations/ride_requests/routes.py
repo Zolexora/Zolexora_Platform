@@ -387,7 +387,7 @@ async def create_corporate_captain_request(
 
     if not pickup or len(pickup.strip()) < 3 or not drop or len(drop.strip()) < 3:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Valid pickup and drop addresses are required (either directly or from booking_id).",
         )
 

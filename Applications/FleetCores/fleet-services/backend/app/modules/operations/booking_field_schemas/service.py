@@ -295,7 +295,7 @@ async def _merge_service_fields(
     if service is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
     if customer_id is not None and service.client_id not in (None, customer_id):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Service does not belong to this client")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Service does not belong to this client")
     standard_fields = _merge_standard_fields(resolved.standard_fields, service.standard_fields or {})
     fields = list(resolved.custom_fields)
     present_keys = {field.key for field in fields}
@@ -361,7 +361,7 @@ def validate_booking_custom_fields(
         is_empty = raw_val is None or (isinstance(raw_val, str) and not raw_val.strip())
         if field.field_mode == "REQUIRED" and is_empty:
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Custom field '{field.label}' ({field.key}) is required",
             )
         if is_empty:
@@ -371,12 +371,12 @@ def validate_booking_custom_fields(
         low_val = str_val.lower()
         if field.not_allowed and any(b.lower() == low_val for b in field.not_allowed):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Value '{str_val}' is not allowed for '{field.label}'",
             )
         if field.allowed and not any(a.lower() == low_val for a in field.allowed):
             raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
                 detail=f"Value '{str_val}' for '{field.label}' must be one of: {', '.join(field.allowed)}",
             )
     return submitted
