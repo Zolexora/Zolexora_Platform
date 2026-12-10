@@ -12,6 +12,7 @@ import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplian
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
+import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
 import {
   BookingFieldSchemaEditor,
   type SchemaDraftValue,
@@ -208,9 +209,11 @@ const EMPTY_CUSTOMER_FORM: CustomerCreate = {
 function CustomerFormFields({
   value,
   onChange,
+  originalZolexoraId,
 }: {
   value: CustomerCreate;
   onChange: (next: CustomerCreate) => void;
+  originalZolexoraId?: string | null;
 }) {
   return (
     <>
@@ -231,6 +234,11 @@ function CustomerFormFields({
           onChange={(e) => onChange({ ...value, zolexora_id: e.target.value.trim() })}
           placeholder="e.g. client-001 or client@zolexora.com"
           className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
+        />
+        <ZolexoraIdStatus
+          value={value.zolexora_id}
+          originalValue={originalZolexoraId}
+          mode="claim"
         />
       </div>
 
@@ -899,6 +907,7 @@ export function CustomersPage({
                 <form onSubmit={handleEditSubmit} className="space-y-4 text-sm">
                   <CustomerFormFields
                     value={editFormData}
+                    originalZolexoraId={profileCustomer.zolexora_id}
                     onChange={(next) => setEditFormData({ ...next, status: editFormData.status })}
                   />
 

@@ -16,6 +16,8 @@ import {
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
 import { FormModal } from '../../components/FormModal';
+import { PasswordField } from '../../components/password-field';
+import { ZolexoraIdStatus, type ZolexoraIdCheckState } from '../../components/ZolexoraIdStatus';
 import { hasAnyPermission } from '../../lib/permissions';
 import { BulkCreateMembersModal } from './BulkCreateMembersModal';
 import {
@@ -59,6 +61,7 @@ export function MembersPage() {
   // Unified Create Member & Login state (Staff, Client, Driver, Vendor — scoped to fleetcores)
   const [legalName, setLegalName] = useState('');
   const [customZolexoraId, setCustomZolexoraId] = useState('');
+  const [zolexoraIdCheck, setZolexoraIdCheck] = useState<ZolexoraIdCheckState>({ checking: false });
   const [phone, setPhone] = useState('');
   const [altPhone, setAltPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -443,12 +446,23 @@ export function MembersPage() {
         subtitle={`Create a Client, Driver, Vendor, or Staff login belonging to ${zolexoraOrgId}. Client, Driver, and Vendor profiles sync automatically.`}
         onSubmit={(e) => {
           e.preventDefault();
+          if (customZolexoraId.trim() && zolexoraIdCheck.available === false) {
+            toast.error(zolexoraIdCheck.reason || 'Chosen Zolexora ID is not available.');
+            return;
+          }
           createMemberMutation.mutate();
         }}
         footer={
           <>
             <button type="button" onClick={() => setShowCreateModal(false)} className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition">Cancel</button>
-            <button type="submit" disabled={createMemberMutation.isPending} className="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition">
+            <button
+              type="submit"
+              disabled={
+                createMemberMutation.isPending ||
+                Boolean(customZolexoraId.trim() && (zolexoraIdCheck.checking || zolexoraIdCheck.available === false))
+              }
+              className="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition"
+            >
               {createMemberMutation.isPending ? 'Creating…' : 'Create Member'}
             </button>
           </>
@@ -526,19 +540,24 @@ export function MembersPage() {
               value={customZolexoraId}
               onChange={(e) => setCustomZolexoraId(e.target.value)}
             />
-          </label>
-
-          <label className="block text-xs font-medium text-slate-300">
-            Initial Password (12+ characters) *
-            <input
-              type="password"
-              required
-              minLength={12}
-              className={`${inputCls} mt-1.5`}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
+            <ZolexoraIdStatus
+              value={customZolexoraId}
+              mode="claim"
+              onStatusChange={setZolexoraIdCheck}
             />
           </label>
+
+          <PasswordField
+            id="member-initial-password"
+            label="Initial Password (12+ characters) *"
+            required
+            minLength={12}
+            autoComplete="new-password"
+            value={password}
+            onChange={setPassword}
+            labelClassName="text-xs font-medium text-slate-300"
+            inputClassName={`${inputCls} pr-10`}
+          />
         </div>
 
         {/* Assign or Remove Permissions While Creating */}

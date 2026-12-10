@@ -11,6 +11,7 @@ import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FormModal } from '../../components/FormModal';
+import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
 
 // ── CSV Helpers (aligned 1-to-1 with Single Entry) ───────────────────────────
 
@@ -192,9 +193,11 @@ const EMPTY_DRIVER_FORM: DriverCreate = {
 function DriverFormFields({
   value,
   onChange,
+  originalZolexoraId,
 }: {
   value: DriverCreate;
   onChange: (next: DriverCreate) => void;
+  originalZolexoraId?: string | null;
 }) {
   return (
     <>
@@ -206,6 +209,11 @@ function DriverFormFields({
           onChange={(e) => onChange({ ...value, zolexora_id: e.target.value.trim() })}
           placeholder="e.g. driver-001 or user@zolexora.com"
           className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
+        />
+        <ZolexoraIdStatus
+          value={value.zolexora_id}
+          originalValue={originalZolexoraId}
+          mode="claim"
         />
       </div>
       <div className="grid grid-cols-2 gap-3">
@@ -828,6 +836,7 @@ export function DriversPage({
                 <form onSubmit={handleEditSubmit} className="space-y-4 text-sm">
                   <DriverFormFields
                     value={editFormData}
+                    originalZolexoraId={profileDriver.zolexora_id}
                     onChange={(next) => setEditFormData({ ...next, status: editFormData.status })}
                   />
 

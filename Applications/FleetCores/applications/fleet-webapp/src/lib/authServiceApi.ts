@@ -486,3 +486,17 @@ export async function deleteCentralRole(orgId: string, roleId: string, moveTo?: 
 export async function getPermissionCatalog(product = 'fleetcores'): Promise<CentralCatalog> {
   return authFetch(`/api/v1/catalog?product=${encodeURIComponent(product)}`, { tokenMode: 'business' });
 }
+
+export interface ZolexoraHandleAvailability {
+  available: boolean;
+  zolexora_id?: string;
+  reason?: string;
+}
+
+export async function checkZolexoraHandleAvailable(
+  handle: string,
+): Promise<ZolexoraHandleAvailability> {
+  return authFetch(`/api/v1/auth/handle-available?handle=${encodeURIComponent(handle)}`, {
+    tokenMode: 'none',
+  });
+}

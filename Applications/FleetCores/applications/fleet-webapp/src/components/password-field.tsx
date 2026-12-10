@@ -9,6 +9,10 @@ export function PasswordField({
   name,
   autoComplete,
   placeholder,
+  required,
+  minLength,
+  labelClassName,
+  inputClassName,
 }: {
   id: string;
   label: string;
@@ -17,12 +21,16 @@ export function PasswordField({
   name?: string;
   autoComplete?: string;
   placeholder?: string;
+  required?: boolean;
+  minLength?: number;
+  labelClassName?: string;
+  inputClassName?: string;
 }) {
   const [showPassword, setShowPassword] = useState(false);
 
   return (
     <div className="flex flex-col gap-1.5 text-left">
-      <label htmlFor={id} className="text-sm font-medium text-slate-300">
+      <label htmlFor={id} className={labelClassName ?? "text-sm font-medium text-slate-300"}>
         {label}
       </label>
       <div className="relative flex items-center">
@@ -33,8 +41,13 @@ export function PasswordField({
           value={value}
           autoComplete={autoComplete}
           placeholder={placeholder}
+          required={required}
+          minLength={minLength}
           onChange={(event) => onChange(event.target.value)}
-          className="w-full rounded-lg border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500 pr-10"
+          className={
+            inputClassName ??
+            "w-full rounded-lg border border-slate-700 bg-slate-900/80 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500 pr-10"
+          }
         />
         <button
           type="button"

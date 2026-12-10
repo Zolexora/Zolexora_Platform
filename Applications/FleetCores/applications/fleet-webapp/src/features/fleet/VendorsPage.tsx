@@ -12,6 +12,7 @@ import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplian
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
+import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
@@ -205,9 +206,11 @@ const EMPTY_VENDOR_FORM: VendorCreate = {
 function VendorFormFields({
   value,
   onChange,
+  originalZolexoraId,
 }: {
   value: VendorCreate;
   onChange: (next: VendorCreate) => void;
+  originalZolexoraId?: string | null;
 }) {
   return (
     <>
@@ -228,6 +231,11 @@ function VendorFormFields({
           onChange={(e) => onChange({ ...value, zolexora_id: e.target.value.trim() })}
           placeholder="e.g. vendor-001 or vendor@zolexora.com"
           className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 font-mono text-xs text-white focus:border-navy-500 focus:outline-none"
+        />
+        <ZolexoraIdStatus
+          value={value.zolexora_id}
+          originalValue={originalZolexoraId}
+          mode="claim"
         />
       </div>
 
@@ -956,6 +964,7 @@ export function VendorsPage({
                 <form onSubmit={handleEditSubmit} className="space-y-4 text-sm">
                   <VendorFormFields
                     value={editFormData}
+                    originalZolexoraId={profileVendor.zolexora_id}
                     onChange={(next) => setEditFormData({ ...next, status: editFormData.status })}
                   />
 

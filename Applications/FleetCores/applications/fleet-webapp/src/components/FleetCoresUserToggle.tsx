@@ -1,3 +1,5 @@
+import { ZolexoraIdStatus } from './ZolexoraIdStatus';
+
 interface FleetCoresUserToggleProps {
   entityLabel: 'Client' | 'Service Provider';
   isZolexoraUser: boolean;
@@ -56,6 +58,7 @@ export function FleetCoresUserToggle({
             maxLength={64}
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white placeholder-slate-600 focus:border-cyan-500 focus:outline-none"
           />
+          <ZolexoraIdStatus value={zolexoraOrgId} mode="lookup" />
         </div>
       )}
     </div>
