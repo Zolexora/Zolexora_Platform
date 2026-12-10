@@ -71,13 +71,13 @@ def expand_auth_permissions(permissions: Iterable[str]) -> List[str]:
     return sorted(expanded)
 
 
-async def register_catalog() -> None:
+async def register_catalog() -> dict:
     """PUT the full FleetCores capability list to auth-service on startup (never blocks startup)."""
     base = auth_service_url()
     key = (settings.FLEETCORES_PRODUCT_KEY or "").strip()
     if not base or not key:
         log.info("FleetCores permission catalog registration skipped: AUTH_SERVICE_URL or FLEETCORES_PRODUCT_KEY not set.")
-        return
+        return {"synced": False, "reason": "AUTH_SERVICE_URL or FLEETCORES_PRODUCT_KEY not configured"}
 
     body = {"permissions": [{"key": k, "description": d} for k, d in FLEETCORES_PERMISSIONS.items()]}
     try:
@@ -89,14 +89,16 @@ async def register_catalog() -> None:
             )
         if res.status_code >= 300:
             log.warning("FleetCores permission catalog not registered: auth service returned %s", res.status_code)
-        else:
-            data = res.json()
-            log.info(
-                "FleetCores permission catalog v%s %s (added=%s, pending_removal=%s)",
-                data.get("version"),
-                data.get("status"),
-                data.get("added"),
-                data.get("pending_removal"),
-            )
+            return {"synced": False, "reason": f"Auth service returned {res.status_code}"}
+        data = res.json()
+        log.info(
+            "FleetCores permission catalog v%s %s (added=%s, pending_removal=%s)",
+            data.get("version"),
+            data.get("status"),
+            data.get("added"),
+            data.get("pending_removal"),
+        )
+        return {"synced": True, **data}
     except httpx.HTTPError as exc:
         log.warning("FleetCores permission catalog registration failed (%s): %s", type(exc).__name__, exc)
+        return {"synced": False, "reason": f"{type(exc).__name__}: {exc}"}

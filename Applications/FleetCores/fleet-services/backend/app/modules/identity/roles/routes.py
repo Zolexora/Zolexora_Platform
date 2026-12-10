@@ -55,6 +55,16 @@ async def get_capability_registry(
     return FLEETCORES_CAPABILITY_REGISTRY
 
 
+@router.post("/capabilities/sync")
+async def sync_capability_registry(
+    _: AuthenticatedUser = Depends(require_permission("users.manage")),
+):
+    """Pushes the canonical FleetCores capability list to AuthGuard's permission catalog."""
+    from app.auth.catalog import register_catalog
+
+    return await register_catalog()
+
+
 # ---------------------------------------------------------------------------
 # Platform Role Templates (read-only for organizations)
 # ---------------------------------------------------------------------------

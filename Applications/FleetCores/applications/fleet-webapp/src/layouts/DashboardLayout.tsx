@@ -60,21 +60,21 @@ const navigation: NavGroup[] = [
         href: '/bookings',
         icon: CalendarCheck,
         visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]),
+        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit']]),
       },
       {
         name: 'Duties',
         href: '/duties',
         icon: ClipboardList,
         visible: (c) => c.service_provider,
-        allow: (a) => a.hasPermission('operations', 'duties', 'view'),
+        allow: (a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign']]),
       },
       {
         name: 'Dispatch Board',
         href: '/dispatch',
         icon: Radio,
         visible: (c) => c.service_provider,
-        allow: (a) => a.hasPermission('operations', 'dispatch', 'view'),
+        allow: (a) => hasAnyPermission(a, [['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']]),
       },
       {
         name: 'Driver-Vehicle Pairing',
@@ -83,6 +83,8 @@ const navigation: NavGroup[] = [
         visible: (c) => c.service_provider,
         allow: (a) =>
           hasAnyPermission(a, [
+            ['operations', 'vehicle_driver_assignments', 'view'],
+            ['operations', 'vehicle_driver_assignments', 'assign'],
             ['operations', 'dispatch', 'view'],
             ['operations', 'duties', 'view'],
             ['fleet', 'vehicles', 'view'],

@@ -26,7 +26,9 @@ import {
   listCentralRoles,
   type CentralRole,
 } from '../../lib/authServiceApi';
+import { apiClient } from '../../lib/api';
 import { ensureOperationalRoles, isLegacyHiddenRole, normalizePhoneInput } from './operationalRoles';
+import { groupPermissions, type CapabilityRegistry } from './permissionGroups';
 import { MYACCOUNT_PUBLIC_URL } from '../../lib/runtime';
 import { syncFleetProfile, type FleetProfileSyncResult } from './syncFleetProfile';
 
@@ -82,6 +84,12 @@ export function MembersPage() {
     queryKey: ['central-catalog', 'fleetcores'],
     queryFn: () => getPermissionCatalog('fleetcores'),
     enabled: !!zolexoraOrgId && (canOverride || canManageRoles || canInvite),
+  });
+
+  const { data: capabilities } = useQuery({
+    queryKey: ['fleetcores-capabilities'],
+    queryFn: () => apiClient<CapabilityRegistry>('/api/v1/capabilities'),
+    enabled: !!zolexoraOrgId && (canOverride || canManageRoles),
   });
 
   const { data: memberAccess, isLoading: accessLoading } = useQuery({
@@ -230,10 +238,8 @@ export function MembersPage() {
     return <div className="p-8 text-slate-400">Loading centralised team directory…</div>;
   }
 
-  const filteredCatalogPerms = allCatalogPerms.filter((p) => {
-    const q = permSearch.trim().toLowerCase();
-    if (!q) return true;
-    return p.key.toLowerCase().includes(q) || p.description.toLowerCase().includes(q);
+  const groupedCatalogPerms = groupPermissions(allCatalogPerms, capabilities, {
+    search: permSearch,
   });
 
   const isPermEffectiveInCreate = (key: string) => {
@@ -557,40 +563,56 @@ export function MembersPage() {
               </div>
             </div>
 
-            <div className="max-h-56 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 pr-1">
-              {filteredCatalogPerms.map((p) => {
-                const isBase = baseRolePermSet.has(p.key);
-                const active = isPermEffectiveInCreate(p.key);
-                const stateTag = isBase && !active ? 'removed' : !isBase && active ? 'extra' : null;
-                return (
-                  <button
-                    key={p.key}
-                    type="button"
-                    onClick={() => toggleCreatePermission(p.key)}
-                    className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
-                      active
-                        ? 'border-cyan-700/50 bg-cyan-950/30 text-slate-100'
-                        : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:border-slate-700'
-                    }`}
-                  >
-                    <span
-                      className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
-                        active ? 'border-cyan-500 bg-cyan-600 text-white' : 'border-slate-600 bg-slate-950'
-                      }`}
-                    >
-                      {active && <Check className="h-3 w-3" />}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block font-mono text-[11px] truncate text-cyan-300">
-                        {p.key}
-                        {stateTag === 'extra' && <span className="ml-1.5 text-[10px] text-emerald-400">+added</span>}
-                        {stateTag === 'removed' && <span className="ml-1.5 text-[10px] text-red-400">−removed</span>}
-                      </span>
-                      <span className="block text-[11px] text-slate-400 truncate">{p.description}</span>
-                    </span>
-                  </button>
-                );
-              })}
+            <div className="max-h-72 overflow-y-auto space-y-3 pr-1">
+              {groupedCatalogPerms.map((mod) => (
+                <div key={mod.code} className="rounded-lg border border-slate-800 bg-slate-900/40 overflow-hidden">
+                  <div className="border-b border-slate-800/80 bg-slate-900/80 px-3 py-1.5 text-xs font-semibold text-white">
+                    {mod.name}
+                  </div>
+                  <div className="p-2.5 space-y-2.5">
+                    {mod.subgroups.map((sub) => (
+                      <div key={`${mod.code}-${sub.code}`} className="space-y-1">
+                        <div className="text-[11px] font-medium text-slate-400 px-0.5">{sub.name}</div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                          {sub.items.map((p) => {
+                            const isBase = baseRolePermSet.has(p.key);
+                            const active = isPermEffectiveInCreate(p.key);
+                            const stateTag = isBase && !active ? 'removed' : !isBase && active ? 'extra' : null;
+                            return (
+                              <button
+                                key={p.key}
+                                type="button"
+                                onClick={() => toggleCreatePermission(p.key)}
+                                className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                                  active
+                                    ? 'border-cyan-700/50 bg-cyan-950/30 text-slate-100'
+                                    : 'border-slate-800 bg-slate-900/50 text-slate-400 hover:border-slate-700'
+                                }`}
+                              >
+                                <span
+                                  className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                    active ? 'border-cyan-500 bg-cyan-600 text-white' : 'border-slate-600 bg-slate-950'
+                                  }`}
+                                >
+                                  {active && <Check className="h-3 w-3" />}
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block font-medium text-[11px] truncate text-white">
+                                    {p.label}
+                                    {stateTag === 'extra' && <span className="ml-1.5 text-[10px] text-emerald-400">+added</span>}
+                                    {stateTag === 'removed' && <span className="ml-1.5 text-[10px] text-red-400">−removed</span>}
+                                  </span>
+                                  <span className="block font-mono text-[10px] text-cyan-300/80 truncate">{p.key}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}

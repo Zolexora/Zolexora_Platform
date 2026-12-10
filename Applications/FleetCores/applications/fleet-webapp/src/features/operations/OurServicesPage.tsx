@@ -45,6 +45,7 @@ export function OurServicesPage() {
   const [editing, setEditing] = useState<OrganisationService | null>(null);
   const [formError, setFormError] = useState('');
   const [expandedJsonb, setExpandedJsonb] = useState<Record<string, boolean>>({});
+  const [selectedParentOuId, setSelectedParentOuId] = useState('');
   const [form, setForm] = useState<OrganisationServiceCreate>({
     name: '',
     service_category: defaultCat,
@@ -99,6 +100,46 @@ export function OurServicesPage() {
   };
   const ouNames = new Map(operatingUnits.map((ou) => [ou.id, formatOperatingUnitLabel(ou.id)]));
   const activeOperatingUnits = operatingUnits.filter((ou) => ou.status === 'ACTIVE');
+  const activeOuById = new Map(activeOperatingUnits.map((ou) => [ou.id, ou]));
+  const rootOperatingUnits = activeOperatingUnits.filter(
+    (ou) => !ou.parent_operating_unit_id || !activeOuById.has(ou.parent_operating_unit_id),
+  );
+  const getRootOperatingUnitId = (ouId?: string | null): string => {
+    if (!ouId) return '';
+    let cursor = operatingUnitMap.get(ouId);
+    const seen = new Set<string>();
+    while (cursor?.parent_operating_unit_id && !seen.has(cursor.id)) {
+      seen.add(cursor.id);
+      const parent = operatingUnitMap.get(cursor.parent_operating_unit_id);
+      if (!parent) break;
+      cursor = parent;
+    }
+    return cursor?.id || ouId;
+  };
+  const subUnitOptions = (() => {
+    if (!selectedParentOuId) return [];
+    const childrenMap = new Map<string, typeof activeOperatingUnits>();
+    for (const ou of activeOperatingUnits) {
+      if (ou.parent_operating_unit_id && activeOuById.has(ou.parent_operating_unit_id)) {
+        const list = childrenMap.get(ou.parent_operating_unit_id) ?? [];
+        list.push(ou);
+        childrenMap.set(ou.parent_operating_unit_id, list);
+      }
+    }
+    const collected: Array<{ id: string; label: string }> = [];
+    const visit = (parentId: string, prefixParts: string[]) => {
+      for (const child of childrenMap.get(parentId) ?? []) {
+        const nextParts = [...prefixParts, child.name];
+        collected.push({
+          id: child.id,
+          label: `${nextParts.join(' / ')} (${child.code})`,
+        });
+        visit(child.id, nextParts);
+      }
+    };
+    visit(selectedParentOuId, []);
+    return collected;
+  })();
 
   const masterDbCols = (masterSheet?.columns ?? []).filter((col) => col.source === 'DATABASE' && col.key !== 'custom_fields');
   const masterDbServiceCols = masterDbCols.filter(
@@ -169,6 +210,7 @@ export function OurServicesPage() {
       is_active: true,
     });
     setFormError('');
+    setSelectedParentOuId('');
     setIsModalOpen(true);
   };
 
@@ -185,6 +227,7 @@ export function OurServicesPage() {
       custom_fields: svc.custom_fields || [],
       is_active: svc.is_active,
     });
+    setSelectedParentOuId(getRootOperatingUnitId(svc.operating_unit_id));
     setFormError('');
     setIsModalOpen(true);
   };
@@ -192,6 +235,7 @@ export function OurServicesPage() {
   const closeModal = () => {
     setIsModalOpen(false);
     setEditing(null);
+    setSelectedParentOuId('');
     setFormError('');
   };
 
@@ -408,18 +452,22 @@ export function OurServicesPage() {
             <select
               aria-label="Operating Unit"
               required
-              value={form.operating_unit_id || ''}
-              onChange={(e) => setForm({ ...form, operating_unit_id: e.target.value })}
+              value={selectedParentOuId}
+              onChange={(e) => {
+                const nextParentId = e.target.value;
+                setSelectedParentOuId(nextParentId);
+                setForm({ ...form, operating_unit_id: nextParentId });
+              }}
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
             >
               <option value="">Select operating unit...</option>
-              {activeOperatingUnits.map((ou) => (
+              {rootOperatingUnits.map((ou) => (
                 <option key={ou.id} value={ou.id}>
-                  {ouNames.get(ou.id) ?? `${ou.name} (${ou.code})`}
+                  {ou.name} ({ou.code})
                 </option>
               ))}
             </select>
-            {activeOperatingUnits.length === 0 && (
+            {rootOperatingUnits.length === 0 && (
               <p className="mt-1 text-[11px] text-amber-300">
                 No active operating units found.{' '}
                 <Link to="/orgprofile/operating-units" className="underline hover:text-amber-200">
@@ -428,6 +476,42 @@ export function OurServicesPage() {
                 .
               </p>
             )}
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">
+              Sub Operating Unit (Optional)
+            </label>
+            <select
+              aria-label="Sub Operating Unit"
+              disabled={!selectedParentOuId || subUnitOptions.length === 0}
+              value={
+                form.operating_unit_id && form.operating_unit_id !== selectedParentOuId
+                  ? form.operating_unit_id
+                  : ''
+              }
+              onChange={(e) => {
+                const subId = e.target.value;
+                setForm({
+                  ...form,
+                  operating_unit_id: subId || selectedParentOuId,
+                });
+              }}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="">
+                {!selectedParentOuId
+                  ? 'Select an operating unit first...'
+                  : subUnitOptions.length === 0
+                  ? 'No sub units under selected unit'
+                  : 'None — use main operating unit'}
+              </option>
+              {subUnitOptions.map((sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

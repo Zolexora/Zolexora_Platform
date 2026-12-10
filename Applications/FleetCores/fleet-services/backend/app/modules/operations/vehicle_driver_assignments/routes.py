@@ -28,6 +28,7 @@ async def list_vehicle_driver_assignments(
     limit: int = Query(200, ge=1, le=1000),
     ctx: CurrentUserContext = Depends(
         require_any_permission(
+            "operations.vehicle_driver_assignments.view",
             "operations.dispatch.view",
             "operations.duties.view",
             "fleet.vehicles.view",
@@ -55,7 +56,9 @@ async def create_vehicle_driver_assignment(
     req: VehicleDriverAssignCreate,
     ctx: CurrentUserContext = Depends(
         require_any_permission(
+            "operations.vehicle_driver_assignments.assign",
             "operations.dispatch.assign",
+            "operations.duties.assign",
             "operations.duties.edit",
             "fleet.vehicles.edit",
             "fleet.drivers.edit",
@@ -72,7 +75,9 @@ async def update_vehicle_driver_assignment(
     req: VehicleDriverAssignUpdate,
     ctx: CurrentUserContext = Depends(
         require_any_permission(
+            "operations.vehicle_driver_assignments.assign",
             "operations.dispatch.assign",
+            "operations.duties.assign",
             "operations.duties.edit",
             "fleet.vehicles.edit",
             "fleet.drivers.edit",
@@ -89,7 +94,9 @@ async def end_vehicle_driver_assignment(
     req: VehicleDriverEndRequest = VehicleDriverEndRequest(),
     ctx: CurrentUserContext = Depends(
         require_any_permission(
+            "operations.vehicle_driver_assignments.assign",
             "operations.dispatch.assign",
+            "operations.duties.assign",
             "operations.duties.edit",
             "fleet.vehicles.edit",
             "fleet.drivers.edit",
@@ -105,7 +112,9 @@ async def delete_vehicle_driver_assignment(
     assignment_id: uuid.UUID,
     ctx: CurrentUserContext = Depends(
         require_any_permission(
+            "operations.vehicle_driver_assignments.assign",
             "operations.dispatch.assign",
+            "operations.duties.assign",
             "operations.duties.edit",
             "fleet.vehicles.edit",
             "fleet.drivers.edit",

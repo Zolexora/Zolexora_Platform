@@ -45,16 +45,16 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     name="Bookings",
                     actions=[
                         ActionDef(code="view", name="View Bookings"),
-                        ActionDef(code="create", name="Create Booking"),
-                        ActionDef(code="edit", name="Edit Booking"),
-                        ActionDef(code="cancel", name="Cancel Booking"),
+                        ActionDef(code="create", name="Create & Import Bookings"),
+                        ActionDef(code="edit", name="Edit & Confirm Bookings"),
+                        ActionDef(code="cancel", name="Cancel Bookings"),
                     ]
                 ),
                 PageDef(
                     code="dispatch",
-                    name="Dispatch",
+                    name="Dispatch Board",
                     actions=[
-                        ActionDef(code="view", name="View Dispatch"),
+                        ActionDef(code="view", name="View Dispatch Board"),
                         ActionDef(code="assign", name="Assign Resources"),
                     ]
                 ),
@@ -63,7 +63,38 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     name="Duties",
                     actions=[
                         ActionDef(code="view", name="View Duties"),
-                        ActionDef(code="edit", name="Update Duty Status"),
+                        ActionDef(code="create", name="Create Duties"),
+                        ActionDef(code="assign", name="Assign Vehicle & Driver to Duties"),
+                        ActionDef(code="edit", name="Edit Duties & Update Status"),
+                        ActionDef(code="dispatch", name="Dispatch Duties"),
+                        ActionDef(code="complete", name="Complete Duties & POD"),
+                        ActionDef(code="cancel", name="Cancel Duties"),
+                    ]
+                ),
+                PageDef(
+                    code="vehicle_driver_assignments",
+                    name="Driver-Vehicle Pairing",
+                    actions=[
+                        ActionDef(code="view", name="View Driver-Vehicle Pairings"),
+                        ActionDef(code="assign", name="Assign & Edit Vehicle-Driver Pairings"),
+                    ]
+                ),
+                PageDef(
+                    code="trips",
+                    name="Trips & POD",
+                    actions=[
+                        ActionDef(code="view", name="View Trips"),
+                        ActionDef(code="create", name="Start Trips"),
+                        ActionDef(code="complete", name="Complete Trips & POD"),
+                    ]
+                ),
+                PageDef(
+                    code="rosters",
+                    name="Shift Rosters",
+                    actions=[
+                        ActionDef(code="view", name="View Shift Rosters"),
+                        ActionDef(code="create", name="Create Shift Rosters"),
+                        ActionDef(code="edit", name="Edit Shift Rosters"),
                     ]
                 ),
                 PageDef(
@@ -71,6 +102,7 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     name="Live GPS Tracking",
                     actions=[
                         ActionDef(code="view", name="View Live Vehicle Tracking"),
+                        ActionDef(code="create", name="Send GPS Tracking Updates"),
                     ]
                 ),
                 PageDef(
