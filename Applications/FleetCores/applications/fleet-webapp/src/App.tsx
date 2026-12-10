@@ -224,8 +224,8 @@ export function App() {
 
                     {/* Client Portal Views */}
                     <Route path="/client-duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'tracking', 'view'], ['operations', 'bookings', 'view']])}><ClientDutiesPage /></PermissionRoute>} />
-                    <Route path="/client-invoices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']])}><ClientInvoicesPage /></PermissionRoute>} />
-                    <Route path="/client-payments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']])}><ClientPaymentsPage /></PermissionRoute>} />
+                    <Route path="/client-invoices" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><ClientInvoicesPage /></PermissionRoute>} />
+                    <Route path="/client-payments" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><ClientPaymentsPage /></PermissionRoute>} />
                   </Route>
                 </Route>
 

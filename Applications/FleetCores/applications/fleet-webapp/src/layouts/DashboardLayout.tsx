@@ -149,8 +149,8 @@ const navigation: NavGroup[] = [
       { name: 'Expenses', href: '/expenses', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create'], ['finance', 'billing', 'view']]) },
       { name: 'Profit & Loss', href: '/reports/pnl', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']]) },
       { name: 'Financial Periods', href: '/financial-periods', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']]) },
-      { name: 'Client Invoices', href: '/client-invoices', icon: Receipt, visible: (c) => c.client, allow: (a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']]) },
-      { name: 'Client Payments', href: '/client-payments', icon: CreditCard, visible: (c) => c.client, allow: (a) => hasAnyPermission(a, [['finance', 'billing', 'view'], ['operations', 'bookings', 'view']]) },
+      { name: 'Client Invoices', href: '/client-invoices', icon: Receipt, visible: (c) => c.client, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
+      { name: 'Client Payments', href: '/client-payments', icon: CreditCard, visible: (c) => c.client, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
     ],
   },
 ];
