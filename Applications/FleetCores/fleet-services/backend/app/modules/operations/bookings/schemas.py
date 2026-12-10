@@ -173,3 +173,16 @@ class BookingBulkCreateResponse(BaseModel):
     failed_count: int
     created: list[BookingResponse]
     errors: list[BookingBulkItemError]
+
+
+class BookingBulkActionRequest(BaseModel):
+    booking_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=1000)
+    create_duties: bool = False
+
+
+class BookingBulkActionResponse(BaseModel):
+    confirmed_count: int = 0
+    created_duties_count: int = 0
+    skipped_count: int = 0
+    booking_ids: list[uuid.UUID] = Field(default_factory=list)
+    duty_ids: list[uuid.UUID] = Field(default_factory=list)

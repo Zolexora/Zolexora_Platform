@@ -8,6 +8,8 @@ from app.auth.dependencies import (
     require_org_any_permission,
 )
 from app.modules.operations.bookings.schemas import (
+    BookingBulkActionRequest,
+    BookingBulkActionResponse,
     BookingBulkCreateRequest,
     BookingBulkCreateResponse,
     BookingCreate,
@@ -38,12 +40,28 @@ async def bulk_create_bookings(
     return await service.bulk_create_bookings(ctx, req.bookings)
 
 
+@router.post("/bulk-confirm", response_model=BookingBulkActionResponse)
+async def bulk_confirm_bookings(
+    req: BookingBulkActionRequest,
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
+):
+    return await service.bulk_confirm_bookings(ctx, req)
+
+
+@router.post("/bulk-create-duties", response_model=BookingBulkActionResponse, status_code=status.HTTP_201_CREATED)
+async def bulk_create_duties(
+    req: BookingBulkActionRequest,
+    ctx: OrgContext = Depends(require_org_any_permission("operations.dispatch.assign", "operations.bookings.edit")),
+):
+    return await service.bulk_create_duties_for_bookings(ctx, req)
+
+
 @router.get("", response_model=list[BookingResponse])
 async def list_bookings(
     status: Optional[BookingStatus] = None,
     customer_id: Optional[uuid.UUID] = None,
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=1000),
     ctx: OrgContext = Depends(require_org_permission("operations.bookings.view")),
 ):
     return await service.list_bookings(ctx, status, customer_id, skip, limit)

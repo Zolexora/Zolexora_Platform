@@ -22,7 +22,10 @@ from app.modules.operations.booking_field_schemas.service import (
 )
 from app.modules.operations.bookings.models import Booking, BookingSequence
 from app.modules.operations.duties.models import Duty
+from app.modules.operations.duties.schemas import DutyStatus
 from app.modules.operations.bookings.schemas import (
+    BookingBulkActionRequest,
+    BookingBulkActionResponse,
     BookingBulkCreateResponse,
     BookingBulkItemError,
     BookingCreate,
@@ -1288,6 +1291,41 @@ async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResp
     return BookingResponse.model_validate(booking)
 
 
+async def _apply_amendment_supersession(ctx: OrgContext, booking: Booking) -> None:
+    if booking.source != "AMENDMENT" or not booking.parent_booking_id:
+        return
+    original = (await ctx.db.execute(
+        select(Booking).where(
+            Booking.id == booking.parent_booking_id,
+            Booking.service_provider_id == ctx.organisation_id,
+        )
+    )).scalars().first()
+    if not original or original.status != BookingStatus.CONFIRMED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The original booking is no longer available to supersede.",
+        )
+    has_duty = (await ctx.db.execute(
+        select(Duty.id).where(Duty.booking_id == original.id).limit(1)
+    )).scalar_one_or_none()
+    if has_duty:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="The original booking now has a duty and cannot be superseded. Use a finance adjustment after dispatch.",
+        )
+    original.status = BookingStatus.CANCELLED
+    append_booking_audit(original, "SUPERSEDED_BY_AMENDMENT", ctx.user_id)
+    record_audit(
+        ctx.db,
+        ctx.organisation_id,
+        ctx.user_id,
+        "BOOKING_SUPERSEDED_BY_AMENDMENT",
+        "booking",
+        original.id,
+        {"booking_number": original.booking_number, "amendment_booking_id": str(booking.id)},
+    )
+
+
 async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "CONFIRMED") -> None:
     """Validate the selected version (or select one) and permanently pin it."""
     selected_rate = await select_rate_card_version(
@@ -1306,38 +1344,7 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
     booking.rate_card_version_id = selected_rate[1].id
     booking.status = BookingStatus.CONFIRMED
     append_booking_audit(booking, event, ctx.user_id)
-
-    if booking.source == "AMENDMENT" and booking.parent_booking_id:
-        original = (await ctx.db.execute(
-            select(Booking).where(
-                Booking.id == booking.parent_booking_id,
-                Booking.service_provider_id == ctx.organisation_id,
-            )
-        )).scalars().first()
-        if not original or original.status != BookingStatus.CONFIRMED:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="The original booking is no longer available to supersede.",
-            )
-        has_duty = (await ctx.db.execute(
-            select(Duty.id).where(Duty.booking_id == original.id).limit(1)
-        )).scalar_one_or_none()
-        if has_duty:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="The original booking now has a duty and cannot be superseded. Use a finance adjustment after dispatch.",
-            )
-        original.status = BookingStatus.CANCELLED
-        append_booking_audit(original, "SUPERSEDED_BY_AMENDMENT", ctx.user_id)
-        record_audit(
-            ctx.db,
-            ctx.organisation_id,
-            ctx.user_id,
-            "BOOKING_SUPERSEDED_BY_AMENDMENT",
-            "booking",
-            original.id,
-            {"booking_number": original.booking_number, "amendment_booking_id": str(booking.id)},
-        )
+    await _apply_amendment_supersession(ctx, booking)
     record_audit(
         ctx.db,
         ctx.organisation_id,
@@ -1350,6 +1357,228 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
             "rate_card_version_id": str(booking.rate_card_version_id),
             "confirmed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         },
+    )
+
+
+async def _create_duties_for_confirmed_bookings(
+    ctx: OrgContext,
+    bookings: list[Booking],
+) -> tuple[list[Duty], int]:
+    """Create UNASSIGNED duties in bulk for CONFIRMED bookings that do not already have a duty."""
+    if not bookings:
+        return [], 0
+    booking_ids = [b.id for b in bookings]
+    existing_duty_bids = set(
+        (await ctx.db.execute(
+            select(Duty.booking_id).where(
+                Duty.organisation_id == ctx.organisation_id,
+                Duty.booking_id.in_(booking_ids),
+            )
+        )).scalars().all()
+    )
+    now = datetime.datetime.now(datetime.timezone.utc)
+    year = datetime.datetime.now(IST).year
+    created: list[Duty] = []
+    skipped = 0
+    for b in bookings:
+        if b.id in existing_duty_bids:
+            skipped += 1
+            continue
+        sched_start = b.duty_start_time or now
+        sched_end = (
+            b.duty_end_time
+            if (b.duty_end_time and b.duty_end_time > sched_start)
+            else (sched_start + datetime.timedelta(hours=2))
+        )
+        duty = Duty(
+            duty_number=f"DTY-{year}-{uuid.uuid4().hex[:8].upper()}",
+            organisation_id=ctx.organisation_id,
+            booking_id=b.id,
+            scheduled_start_time=sched_start,
+            scheduled_end_time=sched_end,
+            status=DutyStatus.UNASSIGNED,
+            notes=b.operational_instructions,
+        )
+        ctx.db.add(duty)
+        created.append(duty)
+    return created, skipped
+
+
+async def bulk_confirm_bookings(
+    ctx: OrgContext,
+    req: BookingBulkActionRequest,
+) -> BookingBulkActionResponse:
+    unique_ids = list(dict.fromkeys(req.booking_ids))
+    rows = list((await ctx.db.execute(
+        select(Booking).where(
+            Booking.service_provider_id == ctx.organisation_id,
+            Booking.id.in_(unique_ids),
+            Booking.is_template.is_(False),
+        )
+    )).scalars().all())
+    by_id = {b.id: b for b in rows}
+    missing = [str(bid) for bid in unique_ids if bid not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Booking(s) not found: {', '.join(missing[:5])}",
+        )
+
+    ordered = [by_id[bid] for bid in unique_ids]
+    bad_status = [
+        f"{b.booking_number} ({b.status.value})"
+        for b in ordered
+        if b.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED, BookingStatus.CONFIRMED)
+    ]
+    if bad_status:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Cannot confirm bookings in status: {', '.join(bad_status[:10])}",
+        )
+
+    rate_cache: dict[tuple[uuid.UUID, str, Optional[uuid.UUID]], Any] = {}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    confirmed_bookings: list[Booking] = []
+    skipped_confirm = 0
+    for b in ordered:
+        if b.status == BookingStatus.CONFIRMED and b.rate_card_version_id is not None:
+            skipped_confirm += 1
+            continue
+        cache_key = (b.customer_id, b.booking_type, b.rate_card_version_id)
+        if cache_key not in rate_cache:
+            rate_cache[cache_key] = await select_rate_card_version(
+                ctx.db,
+                organisation_id=ctx.organisation_id,
+                customer_id=b.customer_id,
+                service_code=b.booking_type,
+                effective_at=now,
+                requested_version_id=b.rate_card_version_id,
+            )
+        selected_rate = rate_cache[cache_key]
+        if not selected_rate:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"No active rate card version found for {b.booking_number} ({b.booking_type}).",
+            )
+        b.rate_card_version_id = selected_rate[1].id
+        b.status = BookingStatus.CONFIRMED
+        append_booking_audit(b, "CONFIRMED", ctx.user_id)
+        await _apply_amendment_supersession(ctx, b)
+        record_audit(
+            ctx.db,
+            ctx.organisation_id,
+            ctx.user_id,
+            "BOOKING_CONFIRMED",
+            "booking",
+            b.id,
+            {
+                "booking_number": b.booking_number,
+                "rate_card_version_id": str(b.rate_card_version_id),
+                "confirmed_at": now.isoformat(),
+                "bulk": True,
+            },
+        )
+        confirmed_bookings.append(b)
+
+    created_duties: list[Duty] = []
+    skipped_duties = 0
+    if req.create_duties:
+        created_duties, skipped_duties = await _create_duties_for_confirmed_bookings(ctx, ordered)
+        if created_duties:
+            await ctx.db.flush()
+            for duty in created_duties:
+                record_audit(
+                    ctx.db,
+                    ctx.organisation_id,
+                    ctx.user_id,
+                    "DUTY_CREATED",
+                    "duty",
+                    duty.id,
+                    {"duty_number": duty.duty_number, "booking_id": str(duty.booking_id), "bulk": True},
+                )
+
+    await ctx.db.commit()
+    if confirmed_bookings:
+        await ws_manager.broadcast_to_org(
+            ctx.organisation_id,
+            "bookings.bulk_confirmed",
+            {"count": len(confirmed_bookings)},
+        )
+    if created_duties:
+        await ws_manager.broadcast_to_org(
+            ctx.organisation_id,
+            "duties.bulk_created",
+            {"count": len(created_duties)},
+        )
+
+    return BookingBulkActionResponse(
+        confirmed_count=len(confirmed_bookings),
+        created_duties_count=len(created_duties),
+        skipped_count=skipped_duties if req.create_duties else skipped_confirm,
+        booking_ids=[b.id for b in confirmed_bookings],
+        duty_ids=[d.id for d in created_duties],
+    )
+
+
+async def bulk_create_duties_for_bookings(
+    ctx: OrgContext,
+    req: BookingBulkActionRequest,
+) -> BookingBulkActionResponse:
+    unique_ids = list(dict.fromkeys(req.booking_ids))
+    rows = list((await ctx.db.execute(
+        select(Booking).where(
+            Booking.service_provider_id == ctx.organisation_id,
+            Booking.id.in_(unique_ids),
+            Booking.is_template.is_(False),
+        )
+    )).scalars().all())
+    by_id = {b.id: b for b in rows}
+    missing = [str(bid) for bid in unique_ids if bid not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Booking(s) not found: {', '.join(missing[:5])}",
+        )
+
+    ordered = [by_id[bid] for bid in unique_ids]
+    not_confirmed = [
+        f"{b.booking_number} ({b.status.value})"
+        for b in ordered
+        if b.status != BookingStatus.CONFIRMED or b.rate_card_version_id is None
+    ]
+    if not_confirmed:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Confirm bookings before creating duties: {', '.join(not_confirmed[:10])}",
+        )
+
+    created_duties, skipped = await _create_duties_for_confirmed_bookings(ctx, ordered)
+    if created_duties:
+        await ctx.db.flush()
+        for duty in created_duties:
+            record_audit(
+                ctx.db,
+                ctx.organisation_id,
+                ctx.user_id,
+                "DUTY_CREATED",
+                "duty",
+                duty.id,
+                {"duty_number": duty.duty_number, "booking_id": str(duty.booking_id), "bulk": True},
+            )
+    await ctx.db.commit()
+    if created_duties:
+        await ws_manager.broadcast_to_org(
+            ctx.organisation_id,
+            "duties.bulk_created",
+            {"count": len(created_duties)},
+        )
+
+    return BookingBulkActionResponse(
+        confirmed_count=0,
+        created_duties_count=len(created_duties),
+        skipped_count=skipped,
+        booking_ids=[d.booking_id for d in created_duties],
+        duty_ids=[d.id for d in created_duties],
     )
 
 

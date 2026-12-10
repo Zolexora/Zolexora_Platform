@@ -280,6 +280,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [formError, setFormError] = useState('');
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
+  const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [isRostersOpen, setIsRostersOpen] = useState(false);
 
   // Bulk import state
@@ -421,7 +422,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
     queryKey: ['bookings'],
-    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=200'),
+    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=1000'),
     enabled: true,
   });
 
@@ -716,6 +717,56 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     onError: (err: Error) => setFormError(err.message),
   });
 
+  const bulkConfirmMutation = useMutation({
+    mutationFn: ({ bookingIds, createDuties }: { bookingIds: string[]; createDuties: boolean }) =>
+      apiClient<{ confirmed_count: number; created_duties_count: number; skipped_count: number }>(
+        '/api/v1/bookings/bulk-confirm',
+        {
+          method: 'POST',
+          body: JSON.stringify({ booking_ids: bookingIds, create_duties: createDuties }),
+        },
+      ),
+    onSuccess: (res, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      setSelectedBookingIds([]);
+      if (vars.createDuties) {
+        toast.success(
+          `Confirmed ${res.confirmed_count} booking(s) · Created ${res.created_duties_count} duty/duties` +
+            (res.skipped_count ? ` (${res.skipped_count} skipped)` : ''),
+        );
+      } else {
+        toast.success(
+          `Confirmed ${res.confirmed_count} booking(s)` +
+            (res.skipped_count ? ` (${res.skipped_count} already confirmed)` : ''),
+        );
+      }
+      if (activeTab === 'requests' && res.confirmed_count > 0) setActiveTab('bookings');
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const bulkCreateDutiesMutation = useMutation({
+    mutationFn: (bookingIds: string[]) =>
+      apiClient<{ created_duties_count: number; skipped_count: number }>(
+        '/api/v1/bookings/bulk-create-duties',
+        {
+          method: 'POST',
+          body: JSON.stringify({ booking_ids: bookingIds }),
+        },
+      ),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      setSelectedBookingIds([]);
+      toast.success(
+        `Created ${res.created_duties_count} duty/duties` +
+          (res.skipped_count ? ` (${res.skipped_count} already had duties)` : ''),
+      );
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
   const bulkMasterSheet = selectedBulkService?.service_category === 'CARGO' ? cargoMasterSheet : passengerMasterSheet;
   const bulkRequiredSpecs = getRequiredBulkFields(resolvedBulkSchema, bulkMasterSheet);
 
@@ -952,6 +1003,27 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     );
   });
 
+  const selectedIdSet = new Set(selectedBookingIds);
+  const toggleBookingSelection = (id: string) =>
+    setSelectedBookingIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelectVisible = (ids: string[]) => {
+    const allChecked = ids.length > 0 && ids.every((id) => selectedIdSet.has(id));
+    setSelectedBookingIds((prev) =>
+      allChecked ? prev.filter((x) => !ids.includes(x)) : Array.from(new Set([...prev, ...ids])),
+    );
+  };
+  const visibleBookingsList = filteredBookings ?? [];
+  const visibleRequestsList = filteredRequests ?? [];
+  const selectedBookingsObjs = visibleBookingsList.filter((b) => selectedIdSet.has(b.id));
+  const selectedDraftOrReqIds = selectedBookingsObjs
+    .filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED')
+    .map((b) => b.id);
+  const selectedConfirmedIds = selectedBookingsObjs
+    .filter((b) => b.status === 'CONFIRMED')
+    .map((b) => b.id);
+  const selectedRequestIds = visibleRequestsList.filter((r) => selectedIdSet.has(r.id)).map((r) => r.id);
+  const bulkActionPending = bulkConfirmMutation.isPending || bulkCreateDutiesMutation.isPending;
+
   const nightShiftAuto = isIstNightShift(requestForm.duty_start_time);
   const escortChecked = requestForm.escort_required ?? nightShiftAuto;
 
@@ -1037,7 +1109,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex gap-2 p-1 rounded-xl bg-slate-900/60 border border-slate-800 w-fit">
             <button
-              onClick={() => setActiveTab('bookings')}
+              onClick={() => {
+                setActiveTab('bookings');
+                setSelectedBookingIds([]);
+              }}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
                 activeTab === 'bookings' ? 'bg-navy-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
@@ -1045,7 +1120,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               Bookings
             </button>
             <button
-              onClick={() => setActiveTab('requests')}
+              onClick={() => {
+                setActiveTab('requests');
+                setSelectedBookingIds([]);
+              }}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
                 activeTab === 'requests' ? 'bg-navy-600 text-white shadow-sm' : 'text-slate-400 hover:text-white'
               }`}
@@ -1096,10 +1174,105 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
       {/* ── Table: Bookings ────────────────────────────────────────────────── */}
       {activeTab === 'bookings' && (
+        <div className="space-y-3">
+          {visibleBookingsList.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={bulkActionPending}
+                  onClick={() =>
+                    setSelectedBookingIds(
+                      visibleBookingsList.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED').map((b) => b.id),
+                    )
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                >
+                  Select All Drafts ({visibleBookingsList.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED').length})
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkActionPending}
+                  onClick={() =>
+                    setSelectedBookingIds(visibleBookingsList.filter((b) => b.status === 'CONFIRMED').map((b) => b.id))
+                  }
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                >
+                  Select All Confirmed ({visibleBookingsList.filter((b) => b.status === 'CONFIRMED').length})
+                </button>
+                {selectedBookingIds.length > 0 && (
+                  <button
+                    type="button"
+                    disabled={bulkActionPending}
+                    onClick={() => setSelectedBookingIds([])}
+                    className="text-slate-400 hover:text-white disabled:opacity-40"
+                  >
+                    Clear ({selectedBookingIds.length} selected)
+                  </button>
+                )}
+              </div>
+              {selectedBookingIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {selectedDraftOrReqIds.length > 0 && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={bulkActionPending}
+                        onClick={() =>
+                          bulkConfirmMutation.mutate({ bookingIds: selectedDraftOrReqIds, createDuties: false })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                      >
+                        {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                        Confirm Selected ({selectedDraftOrReqIds.length})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={bulkActionPending}
+                        onClick={() =>
+                          bulkConfirmMutation.mutate({
+                            bookingIds: [...selectedDraftOrReqIds, ...selectedConfirmedIds],
+                            createDuties: true,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
+                      >
+                        {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Truck className="h-3.5 w-3.5" />}
+                        Confirm &amp; Create Duties ({selectedDraftOrReqIds.length + selectedConfirmedIds.length})
+                      </button>
+                    </>
+                  )}
+                  {selectedConfirmedIds.length > 0 && selectedDraftOrReqIds.length === 0 && (
+                    <button
+                      type="button"
+                      disabled={bulkActionPending}
+                      onClick={() => bulkCreateDutiesMutation.mutate(selectedConfirmedIds)}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
+                    >
+                      {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Truck className="h-3.5 w-3.5" />}
+                      Create Duties ({selectedConfirmedIds.length})
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <tr>
+                <th className="w-10 px-4 py-3.5">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible bookings"
+                    checked={
+                      visibleBookingsList.length > 0 &&
+                      visibleBookingsList.every((b) => selectedIdSet.has(b.id))
+                    }
+                    onChange={() => toggleSelectVisible(visibleBookingsList.map((b) => b.id))}
+                    className="h-4 w-4 rounded border-slate-700 bg-slate-900"
+                  />
+                </th>
                 <th className="px-5 py-3.5">Booking # & Client</th>
                 <th className="px-5 py-3.5">Type & Service</th>
                 <th className="px-5 py-3.5">Route</th>
@@ -1111,13 +1284,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             <tbody className="divide-y divide-slate-800/60">
               {isBookingsLoading ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                  <td colSpan={7} className="px-5 py-8 text-center text-slate-500">
                     Loading bookings...
                   </td>
                 </tr>
               ) : filteredBookings?.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-5 py-12 text-center">
+                  <td colSpan={7} className="px-5 py-12 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <CalendarCheck className="h-8 w-8 text-slate-600 mb-2" />
                       <p className="text-sm font-semibold text-slate-300">No bookings found</p>
@@ -1133,6 +1306,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   const cargoSummary = getCargoSummary(booking);
                   return (
                     <tr key={booking.id} className="hover:bg-slate-800/30 transition">
+                      <td className="px-4 py-4">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select booking ${booking.booking_number}`}
+                          checked={selectedIdSet.has(booking.id)}
+                          onChange={() => toggleBookingSelection(booking.id)}
+                          className="h-4 w-4 rounded border-slate-700 bg-slate-900"
+                        />
+                      </td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-semibold text-white">{booking.booking_number}</span>
@@ -1255,15 +1437,73 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             </tbody>
           </table>
         </div>
+        </div>
       )}
 
       {/* ── Table: Booking Requests ────────────────────────────────────────── */}
       {activeTab === 'requests' && (
         <div className="space-y-5">
+          {visibleRequestsList.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={bulkActionPending}
+                  onClick={() => toggleSelectVisible(visibleRequestsList.map((r) => r.id))}
+                  className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                >
+                  {visibleRequestsList.every((r) => selectedIdSet.has(r.id))
+                    ? `Deselect All (${visibleRequestsList.length})`
+                    : `Select All Requests (${visibleRequestsList.length})`}
+                </button>
+                {selectedRequestIds.length > 0 && (
+                  <span className="text-slate-400">{selectedRequestIds.length} selected</span>
+                )}
+              </div>
+              {selectedRequestIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={bulkActionPending}
+                    onClick={() =>
+                      bulkConfirmMutation.mutate({ bookingIds: selectedRequestIds, createDuties: false })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                    Confirm Selected ({selectedRequestIds.length})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={bulkActionPending}
+                    onClick={() =>
+                      bulkConfirmMutation.mutate({ bookingIds: selectedRequestIds, createDuties: true })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
+                  >
+                    {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Truck className="h-3.5 w-3.5" />}
+                    Confirm &amp; Create Duties ({selectedRequestIds.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
           <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
           <table className="w-full text-left text-sm text-slate-300">
             <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
               <tr>
+                <th className="w-10 px-4 py-3.5">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible booking requests"
+                    checked={
+                      visibleRequestsList.length > 0 &&
+                      visibleRequestsList.every((r) => selectedIdSet.has(r.id))
+                    }
+                    onChange={() => toggleSelectVisible(visibleRequestsList.map((r) => r.id))}
+                    className="h-4 w-4 rounded border-slate-700 bg-slate-900"
+                  />
+                </th>
                 <th className="px-5 py-3.5">Booking # & Client</th>
                 <th className="px-5 py-3.5">Type & Service</th>
                 <th className="px-5 py-3.5">Route</th>
@@ -1274,13 +1514,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             <tbody className="divide-y divide-slate-800/60">
               {isRequestsLoading ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-8 text-center text-slate-500">
+                  <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
                     Loading booking requests...
                   </td>
                 </tr>
               ) : filteredRequests?.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-5 py-12 text-center">
+                  <td colSpan={6} className="px-5 py-12 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <FileCheck className="h-8 w-8 text-slate-600 mb-2" />
                       <p className="text-sm font-semibold text-slate-300">No booking requests</p>
@@ -1293,6 +1533,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   const paxSummary = getPassengerSummary(req);
                   return (
                     <tr key={req.id} className="hover:bg-slate-800/30 transition">
+                      <td className="px-4 py-4">
+                        <input
+                          type="checkbox"
+                          aria-label={`Select request ${req.booking_number}`}
+                          checked={selectedIdSet.has(req.id)}
+                          onChange={() => toggleBookingSelection(req.id)}
+                          className="h-4 w-4 rounded border-slate-700 bg-slate-900"
+                        />
+                      </td>
                       <td className="px-5 py-4">
                         <div className="font-mono font-semibold text-white">{req.booking_number}</div>
                         <div className="text-xs text-slate-400 mt-0.5">

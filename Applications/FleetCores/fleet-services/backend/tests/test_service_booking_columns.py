@@ -649,3 +649,112 @@ async def test_bulk_create_bookings_rejects_entire_csv_atomically_on_any_row_err
     assert "LANDMARK" in detail
     assert batch_called is False
     assert commit_called is False
+
+
+@pytest.mark.asyncio
+async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
+    import datetime
+    from app.modules.operations.bookings import service as booking_service
+    from app.modules.operations.bookings.enums import BookingStatus
+    from app.modules.operations.bookings.schemas import BookingBulkActionRequest
+
+    org_id = uuid.uuid4()
+    cust_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    rc_ver_id = uuid.uuid4()
+    b1_id = uuid.uuid4()
+    b2_id = uuid.uuid4()
+    start_dt = datetime.datetime(2026, 12, 10, 9, 0, tzinfo=datetime.timezone.utc)
+
+    b1 = SimpleNamespace(
+        id=b1_id,
+        booking_number="BK-2026-000101",
+        customer_id=cust_id,
+        booking_type="ETS",
+        status=BookingStatus.DRAFT,
+        rate_card_version_id=rc_ver_id,
+        audit_timestamps=[],
+        source="BULK_CSV",
+        parent_booking_id=None,
+        duty_start_time=start_dt,
+        duty_end_time=None,
+        operational_instructions="Airport pickup",
+    )
+    b2 = SimpleNamespace(
+        id=b2_id,
+        booking_number="BK-2026-000102",
+        customer_id=cust_id,
+        booking_type="ETS",
+        status=BookingStatus.CONFIRMED,
+        rate_card_version_id=rc_ver_id,
+        audit_timestamps=[],
+        source="BULK_CSV",
+        parent_booking_id=None,
+        duty_start_time=start_dt,
+        duty_end_time=start_dt + datetime.timedelta(hours=3),
+        operational_instructions=None,
+    )
+
+    class _FakeScalarResult:
+        def __init__(self, vals):
+            self._vals = vals
+
+        def all(self):
+            return self._vals
+
+    class _FakeExecResult:
+        def __init__(self, vals):
+            self._vals = vals
+
+        def scalars(self):
+            return _FakeScalarResult(self._vals)
+
+    added_objs = []
+    commit_count = 0
+
+    class _FakeDb:
+        def __init__(self):
+            self._call = 0
+
+        async def execute(self, _stmt):
+            self._call += 1
+            if self._call == 1:
+                return _FakeExecResult([b1, b2])
+            # b2 already has a duty; b1 does not
+            return _FakeExecResult([b2_id])
+
+        def add(self, obj):
+            if getattr(obj, "id", None) is None:
+                obj.id = uuid.uuid4()
+            added_objs.append(obj)
+
+        async def flush(self):
+            pass
+
+        async def commit(self):
+            nonlocal commit_count
+            commit_count += 1
+
+    async def fake_select_rc(_db, **_kwargs):
+        return SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=rc_ver_id)
+
+    async def fake_broadcast(*_args, **_kwargs):
+        pass
+
+    monkeypatch.setattr(booking_service, "select_rate_card_version", fake_select_rc)
+    monkeypatch.setattr(booking_service.ws_manager, "broadcast_to_org", fake_broadcast)
+
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, db=_FakeDb())
+    res = await booking_service.bulk_confirm_bookings(
+        ctx,
+        BookingBulkActionRequest(booking_ids=[b1_id, b2_id], create_duties=True),
+    )
+
+    assert b1.status == BookingStatus.CONFIRMED
+    assert res.confirmed_count == 1
+    assert res.created_duties_count == 1
+    assert res.skipped_count == 1
+    assert commit_count == 1
+    added_duties = [obj for obj in added_objs if obj.__class__.__name__ == "Duty"]
+    assert len(added_duties) == 1
+    assert added_duties[0].booking_id == b1_id

@@ -40,7 +40,7 @@ async def list_duties(
     date_from: Optional[datetime.datetime] = None,
     date_to: Optional[datetime.datetime] = None,
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=1000),
     ctx: OrgContext = Depends(get_org_context),
 ):
     return await service.list_duties(

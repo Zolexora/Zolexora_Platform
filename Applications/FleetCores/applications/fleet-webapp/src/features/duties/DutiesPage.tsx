@@ -225,7 +225,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   // Fetch Duties
   const { data: duties, isLoading: isDutiesLoading } = useQuery({
     queryKey: ['duties'],
-    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=200'),
+    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
   });
 
   // Fetch Drivers only when assigning or viewing details
