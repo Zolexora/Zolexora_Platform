@@ -48,6 +48,8 @@ const CARGO_TYPES: { value: VehicleBodyType; label: string }[] = [
 const TEMPLATE_HEADERS = [
   'Registration Number',
   'Vehicle Type',
+  'Operating Unit Code',
+  'Sub Operating Unit Code',
   'Vendor Zolexora ID',
   'Make',
   'Model',
@@ -64,8 +66,26 @@ const HEADER_ALIASES: Record<string, string> = {
   'registration_number': 'registration_number',
   'vehicle type': 'vehicle_type',
   'vehicle_type': 'vehicle_type',
+  'custom type': 'custom_vehicle_type',
+  'custom_type': 'custom_vehicle_type',
   'custom vehicle type': 'custom_vehicle_type',
   'custom_vehicle_type': 'custom_vehicle_type',
+  'operating unit': 'operating_unit_code',
+  'operating unit code': 'operating_unit_code',
+  'operating_unit': 'operating_unit_code',
+  'operating_unit_code': 'operating_unit_code',
+  'sub operating unit': 'sub_operating_unit_code',
+  'sub operating unit code': 'sub_operating_unit_code',
+  'operating sub unit': 'sub_operating_unit_code',
+  'sub unit': 'sub_operating_unit_code',
+  'sub_operating_unit': 'sub_operating_unit_code',
+  'sub_operating_unit_code': 'sub_operating_unit_code',
+  'ownership': 'ownership_type',
+  'ownership type': 'ownership_type',
+  'ownership_type': 'ownership_type',
+  'status': 'status',
+  'rc number': 'rc_number',
+  'rc_number': 'rc_number',
   'vendor code': 'vendor_code',
   'vendor_code': 'vendor_code',
   'vendor zolexora id': 'vendor_zolexora_id',
@@ -134,11 +154,12 @@ function parseVehicleCSV(text: string): BulkRow[] {
   });
 }
 
-function downloadCSVTemplate(sampleVendorId?: string) {
+function downloadCSVTemplate(sampleVendorId?: string, sampleOuCode?: string) {
   const vendorId = sampleVendorId || '';
+  const ouCode = sampleOuCode || '';
   const sampleRows = [
-    `MH12AB1234,SEDAN,${vendorId},Maruti Suzuki,Dzire Tour S,2023,CNG,4,12000,,`,
-    `DL01CD5678,BUS,${vendorId},Tata Motors,Starbus 32,2022,DIESEL,32,45000,,`,
+    `MH12AB1234,SEDAN,${ouCode},,${vendorId},Maruti Suzuki,Dzire Tour S,2023,CNG,4,12000,,`,
+    `DL01CD5678,BUS,${ouCode},,${vendorId},Tata Motors,Starbus 32,2022,DIESEL,32,45000,,`,
   ].join('\n');
   const content = TEMPLATE_HEADERS.join(',') + '\n' + sampleRows;
   const blob = new Blob([content], { type: 'text/csv' });
@@ -270,8 +291,10 @@ export function VehiclesPage() {
     setIsEditingVehicle(true);
   };
 
-  // Bulk import state
+  // Bulk import / bulk edit state
   const [isBulkOpen, setIsBulkOpen] = useState(false);
+  const [bulkMode, setBulkMode] = useState<'create' | 'edit'>('create');
+  const [createMissingInBulkEdit, setCreateMissingInBulkEdit] = useState(false);
   const [bulkRows, setBulkRows] = useState<BulkRow[]>([]);
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const [bulkError, setBulkError] = useState('');
@@ -351,19 +374,29 @@ export function VehiclesPage() {
 
   const bulkMutation = useMutation({
     mutationFn: (vehiclesPayload: BulkRow[]) =>
-      apiClient<BulkResult>('/api/v1/vehicles/bulk', {
-        method: 'POST',
-        body: JSON.stringify({ vehicles: vehiclesPayload }),
-      }),
+      bulkMode === 'edit'
+        ? apiClient<BulkResult>('/api/v1/vehicles/bulk-update', {
+            method: 'POST',
+            body: JSON.stringify({
+              vehicles: vehiclesPayload,
+              create_missing: createMissingInBulkEdit,
+            }),
+          })
+        : apiClient<BulkResult>('/api/v1/vehicles/bulk', {
+            method: 'POST',
+            body: JSON.stringify({ vehicles: vehiclesPayload }),
+          }),
     onSuccess: (res) => {
       setBulkResult(res);
       if (res.succeeded > 0) queryClient.invalidateQueries({ queryKey: ['vehicles'] });
     },
-    onError: (err: any) => setBulkError(err.message || 'Bulk import failed'),
+    onError: (err: any) => setBulkError(err.message || (bulkMode === 'edit' ? 'Bulk edit failed' : 'Bulk import failed')),
   });
 
   function closeBulkModal() {
     setIsBulkOpen(false);
+    setBulkMode('create');
+    setCreateMissingInBulkEdit(false);
     setBulkRows([]);
     setBulkResult(null);
     setBulkError('');
@@ -495,7 +528,7 @@ export function VehiclesPage() {
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition"
           >
             <Upload className="h-4 w-4" />
-            Bulk Import
+            Bulk Import / Edit
           </button>
           <button
             onClick={() => {
@@ -648,7 +681,7 @@ export function VehiclesPage() {
         title={
           <span className="inline-flex items-center gap-2">
             <Upload className="h-5 w-5 text-navy-400" />
-            Bulk Import Vehicles
+            {bulkMode === 'edit' ? 'Bulk Edit Existing Vehicles' : 'Bulk Import Vehicles'}
           </span>
         }
         footer={
@@ -667,7 +700,13 @@ export function VehiclesPage() {
                 onClick={() => bulkMutation.mutate(bulkRows)}
                 className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
               >
-                {bulkMutation.isPending ? 'Importing...' : `Import ${bulkRows.length || ''} Vehicles`}
+                {bulkMutation.isPending
+                  ? bulkMode === 'edit'
+                    ? 'Updating...'
+                    : 'Importing...'
+                  : bulkMode === 'edit'
+                    ? `Update ${bulkRows.length || ''} Vehicles`
+                    : `Import ${bulkRows.length || ''} Vehicles`}
               </button>
             </>
           ) : (
@@ -684,14 +723,68 @@ export function VehiclesPage() {
 
             {!bulkResult ? (
               <div className="space-y-4 text-sm">
-                <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-400 space-y-1">
-                  <p>Upload a CSV file aligned with single vehicle entry (up to <span className="text-white font-semibold">5000 vehicles</span>).</p>
-                  <p>Public Transport types (default <span className="font-mono text-slate-200">SEDAN</span>): SEDAN, HATCHBACK, SUV, TEMPO_TRAVELLER, MINI_BUS, BUS, AUTO_RICKSHAW, EV_CAB — or enter any custom type name.</p>
-                  <p><span className="font-mono text-slate-200">Vendor Zolexora ID</span>: e.g. <span className="font-mono text-slate-300">{vendors[0]?.zolexora_id || vendors[0]?.vendor_code || 'user@zolexora.com'}</span> (leave blank for Self Owned).</p>
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-800 bg-slate-950 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkMode('create');
+                      setBulkError('');
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      bulkMode === 'create' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Import New Vehicles
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBulkMode('edit');
+                      setBulkError('');
+                    }}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      bulkMode === 'edit' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Bulk Edit Existing
+                  </button>
                 </div>
 
+                <div className="rounded-lg border border-slate-700 bg-slate-800/50 p-3 text-xs text-slate-400 space-y-1">
+                  {bulkMode === 'edit' ? (
+                    <>
+                      <p>Matches existing vehicles by <span className="font-mono text-white">Registration Number</span> (up to <span className="text-white font-semibold">5000 rows</span>). Only non-blank cells in your CSV are updated.</p>
+                      <p>Supports <span className="font-mono text-slate-200">Operating Unit Code</span>, <span className="font-mono text-slate-200">Sub Operating Unit Code</span>, <span className="font-mono text-slate-200">Status</span>, <span className="font-mono text-slate-200">Ownership</span>, and exported CSV files directly.</p>
+                    </>
+                  ) : (
+                    <>
+                      <p>Upload a CSV file aligned with single vehicle entry (up to <span className="text-white font-semibold">5000 vehicles</span>).</p>
+                      <p>Public Transport types (default <span className="font-mono text-slate-200">SEDAN</span>): SEDAN, HATCHBACK, SUV, TEMPO_TRAVELLER, MINI_BUS, BUS, AUTO_RICKSHAW, EV_CAB — or enter any custom type name.</p>
+                    </>
+                  )}
+                  <p><span className="font-mono text-slate-200">Vendor Zolexora ID</span>: e.g. <span className="font-mono text-slate-300">{vendors[0]?.zolexora_id || vendors[0]?.vendor_code || 'user@zolexora.com'}</span> (leave blank if unchanged / Self Owned).</p>
+                </div>
+
+                {bulkMode === 'edit' && (
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={createMissingInBulkEdit}
+                      onChange={(e) => setCreateMissingInBulkEdit(e.target.checked)}
+                      className="rounded border-slate-600 bg-slate-900 text-navy-500 focus:ring-0"
+                    />
+                    Create new vehicle if Registration Number does not exist yet
+                  </label>
+                )}
+
                 <button
-                  onClick={() => downloadCSVTemplate(vendors[0]?.zolexora_id || vendors[0]?.vendor_code)}
+                  type="button"
+                  onClick={() =>
+                    downloadCSVTemplate(
+                      vendors[0]?.zolexora_id || vendors[0]?.vendor_code,
+                      rootOperatingUnits[0]?.code,
+                    )
+                  }
                   className="inline-flex items-center gap-2 text-xs text-navy-400 hover:text-navy-300 underline underline-offset-2"
                 >
                   <Download className="h-3.5 w-3.5" />
@@ -727,6 +820,7 @@ export function VehiclesPage() {
                           <tr>
                             <th className="px-3 py-2 text-left font-medium">Registration</th>
                             <th className="px-3 py-2 text-left font-medium">Vehicle Type</th>
+                            <th className="px-3 py-2 text-left font-medium">Unit / Sub-Unit</th>
                             <th className="px-3 py-2 text-left font-medium">Vendor Zolexora ID (Name / PAN)</th>
                             <th className="px-3 py-2 text-left font-medium">Make / Model</th>
                             <th className="px-3 py-2 text-left font-medium">Fuel</th>
@@ -741,7 +835,10 @@ export function VehiclesPage() {
                             return (
                               <tr key={i}>
                                 <td className="px-3 py-2 font-mono">{row.registration_number || '—'}</td>
-                                <td className="px-3 py-2 font-mono">{row.vehicle_type || 'SEDAN'}</td>
+                                <td className="px-3 py-2 font-mono">{row.vehicle_type || (bulkMode === 'edit' ? '—' : 'SEDAN')}</td>
+                                <td className="px-3 py-2 font-mono">
+                                  {[row.operating_unit_code, row.sub_operating_unit_code].filter(Boolean).join(' / ') || '—'}
+                                </td>
                                 <td className="px-3 py-2">
                                   {publicVendorId ? (
                                     matchedVendor ? (

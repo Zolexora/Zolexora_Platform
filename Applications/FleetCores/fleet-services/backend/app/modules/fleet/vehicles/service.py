@@ -18,12 +18,14 @@ from app.modules.fleet.vehicles.enums import (
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.fleet.vehicles.schemas import (
     VehicleBulkCreateItem,
+    VehicleBulkEditItem,
     VehicleBulkResult,
     VehicleCreate,
     VehicleResponse,
     VehicleUpdate,
 )
 from app.modules.operations.access_scope import (
+    OperationalScope,
     ensure_operating_unit_access,
     ensure_vehicle_access,
     resolve_operational_scope,
@@ -266,6 +268,204 @@ async def create_vehicle(
     return (await _hydrate_vehicles([vehicle], db))[0]
 
 
+def _match_ou_token(
+    raw_token: str,
+    ou_by_code: dict[str, OperatingUnit],
+    ou_by_name: dict[str, OperatingUnit],
+) -> Optional[OperatingUnit]:
+    token = raw_token.strip()
+    if not token:
+        return None
+    if token.upper() in ou_by_code:
+        return ou_by_code[token.upper()]
+    if token.lower() in ou_by_name:
+        return ou_by_name[token.lower()]
+    if token.endswith(")") and "(" in token:
+        inner = token.rsplit("(", 1)[-1][:-1].strip().upper()
+        if inner in ou_by_code:
+            return ou_by_code[inner]
+    if "/" in token:
+        last_part = token.rsplit("/", 1)[-1].strip()
+        if last_part:
+            return _match_ou_token(last_part, ou_by_code, ou_by_name)
+    return None
+
+
+def _is_descendant_or_same_ou(
+    candidate: OperatingUnit,
+    ancestor_id: uuid.UUID,
+    ou_by_id: dict[uuid.UUID, OperatingUnit],
+) -> bool:
+    cursor: Optional[OperatingUnit] = candidate
+    seen: set[uuid.UUID] = set()
+    while cursor is not None and cursor.id not in seen:
+        if cursor.id == ancestor_id:
+            return True
+        seen.add(cursor.id)
+        cursor = ou_by_id.get(cursor.parent_operating_unit_id) if cursor.parent_operating_unit_id else None
+    return False
+
+
+async def _load_bulk_vehicle_context(org_id: uuid.UUID, db: AsyncSession) -> dict:
+    existing_vehicles = list(
+        (await db.execute(select(Vehicle).where(Vehicle.organisation_id == org_id))).scalars().all()
+    )
+    existing_by_reg = {v.registration_number.upper(): v for v in existing_vehicles}
+
+    fastag_owner: dict[str, uuid.UUID] = {
+        tag: vid
+        for tag, vid in (
+            await db.execute(
+                select(Vehicle.fastag_id, Vehicle.id).where(Vehicle.fastag_id.is_not(None))
+            )
+        ).all()
+        if tag
+    }
+    gps_owner: dict[str, uuid.UUID] = {
+        gps: vid
+        for gps, vid in (
+            await db.execute(
+                select(Vehicle.gps_device_id, Vehicle.id).where(Vehicle.gps_device_id.is_not(None))
+            )
+        ).all()
+        if gps
+    }
+
+    vendor_rows = (
+        await db.execute(
+            select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
+                Vendor.organisation_id == org_id,
+            )
+        )
+    ).all()
+    vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_rows if code}
+    vendor_by_zolexora_id = {
+        (zxid.strip().lower() if "@" in zxid else zxid.strip().upper()): vid
+        for _code, zxid, vid in vendor_rows
+        if zxid
+    }
+
+    ou_rows = list(
+        (
+            await db.execute(
+                select(OperatingUnit).where(
+                    OperatingUnit.organisation_id == org_id,
+                    OperatingUnit.status == OperatingUnitStatus.ACTIVE,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    ou_by_id = {ou.id: ou for ou in ou_rows}
+    ou_by_code = {ou.code.strip().upper(): ou for ou in ou_rows if ou.code}
+    ou_by_name = {ou.name.strip().lower(): ou for ou in ou_rows if ou.name}
+
+    return {
+        "existing_by_reg": existing_by_reg,
+        "fastag_owner": fastag_owner,
+        "gps_owner": gps_owner,
+        "vendor_by_code": vendor_by_code,
+        "vendor_by_zolexora_id": vendor_by_zolexora_id,
+        "ou_by_id": ou_by_id,
+        "ou_by_code": ou_by_code,
+        "ou_by_name": ou_by_name,
+    }
+
+
+def _resolve_bulk_ou(
+    item: VehicleBulkCreateItem | VehicleBulkEditItem,
+    lookup: dict,
+    scope: Optional[OperationalScope],
+    *,
+    require_when_ou_restricted: bool = False,
+) -> tuple[bool, Optional[uuid.UUID], Optional[str]]:
+    """Returns (specified, operating_unit_id, error_message)."""
+    ou_by_id: dict[uuid.UUID, OperatingUnit] = lookup["ou_by_id"]
+    ou_by_code: dict[str, OperatingUnit] = lookup["ou_by_code"]
+    ou_by_name: dict[str, OperatingUnit] = lookup["ou_by_name"]
+
+    raw_parent = (item.operating_unit_code or "").strip()
+    raw_sub = (item.sub_operating_unit_code or "").strip()
+    specified = bool(item.operating_unit_id or raw_parent or raw_sub)
+
+    resolved_id: Optional[uuid.UUID] = None
+    if specified:
+        parent_ou: Optional[OperatingUnit] = None
+        if raw_parent:
+            parent_ou = _match_ou_token(raw_parent, ou_by_code, ou_by_name)
+            if not parent_ou:
+                return True, None, f"Operating unit '{raw_parent}' not found or inactive"
+        if raw_sub:
+            sub_ou = _match_ou_token(raw_sub, ou_by_code, ou_by_name)
+            if not sub_ou:
+                return True, None, f"Sub operating unit '{raw_sub}' not found or inactive"
+            if parent_ou and not _is_descendant_or_same_ou(sub_ou, parent_ou.id, ou_by_id):
+                return (
+                    True,
+                    None,
+                    f"Sub operating unit '{raw_sub}' does not belong under '{raw_parent}'",
+                )
+            resolved_id = sub_ou.id
+        elif parent_ou:
+            resolved_id = parent_ou.id
+        elif item.operating_unit_id is not None:
+            if item.operating_unit_id not in ou_by_id:
+                return True, None, "Operating unit not found or inactive"
+            resolved_id = item.operating_unit_id
+
+        if scope is not None and scope.is_ou_restricted and not scope.allows_operating_unit(resolved_id):
+            return True, None, "Operating unit is outside your assigned Operating Unit scope"
+        return True, resolved_id, None
+
+    if require_when_ou_restricted and scope is not None and scope.is_ou_restricted:
+        if len(scope.operating_unit_ids) == 1:
+            return False, next(iter(scope.operating_unit_ids)), None
+        return (
+            False,
+            None,
+            "Operating Unit is required because you have access to multiple Operating Units",
+        )
+    return False, None, None
+
+
+def _resolve_bulk_vendor(
+    item: VehicleBulkCreateItem | VehicleBulkEditItem,
+    lookup: dict,
+) -> tuple[bool, Optional[uuid.UUID], Optional[str]]:
+    if item.vendor_zolexora_id and item.vendor_zolexora_id.strip():
+        raw = item.vendor_zolexora_id.strip()
+        public_id = raw.lower() if "@" in raw else raw.upper()
+        vid = lookup["vendor_by_zolexora_id"].get(public_id)
+        if not vid:
+            return True, None, f"Zolexora vendor ID '{public_id}' not found"
+        return True, vid, None
+    if item.vendor_code and item.vendor_code.strip():
+        code_clean = item.vendor_code.strip().upper()
+        vid = lookup["vendor_by_code"].get(code_clean)
+        if not vid:
+            return True, None, f"Vendor code '{code_clean}' not found"
+        return True, vid, None
+    return False, None, None
+
+
+def _parse_bulk_vehicle_type(
+    raw_type: Optional[str],
+    raw_custom: Optional[str],
+) -> tuple[VehicleBodyType, Optional[str]]:
+    custom_vtype = raw_custom.strip()[:64] if raw_custom and raw_custom.strip() else None
+    vtype = VehicleBodyType.SEDAN
+    if raw_type and raw_type.strip():
+        cleaned = raw_type.strip()
+        try:
+            vtype = VehicleBodyType(cleaned.upper().replace(" ", "_"))
+        except ValueError:
+            vtype = VehicleBodyType.OTHER
+            if not custom_vtype:
+                custom_vtype = cleaned[:64]
+    return vtype, custom_vtype
+
+
 async def bulk_create_vehicles(
     org_id: uuid.UUID,
     actor_id: uuid.UUID,
@@ -274,48 +474,23 @@ async def bulk_create_vehicles(
     tenant_ctx: Optional[TenantContext] = None,
     caller_ctx: Optional[object] = None,
 ) -> VehicleBulkResult:
-    default_bulk_ou_id = (
-        await _resolve_vehicle_ou_for_create(org_id, caller_ctx, None, db)
-        if caller_ctx is not None
-        else None
-    )
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    if scope is not None and scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before registering vehicles.",
+        )
+
+    lookup = await _load_bulk_vehicle_context(org_id, db)
+    existing_regs = set(lookup["existing_by_reg"].keys())
+    fastag_owner: dict[str, uuid.UUID] = lookup["fastag_owner"]
+    gps_owner: dict[str, uuid.UUID] = lookup["gps_owner"]
+
     succeeded = 0
     errors = []
-    seen_in_batch = set()
-
-    existing_regs_stmt = select(Vehicle.registration_number).where(
-        Vehicle.organisation_id == org_id
-    )
-    res = await db.execute(existing_regs_stmt)
-    existing_regs = set(res.scalars().all())
-
-    # Pre-fetch existing FASTag and GPS IDs (globally unique)
-    existing_fastags_res = await db.execute(
-        select(Vehicle.fastag_id).where(Vehicle.fastag_id.is_not(None))
-    )
-    existing_fastags: set[str] = set(existing_fastags_res.scalars().all())
-
-    existing_gps_res = await db.execute(
-        select(Vehicle.gps_device_id).where(Vehicle.gps_device_id.is_not(None))
-    )
-    existing_gps: set[str] = set(existing_gps_res.scalars().all())
-
+    seen_in_batch: set[str] = set()
     seen_fastags_in_batch: set[str] = set()
     seen_gps_in_batch: set[str] = set()
-
-    vendor_res = await db.execute(
-        select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
-            Vendor.organisation_id == org_id,
-            Vendor.vendor_code.is_not(None),
-        )
-    )
-    vendor_rows = vendor_res.all()
-    vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_rows if code}
-    vendor_by_zolexora_id = {
-        (zxid.strip().lower() if "@" in zxid else zxid.strip().upper()): vid
-        for _code, zxid, vid in vendor_rows
-        if zxid
-    }
 
     for idx, item in enumerate(items):
         row_num = idx + 1
@@ -333,32 +508,19 @@ async def bulk_create_vehicles(
                 )
                 continue
 
-            vendor_id = None
-            if item.vendor_zolexora_id and item.vendor_zolexora_id.strip():
-                public_id = item.vendor_zolexora_id.strip().lower() if "@" in item.vendor_zolexora_id else item.vendor_zolexora_id.strip().upper()
-                vendor_id = vendor_by_zolexora_id.get(public_id)
-                if not vendor_id:
-                    errors.append({"row": row_num, "registration_number": reg_clean, "error": f"Zolexora vendor ID '{public_id}' not found"})
-                    continue
-            if not vendor_id and item.vendor_code and item.vendor_code.strip():
-                code_clean = item.vendor_code.strip().upper()
-                vendor_id = vendor_by_code.get(code_clean)
-                if not vendor_id:
-                    errors.append(
-                        {"row": row_num, "registration_number": reg_clean, "error": f"Vendor code '{code_clean}' not found"}
-                    )
-                    continue
+            _ou_spec, resolved_ou_id, ou_err = _resolve_bulk_ou(
+                item, lookup, scope, require_when_ou_restricted=True
+            )
+            if ou_err:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": ou_err})
+                continue
 
-            vtype = VehicleBodyType.SEDAN
-            custom_vtype = item.custom_vehicle_type.strip()[:64] if item.custom_vehicle_type and item.custom_vehicle_type.strip() else None
-            if item.vehicle_type and item.vehicle_type.strip():
-                raw_type = item.vehicle_type.strip()
-                try:
-                    vtype = VehicleBodyType(raw_type.upper().replace(" ", "_"))
-                except ValueError:
-                    vtype = VehicleBodyType.OTHER
-                    if not custom_vtype:
-                        custom_vtype = raw_type[:64]
+            _v_spec, vendor_id, vendor_err = _resolve_bulk_vendor(item, lookup)
+            if vendor_err:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": vendor_err})
+                continue
+
+            vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
 
             otype = VehicleOwnershipType.ATTACHED if vendor_id else VehicleOwnershipType.OWNED
             if item.ownership_type and item.ownership_type.strip():
@@ -377,28 +539,30 @@ async def bulk_create_vehicles(
             fastag_clean = item.fastag_id.strip().upper() if item.fastag_id else None
             gps_clean = item.gps_device_id.strip().upper() if item.gps_device_id else None
 
-            # Unique FASTag check
-            if fastag_clean:
-                if fastag_clean in existing_fastags or fastag_clean in seen_fastags_in_batch:
-                    errors.append(
-                        {"row": row_num, "registration_number": reg_clean,
-                         "error": f"FASTag ID '{fastag_clean}' is already assigned to another vehicle"}
-                    )
-                    continue
-            # Unique GPS check
-            if gps_clean:
-                if gps_clean in existing_gps or gps_clean in seen_gps_in_batch:
-                    errors.append(
-                        {"row": row_num, "registration_number": reg_clean,
-                         "error": f"GPS Device ID '{gps_clean}' is already assigned to another vehicle"}
-                    )
-                    continue
+            if fastag_clean and (fastag_clean in fastag_owner or fastag_clean in seen_fastags_in_batch):
+                errors.append(
+                    {
+                        "row": row_num,
+                        "registration_number": reg_clean,
+                        "error": f"FASTag ID '{fastag_clean}' is already assigned to another vehicle",
+                    }
+                )
+                continue
+            if gps_clean and (gps_clean in gps_owner or gps_clean in seen_gps_in_batch):
+                errors.append(
+                    {
+                        "row": row_num,
+                        "registration_number": reg_clean,
+                        "error": f"GPS Device ID '{gps_clean}' is already assigned to another vehicle",
+                    }
+                )
+                continue
 
             vehicle = Vehicle(
                 id=uuid.uuid4(),
                 organisation_id=org_id,
                 vendor_id=vendor_id,
-                operating_unit_id=default_bulk_ou_id,
+                operating_unit_id=resolved_ou_id,
                 registration_number=reg_clean,
                 vehicle_type=vtype,
                 custom_vehicle_type=custom_vtype,
@@ -434,6 +598,312 @@ async def bulk_create_vehicles(
             entity_id=None,
             action="BULK_CREATE",
             metadata_={"count": succeeded},
+        )
+        db.add(audit)
+        await db.commit()
+
+    return VehicleBulkResult(
+        total=len(items),
+        succeeded=succeeded,
+        failed=len(errors),
+        errors=errors,
+    )
+
+
+async def bulk_update_vehicles(
+    org_id: uuid.UUID,
+    actor_id: uuid.UUID,
+    items: list[VehicleBulkEditItem],
+    db: AsyncSession,
+    *,
+    create_missing: bool = False,
+    caller_ctx: Optional[object] = None,
+) -> VehicleBulkResult:
+    """Bulk-updates existing vehicles matched by registration_number (and optionally creates missing ones)."""
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    if scope is not None and scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before editing vehicles.",
+        )
+
+    lookup = await _load_bulk_vehicle_context(org_id, db)
+    existing_by_reg: dict[str, Vehicle] = lookup["existing_by_reg"]
+    fastag_owner: dict[str, uuid.UUID] = lookup["fastag_owner"]
+    gps_owner: dict[str, uuid.UUID] = lookup["gps_owner"]
+
+    succeeded = 0
+    errors = []
+    seen_in_batch: set[str] = set()
+    seen_fastags: dict[str, uuid.UUID] = {}
+    seen_gps: dict[str, uuid.UUID] = {}
+
+    for idx, item in enumerate(items):
+        row_num = idx + 1
+        try:
+            reg_clean = item.registration_number.strip().upper().replace(" ", "")
+            if not reg_clean or len(reg_clean) < 4:
+                errors.append(
+                    {"row": row_num, "registration_number": reg_clean, "error": "Invalid registration number"}
+                )
+                continue
+            if reg_clean in seen_in_batch:
+                errors.append(
+                    {"row": row_num, "registration_number": reg_clean, "error": "Duplicate registration number in CSV"}
+                )
+                continue
+
+            existing = existing_by_reg.get(reg_clean)
+            if existing is None:
+                if not create_missing:
+                    errors.append(
+                        {"row": row_num, "registration_number": reg_clean, "error": f"Vehicle '{reg_clean}' not found"}
+                    )
+                    continue
+
+                _ou_spec, resolved_ou_id, ou_err = _resolve_bulk_ou(
+                    item, lookup, scope, require_when_ou_restricted=True
+                )
+                if ou_err:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": ou_err})
+                    continue
+
+                _v_spec, vendor_id, vendor_err = _resolve_bulk_vendor(item, lookup)
+                if vendor_err:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": vendor_err})
+                    continue
+
+                vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
+                otype = VehicleOwnershipType.ATTACHED if vendor_id else VehicleOwnershipType.OWNED
+                if item.ownership_type and item.ownership_type.strip():
+                    try:
+                        otype = VehicleOwnershipType(item.ownership_type.strip().upper())
+                    except ValueError:
+                        errors.append(
+                            {
+                                "row": row_num,
+                                "registration_number": reg_clean,
+                                "error": f"Invalid ownership_type '{item.ownership_type}'",
+                            }
+                        )
+                        continue
+                ftype = FuelType.DIESEL
+                if item.fuel_type and item.fuel_type.strip():
+                    try:
+                        ftype = FuelType(item.fuel_type.strip().upper())
+                    except ValueError:
+                        errors.append(
+                            {
+                                "row": row_num,
+                                "registration_number": reg_clean,
+                                "error": f"Invalid fuel_type '{item.fuel_type}'",
+                            }
+                        )
+                        continue
+
+                new_id = uuid.uuid4()
+                fastag_clean = item.fastag_id.strip().upper() if item.fastag_id and item.fastag_id.strip() else None
+                gps_clean = item.gps_device_id.strip().upper() if item.gps_device_id and item.gps_device_id.strip() else None
+                if fastag_clean and (fastag_clean in fastag_owner or fastag_clean in seen_fastags):
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": f"FASTag ID '{fastag_clean}' is already assigned to another vehicle",
+                        }
+                    )
+                    continue
+                if gps_clean and (gps_clean in gps_owner or gps_clean in seen_gps):
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": f"GPS Device ID '{gps_clean}' is already assigned to another vehicle",
+                        }
+                    )
+                    continue
+
+                vehicle = Vehicle(
+                    id=new_id,
+                    organisation_id=org_id,
+                    vendor_id=vendor_id,
+                    operating_unit_id=resolved_ou_id,
+                    registration_number=reg_clean,
+                    vehicle_type=vtype,
+                    custom_vehicle_type=custom_vtype,
+                    ownership_type=otype,
+                    make=item.make.strip() if item.make else None,
+                    model=item.model.strip() if item.model else None,
+                    year=item.year,
+                    fuel_type=ftype,
+                    payload_capacity_kg=item.payload_capacity_kg,
+                    volume_cft=item.volume_cft,
+                    odometer_km=item.odometer_km if item.odometer_km is not None else Decimal("0.0"),
+                    fastag_id=fastag_clean,
+                    gps_device_id=gps_clean,
+                    rc_number=item.rc_number.strip().upper() if item.rc_number and item.rc_number.strip() else None,
+                    status=VehicleOperationalStatus.AVAILABLE,
+                    documents={},
+                )
+                db.add(vehicle)
+                existing_by_reg[reg_clean] = vehicle
+                seen_in_batch.add(reg_clean)
+                if fastag_clean:
+                    seen_fastags[fastag_clean] = new_id
+                if gps_clean:
+                    seen_gps[gps_clean] = new_id
+                succeeded += 1
+                continue
+
+            if scope is not None:
+                if scope.is_ou_restricted and not scope.allows_operating_unit(existing.operating_unit_id):
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": "Access denied for vehicle outside your assigned Operating Unit",
+                        }
+                    )
+                    continue
+                if scope.vendor_id is not None and existing.vendor_id != scope.vendor_id:
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": "Access denied for vehicle belonging to another vendor",
+                        }
+                    )
+                    continue
+
+            ou_spec, resolved_ou_id, ou_err = _resolve_bulk_ou(
+                item, lookup, scope, require_when_ou_restricted=False
+            )
+            if ou_err:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": ou_err})
+                continue
+
+            v_spec, vendor_id, vendor_err = _resolve_bulk_vendor(item, lookup)
+            if vendor_err:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": vendor_err})
+                continue
+
+            parsed_status: Optional[VehicleOperationalStatus] = None
+            if item.status and item.status.strip():
+                try:
+                    parsed_status = VehicleOperationalStatus(item.status.strip().upper())
+                except ValueError:
+                    errors.append(
+                        {"row": row_num, "registration_number": reg_clean, "error": f"Invalid status '{item.status}'"}
+                    )
+                    continue
+
+            parsed_ownership: Optional[VehicleOwnershipType] = None
+            if item.ownership_type and item.ownership_type.strip():
+                try:
+                    parsed_ownership = VehicleOwnershipType(item.ownership_type.strip().upper())
+                except ValueError:
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": f"Invalid ownership_type '{item.ownership_type}'",
+                        }
+                    )
+                    continue
+
+            parsed_fuel: Optional[FuelType] = None
+            if item.fuel_type and item.fuel_type.strip():
+                try:
+                    parsed_fuel = FuelType(item.fuel_type.strip().upper())
+                except ValueError:
+                    errors.append(
+                        {"row": row_num, "registration_number": reg_clean, "error": f"Invalid fuel_type '{item.fuel_type}'"}
+                    )
+                    continue
+
+            fastag_clean = item.fastag_id.strip().upper() if item.fastag_id and item.fastag_id.strip() else None
+            if fastag_clean:
+                owner_id = seen_fastags.get(fastag_clean) or fastag_owner.get(fastag_clean)
+                if owner_id is not None and owner_id != existing.id:
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": f"FASTag ID '{fastag_clean}' is already assigned to another vehicle",
+                        }
+                    )
+                    continue
+
+            gps_clean = item.gps_device_id.strip().upper() if item.gps_device_id and item.gps_device_id.strip() else None
+            if gps_clean:
+                owner_id = seen_gps.get(gps_clean) or gps_owner.get(gps_clean)
+                if owner_id is not None and owner_id != existing.id:
+                    errors.append(
+                        {
+                            "row": row_num,
+                            "registration_number": reg_clean,
+                            "error": f"GPS Device ID '{gps_clean}' is already assigned to another vehicle",
+                        }
+                    )
+                    continue
+
+            if ou_spec:
+                existing.operating_unit_id = resolved_ou_id
+            if v_spec:
+                existing.vendor_id = vendor_id
+                if parsed_ownership is None:
+                    existing.ownership_type = VehicleOwnershipType.ATTACHED
+            if parsed_ownership is not None:
+                existing.ownership_type = parsed_ownership
+            if item.vehicle_type and item.vehicle_type.strip():
+                vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
+                existing.vehicle_type = vtype
+                if custom_vtype is not None:
+                    existing.custom_vehicle_type = custom_vtype
+                elif vtype != VehicleBodyType.OTHER:
+                    existing.custom_vehicle_type = None
+            elif item.custom_vehicle_type and item.custom_vehicle_type.strip():
+                existing.custom_vehicle_type = item.custom_vehicle_type.strip()[:64]
+            if item.make and item.make.strip():
+                existing.make = item.make.strip()
+            if item.model and item.model.strip():
+                existing.model = item.model.strip()
+            if item.year is not None:
+                existing.year = item.year
+            if parsed_fuel is not None:
+                existing.fuel_type = parsed_fuel
+            if item.payload_capacity_kg is not None:
+                existing.payload_capacity_kg = item.payload_capacity_kg
+            if item.volume_cft is not None:
+                existing.volume_cft = item.volume_cft
+            if item.odometer_km is not None:
+                existing.odometer_km = item.odometer_km
+            if fastag_clean:
+                existing.fastag_id = fastag_clean
+                seen_fastags[fastag_clean] = existing.id
+            if gps_clean:
+                existing.gps_device_id = gps_clean
+                seen_gps[gps_clean] = existing.id
+            if item.rc_number and item.rc_number.strip():
+                existing.rc_number = item.rc_number.strip().upper()
+            if parsed_status is not None:
+                existing.status = parsed_status
+
+            seen_in_batch.add(reg_clean)
+            succeeded += 1
+        except Exception as e:
+            reg = getattr(item, "registration_number", f"row-{row_num}")
+            errors.append({"row": row_num, "registration_number": str(reg), "error": str(e)})
+
+    if succeeded > 0:
+        audit = AuditLog(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            actor_user_id=actor_id,
+            entity_type="vehicles",
+            entity_id=None,
+            action="BULK_UPDATE",
+            metadata_={"count": succeeded, "create_missing": create_missing},
         )
         db.add(audit)
         await db.commit()

@@ -15,6 +15,7 @@ from app.core.storage import MAX_UPLOAD_BYTES
 from app.modules.fleet.vehicles.schemas import (
     VehicleBulkCreateRequest,
     VehicleBulkResult,
+    VehicleBulkUpdateRequest,
     VehicleCreate,
     VehicleResponse,
     VehicleUpdate,
@@ -23,6 +24,7 @@ from app.modules.fleet.vehicles.schemas import (
     VehicleOwnershipType,
 )
 from app.modules.fleet.vehicles import service
+from app.modules.operations.access_scope import caller_has_any_permission
 
 router = APIRouter(prefix="/api/v1/vehicles", tags=["Vehicles"])
 
@@ -37,6 +39,28 @@ async def bulk_create_vehicles_route(
         actor_id=ctx.user_id,
         items=req.vehicles,
         db=ctx.db,
+        caller_ctx=ctx,
+    )
+
+
+@router.post("/bulk-update", response_model=VehicleBulkResult, status_code=status.HTTP_200_OK)
+async def bulk_update_vehicles_route(
+    req: VehicleBulkUpdateRequest,
+    ctx: OrgContext = Depends(require_org_permission("fleet.vehicles.edit")),
+):
+    if req.create_missing and not (
+        ctx.is_commander or ctx.role_code == "owner" or caller_has_any_permission(ctx, "fleet.vehicles.create")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions: 'fleet.vehicles.create' required to create missing vehicles",
+        )
+    return await service.bulk_update_vehicles(
+        org_id=ctx.organisation_id,
+        actor_id=ctx.user_id,
+        items=req.vehicles,
+        db=ctx.db,
+        create_missing=req.create_missing,
         caller_ctx=ctx,
     )
 

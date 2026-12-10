@@ -120,12 +120,14 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         beta_client_id = (await client.post("/api/v1/crm/clients", json={"name": "Beta Corp", "email": "beta@test.com"}, headers=cdr_headers)).json()["id"]
         vendor_id = (await client.post("/api/v1/vendors", json={"name": "Metro Fleet Vendor", "email": "vnd@test.com"}, headers=cdr_headers)).json()["id"]
         driver_id = (await client.post("/api/v1/drivers", json={"full_name": "Raju Driver", "phone": "+919900001111", "email": "drv@test.com"}, headers=cdr_headers)).json()["id"]
-        vehicle_a_res = await client.post("/api/v1/vehicles", json={"registration_number": f"DL01A{uuid.uuid4().hex[:4].upper()}", "vehicle_type": "SEDAN", "operating_unit_id": ou_sub_a}, headers=cdr_headers)
+        vehicle_a_reg = f"DL01A{uuid.uuid4().hex[:4].upper()}"
+        vehicle_a_res = await client.post("/api/v1/vehicles", json={"registration_number": vehicle_a_reg, "vehicle_type": "SEDAN", "operating_unit_id": ou_sub_a}, headers=cdr_headers)
         assert vehicle_a_res.status_code == 201, vehicle_a_res.text
         assert vehicle_a_res.json()["operating_unit_id"] == ou_sub_a
         assert vehicle_a_res.json()["operating_unit_code"] == "DEL-A"
         vehicle_a_id = vehicle_a_res.json()["id"]
-        vehicle_b_res = await client.post("/api/v1/vehicles", json={"registration_number": f"DL01B{uuid.uuid4().hex[:4].upper()}", "vehicle_type": "SEDAN", "vendor_id": vendor_id, "operating_unit_id": ou_sub_b}, headers=cdr_headers)
+        vehicle_b_reg = f"DL01B{uuid.uuid4().hex[:4].upper()}"
+        vehicle_b_res = await client.post("/api/v1/vehicles", json={"registration_number": vehicle_b_reg, "vehicle_type": "SEDAN", "vendor_id": vendor_id, "operating_unit_id": ou_sub_b}, headers=cdr_headers)
         assert vehicle_b_res.status_code == 201, vehicle_b_res.text
         vehicle_b_id = vehicle_b_res.json()["id"]
 
@@ -400,3 +402,48 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=drv_headers)).json()} == {duty_b_id}
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=vnd_headers)).json()} == {duty_b_id}
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=cli_headers)).json()} == {duty_a_id, duty_b_id}
+
+        # Bulk Edit Existing Vehicles: Sub-A can bulk-update Sub-A vehicle, is blocked on Sub-B/unknown/cross-OU move; unassigned is 403
+        assert (
+            await client.post(
+                "/api/v1/vehicles/bulk-update",
+                json={"vehicles": [{"registration_number": vehicle_a_reg, "make": "Blocked"}]},
+                headers=unassigned_headers,
+            )
+        ).status_code == 403
+
+        bulk_edit_res = await client.post(
+            "/api/v1/vehicles/bulk-update",
+            json={
+                "vehicles": [
+                    {"registration_number": vehicle_a_reg, "make": "Maruti", "model": "Dzire Tour", "operating_unit_code": "NORTH", "sub_operating_unit_code": "DEL-A"},
+                    {"registration_number": vehicle_b_reg, "make": "CrossOU"},
+                    {"registration_number": vehicle_a_reg + "X", "make": "Missing"},
+                ]
+            },
+            headers=sub_a_headers,
+        )
+        assert bulk_edit_res.status_code == 200, bulk_edit_res.text
+        assert bulk_edit_res.json()["succeeded"] == 1
+        assert bulk_edit_res.json()["failed"] == 2
+        updated_a = (await client.get(f"/api/v1/vehicles/{vehicle_a_id}", headers=sub_a_headers)).json()
+        assert updated_a["make"] == "Maruti"
+        assert updated_a["model"] == "Dzire Tour"
+        assert updated_a["operating_unit_id"] == ou_sub_a
+
+        # Bulk Edit with create_missing=True creates missing vehicle in allowed OU & rejects cross-OU creation
+        new_bulk_reg = f"DL01C{uuid.uuid4().hex[:4].upper()}"
+        upsert_res = await client.post(
+            "/api/v1/vehicles/bulk-update",
+            json={
+                "create_missing": True,
+                "vehicles": [
+                    {"registration_number": new_bulk_reg, "make": "Hyundai", "sub_operating_unit_code": "DEL-A"},
+                    {"registration_number": f"DL01D{uuid.uuid4().hex[:4].upper()}", "make": "Kia", "sub_operating_unit_code": "DEL-B"},
+                ],
+            },
+            headers=sub_a_headers,
+        )
+        assert upsert_res.status_code == 200, upsert_res.text
+        assert upsert_res.json()["succeeded"] == 1
+        assert upsert_res.json()["failed"] == 1

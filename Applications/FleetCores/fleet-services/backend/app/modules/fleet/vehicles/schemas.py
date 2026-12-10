@@ -46,6 +46,9 @@ class VehicleBulkCreateItem(BaseModel):
     registration_number: str = Field(..., min_length=4, max_length=32)
     vehicle_type: Optional[str] = "SEDAN"
     custom_vehicle_type: Optional[str] = None
+    operating_unit_id: Optional[uuid.UUID] = None
+    operating_unit_code: Optional[str] = None
+    sub_operating_unit_code: Optional[str] = None
     vendor_code: Optional[str] = None
     vendor_zolexora_id: Optional[str] = None
     ownership_type: Optional[str] = None
@@ -59,8 +62,37 @@ class VehicleBulkCreateItem(BaseModel):
     gps_device_id: Optional[str] = None
 
 
+class VehicleBulkEditItem(BaseModel):
+    """Single vehicle row for bulk CSV update matched by registration_number."""
+    registration_number: str = Field(..., min_length=4, max_length=32)
+    vehicle_type: Optional[str] = None
+    custom_vehicle_type: Optional[str] = None
+    operating_unit_id: Optional[uuid.UUID] = None
+    operating_unit_code: Optional[str] = None
+    sub_operating_unit_code: Optional[str] = None
+    vendor_code: Optional[str] = None
+    vendor_zolexora_id: Optional[str] = None
+    ownership_type: Optional[str] = None
+    make: Optional[str] = None
+    model: Optional[str] = None
+    year: Optional[int] = None
+    fuel_type: Optional[str] = None
+    payload_capacity_kg: Optional[Decimal] = None
+    volume_cft: Optional[Decimal] = None
+    odometer_km: Optional[Decimal] = None
+    fastag_id: Optional[str] = None
+    gps_device_id: Optional[str] = None
+    rc_number: Optional[str] = None
+    status: Optional[str] = None
+
+
 class VehicleBulkCreateRequest(BaseModel):
     vehicles: list[VehicleBulkCreateItem] = Field(..., min_length=1, max_length=5000)
+
+
+class VehicleBulkUpdateRequest(BaseModel):
+    vehicles: list[VehicleBulkEditItem] = Field(..., min_length=1, max_length=5000)
+    create_missing: bool = False
 
 
 class VehicleBulkResult(BaseModel):
