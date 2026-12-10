@@ -2,7 +2,7 @@
 partner OAuth (the provider's own sign-in and consent screen). IMS keeps only the resulting tokens, encrypted
 with IMS_ENCRYPTION_KEY, and never sees the business's API keys.
 
-Platform values (Infisical /Zolexora_IMS), issued when Zolexora is an approved partner. A provider is offered
+Platform values (Infisical /Zolexora_POS), issued when Zolexora is an approved partner. A provider is offered
 only when all of its values and the shared ones are set:
   Razorpay  IMS_RAZORPAY_CLIENT_ID, IMS_RAZORPAY_CLIENT_SECRET, IMS_RAZORPAY_WEBHOOK_SECRET; IMS_RAZORPAY_MODE test|live
   Cashfree  IMS_CASHFREE_PARTNER_API_KEY, IMS_CASHFREE_CLIENT_ID; IMS_CASHFREE_ENV TEST|PRODUCTION
@@ -47,7 +47,7 @@ def callback_url(provider: str) -> str:
 def _key() -> bytes:
     key = base64.b64decode(_env("IMS_ENCRYPTION_KEY") or "")
     if len(key) != 32:
-        raise PaymentError(503, "IMS_ENCRYPTION_KEY must be base64 of 32 bytes (Infisical /Zolexora_IMS).")
+        raise PaymentError(503, "IMS_ENCRYPTION_KEY must be base64 of 32 bytes (Infisical /Zolexora_POS).")
     return key
 
 

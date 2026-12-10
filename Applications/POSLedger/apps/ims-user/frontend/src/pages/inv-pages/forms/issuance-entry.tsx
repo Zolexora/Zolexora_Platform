@@ -25,27 +25,39 @@ export default function IssuanceEntry({ onSuccess, onCancel, isModal = false }: 
 
   const [voucherNo, setVoucherNo] = useState<string>(`ISS-${Math.floor(100000 + Math.random() * 900000)}`);
   const [sourceStore, setSourceStore] = useState<string>('S_001');
-  const [destinationDept, setDestinationDept] = useState<string>('Bar Counter (SP_001)');
+  const [destinationDept, setDestinationDept] = useState<string>('');
   const [issueDate, setIssueDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [recipientName, setRecipientName] = useState<string>('Rajesh Kumar (Shift Manager)');
-  const [authorizedBy, setAuthorizedBy] = useState<string>('Storekeeper Incharge');
-  const [purpose, setPurpose] = useState<string>('Store replenishment for daily operations');
+  const [recipientName, setRecipientName] = useState<string>('');
+  const [authorizedBy, setAuthorizedBy] = useState<string>('');
+  const [purpose, setPurpose] = useState<string>('');
 
   const [availableProducts, setAvailableProducts] = useState<any[]>([]);
-  const [selectedItemCode, setSelectedItemCode] = useState<string>('P001');
-  const [quantity, setQuantity] = useState<number>(5);
+  const [sellingPoints, setSellingPoints] = useState<any[]>([]);
+  const [selectedItemCode, setSelectedItemCode] = useState<string>('');
+  const [quantity, setQuantity] = useState<number>(1);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successSlip, setSuccessSlip] = useState<any | null>(null);
 
   useEffect(() => {
-    authFetch('/api/v1/items')
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          setAvailableProducts(data);
-          setSelectedItemCode(data[0].item_code);
+    Promise.all([authFetch('/api/v1/items'), authFetch('/api/v1/selling-points')])
+      .then(async ([itemsRes, spRes]) => {
+        if (itemsRes.ok) {
+          const data = await itemsRes.json();
+          if (Array.isArray(data) && data.length > 0) {
+            setAvailableProducts(data);
+            setSelectedItemCode(data[0].item_code);
+          }
+        }
+        if (spRes.ok) {
+          const sps = await spRes.json();
+          if (Array.isArray(sps) && sps.length > 0) {
+            setSellingPoints(sps);
+            setDestinationDept((cur) => cur || `${sps[0].code} — ${sps[0].name}`);
+          } else {
+            setDestinationDept((cur) => cur || 'Internal Operations');
+          }
         }
       })
       .catch(() => {});
@@ -80,29 +92,40 @@ export default function IssuanceEntry({ onSuccess, onCancel, isModal = false }: 
     setError(null);
 
     try {
-      await authFetch(`/api/v1/items/${selectedItemCode}/adjust`, {
+      const res = await authFetch('/api/v1/issuances', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          store_code: sourceStore,
-          adjustment: -quantity,
-          reason: `Issuance Voucher ${voucherNo} to ${destinationDept} (${recipientName})`,
+          voucher_no: voucherNo,
+          source_store_code: sourceStore,
+          destination: destinationDept,
+          recipient: recipientName.trim(),
+          authorized_by: authorizedBy.trim() || undefined,
+          purpose: purpose.trim() || undefined,
+          item_code: selectedItemCode,
+          quantity,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.detail || 'Could not issue stock.');
+        return;
+      }
+      const created = await res.json();
 
       const slip = {
-        voucherNo,
+        voucherNo: created.requisition_ref || voucherNo,
         date: issueDate,
         sourceStore,
         destinationDept,
         recipientName,
-        authorizedBy,
+        authorizedBy: created.issued_by || authorizedBy,
         purpose,
         itemCode: selectedProduct.item_code,
         description: selectedProduct.description,
         quantity,
         uom: selectedProduct.uom || 'Pcs',
-        remainingStock: currentAvailableStock - quantity,
+        remainingStock: created.remaining_stock ?? Math.max(0, currentAvailableStock - quantity),
       };
 
       setSuccessSlip(slip);
@@ -110,22 +133,7 @@ export default function IssuanceEntry({ onSuccess, onCancel, isModal = false }: 
         onSuccess();
       }
     } catch {
-      // Fallback
-      setSuccessSlip({
-        voucherNo,
-        date: issueDate,
-        sourceStore,
-        destinationDept,
-        recipientName,
-        authorizedBy,
-        purpose,
-        itemCode: selectedProduct?.item_code || selectedItemCode,
-        description: selectedProduct?.description || 'Item',
-        quantity,
-        uom: selectedProduct?.uom || 'Pcs',
-        remainingStock: Math.max(0, currentAvailableStock - quantity),
-      });
-      if (onSuccess) onSuccess();
+      setError('Server unreachable while issuing stock.');
     } finally {
       setSubmitting(false);
     }
@@ -252,9 +260,11 @@ export default function IssuanceEntry({ onSuccess, onCancel, isModal = false }: 
               onChange={(e) => setDestinationDept(e.target.value)}
               className="w-full bg-[#181a28] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-hidden focus:border-indigo-500 cursor-pointer"
             >
-              <option value="SP_001 Counter 1">SP_001 — Main Retail Counter 1</option>
-              <option value="SP_002 Counter 2">SP_002 — Outlet Retail Counter 2</option>
-              <option value="Technical Lab">Technical Testing & Lab</option>
+              {sellingPoints.map((sp) => (
+                <option key={sp.code} value={`${sp.code} — ${sp.name}`}>
+                  {sp.code} — {sp.name}
+                </option>
+              ))}
               <option value="Internal Operations">Internal Facility / Operations</option>
             </select>
           </div>

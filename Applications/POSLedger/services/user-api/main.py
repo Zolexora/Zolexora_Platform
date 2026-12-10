@@ -26,7 +26,8 @@ try:
         DashboardMetrics, UserProfile, AggregatorStatusUpdate, DiningBenefitVerify,
         AggregatorChannelConfig, TestWebhookRequest, PaymentHandleConfig,
         GenerateDynamicQrRequest, PaymentVerifyRequest, TerminalSettingsConfig, CustomerModel,
-        PosTableModel, CashDrawerLogModel, StoreRequest, SellingPointRequest
+        PosTableModel, CashDrawerLogModel, StoreRequest, SellingPointRequest,
+        SupplierRequest, PurchaseRequest, IssuanceRequest, RequisitionRequest, RequisitionStatusUpdate
     )
     from .payments import (
         PaymentEngine, PaymentError, RazorpayOrderRequest, RazorpayVerifyRequest,
@@ -43,7 +44,8 @@ except ImportError:
         DashboardMetrics, UserProfile, AggregatorStatusUpdate, DiningBenefitVerify,
         AggregatorChannelConfig, TestWebhookRequest, PaymentHandleConfig,
         GenerateDynamicQrRequest, PaymentVerifyRequest, TerminalSettingsConfig, CustomerModel,
-        PosTableModel, CashDrawerLogModel, StoreRequest, SellingPointRequest
+        PosTableModel, CashDrawerLogModel, StoreRequest, SellingPointRequest,
+        SupplierRequest, PurchaseRequest, IssuanceRequest, RequisitionRequest, RequisitionStatusUpdate
     )
     from payments import (
         PaymentEngine, PaymentError, RazorpayOrderRequest, RazorpayVerifyRequest,
@@ -163,6 +165,7 @@ async def get_item(item_code: str, user: UserProfile = Depends(require("ims:item
 
 
 @app.post("/api/v1/items", response_model=ItemResponse, status_code=201)
+@app.post("/api/v1/products", response_model=ItemResponse, status_code=201)
 async def create_item(item: ItemCreate, user: UserProfile = Depends(require("ims:items:manage"))):
     exists = await db.fetch_one("SELECT item_code FROM products WHERE org_id = ? AND item_code = ?;", [user.org_id, item.item_code])
     if exists:
@@ -189,6 +192,7 @@ async def create_item(item: ItemCreate, user: UserProfile = Depends(require("ims
 
 
 @app.put("/api/v1/items/{item_code}", response_model=ItemResponse)
+@app.put("/api/v1/products/{item_code}", response_model=ItemResponse)
 async def update_item(item_code: str, item: ItemUpdate, user: UserProfile = Depends(require("ims:items:manage"))):
     existing = await get_item(item_code, user)
     updates = item.model_dump(exclude_unset=True)
@@ -196,8 +200,8 @@ async def update_item(item_code: str, item: ItemUpdate, user: UserProfile = Depe
         return existing
 
     updates["last_updated"] = now_utc_iso()
-    rate = updates.get("rate", existing.rate)
-    updates["total_valuation"] = round(existing.total_stock * rate, 2)
+    rate = updates.get("rate", existing["rate"])
+    updates["total_valuation"] = round(existing["total_stock"] * rate, 2)
 
     clauses = [f"{k} = ?" for k in updates.keys()]
     params = list(updates.values()) + [item_code, user.org_id]
@@ -275,6 +279,177 @@ async def list_suppliers(user: UserProfile = Depends(require("ims:suppliers:view
     return await db.query("SELECT * FROM suppliers WHERE org_id = ? ORDER BY code ASC;", [user.org_id])
 
 
+@app.post("/api/v1/suppliers", status_code=201)
+async def save_supplier(body: SupplierRequest, user: UserProfile = Depends(require("ims:suppliers:manage"))):
+    code = body.code.strip().upper()
+    await db.execute(
+        "INSERT INTO suppliers (org_id, code, name, category, contact_person, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT(org_id, code) DO UPDATE SET name = excluded.name, category = excluded.category, "
+        "contact_person = excluded.contact_person, phone = excluded.phone, email = excluded.email, status = excluded.status;",
+        [user.org_id, code, body.name.strip(), body.category, body.contact_person, body.phone, body.email, body.status],
+    )
+    return await db.fetch_one("SELECT * FROM suppliers WHERE org_id = ? AND code = ?;", [user.org_id, code])
+
+
+# --- Purchases, Issuances & Requisitions ---
+@app.post("/api/v1/purchases", status_code=201)
+async def record_purchase(body: PurchaseRequest, user: UserProfile = Depends(require("ims:purchases:create"))):
+    sup = await db.fetch_one("SELECT code, name FROM suppliers WHERE org_id = ? AND code = ?;", [user.org_id, body.supplier_code.strip().upper()])
+    sup_name = sup["name"] if sup else body.supplier_code
+    now = now_utc_iso()
+    async with db.transaction() as tx:
+        for line in body.lines:
+            prod = await tx.fetch_one("SELECT * FROM products WHERE org_id = ? AND item_code = ?;", [user.org_id, line.item_code])
+            if not prod:
+                raise HTTPException(status_code=400, detail=f"Unknown item {line.item_code}")
+            line_total = round(line.quantity * line.unit_cost * (1 + line.tax_percent / 100.0), 2)
+            await tx.execute(
+                "INSERT INTO supplier_transactions (org_id, id, timestamp, supplier_code, supplier_name, item_code, item_description, "
+                "category, quantity, uom, rate, tax_percent, total_amount, receiving_store_code, receiving_store_name, po_invoice_ref, received_by, notes) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                [user.org_id, generate_id("PO"), now, body.supplier_code.strip().upper(), sup_name, line.item_code,
+                 prod["description"], prod["category"], line.quantity, prod["uom"], line.unit_cost, line.tax_percent,
+                 line_total, body.store_code, body.store_code, body.po_invoice_ref.strip(), user.name, body.notes],
+            )
+            await _move_stock(user.org_id, line.item_code, body.store_code, line.quantity, now, tx)
+    return {"success": True, "po_invoice_ref": body.po_invoice_ref.strip(), "lines_recorded": len(body.lines)}
+
+
+@app.get("/api/v1/issuances")
+async def list_issuances(user: UserProfile = Depends(require("ims:items:view", "ims:issuance:create"))):
+    return await db.query("SELECT * FROM issuance_transactions WHERE org_id = ? ORDER BY timestamp DESC LIMIT 200;", [user.org_id])
+
+
+@app.post("/api/v1/issuances", status_code=201)
+async def record_issuance(body: IssuanceRequest, user: UserProfile = Depends(require("ims:issuance:create"))):
+    now = now_utc_iso()
+    voucher_no = (body.voucher_no or "").strip() or generate_id("ISS")
+    store_col = STOCK_COLUMNS.get(body.source_store_code, "central_stock")
+    async with db.transaction() as tx:
+        prod = await tx.fetch_one("SELECT * FROM products WHERE org_id = ? AND item_code = ?;", [user.org_id, body.item_code])
+        if not prod:
+            raise HTTPException(status_code=400, detail=f"Unknown item {body.item_code}")
+        available = float(prod.get(store_col) or 0)
+        if available < body.quantity:
+            raise HTTPException(status_code=409, detail=f"Insufficient stock in {body.source_store_code}: {available} available")
+        unit_rate = float(prod["rate"] or 0)
+        total_value = round(body.quantity * unit_rate, 2)
+        iss_id = generate_id("ISS")
+        await tx.execute(
+            "INSERT INTO issuance_transactions (org_id, id, timestamp, type, item_code, item_description, quantity, uom, "
+            "from_store_code, from_store_name, to_selling_point_code, to_selling_point_name, unit_rate, total_value, "
+            "requisition_ref, issued_by, status, notes) VALUES (?, ?, ?, 'DISBURSEMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Approved', ?);",
+            [user.org_id, iss_id, now, prod["item_code"], prod["description"], body.quantity, prod["uom"],
+             body.source_store_code, body.source_store_code, body.destination, body.recipient, unit_rate, total_value,
+             voucher_no, body.authorized_by or user.name, body.purpose],
+        )
+        await _move_stock(user.org_id, body.item_code, body.source_store_code, -body.quantity, now, tx)
+        row = await tx.fetch_one("SELECT * FROM issuance_transactions WHERE org_id = ? AND id = ?;", [user.org_id, iss_id])
+        return {**row, "remaining_stock": available - body.quantity}
+
+
+@app.get("/api/v1/requisitions")
+async def list_requisitions(user: UserProfile = Depends(require("ims:requisitions:manage", "ims:items:view"))):
+    return await db.query("SELECT * FROM requisitions WHERE org_id = ? ORDER BY created_at DESC LIMIT 200;", [user.org_id])
+
+
+@app.post("/api/v1/requisitions", status_code=201)
+async def create_requisition(body: RequisitionRequest, user: UserProfile = Depends(require("ims:requisitions:manage"))):
+    now = now_utc_iso()
+    req_id = generate_id("REQ")
+    req_number = f"REQ-{today_utc_str()[:4]}-{req_id.split('_')[-1][:4]}"
+    await db.execute(
+        "INSERT INTO requisitions (org_id, id, req_number, request_date, site_code, requested_by, item_code, item_name, "
+        "quantity, uom, urgency, status, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending', ?, ?, ?);",
+        [user.org_id, req_id, req_number, today_utc_str(), body.site_code.strip(), body.requested_by.strip(),
+         body.item_code, body.item_name.strip(), body.quantity, body.uom, body.urgency, body.notes, now, now],
+    )
+    return await db.fetch_one("SELECT * FROM requisitions WHERE org_id = ? AND id = ?;", [user.org_id, req_id])
+
+
+@app.post("/api/v1/requisitions/{req_id}/status")
+async def update_requisition_status(req_id: str, body: RequisitionStatusUpdate, user: UserProfile = Depends(require("ims:requisitions:manage"))):
+    row = await db.fetch_one("SELECT * FROM requisitions WHERE org_id = ? AND id = ?;", [user.org_id, req_id])
+    if not row:
+        raise HTTPException(status_code=404, detail="Requisition not found")
+    await db.execute(
+        "UPDATE requisitions SET status = ?, updated_at = ? WHERE org_id = ? AND id = ?;",
+        [body.status, now_utc_iso(), user.org_id, req_id],
+    )
+    return await db.fetch_one("SELECT * FROM requisitions WHERE org_id = ? AND id = ?;", [user.org_id, req_id])
+
+
+@app.get("/api/v1/reports/inventory")
+async def get_inventory_reports(user: UserProfile = Depends(require("ims:reports:view"))):
+    items = await db.query("SELECT * FROM products WHERE org_id = ?;", [user.org_id])
+    total_val = sum(float(p.get("total_valuation") or 0) for p in items)
+    s1_val = sum(float(p.get("stock_s_001") or 0) * float(p.get("rate") or 0) for p in items)
+    s2_val = sum(float(p.get("stock_s_002") or 0) * float(p.get("rate") or 0) for p in items)
+    central_val = sum(float(p.get("central_stock") or 0) * float(p.get("rate") or 0) for p in items)
+
+    cat_map: Dict[str, Dict[str, Any]] = {}
+    for p in items:
+        cat = p.get("category") or "Uncategorized"
+        entry = cat_map.setdefault(cat, {"category": cat, "count": 0, "value": 0.0})
+        entry["count"] += 1
+        entry["value"] += float(p.get("total_valuation") or 0)
+    by_category = [
+        {
+            "category": c["category"],
+            "count": c["count"],
+            "value": round(c["value"], 2),
+            "share": round((c["value"] / total_val * 100.0), 1) if total_val > 0 else 0.0,
+        }
+        for c in sorted(cat_map.values(), key=lambda x: x["value"], reverse=True)
+    ]
+
+    sales_by_item = {
+        r["item_code"]: float(r["qty"] or 0)
+        for r in await db.query(
+            "SELECT item_code, coalesce(sum(quantity), 0) as qty FROM selling_point_sales WHERE org_id = ? GROUP BY item_code;",
+            [user.org_id],
+        )
+        if r.get("item_code")
+    }
+    movement = []
+    for p in items:
+        sold = sales_by_item.get(p["item_code"], 0.0)
+        stock = float(p.get("total_stock") or 0)
+        velocity = "High" if sold >= 50 else "Medium" if sold >= 10 else "Slow"
+        daily = sold / 30.0 if sold > 0 else 0.0
+        turnover_days = int(round(stock / daily)) if daily > 0 else None
+        movement.append({
+            "code": p["item_code"],
+            "name": p["description"],
+            "velocity": velocity,
+            "soldUnits": round(sold, 2),
+            "currentStock": stock,
+            "turnoverDays": turnover_days,
+        })
+    movement.sort(key=lambda x: x["soldUnits"], reverse=True)
+
+    purchases = await db.fetch_one(
+        "SELECT count(*) as count, coalesce(sum(total_amount), 0) as total FROM supplier_transactions WHERE org_id = ?;",
+        [user.org_id],
+    )
+    issuances = await db.fetch_one(
+        "SELECT count(*) as count, coalesce(sum(total_value), 0) as total FROM issuance_transactions WHERE org_id = ?;",
+        [user.org_id],
+    )
+    return {
+        "totalBookValue": round(total_val, 2),
+        "storeS001Value": round(s1_val, 2),
+        "storeS002Value": round(s2_val, 2),
+        "centralValue": round(central_val, 2),
+        "categoryValuation": by_category,
+        "movement": movement,
+        "purchaseCount": purchases["count"] if purchases else 0,
+        "purchaseTotal": round(float(purchases["total"] or 0), 2) if purchases else 0.0,
+        "issuanceCount": issuances["count"] if issuances else 0,
+        "issuanceTotal": round(float(issuances["total"] or 0), 2) if issuances else 0.0,
+    }
+
+
 # --- Transactions & POS ---
 @app.get("/api/v1/transactions")
 async def list_transactions(limit: int = 50, user: UserProfile = Depends(require("ims:reports:view", "ims:orders:view", "ims:items:view"))):
@@ -319,7 +494,7 @@ async def record_sale(sale: SaleRequest, user: UserProfile = Depends(require("im
     amounts, total = bill_total([(i.quantity, p["rate"], p["tax_percent"]) for i, p in zip(sale.items, prods)], sale.discount_amount)
 
     payment_status = "Completed"
-    if sale.payment_mode == "UPI":
+    if sale.payment_mode == "UPI" or sale.payment_id:
         pay = sale.payment_id and await db.fetch_one("SELECT * FROM payments WHERE org_id = ? AND id = ?;", [user.org_id, sale.payment_id])
         if not pay or pay["status"] not in ("PAID", "MANUAL"):
             raise HTTPException(status_code=402, detail="UPI sale needs a confirmed payment")
@@ -328,12 +503,17 @@ async def record_sale(sale: SaleRequest, user: UserProfile = Depends(require("im
         payment_status = "Paid" if pay["status"] == "PAID" else "Confirmed by cashier"
 
     now, date_str = now_utc_iso(), today_utc_str()
-    # The whole bill is saved or none of it is; the bill-number check is repeated inside the
-    # transaction so two tills submitting the same bill cannot both write it.
+    store_col = STOCK_COLUMNS.get(sp.get("assigned_store_code") or "", "central_stock")
+    # The whole bill is saved or none of it is; the bill-number and stock checks run inside the
+    # transaction so two tills submitting the same bill or competing for the last unit stay consistent.
     async with db.transaction() as tx:
         if await tx.fetch_one("SELECT id FROM selling_point_sales WHERE org_id = ? AND bill_no = ? LIMIT 1;", [user.org_id, bill_no]):
             raise HTTPException(status_code=409, detail=f"Bill {bill_no} is already recorded")
         for item, prod, amount in zip(sale.items, prods, amounts):
+            cur = await tx.fetch_one(f"SELECT {store_col} as stock FROM products WHERE org_id = ? AND item_code = ?;", [user.org_id, item.item_code])
+            available = float((cur or {}).get("stock") or 0)
+            if available < item.quantity:
+                raise HTTPException(status_code=409, detail=f"Insufficient stock for {item.item_code}: {available} available, {item.quantity} requested")
             await tx.execute(
                 "INSERT INTO selling_point_sales (id, org_id, timestamp, date, selling_point_code, selling_point_name, bill_no, "
                 "customer_name, item_code, item_name, category, quantity, uom, rate, tax_percent, total_amount, payment_mode, "
@@ -1137,7 +1317,11 @@ async def get_sales_reports(range: str = "Today", user: UserProfile = Depends(re
     rows = await db.query(f"SELECT * FROM selling_point_sales WHERE org_id = ? AND {date_cond};", [user.org_id])
 
     gross_sales = sum(r.get("total_amount", 0.0) for r in rows)
-    taxes = sum(round(r.get("total_amount", 0.0) * (r.get("tax_percent", 0.0) / 100.0), 2) for r in rows)
+    taxes = sum(
+        round(r.get("total_amount", 0.0) * (r.get("tax_percent", 0.0) / (100.0 + r.get("tax_percent", 0.0))), 2)
+        if r.get("tax_percent", 0.0) > 0 else 0.0
+        for r in rows
+    )
     discounts = 0.0
     net_sales = max(0.0, round(gross_sales - taxes, 2))
     
@@ -1153,6 +1337,7 @@ async def get_sales_reports(range: str = "Today", user: UserProfile = Depends(re
     tender_configs = {
         "UPI": {"label": "UPI / Dynamic QR", "color": "text-cyan-400", "bg": "bg-cyan-500"},
         "Cash": {"label": "Cash", "color": "text-emerald-400", "bg": "bg-emerald-500"},
+        "Card": {"label": "Credit / Debit Card", "color": "text-indigo-400", "bg": "bg-indigo-500"},
         "Credit Card": {"label": "Credit / Debit Card", "color": "text-indigo-400", "bg": "bg-indigo-500"},
     }
     tenders = []
@@ -1202,12 +1387,32 @@ async def get_sales_reports(range: str = "Today", user: UserProfile = Depends(re
         itm["rank"] = idx
         itm["revenue"] = round(itm["revenue"], 2)
 
+    hourly_buckets: Dict[int, Dict[str, Any]] = {}
+    for r in rows:
+        ts = str(r.get("timestamp") or "")
+        try:
+            hr = datetime.fromisoformat(ts.replace("Z", "+00:00")).hour
+        except ValueError:
+            hr = 0
+        slot = (hr // 2) * 2
+        if slot not in hourly_buckets:
+            hourly_buckets[slot] = {"sales": 0.0, "bills": set(), "rows": 0}
+        hourly_buckets[slot]["sales"] += r.get("total_amount", 0.0)
+        if r.get("bill_no"):
+            hourly_buckets[slot]["bills"].add(r["bill_no"])
+        hourly_buckets[slot]["rows"] += 1
+
+    def _slot_label(h: int) -> str:
+        fmt = lambda x: f"{12 if x % 12 == 0 else x % 12:02d} {'AM' if x < 12 or x == 24 else 'PM'}"
+        return f"{fmt(h)} - {fmt(h + 2)}"
+
     hourly = [
-        {"hour": "08 AM - 10 AM", "sales": round(gross_sales * 0.15, 2), "orders": max(1, round(order_count * 0.15))},
-        {"hour": "10 AM - 12 PM", "sales": round(gross_sales * 0.25, 2), "orders": max(1, round(order_count * 0.25))},
-        {"hour": "12 PM - 02 PM", "sales": round(gross_sales * 0.35, 2), "orders": max(1, round(order_count * 0.35))},
-        {"hour": "02 PM - 04 PM", "sales": round(gross_sales * 0.10, 2), "orders": max(1, round(order_count * 0.10))},
-        {"hour": "04 PM - 06 PM", "sales": round(gross_sales * 0.15, 2), "orders": max(1, round(order_count * 0.15))},
+        {
+            "hour": _slot_label(slot),
+            "sales": round(b["sales"], 2),
+            "orders": len(b["bills"]) or b["rows"],
+        }
+        for slot, b in sorted(hourly_buckets.items())
     ]
 
     return {
@@ -1371,7 +1576,10 @@ async def razorpay_webhook(request: Request):
     raw = await request.body()
     if not razorpay_webhook_ok(os.getenv("IMS_RAZORPAY_WEBHOOK_SECRET", ""), raw, request.headers.get("x-razorpay-signature", "")):
         raise HTTPException(status_code=401, detail="Invalid signature")
-    payload = json.loads(raw or b"{}")
+    try:
+        payload = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
     if payload.get("event") in ("payment.captured", "order.paid"):
         entity = ((payload.get("payload") or {}).get("payment") or {}).get("entity") or {}
         row = await _gateway_order("razorpay", entity.get("order_id"))
@@ -1419,7 +1627,10 @@ async def cashfree_webhook(request: Request):
     raw = await request.body()
     if not cashfree_webhook_ok(os.getenv("IMS_CASHFREE_PARTNER_API_KEY", ""), request.headers.get("x-webhook-timestamp", ""), raw, request.headers.get("x-webhook-signature", "")):
         raise HTTPException(status_code=401, detail="Invalid signature")
-    body = json.loads(raw or b"{}")
+    try:
+        body = json.loads(raw or b"{}")
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid JSON payload")
     data = body.get("data") or {}
     order, payment = data.get("order") or {}, data.get("payment") or {}
     if payment.get("payment_status") == "SUCCESS":

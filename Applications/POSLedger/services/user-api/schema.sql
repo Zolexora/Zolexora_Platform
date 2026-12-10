@@ -282,3 +282,22 @@ CREATE TABLE IF NOT EXISTS gateway_connect_states (
   member_id TEXT NOT NULL,
   created_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS requisitions (
+  org_id TEXT NOT NULL,
+  id TEXT NOT NULL,
+  req_number TEXT NOT NULL,
+  request_date TEXT NOT NULL,
+  site_code TEXT NOT NULL,
+  requested_by TEXT NOT NULL,
+  item_code TEXT,
+  item_name TEXT NOT NULL,
+  quantity REAL NOT NULL,
+  uom TEXT DEFAULT 'Pcs',
+  urgency TEXT NOT NULL DEFAULT 'Normal',
+  status TEXT NOT NULL DEFAULT 'Pending',
+  notes TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (org_id, id)
+);

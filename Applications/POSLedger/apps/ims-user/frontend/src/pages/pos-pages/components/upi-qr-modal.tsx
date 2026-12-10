@@ -58,6 +58,7 @@ export default function UpiQrModal({
   const [tempHandle, setTempHandle] = useState<string>('');
   const [tempName, setTempName] = useState<string>('');
   const [savingHandle, setSavingHandle] = useState<boolean>(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   // Fetch active handle on modal open
   useEffect(() => {
@@ -101,6 +102,8 @@ export default function UpiQrModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    setPayError(null);
+    setUtrNumber('');
     setTimeLeft(180);
     const interval = setInterval(() => {
       setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
@@ -141,8 +144,13 @@ export default function UpiQrModal({
         setUpiHandle(data.config.upi_handle);
         setMerchantName(data.config.merchant_name);
         setEditingHandle(false);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setPayError(data.detail || 'Could not update UPI handle');
       }
-    } catch {}
+    } catch {
+      setPayError('Could not reach server to update UPI handle');
+    }
     setSavingHandle(false);
   };
 
@@ -159,8 +167,6 @@ export default function UpiQrModal({
       }
     } catch {}
   };
-
-  const [payError, setPayError] = useState<string | null>(null);
 
   const loadScript = (src: string, globalName: string): Promise<boolean> =>
     new Promise((resolve) => {

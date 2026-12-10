@@ -8,11 +8,11 @@ Zolexora auth service; each business's data lives in one SQLite database, keyed 
 | Web app (React + Vite, served by nginx) | `apps/ims-user/frontend` | `ghcr.io/zolexora/zolexora-ims-user-frontend` |
 | API (FastAPI) | `services/user-api` | `ghcr.io/zolexora/zolexora-ims-user-backend` |
 
-Secrets come only from Infisical (`/Zolexora_IMS`); see [docs/secrets.md](../../../docs/secrets.md).
+Secrets come only from Infisical (`/Zolexora_POS`); see [Documents/secrets.md](../../Documents/secrets.md).
 
 ## Images
 
-Images are built only by GitHub CI ([zolexora-ims-docker.yml](../../../.github/workflows/zolexora-ims-docker.yml))
+Images are built only by GitHub CI ([zolexora-ims-docker.yml](../../.github/workflows/zolexora-ims-docker.yml))
 and pushed to GHCR: `:latest` from `main`, `:<branch>` from a manual run on another branch, and `:<commit sha>`.
 They are never built locally, and they hold nothing host-specific: every setting is read from the
 environment when the container starts, so the same images run on Docker, a VPS, Render or any other host.
@@ -20,12 +20,12 @@ environment when the container starts, so the same images run on Docker, a VPS, 
 ## Run locally (Docker)
 
 ```bash
-bash apps/platform-core/zolexora-ims/scripts/docker-start.sh start    # pull from GHCR, then up -d (via Infisical)
-bash apps/platform-core/zolexora-ims/scripts/docker-start.sh {stop|restart|pull|status|logs}
+bash Applications/POSLedger/scripts/docker-start.sh start    # pull from GHCR, then up -d (via Infisical)
+bash Applications/POSLedger/scripts/docker-start.sh {stop|restart|pull|status|logs}
 ```
 
 The app is on http://localhost:3072 (`IMS_PORT`). Without Docker: `pnpm --filter @zolexora/ims-user-frontend dev`
-and `uvicorn main:app --port 4050` in `services/user-api`, both run through `scripts/setup/with-infisical.sh`.
+and `uvicorn main:app --port 4050` in `services/user-api`, both run through `CmdHelper/setup/with-infisical.sh`.
 
 ## Deploy anywhere
 
@@ -96,7 +96,7 @@ with `IMS_ENCRYPTION_KEY` (so database backups hold nothing usable), refreshes t
 them on **Disconnect** ([gateways.py](services/user-api/gateways.py)). A provider's Connect button is enabled only
 when all of its values below are set; until then only UPI is available.
 
-| Variable (Infisical `/Zolexora_IMS`) | What |
+| Variable (Infisical `/Zolexora_POS`) | What |
 | --- | --- |
 | `IMS_PUBLIC_URL` | The web app's public URL, e.g. `https://ims.example.com` (the providers return the browser there) |
 | `IMS_ENCRYPTION_KEY` | Base64 of 32 random bytes (`openssl rand -base64 32`). Changing it disconnects every business |

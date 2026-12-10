@@ -1,14 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   FileSpreadsheet,
   Plus,
   Search,
   Printer,
-  ExternalLink,
-  Calendar,
-  Building2,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../lib/auth-context';
 
 interface IssuanceLog {
   id: string;
@@ -25,19 +23,38 @@ interface IssuanceLog {
   purpose?: string;
 }
 
-const INITIAL_LOGS: IssuanceLog[] = [
-  { id: 'iss_1', voucher_no: 'ISS-104921', timestamp: '2026-09-05 10:14', item_code: 'P001', item_name: 'Logitech MX Master 3S Wireless Mouse', quantity: 5, uom: 'Pcs', source_store: 'S_001 (Main)', destination: 'SP_001 Counter 1', recipient: 'Ramesh Kumar (EMP-892)', authorized_by: 'Storekeeper 01', purpose: 'Daily counter stock replenishment' },
-  { id: 'iss_2', voucher_no: 'ISS-104920', timestamp: '2026-09-04 16:30', item_code: 'P006', item_name: 'Anker 737 Power Bank (PowerCore 24K)', quantity: 4, uom: 'Pcs', source_store: 'S_001 (Main)', destination: 'Technical Testing Lab', recipient: 'Sneha Roy (EMP-410)', authorized_by: 'Storekeeper 01', purpose: 'Internal field operations kit' },
-  { id: 'iss_3', voucher_no: 'ISS-104919', timestamp: '2026-09-04 11:20', item_code: 'P005', item_name: 'Apple AirPods Pro (2nd Gen) USB-C', quantity: 3, uom: 'Pcs', source_store: 'S_002 (Branch)', destination: 'SP_002 Counter 2', recipient: 'Pooja Singh', authorized_by: 'Store Incharge 02', purpose: 'Retail counter stock' },
-  { id: 'iss_4', voucher_no: 'ISS-104918', timestamp: '2026-09-03 14:45', item_code: 'P007', item_name: 'Samsung T7 Shield 2TB Portable SSD', quantity: 2, uom: 'Pcs', source_store: 'S_001 (Main)', destination: 'IT Infrastructure', recipient: 'Amit V (SYS-01)', authorized_by: 'Storekeeper 01', purpose: 'Server backup media' },
-  { id: 'iss_5', voucher_no: 'ISS-104917', timestamp: '2026-09-02 09:15', item_code: 'P002', item_name: 'Keychron K2 Mechanical Keyboard V2', quantity: 6, uom: 'Pcs', source_store: 'Central Hub', destination: 'S_002 Branch Warehouse', recipient: 'Truck #DL-01-4491', authorized_by: 'Logistics Supervisor', purpose: 'Inter-warehouse stock transfer' },
-];
-
 export default function IssuanceLogs() {
-  const [logs, setLogs] = useState<IssuanceLog[]>(INITIAL_LOGS);
+  const { authFetch } = useAuth();
+  const [logs, setLogs] = useState<IssuanceLog[]>([]);
   const [search, setSearch] = useState('');
   const [storeFilter, setStoreFilter] = useState('All');
   const [selectedSlip, setSelectedSlip] = useState<IssuanceLog | null>(null);
+
+  useEffect(() => {
+    authFetch('/api/v1/issuances')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) {
+          setLogs(
+            data.map((r: any) => ({
+              id: r.id,
+              voucher_no: r.requisition_ref || r.id,
+              timestamp: String(r.timestamp || '').replace('T', ' ').slice(0, 16),
+              item_code: r.item_code || '',
+              item_name: r.item_description || r.item_code || '',
+              quantity: Number(r.quantity || 0),
+              uom: r.uom || 'Pcs',
+              source_store: r.from_store_code || '',
+              destination: r.to_selling_point_code || '',
+              recipient: r.to_selling_point_name || '',
+              authorized_by: r.issued_by || '',
+              purpose: r.notes || undefined,
+            }))
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   const filteredLogs = logs.filter((l) => {
     const matchesSearch =

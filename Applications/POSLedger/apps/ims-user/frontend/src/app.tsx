@@ -39,7 +39,8 @@ import OAuthCallbackPage from './pages/shared-pages/oauth-callback-page';
 import NotFoundPage from './pages/shared-pages/not-found-page';
 
 import { useAuth } from './lib/auth-context';
-import { LogOut, UserCircle2, Loader2, Store, Boxes, ShieldCheck } from 'lucide-react';
+import { useTheme } from './lib/theme';
+import { LogOut, UserCircle2, Loader2, Store, Boxes, ShieldCheck, Sun, Moon } from 'lucide-react';
 
 /** Needs a business session; with `perm`, also that ims:* (or org:*) permission. */
 function ProtectedRoute({ children, perm }: { children: React.ReactNode; perm?: string }) {
@@ -76,6 +77,7 @@ export default function App() {
   const location = useLocation();
   const navigate = useNavigate();
   const { user, org, role, signOut, switchBusiness } = useAuth();
+  const { theme, toggle: toggleTheme } = useTheme();
 
   // Public standalone authentication/onboarding routes
   const isPublicRoute = ['/landing', '/login', '/onboarding', '/auth/callback'].includes(location.pathname);
@@ -104,7 +106,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex bg-[#07080e] text-slate-100 font-sans">
+    <div className="min-h-screen flex bg-[var(--page-bg)] text-[var(--ink)] font-sans">
       {/* Dynamic Sidepanel: PosSidepanal for POS, CmdSidepanal for Command Panel, Sidepanal for Inventory */}
       {!isPublicRoute && user && (
         isPosRoute ? <PosSidepanal /> : isCmdRoute ? <CmdSidepanal /> : <Sidepanal />
@@ -113,7 +115,7 @@ export default function App() {
       {/* Main Viewport */}
       <div className="flex-1 flex flex-col min-w-0">
         {!isPublicRoute && user && (
-          <header className="h-14 border-b border-white/10 bg-[#0c0e18]/80 backdrop-blur-sm px-6 flex items-center justify-between sticky top-0 z-20 flex-shrink-0">
+          <header className="h-14 border-b border-[var(--border)] bg-[var(--surface)] backdrop-blur-sm px-6 flex items-center justify-between sticky top-0 z-20 flex-shrink-0">
             <div className="text-xs text-slate-400 font-mono flex items-center gap-2">
               {isPosRoute ? (
                 <>
@@ -143,6 +145,14 @@ export default function App() {
                   {role || 'member'}
                 </span>
               </div>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="p-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface-soft)] text-[var(--muted)] hover:text-[var(--ink)] transition"
+                title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              >
+                {theme === 'dark' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
+              </button>
               <button
                 onClick={handleSwitch}
                 className="text-xs text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 px-2.5 py-1 rounded-lg transition"

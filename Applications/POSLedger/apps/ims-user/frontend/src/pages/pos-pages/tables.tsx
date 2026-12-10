@@ -32,33 +32,10 @@ interface PosTable {
   itemsCount?: number;
 }
 
-const INITIAL_TABLES: PosTable[] = [
-  { id: 't1', number: 'T-01', section: 'Main Hall', capacity: 2, status: 'Vacant' },
-  { id: 't2', number: 'T-02', section: 'Main Hall', capacity: 4, status: 'Occupied', currentBill: 1450, waiter: 'Rajesh', seatedSince: '24 mins ago', token: 'TK-101', itemsCount: 3 },
-  { id: 't3', number: 'T-03', section: 'Main Hall', capacity: 4, status: 'Billed', currentBill: 2890, waiter: 'Suresh', seatedSince: '48 mins ago', token: 'TK-098', itemsCount: 6 },
-  { id: 't4', number: 'T-04', section: 'Main Hall', capacity: 6, status: 'Occupied', currentBill: 3820, waiter: 'Rajesh', seatedSince: '35 mins ago', token: 'TK-104', itemsCount: 7 },
-  { id: 't5', number: 'T-05', section: 'Main Hall', capacity: 2, status: 'Vacant' },
-  { id: 't6', number: 'T-06', section: 'Main Hall', capacity: 8, status: 'Reserved', waiter: 'Anil' },
-
-  { id: 'ac1', number: 'AC-01', section: 'AC Lounge', capacity: 4, status: 'Occupied', currentBill: 1950, waiter: 'Pooja', seatedSince: '12 mins ago', token: 'TK-108', itemsCount: 4 },
-  { id: 'ac2', number: 'AC-02', section: 'AC Lounge', capacity: 4, status: 'Vacant' },
-  { id: 'ac3', number: 'AC-03', section: 'AC Lounge', capacity: 6, status: 'Occupied', currentBill: 4120, waiter: 'Pooja', seatedSince: '55 mins ago', token: 'TK-095', itemsCount: 9 },
-  { id: 'ac4', number: 'AC-04', section: 'AC Lounge', capacity: 8, status: 'Vacant' },
-
-  { id: 'rt1', number: 'RT-01', section: 'Rooftop Patio', capacity: 4, status: 'Occupied', currentBill: 2340, waiter: 'Vikas', seatedSince: '18 mins ago', token: 'TK-106', itemsCount: 5 },
-  { id: 'rt2', number: 'RT-02', section: 'Rooftop Patio', capacity: 4, status: 'Vacant' },
-  { id: 'rt3', number: 'RT-03', section: 'Rooftop Patio', capacity: 2, status: 'Vacant' },
-  { id: 'rt4', number: 'RT-04', section: 'Rooftop Patio', capacity: 6, status: 'Vacant' },
-
-  { id: 'b1', number: 'BAR-01', section: 'Bar Counter', capacity: 2, status: 'Occupied', currentBill: 850, waiter: 'Karan', seatedSince: '10 mins ago', token: 'TK-109', itemsCount: 2 },
-  { id: 'b2', number: 'BAR-02', section: 'Bar Counter', capacity: 2, status: 'Vacant' },
-  { id: 'b3', number: 'BAR-03', section: 'Bar Counter', capacity: 2, status: 'Vacant' },
-];
-
 export default function PosTables() {
   const navigate = useNavigate();
   const { authFetch } = useAuth();
-  const [tables, setTables] = useState<PosTable[]>(INITIAL_TABLES);
+  const [tables, setTables] = useState<PosTable[]>([]);
   const [selectedSection, setSelectedSection] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -68,7 +45,7 @@ export default function PosTables() {
     authFetch('/api/v1/tables')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setTables(
             data.map((t: any) => ({
               id: t.id,
@@ -195,7 +172,7 @@ export default function PosTables() {
           </div>
           <div className="text-2xl font-black text-amber-300 mt-1.5">{occupiedCount}</div>
           <div className="text-[11px] text-amber-400/80 mt-0.5">
-            {Math.round((occupiedCount / totalTables) * 100)}% Occupancy rate
+            {totalTables > 0 ? Math.round((occupiedCount / totalTables) * 100) : 0}% Occupancy rate
           </div>
         </div>
 

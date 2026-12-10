@@ -16,29 +16,29 @@ class UserProfile(BaseModel):
 
 
 class ItemCreate(BaseModel):
-    item_code: str
-    description: str
-    category: str
+    item_code: str = Field(min_length=1)
+    description: str = Field(min_length=1)
+    category: str = Field(min_length=1)
     category_code: Optional[str] = None
     uom: str = "Pcs"
-    rate: float = 0.0
-    tax_percent: float = 0.0
-    min_stock: float = 0.0
-    stock_s_001: float = 0.0
-    stock_s_002: float = 0.0
-    central_stock: float = 0.0
+    rate: float = Field(default=0.0, ge=0)
+    tax_percent: float = Field(default=0.0, ge=0, le=100)
+    min_stock: float = Field(default=0.0, ge=0)
+    stock_s_001: float = Field(default=0.0, ge=0)
+    stock_s_002: float = Field(default=0.0, ge=0)
+    central_stock: float = Field(default=0.0, ge=0)
     preferred_supplier_code: Optional[str] = None
     status: str = "Active"
 
 
 class ItemUpdate(BaseModel):
-    description: Optional[str] = None
-    category: Optional[str] = None
+    description: Optional[str] = Field(default=None, min_length=1)
+    category: Optional[str] = Field(default=None, min_length=1)
     category_code: Optional[str] = None
     uom: Optional[str] = None
-    rate: Optional[float] = None
-    tax_percent: Optional[float] = None
-    min_stock: Optional[float] = None
+    rate: Optional[float] = Field(default=None, ge=0)
+    tax_percent: Optional[float] = Field(default=None, ge=0, le=100)
+    min_stock: Optional[float] = Field(default=None, ge=0)
     preferred_supplier_code: Optional[str] = None
     status: Optional[str] = None
 
@@ -155,8 +155,8 @@ class PaymentHandleConfig(BaseModel):
 
 
 class GenerateDynamicQrRequest(BaseModel):
-    amount: float
-    bill_no: str
+    amount: float = Field(gt=0)
+    bill_no: str = Field(min_length=1)
     customer_phone: Optional[str] = None
     customer_name: Optional[str] = None
 
@@ -192,8 +192,8 @@ class CustomerModel(BaseModel):
 
 class PaymentVerifyRequest(BaseModel):
     """A cashier confirming a direct UPI transfer they have seen arrive (no gateway to ask)."""
-    bill_no: str
-    amount: float
+    bill_no: str = Field(min_length=1)
+    amount: float = Field(gt=0)
     payment_mode: str = "UPI"
     transaction_ref: str  # UPI UTR / bank reference, as shown in the merchant's bank app
 
@@ -218,6 +218,57 @@ class CashDrawerLogModel(BaseModel):
     amount: float
     reason: str
     cashier: str
+
+
+class SupplierRequest(BaseModel):
+    code: str = Field(min_length=1, max_length=32)
+    name: str = Field(min_length=1)
+    category: Optional[str] = None
+    contact_person: Optional[str] = None
+    phone: Optional[str] = None
+    email: Optional[str] = None
+    status: str = "Active"
+
+
+class PurchaseLineRequest(BaseModel):
+    item_code: str = Field(min_length=1)
+    quantity: float = Field(gt=0)
+    unit_cost: float = Field(ge=0)
+    tax_percent: float = Field(default=0.0, ge=0, le=100)
+
+
+class PurchaseRequest(BaseModel):
+    po_invoice_ref: str = Field(min_length=1)
+    supplier_code: str = Field(min_length=1)
+    store_code: Literal["S_001", "S_002", "CENTRAL"] = "S_001"
+    notes: Optional[str] = None
+    lines: List[PurchaseLineRequest] = Field(min_length=1)
+
+
+class IssuanceRequest(BaseModel):
+    voucher_no: Optional[str] = None
+    source_store_code: Literal["S_001", "S_002", "CENTRAL"] = "S_001"
+    destination: str = Field(min_length=1)
+    recipient: str = Field(min_length=1)
+    authorized_by: Optional[str] = None
+    purpose: Optional[str] = None
+    item_code: str = Field(min_length=1)
+    quantity: float = Field(gt=0)
+
+
+class RequisitionRequest(BaseModel):
+    site_code: str = Field(min_length=1)
+    requested_by: str = Field(min_length=1)
+    item_code: Optional[str] = None
+    item_name: str = Field(min_length=1)
+    quantity: float = Field(gt=0)
+    uom: str = "Pcs"
+    urgency: Literal["Normal", "High", "Critical"] = "Normal"
+    notes: Optional[str] = None
+
+
+class RequisitionStatusUpdate(BaseModel):
+    status: Literal["Pending", "Approved", "Issued", "Rejected"]
 
 
 

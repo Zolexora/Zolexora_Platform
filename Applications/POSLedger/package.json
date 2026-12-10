@@ -8,7 +8,7 @@
     "dev:user:frontend": "pnpm --filter @zolexora/ims-user-frontend dev",
     "dev:user:backend": "cd services/user-api && uvicorn main:app --reload --port 4050",
     "build": "pnpm --filter \"@zolexora/ims-user-frontend...\" build",
-    "test:backend": "cd services/user-api && pytest tests",
+    "test:backend": "bash ../../CmdHelper/setup/with-infisical.sh . bash -c 'cd services/user-api && PYTHONPATH=. $([ -x .venv/bin/python ] && echo .venv/bin/python || echo python3) -m pytest tests'",
     "test:all": "bash scripts/run-all-tests.sh",
     "health": "bash scripts/check-health.sh",
     "docker:up": "bash scripts/docker-start.sh start",

@@ -20,7 +20,7 @@ for v in IMS_BACKUP_S3_BUCKET IMS_BACKUP_S3_PATH IMS_BACKUP_S3_ACCESS_KEY_ID IMS
   [ -n "${val}" ] || missing="${missing} ${v}"
 done
 if [ -n "${missing}" ]; then
-  echo "Database backup not configured; missing:${missing} (Infisical /Zolexora_IMS)." >&2
+  echo "Database backup not configured; missing:${missing} (Infisical /Zolexora_POS)." >&2
   echo "Set them (any S3-compatible store), or IMS_REPLICATION=off for local development only." >&2
   exit 1
 fi

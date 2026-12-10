@@ -21,7 +21,6 @@ import {
   IndianRupee,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth-context';
-import { useNavigate } from 'react-router-dom';
 
 interface MenuItem {
   id: string;
@@ -37,36 +36,20 @@ interface MenuItem {
   stock: number;
 }
 
-const INITIAL_MENU: MenuItem[] = [
-  { id: 'm1', sku: 'SKU_ESPRESSO', name: 'Artisan Espresso Single', category: 'Beverages', price: 140, tax_rate: 5, diet: 'vegan', is_available: true, shortcode: 'ESP', prep_time: '2m', stock: 45 },
-  { id: 'm2', sku: 'SKU_CAPPUCCINO', name: 'Oat Milk Cappuccino', category: 'Beverages', price: 220, tax_rate: 5, diet: 'vegan', is_available: true, shortcode: 'CAP', prep_time: '4m', stock: 38 },
-  { id: 'm3', sku: 'SKU_MATCHA', name: 'Ceremonial Matcha Latte', category: 'Beverages', price: 260, tax_rate: 5, diet: 'veg', is_available: true, shortcode: 'MAT', prep_time: '3m', stock: 24 },
-  { id: 'm4', sku: 'SKU_CROISSANT', name: 'Butter Croissant Flaky', category: 'Bakery', price: 160, tax_rate: 5, diet: 'veg', is_available: true, shortcode: 'CRS', prep_time: '1m', stock: 18 },
-  { id: 'm5', sku: 'SKU_BAGEL', name: 'Smoked Salmon Bagel', category: 'Mains', price: 380, tax_rate: 12, diet: 'non-veg', is_available: true, shortcode: 'BAG', prep_time: '7m', stock: 12 },
-  { id: 'm6', sku: 'SKU_PANEER_WRAP', name: 'Tandoori Paneer Roll', category: 'Mains', price: 240, tax_rate: 5, diet: 'veg', is_available: true, shortcode: 'PAN', prep_time: '6m', stock: 20 },
-  { id: 'm7', sku: 'SKU_CHICKEN_WINGS', name: 'Crispy Korean Wings', category: 'Appetizers', price: 340, tax_rate: 12, diet: 'non-veg', is_available: false, shortcode: 'WNG', prep_time: '10m', stock: 0 },
-  { id: 'm8', sku: 'SKU_AVO_TOAST', name: 'Sourdough Avocado Toast', category: 'Mains', price: 320, tax_rate: 5, diet: 'vegan', is_available: true, shortcode: 'AVO', prep_time: '5m', stock: 15 },
-  { id: 'm9', sku: 'SKU_BROWNIE', name: 'Belgian Fudge Brownie', category: 'Desserts', price: 180, tax_rate: 18, diet: 'veg', is_available: true, shortcode: 'BRW', prep_time: '2m', stock: 30 },
-  { id: 'm10', sku: 'SKU_CHEESECAKE', name: 'Lotus Biscoff Cheesecake', category: 'Desserts', price: 290, tax_rate: 18, diet: 'veg', is_available: true, shortcode: 'LBC', prep_time: '2m', stock: 8 },
-  { id: 'm11', sku: 'SKU_ICED_TEA', name: 'Peach Passion Iced Tea', category: 'Beverages', price: 180, tax_rate: 5, diet: 'vegan', is_available: true, shortcode: 'TEA', prep_time: '2m', stock: 50 },
-  { id: 'm12', sku: 'SKU_TRUFFLE_FRIES', name: 'Parmesan Truffle Fries', category: 'Appetizers', price: 220, tax_rate: 5, diet: 'veg', is_available: true, shortcode: 'TRS', prep_time: '6m', stock: 22 },
-];
-
 export default function PosMenu() {
-  const navigate = useNavigate();
   const { authFetch } = useAuth();
-  const [items, setItems] = useState<MenuItem[]>(INITIAL_MENU);
+  const [items, setItems] = useState<MenuItem[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [showModal, setShowModal] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Fetch live products catalog from database
-  useEffect(() => {
-    authFetch('/api/v1/products')
+  const loadMenu = () => {
+    authFetch('/api/v1/items')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setItems(
             data.map((p: any) => ({
               id: p.id || p.item_code,
@@ -85,6 +68,11 @@ export default function PosMenu() {
         }
       })
       .catch(() => {});
+  };
+
+  // Fetch live products catalog from database
+  useEffect(() => {
+    loadMenu();
   }, []);
 
   // Form state
@@ -101,13 +89,27 @@ export default function PosMenu() {
   const categories = ['All', 'Beverages', 'Bakery', 'Mains', 'Appetizers', 'Desserts', 'Electronics', 'Audio', 'Accessories'];
 
   // Toggle in-stock / 86-item status
-  const handleToggleAvailability = (id: string) => {
+  const handleToggleAvailability = async (id: string) => {
+    const target = items.find((i) => i.id === id);
+    if (!target) return;
+    const nextAvailable = !target.is_available;
+    const res = await authFetch(`/api/v1/items/${encodeURIComponent(target.sku)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: nextAvailable ? 'Active' : 'Inactive' }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setSaveError('Could not update item availability on the server.');
+      return;
+    }
+    setSaveError(null);
     setItems((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, is_available: !item.is_available } : item))
+      prev.map((item) => (item.id === id ? { ...item, is_available: nextAvailable } : item))
     );
   };
 
   const handleOpenModal = (item?: MenuItem) => {
+    setSaveError(null);
     if (item) {
       setEditingItem(item);
       setFormData(item);
@@ -129,58 +131,49 @@ export default function PosMenu() {
   const handleSaveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name || !formData.price) return;
+    setSaveError(null);
 
     if (editingItem) {
-      setItems((prev) =>
-        prev.map((it) => (it.id === editingItem.id ? { ...it, ...formData } as MenuItem : it))
-      );
-      try {
-        await authFetch(`/api/v1/products/${editingItem.sku || editingItem.id}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            description: formData.name,
-            rate: formData.price,
-            category: formData.category,
-            tax_percent: formData.tax_rate,
-          }),
-        });
-      } catch {}
+      const res = await authFetch(`/api/v1/items/${encodeURIComponent(editingItem.sku || editingItem.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          description: formData.name,
+          rate: Number(formData.price),
+          category: formData.category,
+          tax_percent: Number(formData.tax_rate ?? 5),
+        }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        const err = res ? await res.json().catch(() => ({})) : {};
+        setSaveError(err.detail || 'Could not update item on the server.');
+        return;
+      }
+      loadMenu();
     } else {
       const newSku = `SKU_${Date.now().toString().slice(-6)}`;
-      const newItem: MenuItem = {
-        id: newSku,
-        sku: newSku,
-        name: formData.name,
-        category: formData.category || 'Beverages',
-        price: Number(formData.price),
-        tax_rate: Number(formData.tax_rate) || 5,
-        diet: (formData.diet as MenuItem['diet']) || 'veg',
-        is_available: formData.is_available ?? true,
-        shortcode: formData.shortcode || newSku.slice(-3),
-        prep_time: formData.prep_time || '5m',
-        stock: Number(formData.stock) || 20,
-      };
-      setItems([newItem, ...items]);
-      try {
-        await authFetch('/api/v1/products', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            item_code: newSku,
-            description: newItem.name,
-            category: newItem.category,
-            rate: newItem.price,
-            tax_percent: newItem.tax_rate,
-            uom: 'Pcs',
-            central_stock: newItem.stock,
-            stock_s_001: newItem.stock,
-            stock_s_002: 0,
-            total_stock: newItem.stock,
-            status: 'Active',
-          }),
-        });
-      } catch {}
+      const res = await authFetch('/api/v1/items', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          item_code: newSku,
+          description: formData.name,
+          category: formData.category || 'Beverages',
+          rate: Number(formData.price),
+          tax_percent: Number(formData.tax_rate) || 5,
+          uom: 'Pcs',
+          central_stock: Number(formData.stock) || 0,
+          stock_s_001: Number(formData.stock) || 0,
+          stock_s_002: 0,
+          status: 'Active',
+        }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        const err = res ? await res.json().catch(() => ({})) : {};
+        setSaveError(err.detail || 'Could not create item on the server.');
+        return;
+      }
+      loadMenu();
     }
     setShowModal(false);
   };
@@ -222,6 +215,13 @@ export default function PosMenu() {
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs flex items-center justify-between">
+          <span>{saveError}</span>
+          <button type="button" onClick={() => setSaveError(null)} className="text-xs underline">Dismiss</button>
+        </div>
+      )}
 
       {/* KPI Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

@@ -25,46 +25,12 @@ interface Supplier {
   status: string;
 }
 
-const DEFAULT_SUPPLIERS: Supplier[] = [
-  {
-    code: 'SUP_001',
-    name: 'TechLogix Distribution Pvt Ltd',
-    contact_person: 'Rajesh Sharma',
-    phone: '+91 98234 11223',
-    email: 'orders@techlogix.example.com',
-    address: 'Electronics Zone, Sector 62, Noida',
-    category: 'Electronics & Audio',
-    payment_terms: 'Net 30',
-    status: 'Active',
-  },
-  {
-    code: 'SUP_002',
-    name: 'Apex Peripherals & Storage Ltd',
-    contact_person: 'Anita Verma',
-    phone: '+91 98112 33445',
-    email: 'sales@apexperipherals.example.com',
-    address: 'Nehru Place Hub, New Delhi',
-    category: 'Computer Peripherals & SSDs',
-    payment_terms: 'Net 15',
-    status: 'Active',
-  },
-  {
-    code: 'SUP_003',
-    name: 'ErgoTech Workstation Solutions',
-    contact_person: 'David Dsouza',
-    phone: '+91 98334 55667',
-    email: 'b2b@ergotech.example.com',
-    address: 'MIDC Industrial Estate, Andheri East, Mumbai',
-    category: 'Office Ergonomics & Mounts',
-    payment_terms: 'Net 45',
-    status: 'Active',
-  },
-];
-
 export default function Suppliers() {
   const { authFetch } = useAuth();
-  const [suppliers, setSuppliers] = useState<Supplier[]>(DEFAULT_SUPPLIERS);
+  const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
 
@@ -82,13 +48,18 @@ export default function Suppliers() {
 
   const fetchSuppliers = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await authFetch('/api/v1/suppliers');
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) setSuppliers(data);
+        if (Array.isArray(data)) setSuppliers(data);
+      } else {
+        setError('Could not load suppliers from server.');
       }
-    } catch {}
+    } catch {
+      setError('Server unreachable while loading suppliers.');
+    }
     setLoading(false);
   };
 
@@ -103,29 +74,51 @@ export default function Suppliers() {
       (s.category && s.category.toLowerCase().includes(search.toLowerCase()))
   );
 
-  const handleCreateSupplier = (e: React.FormEvent) => {
+  const handleCreateSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newSupplier.name.trim()) return;
 
     const code = newSupplier.code.trim().toUpperCase() || `SUP_${String(suppliers.length + 1).padStart(3, '0')}`;
-    const created: Supplier = {
-      ...newSupplier,
-      code,
-      status: 'Active',
-    };
-
-    setSuppliers([created, ...suppliers]);
-    setIsAddModalOpen(false);
-    setNewSupplier({
-      code: '',
-      name: '',
-      contact_person: '',
-      phone: '',
-      email: '',
-      address: '',
-      category: 'Electronics',
-      payment_terms: 'Net 30',
-    });
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await authFetch('/api/v1/suppliers', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code,
+          name: newSupplier.name.trim(),
+          category: newSupplier.category,
+          contact_person: newSupplier.contact_person || undefined,
+          phone: newSupplier.phone || undefined,
+          email: newSupplier.email || undefined,
+          status: 'Active',
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.detail || 'Could not save supplier.');
+        setSaving(false);
+        return;
+      }
+      const created: Supplier = await res.json();
+      setSuppliers((prev) => [created, ...prev.filter((s) => s.code !== created.code)]);
+      setIsAddModalOpen(false);
+      setNewSupplier({
+        code: '',
+        name: '',
+        contact_person: '',
+        phone: '',
+        email: '',
+        address: '',
+        category: 'Electronics',
+        payment_terms: 'Net 30',
+      });
+    } catch {
+      setError('Server unreachable while saving supplier.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -161,6 +154,11 @@ export default function Suppliers() {
       </div>
 
       {/* Search */}
+      {error && (
+        <div className="p-3 bg-rose-500/10 border border-rose-500/30 rounded-xl text-xs text-rose-300">
+          {error}
+        </div>
+      )}
       <div className="p-4 bg-[#12141f] border border-white/10 rounded-2xl flex items-center justify-between gap-3 shadow-lg">
         <div className="relative flex-1 w-full">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
@@ -336,9 +334,10 @@ export default function Suppliers() {
                 </button>
                 <button
                   type="submit"
-                  className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-xl shadow-md transition"
+                  disabled={saving}
+                  className="px-5 py-2 bg-purple-600 hover:bg-purple-500 text-white font-semibold rounded-xl shadow-md transition disabled:opacity-50"
                 >
-                  Save Supplier
+                  {saving ? 'Saving...' : 'Save Supplier'}
                 </button>
               </div>
             </form>

@@ -466,11 +466,12 @@ export default function POSTerminal() {
       return;
     }
 
+    const currentBillNo = billNo;
     const salePayload = {
       selling_point_code: sellingPoint,
       customer_name: customerName.trim() || 'Walk-in Customer',
       customer_phone: customerPhone.trim() || undefined,
-      bill_no: billNo,
+      bill_no: currentBillNo,
       order_type: orderType,
       table_no: selectedTable || undefined,
       items: cart.map((c) => ({
@@ -526,7 +527,7 @@ export default function POSTerminal() {
     fetchData(); // fresh stock from the server
 
     const receiptObj: SaleReceipt = {
-      bill_no: billNo,
+      bill_no: currentBillNo,
       token_no: currentToken,
       date: new Date().toLocaleString(),
       selling_point: sellingPointName,
@@ -551,7 +552,7 @@ export default function POSTerminal() {
     setRecentTxns((prev) => [
       {
         id: `tx_${Date.now()}`,
-        bill_no: billNo,
+        bill_no: currentBillNo,
         timestamp: new Date().toISOString(),
         customer_name: customerName.trim() || 'Walk-in Customer',
         total_amount: grandTotal,

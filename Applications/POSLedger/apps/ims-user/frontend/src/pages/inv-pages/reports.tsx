@@ -1,36 +1,69 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Download,
   Calendar,
-  DollarSign,
-  TrendingUp,
-  PieChart,
-  Package,
   Printer,
   FileSpreadsheet,
 } from 'lucide-react';
+import { useAuth } from '../../lib/auth-context';
+
+interface InventoryReport {
+  totalBookValue: number;
+  storeS001Value: number;
+  storeS002Value: number;
+  centralValue: number;
+  categoryValuation: { category: string; count: number; value: number; share: number }[];
+  movement: { code: string; name: string; velocity: string; soldUnits: number; currentStock: number; turnoverDays: number | null }[];
+  purchaseCount: number;
+  purchaseTotal: number;
+  issuanceCount: number;
+  issuanceTotal: number;
+}
 
 export default function Reports() {
+  const { authFetch } = useAuth();
   const [activeReport, setActiveReport] = useState<'Valuation' | 'Movement' | 'Consumption' | 'Purchases'>('Valuation');
   const [dateRange, setDateRange] = useState('Month');
+  const [report, setReport] = useState<InventoryReport>({
+    totalBookValue: 0,
+    storeS001Value: 0,
+    storeS002Value: 0,
+    centralValue: 0,
+    categoryValuation: [],
+    movement: [],
+    purchaseCount: 0,
+    purchaseTotal: 0,
+    issuanceCount: 0,
+    issuanceTotal: 0,
+  });
 
-  const categoryValuation = [
-    { category: 'Electronics', count: 4, value: 2617376, share: 44.5 },
-    { category: 'Audio', count: 3, value: 2750720, share: 46.8 },
-    { category: 'Accessories', count: 3, value: 1718401, share: 29.2 },
-    { category: 'Storage', count: 1, value: 781954, share: 13.3 },
-    { category: 'Office', count: 1, value: 310000, share: 5.2 },
-  ];
+  useEffect(() => {
+    authFetch('/api/v1/reports/inventory')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data) setReport(data);
+      })
+      .catch(() => {});
+  }, []);
 
-  const movementData = [
-    { code: 'P001', name: 'Logitech MX Master 3S', velocity: 'High', monthlySales: 142, turnoverDays: 18 },
-    { code: 'P005', name: 'Apple AirPods Pro USB-C', velocity: 'High', monthlySales: 96, turnoverDays: 15 },
-    { code: 'P002', name: 'Keychron K2 Mechanical Keyboard', velocity: 'Medium', monthlySales: 48, turnoverDays: 24 },
-    { code: 'P006', name: 'Anker 737 Power Bank', velocity: 'Medium', monthlySales: 35, turnoverDays: 28 },
-    { code: 'P003', name: 'Dell UltraSharp 27 4K Monitor', velocity: 'Slow', monthlySales: 12, turnoverDays: 62 },
-    { code: 'P010', name: 'CalDigit TS4 Thunderbolt Dock', velocity: 'Slow', monthlySales: 8, turnoverDays: 75 },
-  ];
+  const exportCsv = () => {
+    const rows = [
+      ['SKU', 'Product', 'Velocity', 'Sold Units', 'Current Stock', 'Days to Stockout'],
+      ...report.movement.map((m) => [m.code, m.name, m.velocity, String(m.soldUnits), String(m.currentStock), m.turnoverDays != null ? String(m.turnoverDays) : '']),
+    ];
+    const csv = rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ims-inventory-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const categoryValuation = report.categoryValuation;
+  const movementData = report.movement;
 
   return (
     <div className="space-y-6">
@@ -55,7 +88,7 @@ export default function Reports() {
             <span>Print Report</span>
           </button>
           <button
-            onClick={() => alert('Exporting CSV to download folder...')}
+            onClick={exportCsv}
             className="flex items-center gap-1.5 px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold shadow-lg shadow-indigo-600/30 transition"
           >
             <Download className="w-3.5 h-3.5" />
@@ -105,18 +138,22 @@ export default function Reports() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div className="p-4 bg-[#12141f] border border-white/10 rounded-2xl space-y-1">
               <span className="text-xs text-slate-400">Total Book Value</span>
-              <div className="text-2xl font-black text-white font-mono">₹5,880,450</div>
-              <span className="text-[11px] text-emerald-400">100% verified across 3 hubs</span>
+              <div className="text-2xl font-black text-white font-mono">₹{report.totalBookValue.toLocaleString('en-IN')}</div>
+              <span className="text-[11px] text-emerald-400">Live valuation across all stores</span>
             </div>
             <div className="p-4 bg-[#12141f] border border-white/10 rounded-2xl space-y-1">
               <span className="text-xs text-slate-400">Main Warehouse (S_001)</span>
-              <div className="text-2xl font-black text-indigo-400 font-mono">₹3,420,000</div>
-              <span className="text-[11px] text-slate-400">58.1% of inventory</span>
+              <div className="text-2xl font-black text-indigo-400 font-mono">₹{report.storeS001Value.toLocaleString('en-IN')}</div>
+              <span className="text-[11px] text-slate-400">
+                {report.totalBookValue > 0 ? `${((report.storeS001Value / report.totalBookValue) * 100).toFixed(1)}%` : '0%'} of inventory
+              </span>
             </div>
             <div className="p-4 bg-[#12141f] border border-white/10 rounded-2xl space-y-1">
               <span className="text-xs text-slate-400">Branch & Central Hub</span>
-              <div className="text-2xl font-black text-purple-400 font-mono">₹2,460,450</div>
-              <span className="text-[11px] text-slate-400">41.9% of inventory</span>
+              <div className="text-2xl font-black text-purple-400 font-mono">₹{(report.storeS002Value + report.centralValue).toLocaleString('en-IN')}</div>
+              <span className="text-[11px] text-slate-400">
+                {report.totalBookValue > 0 ? `${(((report.storeS002Value + report.centralValue) / report.totalBookValue) * 100).toFixed(1)}%` : '0%'} of inventory
+              </span>
             </div>
           </div>
 
@@ -177,8 +214,8 @@ export default function Reports() {
                         {m.velocity} Turnover
                       </span>
                     </td>
-                    <td className="py-3 px-3 text-center font-bold text-white font-mono">{m.monthlySales}</td>
-                    <td className="py-3 px-3 text-center font-mono text-slate-300">{m.turnoverDays} Days</td>
+                    <td className="py-3 px-3 text-center font-bold text-white font-mono">{m.soldUnits}</td>
+                    <td className="py-3 px-3 text-center font-mono text-slate-300">{m.turnoverDays != null ? `${m.turnoverDays} Days` : '—'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -193,7 +230,9 @@ export default function Reports() {
           <FileSpreadsheet className="w-12 h-12 text-indigo-400 mx-auto stroke-[1.5]" />
           <h3 className="text-base font-bold text-white">Detailed {activeReport} Breakdown Generated</h3>
           <p className="text-xs text-slate-400 max-w-md mx-auto">
-            All transaction lines, supplier purchase orders, and issuance slips for the selected period are ready to download or print.
+            {activeReport === 'Purchases'
+              ? `${report.purchaseCount} supplier receipts totaling ₹${report.purchaseTotal.toLocaleString('en-IN')} recorded.`
+              : `${report.issuanceCount} issuance dispatches totaling ₹${report.issuanceTotal.toLocaleString('en-IN')} recorded.`}
           </p>
           <div className="pt-2 flex justify-center gap-3">
             <button
@@ -203,7 +242,7 @@ export default function Reports() {
               Print Audit Summary
             </button>
             <button
-              onClick={() => alert('Downloading report file...')}
+              onClick={exportCsv}
               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs font-semibold"
             >
               Export Spreadsheet

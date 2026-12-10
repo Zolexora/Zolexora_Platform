@@ -228,7 +228,7 @@ else
   fi
 fi
 
-# Secrets: injected at runtime from Infisical (/Zolexora_IMS). No .env files.
+# Secrets: injected at runtime from Infisical (/Zolexora_POS). No .env files.
 
 # ------------------------------------------------------------------------------
 # STEP 9: Self-Test & Quality Verification
@@ -236,7 +236,7 @@ fi
 log_step "Step 9: Running Automated Health & Test Suite"
 
 log_info "Running backend pytest suite..."
-(cd "$ROOT_DIR/services/user-api" && python3 -m pytest -q tests)
+bash "${ROOT_DIR}/../../CmdHelper/setup/with-infisical.sh" "${ROOT_DIR}" bash -c "cd ${ROOT_DIR}/services/user-api && PYTHONPATH=. python3 -m pytest -q tests"
 log_success "Backend pytest tests passed."
 
 # ------------------------------------------------------------------------------
@@ -250,8 +250,8 @@ echo ""
 echo -e "${BOLD}Your monorepo is fully configured, secure, authenticated, and ready to run.${RESET}"
 echo ""
 echo -e "Available Services:"
-echo -e "  • ${BOLD}POS & Inventory Frontend:${RESET}    ${CYAN}http://localhost:3000${RESET}  (/pos/dashboard & /inv/dashboard)"
-echo -e "  • ${BOLD}Core User API (FastAPI):${RESET}      ${CYAN}http://localhost:8000${RESET}  (Docs at /docs)"
+echo -e "  • ${BOLD}POS & Inventory Frontend:${RESET}    ${CYAN}http://localhost:3052${RESET}  (/pos/dashboard & /inv/dashboard)"
+echo -e "  • ${BOLD}Core User API (FastAPI):${RESET}      ${CYAN}http://localhost:4050${RESET}  (Docs at /docs)"
 echo ""
 echo -e "${BOLD}How would you like to launch the apps right now?${RESET}"
 echo -e "  ${BOLD}[1]${RESET} Launch via ${GREEN}Docker Compose${RESET} (web, API and gateway)"
@@ -269,8 +269,8 @@ case "$launch_choice" in
     ;;
   2)
     log_info "Launching development servers..."
-    pnpm dev:user:frontend &
-    cd "$ROOT_DIR/services/user-api" && uvicorn main:app --port 8000 &
+    bash "${ROOT_DIR}/../../CmdHelper/setup/with-infisical.sh" "${ROOT_DIR}" pnpm dev:user:frontend &
+    bash "${ROOT_DIR}/../../CmdHelper/setup/with-infisical.sh" "${ROOT_DIR}" bash -c "cd '$ROOT_DIR/services/user-api' && uvicorn main:app --port 4050" &
     wait
     ;;
   *)

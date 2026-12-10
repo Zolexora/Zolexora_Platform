@@ -61,9 +61,16 @@ main() {
     "python3 -m py_compile \
       ${ROOT_DIR}/services/user-api/*.py"
 
-  # 2. Pytest Suite
+  # 2. Pytest Suite (via Infisical)
+  local REPO_ROOT PY_BIN
+  REPO_ROOT="$(cd "${ROOT_DIR}/../.." && pwd)"
+  if [[ -x "${ROOT_DIR}/services/user-api/.venv/bin/python" ]]; then
+    PY_BIN="${ROOT_DIR}/services/user-api/.venv/bin/python"
+  else
+    PY_BIN="python3"
+  fi
   run_step "Running FastAPI Backend Pytest Suites" \
-    "cd ${ROOT_DIR}/services/user-api && pytest tests -v"
+    "bash ${REPO_ROOT}/CmdHelper/setup/with-infisical.sh ${ROOT_DIR} bash -c 'cd ${ROOT_DIR}/services/user-api && PYTHONPATH=. ${PY_BIN} -m pytest tests -v'"
 
   # 3. TypeScript Typecheck
   run_step "Running TypeScript Verification (User Frontend)" \

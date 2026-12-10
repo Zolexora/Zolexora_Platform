@@ -28,19 +28,9 @@ interface CashTransaction {
   cashier: string;
 }
 
-const INITIAL_LOGS: CashTransaction[] = [
-  { id: 'cd_1', timestamp: '08:00 AM', type: 'Opening Float', amount: 3000, reason: 'Shift morning float assigned', cashier: 'Cashier SP-01' },
-  { id: 'cd_2', timestamp: '09:42 AM', type: 'Cash Sale', amount: 1450, reason: 'Bill #904120', cashier: 'Cashier SP-01' },
-  { id: 'cd_3', timestamp: '10:15 AM', type: 'Pay Out', amount: -250, reason: 'Dairy fresh milk delivery emergency', cashier: 'Cashier SP-01' },
-  { id: 'cd_4', timestamp: '11:30 AM', type: 'Cash Sale', amount: 2190, reason: 'Bill #904126', cashier: 'Cashier SP-01' },
-  { id: 'cd_5', timestamp: '01:05 PM', type: 'Cash Drop (Safe)', amount: -4000, reason: 'Midday cash drop to vault safe', cashier: 'Supervisor Raj' },
-  { id: 'cd_6', timestamp: '02:20 PM', type: 'Pay In', amount: 1000, reason: 'Small coins & change replenish', cashier: 'Cashier SP-01' },
-  { id: 'cd_7', timestamp: '03:10 PM', type: 'Cash Sale', amount: 1200, reason: 'Bill #904130', cashier: 'Cashier SP-01' },
-];
-
 export default function PosCashDrawer() {
   const { user, authFetch } = useAuth();
-  const [logs, setLogs] = useState<CashTransaction[]>(INITIAL_LOGS);
+  const [logs, setLogs] = useState<CashTransaction[]>([]);
   const [showPayInOutModal, setShowPayInOutModal] = useState<boolean>(false);
   const [modalType, setModalType] = useState<'Pay In' | 'Pay Out' | 'Cash Drop (Safe)'>('Pay In');
   const [amountInput, setAmountInput] = useState<string>('');
@@ -55,7 +45,7 @@ export default function PosCashDrawer() {
     authFetch('/api/v1/cash-drawer/logs')
       .then((res) => (res.ok ? res.json() : []))
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setLogs(
             data.map((l: any) => ({
               id: l.id,
@@ -76,7 +66,7 @@ export default function PosCashDrawer() {
   }, []);
 
   // Compute Expected Cash
-  const openingFloat = logs.find((l) => l.type === 'Opening Float')?.amount || 3000;
+  const openingFloat = logs.find((l) => l.type === 'Opening Float')?.amount || 0;
   const cashSales = logs.filter((l) => l.type === 'Cash Sale').reduce((a, b) => a + b.amount, 0);
   const payIns = logs.filter((l) => l.type === 'Pay In').reduce((a, b) => a + b.amount, 0);
   const payOuts = logs.filter((l) => l.type === 'Pay Out').reduce((a, b) => a + Math.abs(b.amount), 0);
@@ -94,30 +84,19 @@ export default function PosCashDrawer() {
     const reasonStr = reasonInput || `${modalType} adjustment`;
     const cashierStr = user?.name || 'Active Cashier';
 
-    try {
-      await authFetch('/api/v1/cash-drawer/logs', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          timestamp: nowStr,
-          type: modalType,
-          amount: actualAmount,
-          reason: reasonStr,
-          cashier: cashierStr,
-        }),
-      });
-      fetchLogs();
-    } catch {
-      const entry: CashTransaction = {
-        id: `cd_${Date.now()}`,
+    const res = await authFetch('/api/v1/cash-drawer/logs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
         timestamp: nowStr,
         type: modalType,
         amount: actualAmount,
         reason: reasonStr,
         cashier: cashierStr,
-      };
-      setLogs([entry, ...logs]);
-    }
+      }),
+    }).catch(() => null);
+    if (!res?.ok) return;
+    fetchLogs();
 
     setShowPayInOutModal(false);
     setAmountInput('');

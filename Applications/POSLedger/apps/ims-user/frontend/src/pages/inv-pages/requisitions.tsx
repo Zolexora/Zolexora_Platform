@@ -1,15 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ClipboardList,
   Plus,
   Search,
-  CheckCircle2,
-  XCircle,
-  Clock,
   ArrowRight,
-  Filter,
 } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../lib/auth-context';
 
 interface Requisition {
   id: string;
@@ -26,16 +23,9 @@ interface Requisition {
   notes?: string;
 }
 
-const INITIAL_REQUISITIONS: Requisition[] = [
-  { id: 'req_1', req_number: 'REQ-2026-001', request_date: '2026-09-05', site_code: 'SP_001 Counter 1', requested_by: 'Vikas Patel', item_code: 'P001', item_name: 'Logitech MX Master 3S Wireless Mouse', quantity: 5, uom: 'Pcs', urgency: 'High', status: 'Pending', notes: 'Stock exhausted at retail counter' },
-  { id: 'req_2', req_number: 'REQ-2026-002', request_date: '2026-09-04', site_code: 'SP_002 Counter 2', requested_by: 'Pooja Singh', item_code: 'P005', item_name: 'Apple AirPods Pro (2nd Gen) USB-C', quantity: 8, uom: 'Pcs', urgency: 'Critical', status: 'Approved', notes: 'Weekend promotion requirements' },
-  { id: 'req_3', req_number: 'REQ-2026-003', request_date: '2026-09-03', site_code: 'Store 2 (Branch)', requested_by: 'Anil Kumar', item_code: 'P002', item_name: 'Keychron K2 Mechanical Keyboard V2', quantity: 10, uom: 'Pcs', urgency: 'Normal', status: 'Issued', notes: 'Routine store transfer completed' },
-  { id: 'req_4', req_number: 'REQ-2026-004', request_date: '2026-09-02', site_code: 'Assembly Lab', requested_by: 'Dr. Sen', item_code: 'P010', item_name: 'CalDigit TS4 Thunderbolt 4 Dock', quantity: 2, uom: 'Pcs', urgency: 'Normal', status: 'Pending', notes: 'Workstation upgrade project' },
-];
-
 export default function Requisitions() {
-  const navigate = useNavigate();
-  const [requisitions, setRequisitions] = useState<Requisition[]>(INITIAL_REQUISITIONS);
+  const { authFetch, user } = useAuth();
+  const [requisitions, setRequisitions] = useState<Requisition[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
@@ -43,14 +33,27 @@ export default function Requisitions() {
   // New Requisition Form state
   const [newReq, setNewReq] = useState({
     site_code: 'SP_001 Counter 1',
-    requested_by: '',
-    item_code: 'P001',
-    item_name: 'Logitech MX Master 3S Wireless Mouse',
-    quantity: 5,
+    requested_by: user?.name || '',
+    item_code: '',
+    item_name: '',
+    quantity: 1,
     uom: 'Pcs',
     urgency: 'Normal' as const,
     notes: '',
   });
+
+  const loadRequisitions = () => {
+    authFetch('/api/v1/requisitions')
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setRequisitions(data);
+      })
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadRequisitions();
+  }, []);
 
   const filteredRequisitions = requisitions.filter((r) => {
     const matchesSearch =
@@ -62,43 +65,42 @@ export default function Requisitions() {
     return matchesSearch && matchesStatus;
   });
 
-  const handleCreateRequisition = (e: React.FormEvent) => {
+  const handleCreateRequisition = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newReq.requested_by.trim()) return;
+    if (!newReq.requested_by.trim() || !newReq.item_name.trim()) return;
 
-    const created: Requisition = {
-      id: `req_${Date.now()}`,
-      req_number: `REQ-2026-${Math.floor(100 + Math.random() * 900)}`,
-      request_date: new Date().toISOString().split('T')[0],
-      site_code: newReq.site_code,
-      requested_by: newReq.requested_by,
-      item_code: newReq.item_code,
-      item_name: newReq.item_name,
-      quantity: newReq.quantity,
-      uom: newReq.uom,
-      urgency: newReq.urgency,
-      status: 'Pending',
-      notes: newReq.notes,
-    };
+    const res = await authFetch('/api/v1/requisitions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(newReq),
+    }).catch(() => null);
 
-    setRequisitions([created, ...requisitions]);
-    setIsNewModalOpen(false);
-    setNewReq({
-      site_code: 'SP_001 Counter 1',
-      requested_by: '',
-      item_code: 'P001',
-      item_name: 'Logitech MX Master 3S Wireless Mouse',
-      quantity: 5,
-      uom: 'Pcs',
-      urgency: 'Normal',
-      notes: '',
-    });
+    if (res?.ok) {
+      const created: Requisition = await res.json();
+      setRequisitions((prev) => [created, ...prev]);
+      setIsNewModalOpen(false);
+      setNewReq({
+        site_code: 'SP_001 Counter 1',
+        requested_by: user?.name || '',
+        item_code: '',
+        item_name: '',
+        quantity: 1,
+        uom: 'Pcs',
+        urgency: 'Normal',
+        notes: '',
+      });
+    }
   };
 
-  const updateStatus = (id: string, newStatus: 'Approved' | 'Rejected') => {
-    setRequisitions(
-      requisitions.map((r) => (r.id === id ? { ...r, status: newStatus } : r))
-    );
+  const updateStatus = async (id: string, newStatus: 'Approved' | 'Rejected') => {
+    const res = await authFetch(`/api/v1/requisitions/${encodeURIComponent(id)}/status`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: newStatus }),
+    }).catch(() => null);
+    if (res?.ok) {
+      setRequisitions((prev) => prev.map((r) => (r.id === id ? { ...r, status: newStatus } : r)));
+    }
   };
 
   return (

@@ -10,7 +10,7 @@ export default defineConfig({
     dedupe: ['react', 'react-dom', 'firebase'],
   },
   server: {
-    port: 3000,
+    port: 3052,
     host: '0.0.0.0',
     proxy: {
       '/api': {
@@ -21,6 +21,6 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: false,
   },
 });

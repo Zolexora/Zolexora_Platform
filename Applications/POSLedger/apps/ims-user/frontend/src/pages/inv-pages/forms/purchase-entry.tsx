@@ -33,40 +33,61 @@ export default function PurchaseEntry({ onSuccess, onCancel, isModal = false }: 
   const { authFetch } = useAuth();
 
   const [poInvoiceRef, setPoInvoiceRef] = useState<string>(`PO-${Date.now().toString().slice(-6)}`);
-  const [supplierCode, setSupplierCode] = useState<string>('SUP_001');
+  const [supplierCode, setSupplierCode] = useState<string>('');
   const [storeCode, setStoreCode] = useState<string>('S_001');
   const [receiptDate, setReceiptDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [paymentTerms, setPaymentTerms] = useState<string>('Net 30');
   const [notes, setNotes] = useState<string>('');
 
   const [availableProducts, setAvailableProducts] = useState<any[]>([]);
-  const [lines, setLines] = useState<PurchaseLineItem[]>([
-    { item_code: 'P001', description: 'Logitech MX Master 3S Wireless Mouse', quantity: 20, unit_cost: 7200.0, tax_percent: 18.0 },
-  ]);
+  const [suppliers, setSuppliers] = useState<any[]>([]);
+  const [lines, setLines] = useState<PurchaseLineItem[]>([]);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    authFetch('/api/v1/items')
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data)) setAvailableProducts(data);
+    Promise.all([authFetch('/api/v1/items'), authFetch('/api/v1/suppliers')])
+      .then(async ([itemsRes, supRes]) => {
+        if (itemsRes.ok) {
+          const data = await itemsRes.json();
+          if (Array.isArray(data)) {
+            setAvailableProducts(data);
+            if (data.length > 0) {
+              setLines([
+                {
+                  item_code: data[0].item_code,
+                  description: data[0].description,
+                  quantity: 1,
+                  unit_cost: data[0].rate || 0,
+                  tax_percent: data[0].tax_percent || 0,
+                },
+              ]);
+            }
+          }
+        }
+        if (supRes.ok) {
+          const sdata = await supRes.json();
+          if (Array.isArray(sdata)) {
+            setSuppliers(sdata);
+            if (sdata.length > 0) setSupplierCode((cur) => cur || sdata[0].code);
+          }
+        }
       })
       .catch(() => {});
   }, []);
 
   const addLine = () => {
-    const firstItem = availableProducts[0] || { item_code: 'P002', description: 'Keychron K2 Mechanical Keyboard V2', rate: 6000.0 };
+    if (availableProducts.length === 0) return;
+    const firstItem = availableProducts[0];
     setLines([
       ...lines,
       {
         item_code: firstItem.item_code,
         description: firstItem.description,
-        quantity: 10,
-        unit_cost: firstItem.rate ? Math.round(firstItem.rate * 0.8) : 5000,
-        tax_percent: 18.0,
+        quantity: 1,
+        unit_cost: firstItem.rate || 0,
+        tax_percent: firstItem.tax_percent || 0,
       },
     ]);
   };
@@ -117,32 +138,36 @@ export default function PurchaseEntry({ onSuccess, onCancel, isModal = false }: 
     setSuccessMsg(null);
 
     try {
-      // Adjust stock for each line item in parallel
-      for (const line of lines) {
-        await authFetch(`/api/v1/items/${line.item_code}/adjust`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            store_code: storeCode,
-            adjustment: line.quantity,
-            reason: `GRN Purchase ${poInvoiceRef} from ${supplierCode}`,
-          }),
-        });
+      const res = await authFetch('/api/v1/purchases', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          po_invoice_ref: poInvoiceRef.trim(),
+          supplier_code: supplierCode.trim() || 'DIRECT',
+          store_code: storeCode,
+          notes: notes.trim() || undefined,
+          lines: lines.map((l) => ({
+            item_code: l.item_code,
+            quantity: l.quantity,
+            unit_cost: l.unit_cost,
+            tax_percent: l.tax_percent,
+          })),
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.detail || 'Could not record purchase.');
+        return;
       }
 
       setSuccessMsg(`Goods Receipt Note ${poInvoiceRef} successfully booked! Stock balances incremented in ${storeCode}.`);
       if (onSuccess) {
         onSuccess();
       } else {
-        setTimeout(() => navigate('/products'), 1400);
+        setTimeout(() => navigate('/inv/products'), 1400);
       }
     } catch {
-      setSuccessMsg(`Purchase ${poInvoiceRef} recorded in local inventory.`);
-      if (onSuccess) {
-        onSuccess();
-      } else {
-        setTimeout(() => navigate('/products'), 1400);
-      }
+      setError('Server unreachable while booking purchase.');
     } finally {
       setSubmitting(false);
     }
@@ -224,8 +249,15 @@ export default function PurchaseEntry({ onSuccess, onCancel, isModal = false }: 
               onChange={(e) => setSupplierCode(e.target.value)}
               className="w-full bg-[#181a28] border border-white/10 rounded-xl px-3 py-2 text-xs text-white focus:outline-hidden focus:border-indigo-500 cursor-pointer"
             >
-              <option value="SUP_001">SUP_001 — TechLogix Distribution</option>
-              <option value="SUP_002">SUP_002 — Apex Peripherals Ltd</option>
+              {suppliers.length === 0 ? (
+                <option value="DIRECT">Direct / Walk-in Supplier</option>
+              ) : (
+                suppliers.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.code} — {s.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 

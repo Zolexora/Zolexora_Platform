@@ -30,24 +30,9 @@ interface Product {
   last_updated?: string;
 }
 
-const DEFAULT_PRODUCTS: Product[] = [
-  { item_code: "P001", description: "Logitech MX Master 3S Wireless Mouse", category: "Electronics", rate: 8999.0, tax_percent: 18.0, min_stock: 10, stock_s_001: 25, stock_s_002: 10, central_stock: 50, total_stock: 85, total_valuation: 764915.0, uom: "Pcs", status: "Active" },
-  { item_code: "P002", description: "Keychron K2 Mechanical Keyboard V2", category: "Electronics", rate: 7499.0, tax_percent: 18.0, min_stock: 8, stock_s_001: 14, stock_s_002: 5, central_stock: 20, total_stock: 39, total_valuation: 292461.0, uom: "Pcs", status: "Active" },
-  { item_code: "P003", description: "Dell UltraSharp 27 4K Monitor U2723QE", category: "Electronics", rate: 52000.0, tax_percent: 18.0, min_stock: 5, stock_s_001: 6, stock_s_002: 2, central_stock: 12, total_stock: 20, total_valuation: 1040000.0, uom: "Pcs", status: "Active" },
-  { item_code: "P004", description: "Sony WH-1000XM5 Noise Cancelling Headphones", category: "Audio", rate: 29990.0, tax_percent: 18.0, min_stock: 8, stock_s_001: 9, stock_s_002: 4, central_stock: 15, total_stock: 28, total_valuation: 839720.0, uom: "Pcs", status: "Active" },
-  { item_code: "P005", description: "Apple AirPods Pro (2nd Gen) USB-C", category: "Audio", rate: 24900.0, tax_percent: 18.0, min_stock: 10, stock_s_001: 18, stock_s_002: 8, central_stock: 30, total_stock: 56, total_valuation: 1394400.0, uom: "Pcs", status: "Active" },
-  { item_code: "P006", description: "Anker 737 Power Bank (PowerCore 24K)", category: "Accessories", rate: 12499.0, tax_percent: 18.0, min_stock: 12, stock_s_001: 20, stock_s_002: 7, central_stock: 40, total_stock: 67, total_valuation: 837433.0, uom: "Pcs", status: "Active" },
-  { item_code: "P007", description: "Samsung T7 Shield 2TB Portable SSD", category: "Storage", rate: 16999.0, tax_percent: 18.0, min_stock: 10, stock_s_001: 15, stock_s_002: 6, central_stock: 25, total_stock: 46, total_valuation: 781954.0, uom: "Pcs", status: "Active" },
-  { item_code: "P008", description: "Belkin BoostCharge Pro 3-in-1 Wireless Pad", category: "Accessories", rate: 11999.0, tax_percent: 18.0, min_stock: 6, stock_s_001: 11, stock_s_002: 3, central_stock: 18, total_stock: 32, total_valuation: 383968.0, uom: "Pcs", status: "Active" },
-  { item_code: "P009", description: "Ergotron LX Desk Mount LCD Arm", category: "Office", rate: 15500.0, tax_percent: 18.0, min_stock: 5, stock_s_001: 8, stock_s_002: 2, central_stock: 10, total_stock: 20, total_valuation: 310000.0, uom: "Pcs", status: "Active" },
-  { item_code: "P010", description: "CalDigit TS4 Thunderbolt 4 Dock", category: "Accessories", rate: 38500.0, tax_percent: 18.0, min_stock: 5, stock_s_001: 4, stock_s_002: 1, central_stock: 8, total_stock: 13, total_valuation: 500500.0, uom: "Pcs", status: "Active" },
-  { item_code: "P011", description: "Shure SM7B Vocal Dynamic Microphone", category: "Audio", rate: 36900.0, tax_percent: 18.0, min_stock: 4, stock_s_001: 5, stock_s_002: 2, central_stock: 7, total_stock: 14, total_valuation: 516600.0, uom: "Pcs", status: "Active" },
-  { item_code: "P012", description: "Elgato Stream Deck XL 32 Keys", category: "Electronics", rate: 21990.0, tax_percent: 18.0, min_stock: 6, stock_s_001: 7, stock_s_002: 3, central_stock: 14, total_stock: 24, total_valuation: 527760.0, uom: "Pcs", status: "Active" },
-];
-
 export default function Products() {
   const { authFetch } = useAuth();
-  const [products, setProducts] = useState<Product[]>(DEFAULT_PRODUCTS);
+  const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
@@ -61,7 +46,7 @@ export default function Products() {
       const res = await authFetch('/api/v1/items');
       if (res.ok) {
         const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
+        if (Array.isArray(data)) {
           setProducts(data);
         }
       }
@@ -95,9 +80,11 @@ export default function Products() {
   const handleDelete = async (item_code: string) => {
     if (!confirm(`Are you sure you want to delete SKU ${item_code}?`)) return;
     try {
-      await authFetch(`/api/v1/items/${item_code}`, { method: 'DELETE' });
+      const res = await authFetch(`/api/v1/items/${encodeURIComponent(item_code)}`, { method: 'DELETE' });
+      if (res.ok) {
+        setProducts((prev) => prev.filter((p) => p.item_code !== item_code));
+      }
     } catch {}
-    setProducts((prev) => prev.filter((p) => p.item_code !== item_code));
   };
 
   return (

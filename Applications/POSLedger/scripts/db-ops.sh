@@ -12,7 +12,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO_ROOT="$(cd "${ROOT_DIR}/../../.." && pwd)"
+REPO_ROOT="$(cd "${ROOT_DIR}/../.." && pwd)"
 BACKUPS_DIR="${IMS_BACKUPS_DIR:-${HOME}/zolexora-ims-backups}"  # business data: kept outside the repo
 SERVICE=ims-user-backend
 
