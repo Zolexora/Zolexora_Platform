@@ -7,6 +7,7 @@ class OperatingUnitBase(BaseModel):
     code: str
     name: str
     status: Optional[str] = "ACTIVE"
+    parent_operating_unit_id: Optional[uuid.UUID] = None
 
 class OperatingUnitCreate(OperatingUnitBase):
     pass
@@ -15,6 +16,7 @@ class OperatingUnitUpdate(BaseModel):
     code: Optional[str] = None
     name: Optional[str] = None
     status: Optional[str] = None
+    parent_operating_unit_id: Optional[uuid.UUID] = None
 
 class OperatingUnitResponse(OperatingUnitBase):
     id: uuid.UUID

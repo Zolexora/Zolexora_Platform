@@ -1,6 +1,6 @@
 import uuid
-from typing import List
-from fastapi import APIRouter, Depends, status
+from typing import List, Optional
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
 from app.auth.dependencies import get_tenant_context, require_any_permission
@@ -35,8 +35,11 @@ def get_ou_service(
         )
     ],
 )
-async def list_operating_units(service: OperatingUnitService = Depends(get_ou_service)):
-    return await service.list_operating_units()
+async def list_operating_units(
+    parent_operating_unit_id: Optional[uuid.UUID] = Query(default=None),
+    service: OperatingUnitService = Depends(get_ou_service),
+):
+    return await service.list_operating_units(parent_operating_unit_id=parent_operating_unit_id)
 
 @router.post("", response_model=OperatingUnitResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_permission("crm.operating_units.create", "crm.operating_units.edit", "org:profile:edit"))])
 async def create_operating_unit(data: OperatingUnitCreate, service: OperatingUnitService = Depends(get_ou_service)):

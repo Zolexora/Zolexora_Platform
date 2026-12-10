@@ -1,6 +1,6 @@
 import enum
 import uuid
-from sqlalchemy import Enum, ForeignKey, ForeignKeyConstraint, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, Enum, ForeignKey, ForeignKeyConstraint, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db.base import Base, TimestampMixin
@@ -18,6 +18,9 @@ class OperatingUnit(Base, TimestampMixin):
     )
     organisation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    parent_operating_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
     )
     code: Mapped[str] = mapped_column(String(50), nullable=False)
     name: Mapped[str] = mapped_column(String(150), nullable=False)
@@ -38,6 +41,16 @@ class OperatingUnit(Base, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("organisation_id", "code", name="uq_org_ou_code"),
         UniqueConstraint("id", "organisation_id", name="uq_ou_id_organisation_id"),
+        ForeignKeyConstraint(
+            ["parent_operating_unit_id", "organisation_id"],
+            ["operating_units.id", "operating_units.organisation_id"],
+            ondelete="RESTRICT",
+            name="fk_operating_units_parent_ou_org",
+        ),
+        CheckConstraint(
+            "parent_operating_unit_id IS NULL OR parent_operating_unit_id <> id",
+            name="ck_operating_units_no_self_parent",
+        ),
     )
 
 class OperatingUnitLocation(Base, TimestampMixin):
@@ -48,6 +61,9 @@ class OperatingUnitLocation(Base, TimestampMixin):
     )
     organisation_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    parent_operating_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
     )
     operating_unit_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), nullable=False, index=True

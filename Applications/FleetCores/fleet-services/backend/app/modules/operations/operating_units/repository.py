@@ -1,5 +1,5 @@
 import uuid
-from typing import List
+from typing import List, Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.repository import BaseTenantRepository
@@ -9,6 +9,22 @@ from app.modules.operations.operating_units.models import OperatingUnit, Operati
 class OperatingUnitRepository(BaseTenantRepository[OperatingUnit]):
     def __init__(self, db: AsyncSession, tenant: TenantContext):
         super().__init__(OperatingUnit, db, tenant)
+
+    async def list_units(
+        self,
+        parent_operating_unit_id: Optional[uuid.UUID] = None,
+        limit: int = 500,
+    ) -> List[OperatingUnit]:
+        stmt = select(self.model).where(self._tenant_filter())
+        if parent_operating_unit_id is not None:
+            stmt = stmt.where(self.model.parent_operating_unit_id == parent_operating_unit_id)
+        stmt = stmt.order_by(
+            self.model.parent_operating_unit_id.is_not(None),
+            self.model.name,
+            self.model.code,
+        ).limit(limit)
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
 
 class OperatingUnitLocationRepository(BaseTenantRepository[OperatingUnitLocation]):
     def __init__(self, db: AsyncSession, tenant: TenantContext):

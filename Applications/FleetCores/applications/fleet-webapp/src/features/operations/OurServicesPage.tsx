@@ -62,7 +62,14 @@ export function OurServicesPage() {
   });
   const { data: operatingUnits = [] } = useQuery({
     queryKey: ['operating-units'],
-    queryFn: () => apiClient<{ id: string; code: string; name: string; status: string }[]>('/api/v1/operations/operating-units'),
+    queryFn: () =>
+      apiClient<{
+        id: string;
+        code: string;
+        name: string;
+        status: string;
+        parent_operating_unit_id?: string | null;
+      }[]>('/api/v1/operations/operating-units'),
   });
   const { data: clients = [] } = useQuery({
     queryKey: ['service-clients'],
@@ -74,7 +81,23 @@ export function OurServicesPage() {
     queryFn: () => getMasterSheet(masterSheetCategory),
   });
   const clientNames = new Map(clients.map((client) => [client.id, client.name]));
-  const ouNames = new Map(operatingUnits.map((ou) => [ou.id, `${ou.name} (${ou.code})`]));
+  const operatingUnitMap = new Map(operatingUnits.map((ou) => [ou.id, ou]));
+  const formatOperatingUnitLabel = (ouId: string): string => {
+    const ou = operatingUnitMap.get(ouId);
+    if (!ou) return 'Operating Unit';
+    const parts = [`${ou.name} (${ou.code})`];
+    const seen = new Set([ou.id]);
+    let parentId = ou.parent_operating_unit_id;
+    while (parentId && !seen.has(parentId)) {
+      seen.add(parentId);
+      const parent = operatingUnitMap.get(parentId);
+      if (!parent) break;
+      parts.unshift(parent.name);
+      parentId = parent.parent_operating_unit_id;
+    }
+    return parts.join(' / ');
+  };
+  const ouNames = new Map(operatingUnits.map((ou) => [ou.id, formatOperatingUnitLabel(ou.id)]));
   const activeOperatingUnits = operatingUnits.filter((ou) => ou.status === 'ACTIVE');
 
   const masterDbCols = (masterSheet?.columns ?? []).filter((col) => col.source === 'DATABASE' && col.key !== 'custom_fields');
@@ -392,7 +415,7 @@ export function OurServicesPage() {
               <option value="">Select operating unit...</option>
               {activeOperatingUnits.map((ou) => (
                 <option key={ou.id} value={ou.id}>
-                  {ou.name} ({ou.code})
+                  {ouNames.get(ou.id) ?? `${ou.name} (${ou.code})`}
                 </option>
               ))}
             </select>
