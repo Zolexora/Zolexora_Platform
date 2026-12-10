@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, LockKeyhole, Plus, Trash2 } from 'lucide-react';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 export interface PricingField {
   key: string;
@@ -180,7 +181,7 @@ export function RateRulesEditor({
                     : 'No RateCard Deciding Factor columns selected on this service (rule applies to all bookings unless added).'}
                 </p>
               </div>
-              <select
+              <SearchableSelect
                 value=""
                 disabled={!conditionFields.length || isCombinationLocked(rule)}
                 onChange={(event) => {
@@ -198,7 +199,7 @@ export function RateRulesEditor({
                 {conditionFields.filter((field) => !customConditions(rule)[field.key]).map((field) => (
                   <option key={field.key} value={field.key}>{field.label}</option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             {Object.entries(customConditions(rule)).map(([key, value]) => {
               const field = conditionFields.find((item) => item.key === key);
@@ -208,7 +209,7 @@ export function RateRulesEditor({
                 <div key={key} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
                   <span className="truncate text-xs text-slate-200">{field.label}</span>
                   {field.allowed.length ? (
-                    <select
+                    <SearchableSelect
                       value={valueText}
                       disabled={isCombinationLocked(rule)}
                       onChange={(event) => updateCustomConditions(index, { ...customConditions(rule), [key]: event.target.value })}
@@ -216,7 +217,7 @@ export function RateRulesEditor({
                     >
                       <option value="">Select value</option>
                       {field.allowed.map((option) => <option key={option} value={option}>{option}</option>)}
-                    </select>
+                    </SearchableSelect>
                   ) : (
                     <input
                       value={valueText}
@@ -245,7 +246,7 @@ export function RateRulesEditor({
           </div>
           <div className="grid gap-3 md:grid-cols-[1fr_auto]">
             <label className="text-xs text-slate-400">Store calculated amount in
-              <select
+              <SearchableSelect
                 value={outputFieldKey(rule)}
                 disabled={isCombinationLocked(rule)}
                 onChange={(event) => updateOutputField(index, event.target.value)}
@@ -255,7 +256,7 @@ export function RateRulesEditor({
                 {outputFields
                   .filter((field) => !unavailableOutputFieldKeys.includes(field.key) || field.key === outputFieldKey(rule))
                   .map((field) => <option key={field.key} value={field.key}>{field.label}</option>)}
-              </select>
+              </SearchableSelect>
             </label>
             <button type="button" disabled={rules.length === 1} onClick={() => onChange(rules.filter((_, ruleIndex) => ruleIndex !== index))} aria-label="Remove rate rule" className="rounded-lg p-2 text-slate-500 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-30">
               <Trash2 className="h-4 w-4" />

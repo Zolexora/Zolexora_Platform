@@ -6,6 +6,7 @@ import { FormModal } from '../../components/FormModal';
 import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
 import { useAuth } from '../auth/useAuth';
 import type { OperatingUnitMember } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface OperatingUnit {
   id: string;
@@ -36,6 +37,8 @@ export function OperatingUnitsPage() {
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [managingMembersUnit, setManagingMembersUnit] = useState<OperatingUnit | null>(null);
   const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [modalMemberId, setModalMemberId] = useState('');
+  const [pendingMemberIds, setPendingMemberIds] = useState<string[]>([]);
   const [memberError, setMemberError] = useState('');
 
   const { data: units = [], isLoading } = useQuery({
@@ -131,6 +134,9 @@ export function OperatingUnitsPage() {
     setEditingUnitId(null);
     setFormData(EMPTY_FORM);
     setFormError('');
+    setModalMemberId('');
+    setPendingMemberIds([]);
+    setMemberError('');
   };
 
   const openCreateModal = () => {
@@ -138,6 +144,9 @@ export function OperatingUnitsPage() {
     setEditingUnitId(null);
     setFormData(EMPTY_FORM);
     setFormError('');
+    setModalMemberId('');
+    setPendingMemberIds([]);
+    setMemberError('');
     setIsModalOpen(true);
   };
 
@@ -151,6 +160,9 @@ export function OperatingUnitsPage() {
       parent_operating_unit_id: parentId || units[0]?.id || '',
     });
     setFormError('');
+    setModalMemberId('');
+    setPendingMemberIds([]);
+    setMemberError('');
     setIsModalOpen(true);
   };
 
@@ -164,8 +176,23 @@ export function OperatingUnitsPage() {
       parent_operating_unit_id: unit.parent_operating_unit_id ?? '',
     });
     setFormError('');
+    setModalMemberId('');
+    setPendingMemberIds([]);
+    setMemberError('');
     setIsModalOpen(true);
   };
+
+  const addUnitMemberRequest = (ouId: string, member: CentralMember) =>
+    apiClient<OperatingUnitMember>(`/api/v1/operations/operating-units/${ouId}/members`, {
+      method: 'POST',
+      body: JSON.stringify({
+        member_id: member.id,
+        user_id: member.user_id || member.id,
+        zolexora_id: member.zolexora_id || null,
+        member_name: member.display_name || member.legal_name || member.email || member.zolexora_id,
+        member_email: member.email || null,
+      }),
+    });
 
   const createMutation = useMutation({
     mutationFn: (payload: {
@@ -178,7 +205,16 @@ export function OperatingUnitsPage() {
         method: 'POST',
         body: JSON.stringify(payload),
       }),
-    onSuccess: () => {
+    onSuccess: async (createdUnit) => {
+      if (pendingMemberIds.length > 0) {
+        const toAssign = pendingMemberIds
+          .map((id) => centralMemberById.get(id))
+          .filter((m): m is CentralMember => Boolean(m));
+        await Promise.allSettled(
+          toAssign.map((member) => addUnitMemberRequest(createdUnit.id, member)),
+        );
+        queryClient.invalidateQueries({ queryKey: ['operating-unit-members'] });
+      }
       queryClient.invalidateQueries({ queryKey: ['operating-units'] });
       resetModal();
     },
@@ -212,19 +248,11 @@ export function OperatingUnitsPage() {
 
   const addMemberMutation = useMutation({
     mutationFn: ({ ouId, member }: { ouId: string; member: CentralMember }) =>
-      apiClient<OperatingUnitMember>(`/api/v1/operations/operating-units/${ouId}/members`, {
-        method: 'POST',
-        body: JSON.stringify({
-          member_id: member.id,
-          user_id: member.user_id || member.id,
-          zolexora_id: member.zolexora_id || null,
-          member_name: member.display_name || member.legal_name || member.email || member.zolexora_id,
-          member_email: member.email || null,
-        }),
-      }),
+      addUnitMemberRequest(ouId, member),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['operating-unit-members'] });
       setSelectedMemberId('');
+      setModalMemberId('');
       setMemberError('');
     },
     onError: (err: any) => {
@@ -524,7 +552,7 @@ export function OperatingUnitsPage() {
           <label className="block text-xs font-medium text-slate-400 mb-1">
             Parent Operating Unit {modalMode === 'create-sub' ? '*' : '(Optional)'}
           </label>
-          <select
+          <SearchableSelect
             aria-label="Parent Operating Unit"
             required={modalMode === 'create-sub'}
             value={formData.parent_operating_unit_id}
@@ -544,7 +572,7 @@ export function OperatingUnitsPage() {
                 {getUnitPathLabel(ou)}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div>
@@ -572,7 +600,7 @@ export function OperatingUnitsPage() {
         {modalMode === 'edit' && (
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">Status</label>
-            <select
+            <SearchableSelect
               aria-label="Unit Status"
               value={formData.status}
               onChange={(e) => setFormData({ ...formData, status: e.target.value })}
@@ -581,9 +609,148 @@ export function OperatingUnitsPage() {
               <option value="ACTIVE">ACTIVE</option>
               <option value="INACTIVE">INACTIVE</option>
               <option value="ARCHIVED">ARCHIVED</option>
-            </select>
+            </SearchableSelect>
           </div>
         )}
+
+        <div className="border-t border-slate-800 pt-4 space-y-3">
+          <div>
+            <div className="text-xs font-semibold text-white">Unit Members</div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              Restrict selected staff members to operations within this unit (and its sub units). Drivers, Vehicles, Clients &amp; Vendors are never restricted.
+            </p>
+          </div>
+
+          {memberError && (
+            <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              {memberError}
+            </div>
+          )}
+
+          {(() => {
+            const currentAssigned =
+              modalMode === 'edit' && editingUnitId
+                ? (membersByUnit.get(editingUnitId) ?? []).map((am) => {
+                    const cm = centralMemberById.get(am.member_id);
+                    return {
+                      key: am.id,
+                      memberId: am.member_id,
+                      name: cm?.display_name || am.member_name || am.zolexora_id || am.member_id,
+                      zolexoraId: cm?.zolexora_id || am.zolexora_id || '',
+                      sub: cm?.roles?.map((r) => r.name).join(', ') || am.member_email || 'Organisation Member',
+                    };
+                  })
+                : pendingMemberIds.map((mid) => {
+                    const cm = centralMemberById.get(mid);
+                    return {
+                      key: mid,
+                      memberId: mid,
+                      name: cm?.display_name || cm?.email || cm?.zolexora_id || mid,
+                      zolexoraId: cm?.zolexora_id || '',
+                      sub: cm?.roles?.map((r) => r.name).join(', ') || cm?.email || 'Organisation Member',
+                    };
+                  });
+            const assignedIdSet = new Set(currentAssigned.map((x) => x.memberId));
+            const eligibleOptions = staffCentralMembers.filter((cm) => !assignedIdSet.has(cm.id));
+
+            return (
+              <>
+                <div className="flex items-end gap-2">
+                  <div className="flex-1">
+                    <label className="block text-xs font-medium text-slate-400 mb-1">
+                      Add Member to Unit
+                    </label>
+                    <SearchableSelect
+                      aria-label="Add Member to Unit"
+                      value={modalMemberId}
+                      onChange={(e) => setModalMemberId(e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                    >
+                      <option value="">
+                        {eligibleOptions.length === 0 ? 'No more staff members available' : 'Select staff member...'}
+                      </option>
+                      {eligibleOptions.map((cm) => {
+                        const roleLabel = cm.roles?.map((r) => r.name).join(', ');
+                        return (
+                          <option key={cm.id} value={cm.id}>
+                            {cm.display_name || cm.email || cm.zolexora_id} ({cm.zolexora_id})
+                            {roleLabel ? ` — ${roleLabel}` : ''}
+                          </option>
+                        );
+                      })}
+                    </SearchableSelect>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!modalMemberId || addMemberMutation.isPending}
+                    onClick={() => {
+                      if (!modalMemberId) return;
+                      if (modalMode === 'edit' && editingUnitId) {
+                        const picked = staffCentralMembers.find((m) => m.id === modalMemberId);
+                        if (!picked) {
+                          setMemberError('Please select a valid organisation member');
+                          return;
+                        }
+                        addMemberMutation.mutate({ ouId: editingUnitId, member: picked });
+                      } else {
+                        if (!pendingMemberIds.includes(modalMemberId)) {
+                          setPendingMemberIds((prev) => [...prev, modalMemberId]);
+                        }
+                        setModalMemberId('');
+                      }
+                    }}
+                    className="rounded-xl border border-navy-500/40 bg-navy-600/20 px-3.5 py-2 text-sm font-semibold text-white hover:bg-navy-600/40 transition disabled:opacity-50"
+                  >
+                    {addMemberMutation.isPending ? 'Adding...' : 'Add Member'}
+                  </button>
+                </div>
+
+                {currentAssigned.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-800 p-3 text-center text-xs text-slate-500">
+                    No staff members assigned to this unit yet.
+                  </div>
+                ) : (
+                  <div className="space-y-1.5 max-h-44 overflow-y-auto">
+                    {currentAssigned.map((item) => (
+                      <div
+                        key={item.key}
+                        className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-medium text-white">
+                            {item.name}{' '}
+                            {item.zolexoraId && (
+                              <span className="font-mono text-slate-400">({item.zolexoraId})</span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-400">{item.sub}</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={removeMemberMutation.isPending}
+                          onClick={() => {
+                            if (modalMode === 'edit' && editingUnitId) {
+                              removeMemberMutation.mutate({
+                                ouId: editingUnitId,
+                                memberId: item.memberId,
+                              });
+                            } else {
+                              setPendingMemberIds((prev) => prev.filter((id) => id !== item.memberId));
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
       </FormModal>
 
       {managingMembersUnit && (
@@ -628,7 +795,7 @@ export function OperatingUnitsPage() {
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Add Staff Member
                 </label>
-                <select
+                <SearchableSelect
                   aria-label="Add Staff Member"
                   value={selectedMemberId}
                   onChange={(e) => setSelectedMemberId(e.target.value)}
@@ -651,7 +818,7 @@ export function OperatingUnitsPage() {
                         </option>
                       );
                     })}
-                </select>
+                </SearchableSelect>
               </div>
               <button
                 type="submit"

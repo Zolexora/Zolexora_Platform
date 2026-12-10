@@ -6,6 +6,7 @@ import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { PayablesPage } from './PayablesPage';
 import type { Driver, Vendor } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface SettlementStatementRow {
   id: string;
@@ -161,7 +162,7 @@ export function VendorSettlementsPage() {
           <label className="mb-1 block text-xs font-medium text-slate-400">
             Select {payeeType === 'vendor' ? 'Vendor' : 'Driver'} *
           </label>
-          <select
+          <SearchableSelect
             required
             value={payeeId}
             onChange={(e) => setPayeeId(e.target.value)}
@@ -171,7 +172,7 @@ export function VendorSettlementsPage() {
             {payeeType === 'vendor'
               ? vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)
               : drivers.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
-          </select>
+          </SearchableSelect>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>

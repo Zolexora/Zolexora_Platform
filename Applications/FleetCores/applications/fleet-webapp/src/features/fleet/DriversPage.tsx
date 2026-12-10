@@ -12,6 +12,7 @@ import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplian
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FormModal } from '../../components/FormModal';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── CSV Helpers (aligned 1-to-1 with Single Entry) ───────────────────────────
 
@@ -277,7 +278,7 @@ function DriverFormFields({
         </div>
         <div>
           <label className="block text-xs font-medium text-slate-300">License Type</label>
-          <select
+          <SearchableSelect
             value={value.license_type || 'HMV'}
             onChange={(e) => onChange({ ...value, license_type: e.target.value })}
             className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -285,7 +286,7 @@ function DriverFormFields({
             <option value="HMV">Heavy Motor Vehicle (HMV)</option>
             <option value="TRANS">Transport Vehicle (TRANS)</option>
             <option value="LMV">Light Motor Vehicle (LMV)</option>
-          </select>
+          </SearchableSelect>
         </div>
         <div>
           <label className="block text-xs font-medium text-slate-300">License Expiry</label>
@@ -842,7 +843,7 @@ export function DriversPage({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-300">Status</label>
-                    <select
+                    <SearchableSelect
                       value={editFormData.status}
                       onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value as Driver['status'] })}
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -851,7 +852,7 @@ export function DriversPage({
                       <option value="ON_DUTY">ON_DUTY</option>
                       <option value="ON_LEAVE">ON_LEAVE</option>
                       <option value="INACTIVE">INACTIVE</option>
-                    </select>
+                    </SearchableSelect>
                   </div>
 
                   {editError && (

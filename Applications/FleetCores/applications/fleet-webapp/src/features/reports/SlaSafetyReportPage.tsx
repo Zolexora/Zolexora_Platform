@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Clock, Download, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import type { Customer } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface SlaSafetyAuditRow {
   duty_id: string;
@@ -144,7 +145,7 @@ export function SlaSafetyReportPage() {
         </div>
         <div>
           <label className="text-[11px] font-medium text-slate-400">Corporate Client</label>
-          <select
+          <SearchableSelect
             value={customerId}
             onChange={(e) => setCustomerId(e.target.value)}
             className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
@@ -153,11 +154,11 @@ export function SlaSafetyReportPage() {
             {clients.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
         <div>
           <label className="text-[11px] font-medium text-slate-400">Trip Type</label>
-          <select
+          <SearchableSelect
             value={bookingType}
             onChange={(e) => setBookingType(e.target.value)}
             className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
@@ -168,7 +169,7 @@ export function SlaSafetyReportPage() {
             <option value="CORPORATE">Corporate Cab</option>
             <option value="AIRPORT">Airport Transfer</option>
             <option value="SPOT">Spot</option>
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 

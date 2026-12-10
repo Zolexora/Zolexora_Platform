@@ -3,6 +3,7 @@ import { useComplianceRequirements, useCreateComplianceRequirement } from './hoo
 import { Shield, Plus, Building2, Truck, Users, XCircle, Filter } from 'lucide-react';
 import { FormModal } from '../../components/FormModal';
 import type { ComplianceRequirement, ComplianceEntityType, ComplianceCategory } from './api';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 export function ComplianceRuleManager() {
   const { data: requirements = [], isLoading } = useComplianceRequirements();
@@ -215,7 +216,7 @@ export function ComplianceRuleManager() {
 
                 <div>
                   <label className="block text-sm font-medium text-silver-500 mb-1">Applies To Entity</label>
-                  <select
+                  <SearchableSelect
                     value={formData.entity_type}
                     onChange={(e) => setFormData({ ...formData, entity_type: e.target.value as ComplianceEntityType })}
                     className="w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -224,12 +225,12 @@ export function ComplianceRuleManager() {
                     <option value="VEHICLE">Vehicle</option>
                     <option value="VENDOR">Vendor</option>
                     <option value="CUSTOMER">Customer</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div className="col-span-2">
                   <label className="block text-sm font-medium text-silver-500 mb-1">Category</label>
-                  <select
+                  <SearchableSelect
                     value={formData.category}
                     onChange={(e) => setFormData({ ...formData, category: e.target.value as ComplianceCategory })}
                     className="w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -243,7 +244,7 @@ export function ComplianceRuleManager() {
                     <option value="CONTRACTUAL">Contractual (Client / Vendor Specific)</option>
                     <option value="SAFETY">Safety Policy</option>
                     <option value="OPERATIONAL">Operational / SLA</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
               </div>
 
@@ -291,7 +292,7 @@ export function ComplianceRuleManager() {
                     <div className="flex gap-2 items-end pt-2">
                       <div className="flex-1">
                         <label className="block text-xs font-medium text-silver-500 mb-1">Dimension</label>
-                        <select
+                        <SearchableSelect
                           value={newConditionKey}
                           onChange={(e) => setNewConditionKey(e.target.value)}
                           className="w-full rounded-lg border border-silver-900 bg-brand-near px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -300,7 +301,7 @@ export function ComplianceRuleManager() {
                           <option value="service_type">Service Type (e.g. ETS, SPOT)</option>
                           <option value="ownership_type">Ownership (e.g. OWNED, ATTACHED)</option>
                           <option value="vehicle_category">Vehicle Category</option>
-                        </select>
+                        </SearchableSelect>
                       </div>
                       <div className="flex-1">
                         <label className="block text-xs font-medium text-silver-500 mb-1">Value</label>

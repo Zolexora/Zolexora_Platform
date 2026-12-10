@@ -14,6 +14,7 @@ import {
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import type { Driver, Vehicle, VehicleDriverAssignment } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 type TabMode = 'active' | 'all';
 type ModalMode = 'create' | 'edit' | 'end';
@@ -511,7 +512,7 @@ export function VehicleDriverAssignmentsPage() {
           <>
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1">Vehicle *</label>
-              <select
+              <SearchableSelect
                 required
                 aria-label="Vehicle"
                 value={formData.vehicle_id}
@@ -528,7 +529,7 @@ export function VehicleDriverAssignmentsPage() {
                     </option>
                   );
                 })}
-              </select>
+              </SearchableSelect>
               {existingVehicleConflict && (
                 <p className="mt-1 text-[11px] text-amber-300">
                   Currently paired with {existingVehicleConflict.driver_name}. Assigning a new driver will auto-close the previous pairing at your Assigned At timestamp.
@@ -538,7 +539,7 @@ export function VehicleDriverAssignmentsPage() {
 
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1">Driver *</label>
-              <select
+              <SearchableSelect
                 required
                 aria-label="Driver"
                 value={formData.driver_id}
@@ -555,7 +556,7 @@ export function VehicleDriverAssignmentsPage() {
                     </option>
                   );
                 })}
-              </select>
+              </SearchableSelect>
               {existingDriverConflict && (
                 <p className="mt-1 text-[11px] text-amber-300">
                   Driver is currently paired with {existingDriverConflict.vehicle_registration}. Previous pairing will auto-close at Assigned At timestamp.

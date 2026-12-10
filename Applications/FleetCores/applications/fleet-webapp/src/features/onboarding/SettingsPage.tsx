@@ -4,6 +4,7 @@ import { Building2, Users, Shield, Crown, UserPlus, CheckCircle2, AlertCircle } 
 import { useAuth } from '../auth/useAuth';
 import { apiClient } from '../../lib/api';
 import type { OrganisationMember, InviteMemberRequest } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 export function SettingsPage() {
   const { organisation, isCommander } = useAuth();
@@ -136,7 +137,7 @@ export function SettingsPage() {
               className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-navy-500 focus:outline-none"
             />
 
-            <select
+            <SearchableSelect
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as any)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -145,7 +146,7 @@ export function SettingsPage() {
               <option value="DISPATCHER">Dispatcher</option>
               <option value="DRIVER">Driver</option>
               <option value="VIEWER">Viewer</option>
-            </select>
+            </SearchableSelect>
 
             <button
               type="submit"

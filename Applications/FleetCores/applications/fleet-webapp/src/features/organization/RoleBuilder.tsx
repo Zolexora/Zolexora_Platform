@@ -18,6 +18,7 @@ import {
   type CentralRole,
 } from '../../lib/authServiceApi';
 import { groupPermissions, type CapabilityRegistry } from './permissionGroups';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface RoleBuilderProps {
   orgId: string;
@@ -221,7 +222,7 @@ export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProp
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div>
           <label className="block text-sm font-medium text-slate-300 mb-1.5">Role Scope</label>
-          <select
+          <SearchableSelect
             value={scope}
             disabled={!!role}
             onChange={(e) => {
@@ -232,7 +233,7 @@ export function RoleBuilder({ orgId, role, onClose, onSuccess }: RoleBuilderProp
           >
             <option value="fleetcores">Fleetcores Product Role (Operations, Fleet, CRM, Finance…)</option>
             <option value="org">Business Role (org:* &amp; common:*)</option>
-          </select>
+          </SearchableSelect>
         </div>
         <div>
           <label className="block text-sm font-medium text-slate-300 mb-1.5">Role Name</label>

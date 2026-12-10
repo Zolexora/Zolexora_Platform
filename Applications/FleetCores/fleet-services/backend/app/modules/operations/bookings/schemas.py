@@ -31,7 +31,7 @@ class BookingAuditEntry(BaseModel):
 
 
 class BookingBase(BaseModel):
-    customer_id: Optional[uuid.UUID] = None
+    customer_id: uuid.UUID
     operating_unit_id: Optional[uuid.UUID] = None
     rate_card_version_id: Optional[uuid.UUID] = None
     schema_name: Optional[str] = Field(None, max_length=120)
@@ -111,7 +111,7 @@ class BookingResponse(BaseModel):
     id: uuid.UUID
     booking_number: str
     service_provider_id: uuid.UUID
-    customer_id: Optional[uuid.UUID] = None
+    customer_id: uuid.UUID
     operating_unit_id: Optional[uuid.UUID] = None
     rate_card_version_id: Optional[uuid.UUID] = None
     schema_name: Optional[str] = None

@@ -5,6 +5,7 @@ import {
   type ResolvedBookingFieldSchema,
 } from '../features/booking-field-schemas/api';
 import { evaluateFormulaSpecs } from '../features/booking-field-schemas/formulaEngine';
+import { SearchableSelect } from './SearchableSelect';
 
 interface Props {
   schema?: ResolvedBookingFieldSchema;
@@ -68,7 +69,7 @@ export function BookingCustomFieldsSection({ schema, values, onChange, bookingCo
                 )}
               </label>
               {field.allowed.length > 0 ? (
-                <select
+                <SearchableSelect
                   value={val}
                   onChange={(e) => onChange({ ...values, [field.key]: e.target.value })}
                   required={getFieldMode(field) === 'REQUIRED'}
@@ -80,7 +81,7 @@ export function BookingCustomFieldsSection({ schema, values, onChange, bookingCo
                       {opt}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               ) : (
                 <input
                   type={

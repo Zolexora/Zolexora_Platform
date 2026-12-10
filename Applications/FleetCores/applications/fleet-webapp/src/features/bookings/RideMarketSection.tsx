@@ -4,6 +4,7 @@ import { toast } from 'sonner';
 import { Navigation, Send, X } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import type { Booking } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 export interface RideRequestRow {
   id: string;
@@ -187,7 +188,7 @@ export function RequestCaptainModal({
         >
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">Vehicle Category</label>
-            <select
+            <SearchableSelect
               value={vehicleCategory}
               onChange={(e) => setVehicleCategory(e.target.value)}
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white"
@@ -195,7 +196,7 @@ export function RequestCaptainModal({
               {['AUTO', 'MOTO', 'SEDAN', 'SUV', 'MINI_BUS'].map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">Offered Payout (Rs, optional)</label>

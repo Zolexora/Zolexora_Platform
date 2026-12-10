@@ -18,7 +18,6 @@ import {
   Navigation,
   ExternalLink,
   Pencil,
-  Plus,
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
@@ -29,15 +28,14 @@ import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
 import { useAuth } from '../auth/useAuth';
 import type {
-  Customer,
   Duty,
   DutyAssignRequest,
-  DutyCreate,
   DutyLifecycleStatus,
   Driver,
   Vehicle,
   VehicleDriverAssignment,
 } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── CSV Export ───────────────────────────────────────────────────────────────
 
@@ -214,37 +212,8 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
   const [editingDuty, setEditingDuty] = useState<Duty | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
-  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
-  const [createError, setCreateError] = useState('');
   const [actionError, setActionError] = useState('');
-
-  const defaultWindow = () => {
-    const start = new Date();
-    start.setMinutes(0, 0, 0);
-    start.setHours(start.getHours() + 1);
-    const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-    const toLocalInput = (d: Date) =>
-      new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-    return { start: toLocalInput(start), end: toLocalInput(end) };
-  };
-
-  const [createForm, setCreateForm] = useState(() => {
-    const win = defaultWindow();
-    return {
-      customer_id: '',
-      operating_unit_id: '',
-      booking_type: 'SPOT',
-      service_type: 'PASSENGER',
-      vehicle_id: '',
-      driver_id: '',
-      scheduled_start_time: win.start,
-      scheduled_end_time: win.end,
-      pickup_address: '',
-      drop_address: '',
-      notes: '',
-    };
-  });
 
   const [assignmentForm, setAssignmentForm] = useState<DutyAssignRequest>({
     driver_id: '',
@@ -261,47 +230,28 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
   });
 
-  // Fetch Drivers only when creating, assigning, or viewing details
+  // Fetch Drivers only when assigning or viewing details
   const { data: drivers } = useQuery({
     queryKey: ['drivers'],
     queryFn: () => apiClient<Driver[]>('/api/v1/drivers?limit=200'),
-    enabled: !clientPortal && (isAssignModalOpen || isCreateModalOpen || Boolean(viewDuty)),
+    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
   });
 
-  // Fetch Vehicles only when creating, assigning, viewing details, or editing duty
+  // Fetch Vehicles only when assigning, viewing details, or editing duty
   const { data: vehicles } = useQuery({
     queryKey: ['vehicles'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=200'),
-    enabled: !clientPortal && (isAssignModalOpen || isCreateModalOpen || Boolean(viewDuty) || Boolean(editingDuty)),
+    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty) || Boolean(editingDuty)),
   });
 
-  // Fetch Clients, Operating Units & Services when Create Duty modal is open
-  const { data: clients = [] } = useQuery({
-    queryKey: ['crm-clients-duty-create'],
-    queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
-    enabled: !clientPortal && isCreateModalOpen,
-  });
-
-  const { data: operatingUnits = [] } = useQuery({
-    queryKey: ['operating-units'],
-    queryFn: () => apiClient<{ id: string; code: string; name: string; status: string }[]>('/api/v1/operations/operating-units'),
-    enabled: !clientPortal && isCreateModalOpen,
-  });
-
-  const { data: orgServices = [] } = useQuery({
-    queryKey: ['organisation-services', 'active', 'duty-create'],
-    queryFn: () => apiClient<{ id: string; name: string; code: string; service_category: string; operating_unit_id?: string | null; client_id?: string | null }[]>('/api/v1/services?active_only=true'),
-    enabled: !clientPortal && isCreateModalOpen,
-  });
-
-  // Fetch Active Vehicle-Driver Pairings when creating or assigning
+  // Fetch Active Vehicle-Driver Pairings when assigning
   const { data: activePairings = [] } = useQuery({
     queryKey: ['vehicle-driver-assignments-active'],
     queryFn: () =>
       apiClient<VehicleDriverAssignment[]>(
         '/api/v1/operations/vehicle-driver-assignments?active_only=true&limit=500',
       ),
-    enabled: !clientPortal && (isAssignModalOpen || isCreateModalOpen),
+    enabled: !clientPortal && isAssignModalOpen,
   });
 
   const activePairingByVehicle = new Map(activePairings.map((p) => [p.vehicle_id, p]));
@@ -347,21 +297,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       if (viewDuty?.id === updated.id) setViewDuty(updated);
     },
     onError: (err: Error) => setFormError(err.message),
-  });
-
-  const createDutyMutation = useMutation({
-    mutationFn: (payload: DutyCreate) =>
-      apiClient<Duty>('/api/v1/duties', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['duties'] });
-      queryClient.invalidateQueries({ queryKey: ['bookings'] });
-      setIsCreateModalOpen(false);
-      setCreateError('');
-    },
-    onError: (err: Error) => setCreateError(err.message || 'Failed to create duty'),
   });
 
   // Dispatch Duty Mutation
@@ -488,33 +423,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             <Download className="h-4 w-4" />
             Export CSV
           </button>
-          {!clientPortal && (
-            <button
-              type="button"
-              onClick={() => {
-                const win = defaultWindow();
-                setCreateForm({
-                  customer_id: '',
-                  operating_unit_id: '',
-                  booking_type: orgServices[0]?.code || 'SPOT',
-                  service_type: orgServices[0]?.service_category || 'PASSENGER',
-                  vehicle_id: '',
-                  driver_id: '',
-                  scheduled_start_time: win.start,
-                  scheduled_end_time: win.end,
-                  pickup_address: '',
-                  drop_address: '',
-                  notes: '',
-                });
-                setCreateError('');
-                setIsCreateModalOpen(true);
-              }}
-              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"
-            >
-              <Plus className="h-4 w-4" />
-              Create Duty
-            </button>
-          )}
         </div>
       </div>
 
@@ -911,7 +819,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         >
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Select Vehicle *</label>
-                <select
+                <SearchableSelect
                   required
                   value={assignmentForm.vehicle_id}
                   onChange={(e) => {
@@ -935,7 +843,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                       </option>
                     );
                   })}
-                </select>
+                </SearchableSelect>
                 {selectedVehiclePairing && (
                   <p className="mt-1 text-[11px] text-emerald-300">
                     Auto-linked driver: {selectedVehiclePairing.driver_name} (from Driver-Vehicle Pairing — no manual driver selection needed).
@@ -947,7 +855,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                 <label className="block text-xs font-medium text-slate-400 mb-1">
                   Select Driver {selectedVehiclePairing ? '(Auto-linked / Optional Override)' : '*'}
                 </label>
-                <select
+                <SearchableSelect
                   required={!selectedVehiclePairing}
                   value={assignmentForm.driver_id || ''}
                   onChange={(e) => setAssignmentForm({ ...assignmentForm, driver_id: e.target.value })}
@@ -963,7 +871,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                       {d.zolexora_id || d.id} — {d.full_name} — {d.license_number} ({d.status})
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
 
               {/* Supervisor Section */}
@@ -992,7 +900,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
 
                 {supervisorMode === 'member' && activeMembers.length > 0 ? (
                   <div>
-                    <select
+                    <SearchableSelect
                       value={assignmentForm.supervisor_id || ''}
                       onChange={(e) => handleMemberSelect(e.target.value)}
                       className="w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -1008,7 +916,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                           </option>
                         );
                       })}
-                    </select>
+                    </SearchableSelect>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5">
@@ -1059,237 +967,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             if (viewDuty?.id === updated.id) setViewDuty(updated);
           }}
         />
-      )}
-
-      {isCreateModalOpen && (
-        <FormModal
-          isOpen={isCreateModalOpen}
-          onClose={() => {
-            setIsCreateModalOpen(false);
-            setCreateError('');
-          }}
-          title="Create Duty"
-          subtitle="Create a duty with or without a client and with or without a vehicle."
-          error={createError}
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!createForm.scheduled_start_time || !createForm.scheduled_end_time) {
-              setCreateError('Scheduled start and end times are required.');
-              return;
-            }
-            const startIso = new Date(createForm.scheduled_start_time).toISOString();
-            const endIso = new Date(createForm.scheduled_end_time).toISOString();
-            if (endIso < startIso) {
-              setCreateError('Scheduled end time must be after start time.');
-              return;
-            }
-            createDutyMutation.mutate({
-              scheduled_start_time: startIso,
-              scheduled_end_time: endIso,
-              customer_id: createForm.customer_id || null,
-              operating_unit_id: createForm.operating_unit_id || null,
-              booking_type: createForm.booking_type || 'SPOT',
-              service_type: createForm.service_type || 'PASSENGER',
-              vehicle_id: createForm.vehicle_id || undefined,
-              driver_id: createForm.driver_id || undefined,
-              pickup_address: createForm.pickup_address.trim() || undefined,
-              drop_address: createForm.drop_address.trim() || undefined,
-              notes: createForm.notes.trim() || undefined,
-            });
-          }}
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => setIsCreateModalOpen(false)}
-                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={createDutyMutation.isPending}
-                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition disabled:opacity-50"
-              >
-                {createDutyMutation.isPending ? 'Creating...' : 'Create Duty'}
-              </button>
-            </>
-          }
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Client (Optional)</label>
-              <select
-                aria-label="Client"
-                value={createForm.customer_id}
-                onChange={(e) => setCreateForm({ ...createForm, customer_id: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              >
-                <option value="">No Client (Internal / Direct Duty)</option>
-                {clients.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.zolexora_id || c.client_code || c.id.slice(0, 8)} — {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Operating Unit / Sub Unit (Optional)</label>
-              <select
-                aria-label="Operating Unit"
-                value={createForm.operating_unit_id}
-                onChange={(e) => setCreateForm({ ...createForm, operating_unit_id: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              >
-                <option value="">Unassigned / Service Default</option>
-                {operatingUnits
-                  .filter((ou) => ou.status === 'ACTIVE')
-                  .map((ou) => (
-                    <option key={ou.id} value={ou.id}>
-                      {ou.name} ({ou.code})
-                    </option>
-                  ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Service / Category</label>
-              <select
-                aria-label="Service"
-                value={createForm.booking_type}
-                onChange={(e) => {
-                  const code = e.target.value;
-                  const match = orgServices.find((s) => s.code === code);
-                  setCreateForm({
-                    ...createForm,
-                    booking_type: code,
-                    service_type: match?.service_category || createForm.service_type,
-                    operating_unit_id: createForm.operating_unit_id || match?.operating_unit_id || '',
-                  });
-                }}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              >
-                <option value="SPOT">SPOT — On-Demand</option>
-                {orgServices.map((s) => (
-                  <option key={s.id} value={s.code}>
-                    {s.name} ({s.service_category})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Vehicle (Optional)</label>
-              <select
-                aria-label="Vehicle"
-                value={createForm.vehicle_id}
-                onChange={(e) => {
-                  const vehId = e.target.value;
-                  const pairing = vehId ? activePairingByVehicle.get(vehId) : undefined;
-                  setCreateForm({
-                    ...createForm,
-                    vehicle_id: vehId,
-                    driver_id: pairing ? pairing.driver_id : createForm.driver_id,
-                  });
-                }}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              >
-                <option value="">No Vehicle (Assign later)</option>
-                {(vehicles ?? []).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.registration_number} ({v.vehicle_type})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Driver (Optional)</label>
-              <select
-                aria-label="Driver"
-                value={createForm.driver_id}
-                onChange={(e) => setCreateForm({ ...createForm, driver_id: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              >
-                <option value="">No Driver (Auto from vehicle pairing or assign later)</option>
-                {(drivers ?? []).map((dr) => (
-                  <option key={dr.id} value={dr.id}>
-                    {dr.zolexora_id || dr.id.slice(0, 8)} — {dr.full_name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Service Mode</label>
-              <select
-                aria-label="Service Mode"
-                value={createForm.service_type}
-                onChange={(e) => setCreateForm({ ...createForm, service_type: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              >
-                <option value="PASSENGER">PASSENGER</option>
-                <option value="CARGO">CARGO</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Scheduled Start *</label>
-              <input
-                type="datetime-local"
-                required
-                value={createForm.scheduled_start_time}
-                onChange={(e) => setCreateForm({ ...createForm, scheduled_start_time: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Scheduled End *</label>
-              <input
-                type="datetime-local"
-                required
-                value={createForm.scheduled_end_time}
-                onChange={(e) => setCreateForm({ ...createForm, scheduled_end_time: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Pickup Address (Optional)</label>
-              <input
-                type="text"
-                placeholder="e.g. Terminal 2, Mumbai"
-                value={createForm.pickup_address}
-                onChange={(e) => setCreateForm({ ...createForm, pickup_address: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1">Drop Address (Optional)</label>
-              <input
-                type="text"
-                placeholder="e.g. BKC Corporate Park"
-                value={createForm.drop_address}
-                onChange={(e) => setCreateForm({ ...createForm, drop_address: e.target.value })}
-                className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Duty Notes (Optional)</label>
-            <textarea
-              rows={2}
-              placeholder="Reporting instructions, shift notes..."
-              value={createForm.notes}
-              onChange={(e) => setCreateForm({ ...createForm, notes: e.target.value })}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-            />
-          </div>
-        </FormModal>
       )}
 
     </div>

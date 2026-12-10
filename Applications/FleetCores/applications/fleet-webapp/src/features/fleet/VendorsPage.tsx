@@ -13,6 +13,7 @@ import { DownloadChoiceModal, type DownloadTarget } from '../../components/Downl
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
@@ -253,7 +254,7 @@ function VendorFormFields({
 
       <div>
         <label className="block text-xs font-medium text-slate-300">Vendor Type</label>
-        <select
+        <SearchableSelect
           value={value.vendor_type}
           onChange={(e) => onChange({ ...value, vendor_type: e.target.value as VendorCreate['vendor_type'] })}
           className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -265,7 +266,7 @@ function VendorFormFields({
           <option value="FUEL_PARTNER">Fuel Partner</option>
           <option value="BROKER">Logistics Broker</option>
           <option value="OTHER">Other Service Provider</option>
-        </select>
+        </SearchableSelect>
       </div>
 
       <div className="grid grid-cols-2 gap-3">
@@ -970,14 +971,14 @@ export function VendorsPage({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-300">Status</label>
-                    <select
+                    <SearchableSelect
                       value={editFormData.status}
                       onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value as Vendor['status'] })}
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
                     >
                       <option value="ACTIVE">ACTIVE</option>
                       <option value="INACTIVE">INACTIVE</option>
-                    </select>
+                    </SearchableSelect>
                   </div>
 
                   {editError && (

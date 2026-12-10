@@ -23,7 +23,7 @@ class DutyAssignmentStatus(str, enum.Enum):
     CANCELLED = "CANCELLED"
 
 class DutyBase(BaseModel):
-    booking_id: Optional[uuid.UUID] = None
+    booking_id: uuid.UUID
     scheduled_start_time: datetime.datetime
     scheduled_end_time: datetime.datetime
     notes: Optional[str] = None
@@ -31,16 +31,10 @@ class DutyBase(BaseModel):
 class DutyCreate(DutyBase):
     driver_id: Optional[uuid.UUID] = None
     driver_zolexora_id: Optional[str] = Field(None, max_length=64)
-    vehicle_id: Optional[uuid.UUID] = None
+    vehicle_id: uuid.UUID
     supervisor_id: Optional[uuid.UUID] = None
     supervisor_name: Optional[str] = Field(None, max_length=160)
     supervisor_phone: Optional[str] = Field(None, max_length=32)
-    customer_id: Optional[uuid.UUID] = None
-    operating_unit_id: Optional[uuid.UUID] = None
-    booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
-    service_type: Optional[str] = Field(default="PASSENGER", max_length=32)
-    pickup_address: Optional[str] = None
-    drop_address: Optional[str] = None
 
 class DutyAssignRequest(BaseModel):
     driver_id: Optional[uuid.UUID] = None

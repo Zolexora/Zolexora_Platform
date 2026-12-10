@@ -231,6 +231,7 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
             "/api/v1/duties",
             json={
                 "booking_id": booking_id,
+                "vehicle_id": vehicle_id,
                 "scheduled_start_time": "2026-12-01T10:00:00Z",
                 "scheduled_end_time": "2026-12-02T10:00:00Z",
             },

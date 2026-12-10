@@ -5,6 +5,7 @@ import { ShieldCheck, ShieldAlert, FileWarning, Clock } from 'lucide-react';
 import { ComplianceEntityType, ComplianceRecord, ComplianceStatus } from './api';
 import { listCentralMembers, type CentralMember } from '@/lib/authServiceApi';
 import { useAuth } from '@/features/auth/useAuth';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 type RoleComplianceMember = {
   id: string;
@@ -204,7 +205,7 @@ export function ComplianceDashboard() {
               Export CSV
             </button>
             <div className="w-48">
-            <select 
+            <SearchableSelect 
               value={statusFilter} 
               onChange={(e) => setStatusFilter(e.target.value as any)}
               className="flex h-10 w-full rounded-md border border-silver-700 bg-transparent px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-silver-400 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 dark:border-silver-800 dark:focus:ring-silver-400 dark:focus:ring-offset-brand-black"
@@ -216,7 +217,7 @@ export function ComplianceDashboard() {
               <option value="MISSING">Missing</option>
               <option value="VERIFICATION_REQUIRED">Pending Verification</option>
               <option value="REJECTED">Rejected</option>
-            </select>
+            </SearchableSelect>
           </div>
           </div>
         </div>

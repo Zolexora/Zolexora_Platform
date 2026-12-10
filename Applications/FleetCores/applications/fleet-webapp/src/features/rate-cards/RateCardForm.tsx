@@ -11,6 +11,7 @@ import {
   validateRateRules,
 } from './RateRulesEditor';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface Party { id: string; name: string; zolexora_id?: string }
 interface Service { id: string; name: string; code: string; service_category: string }
@@ -95,19 +96,19 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
           <input value={name} onChange={(event) => setName(event.target.value)} placeholder="e.g. North region employee transport" className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white" />
         </label>
         <label className="text-sm text-slate-400 lg:col-span-2">Client
-          <select value={customerId} onChange={(event) => { setCustomerId(event.target.value); setServiceId(''); setCustomerRules(makeDefaultRules()); }} className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white">
+          <SearchableSelect value={customerId} onChange={(event) => { setCustomerId(event.target.value); setServiceId(''); setCustomerRules(makeDefaultRules()); }} className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white">
             <option value="">Select client</option>
             {clients.map((client) => <option key={client.id} value={client.id}>{client.zolexora_id || client.id} — {client.name}</option>)}
-          </select>
+          </SearchableSelect>
         </label>
         <label className="text-sm text-slate-400">Currency
           <input minLength={3} maxLength={3} pattern="[A-Z]{3}" value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 uppercase text-white" />
         </label>
         <label className="text-sm text-slate-400 lg:col-span-2">Client service
-          <select disabled={!customerId} value={serviceId} onChange={(event) => { setServiceId(event.target.value); setCustomerRules(makeDefaultRules()); }} className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white disabled:opacity-50">
+          <SearchableSelect disabled={!customerId} value={serviceId} onChange={(event) => { setServiceId(event.target.value); setCustomerRules(makeDefaultRules()); }} className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white disabled:opacity-50">
             <option value="">{customerId ? 'Select service' : 'Select client first'}</option>
             {services.map((service) => <option key={service.id} value={service.id}>{service.name} · {service.service_category}</option>)}
-          </select>
+          </SearchableSelect>
         </label>
       </div>
 

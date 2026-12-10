@@ -31,6 +31,7 @@ import type {
   OrganisationService,
   OrganisationServiceCreate,
 } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 export function OurServicesPage() {
   const queryClient = useQueryClient();
@@ -250,6 +251,10 @@ export function OurServicesPage() {
       setFormError('Select the operating unit this service belongs to.');
       return;
     }
+    if (!form.client_id) {
+      setFormError('Select the client this service belongs to.');
+      return;
+    }
     const duplicate = services.some(
       (s) => s.id !== editing?.id && s.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
@@ -445,7 +450,7 @@ export function OurServicesPage() {
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">Operating Unit *</label>
-            <select
+            <SearchableSelect
               aria-label="Operating Unit"
               required
               value={selectedParentOuId}
@@ -462,7 +467,7 @@ export function OurServicesPage() {
                   {ou.name} ({ou.code})
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
             {rootOperatingUnits.length === 0 && (
               <p className="mt-1 text-[11px] text-amber-300">
                 No active operating units found.{' '}
@@ -478,7 +483,7 @@ export function OurServicesPage() {
             <label className="block text-xs font-medium text-slate-400 mb-1">
               Sub Operating Unit (Optional)
             </label>
-            <select
+            <SearchableSelect
               aria-label="Sub Operating Unit"
               disabled={!selectedParentOuId || subUnitOptions.length === 0}
               value={
@@ -507,25 +512,26 @@ export function OurServicesPage() {
                   {sub.label}
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Client (Optional)</label>
-            <select
+            <label className="block text-xs font-medium text-slate-400 mb-1">Client *</label>
+            <SearchableSelect
               aria-label="Client"
+              required
               value={form.client_id || ''}
               onChange={(e) => setForm({ ...form, client_id: e.target.value })}
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
             >
-              <option value="">All clients / Internal (no client)</option>
+              <option value="">Select client...</option>
               {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
-            </select>
+            </SearchableSelect>
           </div>
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">Category *</label>
-            <select
+            <SearchableSelect
               aria-label="Category"
               value={form.service_category}
               onChange={(e) => setForm({ ...form, service_category: e.target.value as BookingServiceType })}
@@ -537,7 +543,7 @@ export function OurServicesPage() {
               {(!serviceConfig.service_provider || serviceConfig.cargo) && (
                 <option value="CARGO">Cargo</option>
               )}
-            </select>
+            </SearchableSelect>
           </div>
 
           <div className="md:col-span-2">
@@ -712,7 +718,7 @@ export function OurServicesPage() {
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             {col.service_configurable && fieldKey && rule ? (
-                              <select
+                              <SearchableSelect
                                 aria-label={`${col.label} Booking Requirement`}
                                 value={rule}
                                 onChange={(e) => {
@@ -736,7 +742,7 @@ export function OurServicesPage() {
                                 <option value="HIDDEN">Hidden</option>
                                 <option value="OPTIONAL">Optional</option>
                                 <option value="REQUIRED">Required</option>
-                              </select>
+                              </SearchableSelect>
                             ) : isCustomFieldsCol ? (
                               <span className="text-[11px] font-medium text-cyan-300">Per column below</span>
                             ) : col.system_managed ? (
@@ -842,7 +848,7 @@ export function OurServicesPage() {
                                   const subRule: StandardFieldRule =
                                     explicitSubRule ?? (rule === 'HIDDEN' ? 'HIDDEN' : rule === 'REQUIRED' && isCoreRouteAddr ? 'REQUIRED' : 'OPTIONAL');
                                   return (
-                                    <select
+                                    <SearchableSelect
                                       aria-label={`${jf.label} Booking Requirement`}
                                       value={subRule}
                                       onChange={(e) => {
@@ -861,7 +867,7 @@ export function OurServicesPage() {
                                       <option value="HIDDEN">Hidden</option>
                                       <option value="OPTIONAL">Optional</option>
                                       <option value="REQUIRED">Required</option>
-                                    </select>
+                                    </SearchableSelect>
                                   );
                                 })()
                               ) : (
@@ -1042,7 +1048,7 @@ export function OurServicesPage() {
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             {isAutoField ? (
-                              <select
+                              <SearchableSelect
                                 aria-label={`${col.label} Booking Requirement`}
                                 value={selected ? 'AUTO' : 'HIDDEN'}
                                 onChange={(e) => setCustomRequirement(e.target.value as 'HIDDEN' | 'AUTO')}
@@ -1052,9 +1058,9 @@ export function OurServicesPage() {
                                 <option value="AUTO">
                                   {masterRole === 'VALUE_STORING' ? 'Auto (Ratecard)' : 'Auto (Formula)'}
                                 </option>
-                              </select>
+                              </SearchableSelect>
                             ) : (
-                              <select
+                              <SearchableSelect
                                 aria-label={`${col.label} Booking Requirement`}
                                 value={!selected ? 'HIDDEN' : currentMode === 'REQUIRED' ? 'REQUIRED' : 'OPTIONAL'}
                                 onChange={(e) =>
@@ -1065,7 +1071,7 @@ export function OurServicesPage() {
                                 <option value="HIDDEN">Hidden</option>
                                 <option value="OPTIONAL">Optional</option>
                                 <option value="REQUIRED">Required</option>
-                              </select>
+                              </SearchableSelect>
                             )}
                           </td>
                         </tr>

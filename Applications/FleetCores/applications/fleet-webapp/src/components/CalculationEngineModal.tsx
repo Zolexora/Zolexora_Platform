@@ -6,6 +6,7 @@ import {
   evaluateFormula,
   validateFormulaExpression,
 } from '../features/booking-field-schemas/formulaEngine';
+import { SearchableSelect } from './SearchableSelect';
 
 export interface FormulaFieldOption {
   key: string;
@@ -316,7 +317,7 @@ export function CalculationEngineModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
             <div>
               <label className="block text-[11px] font-medium text-slate-400 mb-1">Start With</label>
-              <select
+              <SearchableSelect
                 value={baseType}
                 onChange={(e) => {
                   const nextType = e.target.value as 'COLUMN' | 'CONSTANT';
@@ -327,14 +328,14 @@ export function CalculationEngineModal({
               >
                 <option value="COLUMN">Column Value</option>
                 <option value="CONSTANT">Fixed Number</option>
-              </select>
+              </SearchableSelect>
             </div>
             <div className="sm:col-span-2">
               <label className="block text-[11px] font-medium text-slate-400 mb-1">
                 {baseType === 'COLUMN' ? 'Source Column' : 'Fixed Number'}
               </label>
               {baseType === 'COLUMN' ? (
-                <select
+                <SearchableSelect
                   aria-label="Calculation start column"
                   value={baseValue}
                   onChange={(e) => setBaseValue(e.target.value)}
@@ -345,7 +346,7 @@ export function CalculationEngineModal({
                       {f.label} ({f.key}) — {f.group}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               ) : (
                 <input
                   type="number"
@@ -362,7 +363,7 @@ export function CalculationEngineModal({
             {steps.map((step, sIdx) => (
               <div key={sIdx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center rounded-lg border border-slate-800 bg-slate-900/60 p-2">
                 <div className="sm:col-span-3">
-                  <select
+                  <SearchableSelect
                     aria-label={`Step ${sIdx + 1} operation`}
                     value={step.op}
                     onChange={(e) =>
@@ -375,10 +376,10 @@ export function CalculationEngineModal({
                     {(Object.keys(OP_LABELS) as FormulaStep['op'][]).map((opKey) => (
                       <option key={opKey} value={opKey}>{OP_LABELS[opKey]}</option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div className="sm:col-span-3">
-                  <select
+                  <SearchableSelect
                     value={step.operandType}
                     onChange={(e) => {
                       const nextOpType = e.target.value as 'COLUMN' | 'CONSTANT';
@@ -394,11 +395,11 @@ export function CalculationEngineModal({
                   >
                     <option value="COLUMN">Column</option>
                     <option value="CONSTANT">Number / %</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div className="sm:col-span-5">
                   {step.operandType === 'COLUMN' ? (
-                    <select
+                    <SearchableSelect
                       aria-label={`Step ${sIdx + 1} column`}
                       value={step.value}
                       onChange={(e) =>
@@ -413,7 +414,7 @@ export function CalculationEngineModal({
                           {f.label} ({f.key})
                         </option>
                       ))}
-                    </select>
+                    </SearchableSelect>
                   ) : (
                     <input
                       type="number"
@@ -518,7 +519,7 @@ export function CalculationEngineModal({
         </div>
         <div>
           <label className="block text-xs font-medium text-slate-300 mb-1">Decimal Places</label>
-          <select
+          <SearchableSelect
             value={decimalPlaces}
             onChange={(e) => setDecimalPlaces(Number(e.target.value))}
             className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
@@ -527,7 +528,7 @@ export function CalculationEngineModal({
             <option value={2}>2 (Standard currency)</option>
             <option value={3}>3 decimals</option>
             <option value={4}>4 decimals</option>
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 

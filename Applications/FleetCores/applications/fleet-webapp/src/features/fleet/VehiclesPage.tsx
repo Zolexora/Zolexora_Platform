@@ -10,6 +10,7 @@ import type { Vehicle, VehicleBodyType, VehicleCreate, Vendor } from '../../type
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FormModal } from '../../components/FormModal';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── Vehicle Type Options (Public Transport default + Cargo + Custom) ─────────
 
@@ -825,7 +826,7 @@ export function VehiclesPage() {
                   <div className="grid grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-300">Vehicle Type</label>
-                      <select
+                      <SearchableSelect
                         value={editFormData.vehicle_type}
                         onChange={(e) => setEditFormData({ ...editFormData, vehicle_type: e.target.value as VehicleBodyType })}
                         className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -841,11 +842,11 @@ export function VehiclesPage() {
                           </optgroup>
                         )}
                         <option value="OTHER">Other (Add Custom Type)</option>
-                      </select>
+                      </SearchableSelect>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID</label>
-                      <select
+                      <SearchableSelect
                         value={editFormData.vendor_zolexora_id || editFormData.vendor_code || ''}
                         onChange={(e) => {
                           const vendor = resolveSelectedVendor(e.target.value);
@@ -865,7 +866,7 @@ export function VehiclesPage() {
                         {!vendorsLoading && !vendorsError && vendors.length === 0 && (
                           <option value="" disabled>No Fleet vendor profiles found</option>
                         )}
-                      </select>
+                      </SearchableSelect>
                       <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                         {vendorsLoading ? (
                           <span className="text-slate-500">Loading vendor profiles…</span>
@@ -916,12 +917,12 @@ export function VehiclesPage() {
                   <div className="grid grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-300">Fuel Type</label>
-                      <select value={editFormData.fuel_type} onChange={(e) => setEditFormData({ ...editFormData, fuel_type: e.target.value as any })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none">
+                      <SearchableSelect value={editFormData.fuel_type} onChange={(e) => setEditFormData({ ...editFormData, fuel_type: e.target.value as any })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none">
                         <option value="DIESEL">Diesel</option>
                         <option value="CNG">CNG</option>
                         <option value="ELECTRIC">Electric</option>
                         <option value="PETROL">Petrol</option>
-                      </select>
+                      </SearchableSelect>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-slate-300">Capacity (Seats / KG)</label>
@@ -944,12 +945,12 @@ export function VehiclesPage() {
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-300">Status</label>
-                    <select value={editFormData.status || profileVehicle.status} onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value as Vehicle['status'] })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none">
+                    <SearchableSelect value={editFormData.status || profileVehicle.status} onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value as Vehicle['status'] })} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none">
                       <option value="AVAILABLE">AVAILABLE</option>
                       <option value="ON_DUTY">ON_DUTY</option>
                       <option value="MAINTENANCE">MAINTENANCE</option>
                       <option value="DECOMMISSIONED">DECOMMISSIONED</option>
-                    </select>
+                    </SearchableSelect>
                   </div>
                   {editError && (
                     <p className="flex items-center gap-1 text-xs text-red-400">
@@ -1138,7 +1139,7 @@ export function VehiclesPage() {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-300">Vehicle Type</label>
-                  <select
+                  <SearchableSelect
                     value={formData.vehicle_type}
                     onChange={(e) => setFormData({ ...formData, vehicle_type: e.target.value as VehicleBodyType })}
                     className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -1158,12 +1159,12 @@ export function VehiclesPage() {
                       </optgroup>
                     )}
                     <option value="OTHER">Other (Add Custom Type)</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
                   <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID</label>
-                  <select
+                  <SearchableSelect
                     value={formData.vendor_zolexora_id || formData.vendor_code || ''}
                     onChange={(e) => {
                       const vendor = resolveSelectedVendor(e.target.value);
@@ -1185,7 +1186,7 @@ export function VehiclesPage() {
                     {!vendorsLoading && !vendorsError && vendors.length === 0 && (
                       <option value="" disabled>No Fleet vendor profiles found</option>
                     )}
-                  </select>
+                  </SearchableSelect>
                   <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
                     {vendorsLoading ? (
                       <span className="text-slate-500">Loading vendor profiles…</span>
@@ -1275,7 +1276,7 @@ export function VehiclesPage() {
               <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-300">Fuel Type</label>
-                  <select
+                  <SearchableSelect
                     value={formData.fuel_type}
                     onChange={(e) => setFormData({ ...formData, fuel_type: e.target.value as any })}
                     className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -1284,7 +1285,7 @@ export function VehiclesPage() {
                     <option value="CNG">CNG</option>
                     <option value="ELECTRIC">Electric</option>
                     <option value="PETROL">Petrol</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-300">Capacity (Seats / KG)</label>

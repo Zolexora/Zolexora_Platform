@@ -4,6 +4,7 @@ import { CreditCard, IndianRupee, Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface ReconcileResponse {
   status: string;
@@ -209,12 +210,12 @@ export function PaymentsPage() {
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-400">Allocate to Invoice (Optional)</label>
-          <select value={invoiceId} onChange={e => setInvoiceId(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none">
+          <SearchableSelect value={invoiceId} onChange={e => setInvoiceId(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none">
             <option value="">-- No Allocation --</option>
             {allocatableInvoices.map(inv => (
               <option key={inv.id} value={inv.id}>{inv.invoice_number} (Due: {inv.amount_due})</option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
       </FormModal>
     </div>

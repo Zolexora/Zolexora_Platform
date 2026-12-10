@@ -35,6 +35,7 @@ import {
   type MasterSheetMergedColumn,
   type RateCardRole,
 } from '../features/booking-field-schemas/api';
+import { SearchableSelect } from './SearchableSelect';
 
 interface JsonFieldDraft {
   key: string;
@@ -858,7 +859,7 @@ export function MasterSheetModal({
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
-                              <select
+                              <SearchableSelect
                                 value={col.use_in_export ? 'YES' : 'NO'}
                                 onChange={(e) =>
                                   setDbCols((prev) =>
@@ -875,7 +876,7 @@ export function MasterSheetModal({
                               >
                                 <option value="YES">Yes</option>
                                 <option value="NO">No</option>
-                              </select>
+                              </SearchableSelect>
                               {!isJsonb && (
                                 <button
                                   type="button"
@@ -936,7 +937,7 @@ export function MasterSheetModal({
                             ) : (
                               <div className="space-y-1">
                                 <div className="flex items-center gap-1.5">
-                                  <select
+                                  <SearchableSelect
                                     aria-label={`${col.label || col.key} Master Sheet Action`}
                                     value={col.rate_card_role}
                                     onChange={(e) => {
@@ -955,7 +956,7 @@ export function MasterSheetModal({
                                     <option value="NONE">None</option>
                                     <option value="DECIDING_FACTOR">RateCard Deciding Factor</option>
                                     <option value="CALCULATE_VALUE">Calculated Value</option>
-                                  </select>
+                                  </SearchableSelect>
                                   {col.rate_card_role === 'CALCULATE_VALUE' && (
                                     <button
                                       type="button"
@@ -1059,7 +1060,7 @@ export function MasterSheetModal({
                                     {jf.use_in_export ? 'Yes' : 'No'}
                                   </span>
                                 ) : (
-                                  <select
+                                  <SearchableSelect
                                     value={jf.use_in_export ? 'YES' : 'NO'}
                                     onChange={(e) => {
                                       const enabled = e.target.value === 'YES';
@@ -1085,7 +1086,7 @@ export function MasterSheetModal({
                                   >
                                     <option value="YES">Yes</option>
                                     <option value="NO">No</option>
-                                  </select>
+                                  </SearchableSelect>
                                 )}
                                 <button
                                   type="button"
@@ -1171,7 +1172,7 @@ export function MasterSheetModal({
                               ) : (
                                 <div className="space-y-1">
                                   <div className="flex items-center gap-1.5">
-                                    <select
+                                    <SearchableSelect
                                       aria-label={`${jf.path} Master Sheet Action`}
                                       value={jf.rate_card_role}
                                       onChange={(e) => {
@@ -1199,7 +1200,7 @@ export function MasterSheetModal({
                                       {!jf.is_array_item && (
                                         <option value="CALCULATE_VALUE">Calculated Value</option>
                                       )}
-                                    </select>
+                                    </SearchableSelect>
                                     {jf.rate_card_role === 'CALCULATE_VALUE' && !jf.is_array_item && (
                                       <button
                                         type="button"
@@ -1405,7 +1406,7 @@ export function MasterSheetModal({
                             />
                           </td>
                           <td className="px-3 py-2">
-                            <select
+                            <SearchableSelect
                               value={col.type}
                               onChange={(e) => {
                                 const nextType = e.target.value as CustomFieldType;
@@ -1423,11 +1424,11 @@ export function MasterSheetModal({
                               <option value="date">Date</option>
                               <option value="time">Time</option>
                               <option value="boolean">Boolean</option>
-                            </select>
+                            </SearchableSelect>
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
                             <div className="flex items-center gap-1.5">
-                              <select
+                              <SearchableSelect
                                 value={col.use_in_export ? 'YES' : 'NO'}
                                 onChange={(e) =>
                                   setCustomCols((prev) =>
@@ -1442,7 +1443,7 @@ export function MasterSheetModal({
                               >
                                 <option value="YES">Yes</option>
                                 <option value="NO">No</option>
-                              </select>
+                              </SearchableSelect>
                               {col.key.trim() && (
                                 <button
                                   type="button"
@@ -1494,7 +1495,7 @@ export function MasterSheetModal({
                           <td className="px-3 py-2">
                             <div className="space-y-1">
                               <div className="flex items-center gap-1.5">
-                                <select
+                                <SearchableSelect
                                   aria-label={`${col.label || col.key || `Row ${idx + 1}`} Master Sheet Action`}
                                   value={role}
                                   onChange={(e) => {
@@ -1521,7 +1522,7 @@ export function MasterSheetModal({
                                   <option value="DECIDING_FACTOR">RateCard Deciding Factor</option>
                                   <option value="VALUE_STORING">RateCard Storing Value</option>
                                   <option value="CALCULATE_VALUE">Calculated Value</option>
-                                </select>
+                                </SearchableSelect>
                                 {role === 'CALCULATE_VALUE' && (
                                   <button
                                     type="button"
@@ -1638,7 +1639,7 @@ export function MasterSheetModal({
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">First Column</label>
-              <select
+              <SearchableSelect
                 aria-label="Merge first column"
                 value={mergeDraft.firstPath}
                 onChange={(e) => setMergeDraft({ ...mergeDraft, firstPath: e.target.value })}
@@ -1649,11 +1650,11 @@ export function MasterSheetModal({
                     {o.label} ({o.path})
                   </option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">Second Column</label>
-              <select
+              <SearchableSelect
                 aria-label="Merge second column"
                 value={mergeDraft.secondPath}
                 onChange={(e) => setMergeDraft({ ...mergeDraft, secondPath: e.target.value })}
@@ -1666,11 +1667,11 @@ export function MasterSheetModal({
                       {o.label} ({o.path})
                     </option>
                   ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="block text-[11px] text-slate-400 mb-1">Separator</label>
-              <select
+              <SearchableSelect
                 aria-label="Merge separator"
                 value={mergeDraft.separatorPreset}
                 onChange={(e) => setMergeDraft({ ...mergeDraft, separatorPreset: e.target.value })}
@@ -1683,7 +1684,7 @@ export function MasterSheetModal({
                 <option value=" / ">Slash ( / )</option>
                 <option value=" ">Space ( )</option>
                 <option value="__CUSTOM__">Custom...</option>
-              </select>
+              </SearchableSelect>
               {mergeDraft.separatorPreset === '__CUSTOM__' && (
                 <input
                   type="text"

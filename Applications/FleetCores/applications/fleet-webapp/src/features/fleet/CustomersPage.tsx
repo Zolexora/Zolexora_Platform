@@ -22,6 +22,7 @@ import {
   upsertBookingFieldSchema,
   validateSchemaDraft,
 } from '../booking-field-schemas/api';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── CSV helpers ──────────────────────────────────────────────────────────────
 
@@ -913,7 +914,7 @@ export function CustomersPage({
 
                   <div>
                     <label className="block text-xs font-medium text-slate-300">Status</label>
-                    <select
+                    <SearchableSelect
                       value={editFormData.status}
                       onChange={(e) => setEditFormData({ ...editFormData, status: e.target.value as Customer['status'] })}
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -922,7 +923,7 @@ export function CustomersPage({
                       <option value="INACTIVE">INACTIVE</option>
                       <option value="ONBOARDING">ONBOARDING</option>
                       <option value="SUSPENDED">SUSPENDED</option>
-                    </select>
+                    </SearchableSelect>
                   </div>
 
                   {editError && (

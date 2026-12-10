@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import type { Customer, OrganisationService } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface ShiftRosterItem {
   id: string;
@@ -141,18 +142,18 @@ export function RecurringRostersModal({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
               <label className="mb-1 block text-slate-400">Client *</label>
-              <select
+              <SearchableSelect
                 value={csvCustomerId}
                 onChange={(e) => setCsvCustomerId(e.target.value)}
                 className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-white"
               >
                 <option value="">Select client...</option>
                 {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="mb-1 block text-slate-400">Default Service Code</label>
-              <select
+              <SearchableSelect
                 value={csvBookingType}
                 onChange={(e) => setCsvBookingType(e.target.value)}
                 className="w-full rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-2 text-white"
@@ -161,7 +162,7 @@ export function RecurringRostersModal({
                 {csvServices.map((s) => (
                   <option key={s.id} value={s.code}>{s.name} ({s.code})</option>
                 ))}
-              </select>
+              </SearchableSelect>
             </div>
             <div>
               <label className="mb-1 block text-slate-400">Upload CSV File</label>
@@ -197,7 +198,7 @@ export function RecurringRostersModal({
             onChange={(e) => setStartDate(e.target.value)}
             className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-white"
           />
-          <select
+          <SearchableSelect
             value={daysAhead}
             onChange={(e) => setDaysAhead(Number(e.target.value))}
             className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-white"
@@ -206,7 +207,7 @@ export function RecurringRostersModal({
             <option value={7}>7 days</option>
             <option value={14}>14 days</option>
             <option value={30}>30 days</option>
-          </select>
+          </SearchableSelect>
         </div>
       </div>
 

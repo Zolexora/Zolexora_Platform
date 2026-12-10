@@ -16,6 +16,7 @@ import type {
   Duty,
   Vehicle,
 } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface Props {
   duty: Duty;
@@ -509,12 +510,12 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                       <div className="grid grid-cols-1 md:grid-cols-12 gap-2">
                         {pVis('name') && <input type="text" required={pReq('name')} placeholder="Passenger name" value={p.name ?? ''} onChange={(e) => setPassengers(passengers.map((r, i) => (i === idx ? { ...r, name: e.target.value } : r)))} className={`md:col-span-3 ${subInputCls}`} />}
                         {pVis('gender') && (
-                          <select required={pReq('gender')} value={p.gender ?? ''} onChange={(e) => setPassengers(passengers.map((r, i) => (i === idx ? { ...r, gender: e.target.value } : r)))} className={`md:col-span-2 ${subInputCls}`}>
+                          <SearchableSelect required={pReq('gender')} value={p.gender ?? ''} onChange={(e) => setPassengers(passengers.map((r, i) => (i === idx ? { ...r, gender: e.target.value } : r)))} className={`md:col-span-2 ${subInputCls}`}>
                             <option value="">Gender</option>
                             <option value="FEMALE">Female</option>
                             <option value="MALE">Male</option>
                             <option value="OTHER">Other</option>
-                          </select>
+                          </SearchableSelect>
                         )}
                         {pVis('phone') && <input type="text" required={pReq('phone')} placeholder="Phone (+91...)" value={p.phone ?? ''} onChange={(e) => setPassengers(passengers.map((r, i) => (i === idx ? { ...r, phone: e.target.value } : r)))} className={`md:col-span-3 ${subInputCls}`} />}
                         {pVis('email') && <input type="email" required={pReq('email')} placeholder="Email" value={p.email ?? ''} onChange={(e) => setPassengers(passengers.map((r, i) => (i === idx ? { ...r, email: e.target.value } : r)))} className={`md:col-span-2 ${subInputCls}`} />}
@@ -585,7 +586,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                   <div className="font-semibold text-slate-300">Vehicle Requirements</div>
                   <div className="grid grid-cols-2 gap-2">
                     {subVis('vehicle_requirements', 'vehicle_requirements.vehicle_type') && (
-                      <select
+                      <SearchableSelect
                         required={subReq('vehicle_requirements', 'vehicle_requirements.vehicle_type')}
                         value={vReq.vehicle_type ?? ''}
                         onChange={(e) => setVReq({ ...vReq, vehicle_type: e.target.value })}
@@ -598,7 +599,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                         <option value="MINI_BUS">Mini-Bus</option>
                         <option value="BUS">Bus</option>
                         <option value="TRUCK">Truck</option>
-                      </select>
+                      </SearchableSelect>
                     )}
                     {subVis('vehicle_requirements', 'vehicle_requirements.min_capacity') && (
                       <input
@@ -612,7 +613,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                       />
                     )}
                     {subVis('vehicle_requirements', 'vehicle_requirements.body_type') && (
-                      <select
+                      <SearchableSelect
                         required={subReq('vehicle_requirements', 'vehicle_requirements.body_type')}
                         value={vReq.body_type ?? ''}
                         onChange={(e) => setVReq({ ...vReq, body_type: e.target.value })}
@@ -623,7 +624,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                         <option value="OPEN">Open</option>
                         <option value="REFRIGERATED">Refrigerated</option>
                         <option value="FLATBED">Flatbed</option>
-                      </select>
+                      </SearchableSelect>
                     )}
                     {subVis('vehicle_requirements', 'vehicle_requirements.ac_required') && (
                       <label className="flex items-center gap-2 text-slate-300">
@@ -632,7 +633,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                       </label>
                     )}
                     {subVis('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number') && (
-                      <select
+                      <SearchableSelect
                         aria-label="Vehicle Registration Number"
                         required={subReq('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')}
                         value={vReq.vehicle_registration_number ?? ''}
@@ -662,7 +663,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                               {v.vendor_name ? ` (${v.vendor_name})` : ` (${v.ownership_type})`}
                             </option>
                           ))}
-                      </select>
+                      </SearchableSelect>
                     )}
                     {subVis('vehicle_requirements', 'vehicle_requirements.vehicle_owner') && (
                       <input
@@ -693,7 +694,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                   <div className="font-semibold text-slate-300">Driver Requirements</div>
                   <div className="grid grid-cols-2 gap-2">
                     {subVis('driver_requirements', 'driver_requirements.license_class') && (
-                      <select
+                      <SearchableSelect
                         required={subReq('driver_requirements', 'driver_requirements.license_class')}
                         value={dReq.license_class ?? ''}
                         onChange={(e) => setDReq({ ...dReq, license_class: e.target.value })}
@@ -704,7 +705,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                         <option value="HMV">HMV</option>
                         <option value="HPMV">HPMV</option>
                         <option value="TRANSPORT">Transport</option>
-                      </select>
+                      </SearchableSelect>
                     )}
                     {subVis('driver_requirements', 'driver_requirements.language') && (
                       <input
@@ -763,10 +764,10 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
                 <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                   <span className="col-span-1 font-mono text-slate-400">#{idx + 1}</span>
                   {sVis('stop_type') && (
-                    <select required={sReq('stop_type')} value={st.stop_type} onChange={(e) => setStops(stops.map((r, i) => (i === idx ? { ...r, stop_type: e.target.value as 'PICKUP' | 'DROP' } : r)))} className={`col-span-2 ${subInputCls}`}>
+                    <SearchableSelect required={sReq('stop_type')} value={st.stop_type} onChange={(e) => setStops(stops.map((r, i) => (i === idx ? { ...r, stop_type: e.target.value as 'PICKUP' | 'DROP' } : r)))} className={`col-span-2 ${subInputCls}`}>
                       <option value="PICKUP">PICKUP</option>
                       <option value="DROP">DROP</option>
-                    </select>
+                    </SearchableSelect>
                   )}
                   {sVis('address') && (
                     <input type="text" required={sReq('address')} placeholder="Stop Address *" value={st.address} onChange={(e) => setStops(stops.map((r, i) => (i === idx ? { ...r, address: e.target.value } : r)))} className={`col-span-3 ${subInputCls}`} />

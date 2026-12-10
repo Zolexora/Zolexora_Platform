@@ -13,6 +13,7 @@ import {
   type RateRuleDraft,
 } from './RateRulesEditor';
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface VendorParty {
   id: string;
@@ -127,7 +128,7 @@ export function VendorRateCardForm({
       <div className="grid gap-4 md:grid-cols-2">
         <label className="text-sm text-slate-400">
           Linked Client Rate Card (Rate Card ID)
-          <select
+          <SearchableSelect
             value={rateCardId}
             onChange={(event) => {
               setRateCardId(event.target.value);
@@ -142,12 +143,12 @@ export function VendorRateCardForm({
                 {card.name} · {card.customer_name || 'Client'} · {card.service_name} ({card.id})
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </label>
 
         <label className="text-sm text-slate-400">
           Vendor
-          <select
+          <SearchableSelect
             value={vendorId}
             disabled={!rateCardId}
             onChange={(event) => setVendorId(event.target.value)}
@@ -165,7 +166,7 @@ export function VendorRateCardForm({
                 {vendor.zolexora_id || vendor.id} — {vendor.name}
               </option>
             ))}
-          </select>
+          </SearchableSelect>
         </label>
       </div>
 

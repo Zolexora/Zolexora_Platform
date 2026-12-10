@@ -33,6 +33,7 @@ import { ensureOperationalRoles, isLegacyHiddenRole, normalizePhoneInput } from 
 import { groupPermissions, type CapabilityRegistry } from './permissionGroups';
 import { MYACCOUNT_PUBLIC_URL } from '../../lib/runtime';
 import { syncFleetProfile, type FleetProfileSyncResult } from './syncFleetProfile';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 const inputCls =
   'w-full rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none';
@@ -483,7 +484,7 @@ export function MembersPage() {
 
           <label className="block text-xs font-medium text-slate-300">
             Role *
-            <select
+            <SearchableSelect
               className={`${inputCls} mt-1.5`}
               value={selectedCreateRole?.id || ''}
               onChange={(e) => {
@@ -495,7 +496,7 @@ export function MembersPage() {
               {assignableRoles.map((r) => (
                 <option key={r.id} value={r.id}>{r.name}</option>
               ))}
-            </select>
+            </SearchableSelect>
           </label>
 
           <label className="block text-xs font-medium text-slate-300">

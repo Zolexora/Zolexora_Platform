@@ -19,22 +19,18 @@ from app.modules.operations.access_scope import (
     duty_scope_clause,
     ensure_booking_access,
     ensure_duty_access,
-    ensure_operating_unit_access,
     ensure_staff_duty_permission,
     resolve_operational_scope,
 )
 from app.modules.operations.bookings.models import Booking
-from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus
+from app.modules.operations.bookings.enums import BookingStatus
 from app.modules.operations.bookings.schemas import BookingStop
 from app.modules.operations.bookings.service import (
     _normalize_route_info,
     append_booking_audit,
     extract_primary_route_summary,
-    make_audit_entry,
-    next_booking_number,
     validate_booking_standard_fields,
 )
-from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.service import (
     resolve_effective_schema,
     validate_booking_custom_fields,
@@ -133,96 +129,35 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         "operations.duties.create",
         "operations.dispatch.assign",
         "operations.bookings.edit",
-        "operations.bookings.create",
     )
 
-    booking_id = req.booking_id
-    if booking_id is not None:
-        booking = (
-            await ctx.db.execute(
-                select(Booking).where(
-                    Booking.id == booking_id,
-                    Booking.service_provider_id == ctx.organisation_id,
-                    Booking.is_template.is_(False),
-                )
+    booking = (
+        await ctx.db.execute(
+            select(Booking).where(
+                Booking.id == req.booking_id,
+                Booking.service_provider_id == ctx.organisation_id,
+                Booking.is_template.is_(False),
             )
-        ).scalars().first()
-        if not booking:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
-        await ensure_booking_access(ctx, ctx.db, booking, scope=scope)
-        if booking.status != BookingStatus.CONFIRMED or (
-            booking.customer_id is not None and booking.rate_card_version_id is None
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Confirm the booking and lock its rate card before creating a duty.",
-            )
-    else:
-        customer_id = req.customer_id or scope.client_id
-        if scope.client_id and customer_id != scope.client_id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Clients may only create duties for their own client account.",
-            )
-        if customer_id is not None:
-            await _ensure_in_org(ctx, Client, customer_id, "Client")
-
-        effective_ou_id = req.operating_unit_id
-        if effective_ou_id is None:
-            effective_ou_id = (
-                await ctx.db.execute(
-                    select(OrganisationService.operating_unit_id)
-                    .where(
-                        OrganisationService.organisation_id == ctx.organisation_id,
-                        OrganisationService.code == req.booking_type,
-                    )
-                    .order_by(OrganisationService.client_id.is_(None).asc())
-                    .limit(1)
-                )
-            ).scalar_one_or_none()
-        if effective_ou_id is not None:
-            await _ensure_in_org(ctx, OperatingUnit, effective_ou_id, "Operating Unit")
-        if scope.is_ou_restricted:
-            await ensure_operating_unit_access(scope, effective_ou_id)
-
-        raw_svc_type = (req.service_type or "PASSENGER").upper()
-        try:
-            svc_type_enum = BookingServiceType(raw_svc_type)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Invalid service_type (use PASSENGER or CARGO)",
-            ) from exc
-
-        route_info: dict = {}
-        if req.pickup_address or req.drop_address:
-            route_info = _normalize_route_info(
-                svc_type_enum.value,
-                {
-                    "pickup_address": (req.pickup_address or "").strip(),
-                    "drop_address": (req.drop_address or "").strip(),
-                },
-            )
-        booking_number = await next_booking_number(ctx.db, ctx.organisation_id)
-        booking = Booking(
-            booking_number=booking_number,
-            service_provider_id=ctx.organisation_id,
-            customer_id=customer_id,
-            operating_unit_id=effective_ou_id,
-            rate_card_version_id=None,
-            booking_type=req.booking_type.strip() or "SPOT",
-            service_type=svc_type_enum,
-            duty_start_time=req.scheduled_start_time,
-            duty_end_time=req.scheduled_end_time,
-            route_info=route_info,
-            operational_instructions=req.notes,
-            source="DIRECT_DUTY",
-            status=BookingStatus.CONFIRMED,
-            audit_timestamps=[make_audit_entry("DIRECT_DUTY_CREATED", ctx.user_id)],
         )
-        ctx.db.add(booking)
-        await ctx.db.flush()
-        booking_id = booking.id
+    ).scalars().first()
+    if not booking:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    await ensure_booking_access(ctx, ctx.db, booking, scope=scope)
+    if not booking.customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A client is required on the booking before creating a duty.",
+        )
+    if booking.status != BookingStatus.CONFIRMED or booking.rate_card_version_id is None:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Confirm the booking and lock its rate card before creating a duty.",
+        )
+    if not req.vehicle_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A vehicle is required to create a duty.",
+        )
 
     driver_id = req.driver_id
     if req.driver_zolexora_id:
@@ -235,21 +170,20 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         if not driver:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
         driver_id = driver.id
-    if req.vehicle_id:
-        await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
-        if not driver_id:
-            pairing = await resolve_driver_for_vehicle(
-                ctx.db, ctx.organisation_id, req.vehicle_id, at_time=req.scheduled_start_time
-            )
-            if pairing:
-                driver_id = pairing.driver_id
+    await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
+    if not driver_id:
+        pairing = await resolve_driver_for_vehicle(
+            ctx.db, ctx.organisation_id, req.vehicle_id, at_time=req.scheduled_start_time
+        )
+        if pairing:
+            driver_id = pairing.driver_id
     if driver_id:
         await _ensure_in_org(ctx, Driver, driver_id, "Driver")
 
     duty = Duty(
         duty_number=f"DTY-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
         organisation_id=ctx.organisation_id,
-        booking_id=booking_id,
+        booking_id=req.booking_id,
         driver_id=driver_id,
         vehicle_id=req.vehicle_id,
         supervisor_id=req.supervisor_id,

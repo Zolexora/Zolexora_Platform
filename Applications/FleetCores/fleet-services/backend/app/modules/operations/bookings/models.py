@@ -46,7 +46,7 @@ class Booking(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     booking_number: Mapped[str] = mapped_column(String(64), nullable=False)
     service_provider_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    customer_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
+    customer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     operating_unit_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     rate_card_version_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     booking_type: Mapped[str] = mapped_column(String(64), nullable=False)

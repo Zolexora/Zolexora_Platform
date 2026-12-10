@@ -19,6 +19,7 @@ import { FormModal } from '../../components/FormModal';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import type { DispatchBoardItem, Trip, TripEvent, Vehicle } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface DispatchBoardResponse {
   organisation_id: string;
@@ -512,7 +513,7 @@ export function LiveTrackingPage() {
       >
         <div>
           <label className="block text-xs font-medium text-slate-400 mb-1">Event Type</label>
-          <select
+          <SearchableSelect
             value={pingType}
             onChange={(e) => setPingType(e.target.value)}
             className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -520,7 +521,7 @@ export function LiveTrackingPage() {
             {EVENT_TYPE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
-          </select>
+          </SearchableSelect>
         </div>
 
         <div className="flex items-center justify-between">

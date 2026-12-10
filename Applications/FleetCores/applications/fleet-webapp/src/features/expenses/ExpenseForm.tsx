@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 export function ExpenseForm({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -52,14 +53,14 @@ export function ExpenseForm({ onClose }: { onClose: () => void }) {
     >
       <div>
         <label className="block text-xs font-medium text-slate-400 mb-1">Category</label>
-        <select value={category} onChange={e => setCategory(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none">
+        <SearchableSelect value={category} onChange={e => setCategory(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none">
           <option value="FUEL">Fuel</option>
           <option value="TOLL">Toll</option>
           <option value="PARKING">Parking</option>
           <option value="MAINTENANCE">Maintenance</option>
           <option value="DRIVER_ALLOWANCE">Driver Allowance (Batta)</option>
           <option value="OTHER">Other</option>
-        </select>
+        </SearchableSelect>
       </div>
 
       <div>

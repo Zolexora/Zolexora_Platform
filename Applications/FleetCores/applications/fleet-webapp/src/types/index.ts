@@ -465,7 +465,7 @@ export interface Booking {
   id: string;
   booking_number: string;
   service_provider_id: string;
-  customer_id?: string | null;
+  customer_id: string;
   operating_unit_id?: string | null;
   rate_card_version_id?: string | null;
   schema_name?: string;
@@ -490,11 +490,13 @@ export interface Booking {
   audit_timestamps: BookingAuditEntry[];
   is_template?: boolean;
   active?: boolean;
+  default_driver_id?: string | null;
+  default_vehicle_id?: string | null;
   parent_booking_id?: string | null;
 }
 
 export interface BookingCreate {
-  customer_id?: string | null;
+  customer_id: string;
   operating_unit_id?: string | null;
   rate_card_version_id?: string;
   schema_name?: string;
@@ -654,21 +656,15 @@ export interface Duty {
 }
 
 export interface DutyCreate {
-  booking_id?: string;
+  booking_id: string;
   scheduled_start_time: string;
   scheduled_end_time: string;
   driver_id?: string;
   driver_zolexora_id?: string;
-  vehicle_id?: string;
+  vehicle_id: string;
   supervisor_id?: string;
   supervisor_name?: string;
   supervisor_phone?: string;
-  customer_id?: string | null;
-  operating_unit_id?: string | null;
-  booking_type?: string;
-  service_type?: string;
-  pickup_address?: string;
-  drop_address?: string;
   notes?: string;
 }
 

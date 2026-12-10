@@ -11,6 +11,7 @@ import {
   type PresetType,
   type StandardFieldRule,
 } from '../features/booking-field-schemas/api';
+import { SearchableSelect } from './SearchableSelect';
 
 export interface SchemaDraftValue {
   schema_name: string;
@@ -138,7 +139,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
           <label className="block text-xs font-medium text-slate-300 mb-1">
             Booking Preset *
           </label>
-          <select
+          <SearchableSelect
             value={value.preset_type}
             onChange={(e) => handlePresetChange(e.target.value as PresetType)}
             className={inputCls}
@@ -146,7 +147,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
             <option value="PASSENGER_STANDARD">PASSENGER_STANDARD</option>
             <option value="CARGO_STANDARD">CARGO_STANDARD</option>
             <option value="CUSTOM">CUSTOM</option>
-          </select>
+          </SearchableSelect>
         </div>
       </div>}
 
@@ -168,7 +169,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
                   <div key={key} className="service-form-built-card rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-medium text-slate-300">{STANDARD_FIELD_LABELS[key] ?? key}</span>
-                      <select
+                      <SearchableSelect
                         value={value.standard_fields[key] ?? 'OPTIONAL'}
                         onChange={(e) => handleRuleChange(key, e.target.value as StandardFieldRule)}
                         className="service-form-select rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white focus:border-cyan-500 focus:outline-none"
@@ -176,7 +177,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
                         <option value="REQUIRED">REQUIRED</option>
                         <option value="OPTIONAL">OPTIONAL</option>
                         <option value="HIDDEN">HIDDEN</option>
-                      </select>
+                      </SearchableSelect>
                     </div>
                     {STANDARD_FIELD_DESCRIPTIONS[key] && <p className="mt-1 text-[10px] text-slate-500">{STANDARD_FIELD_DESCRIPTIONS[key]}</p>}
                   </div>
@@ -269,7 +270,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] text-slate-400 mb-1">Type</label>
-                  <select
+                  <SearchableSelect
                     value={field.type}
                     onChange={(e) => updateField(idx, { type: e.target.value as CustomFieldType })}
                     className={inputCls}
@@ -280,11 +281,11 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
                     <option value="date">Date</option>
                     <option value="time">Time</option>
                     <option value="boolean">Boolean</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-[11px] text-slate-400 mb-1">Use in</label>
-                  <select
+                  <SearchableSelect
                     value={getFieldMode(field)}
                     onChange={(e) => {
                       const fieldMode = e.target.value as 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
@@ -299,7 +300,7 @@ export function BookingFieldSchemaEditor({ value, onChange, title, subtitle, fie
                     <option value="CALCULATED">Calculated Field</option>
                     <option value="REQUIRED">Required Field</option>
                     <option value="OPTIONAL">Optional Field</option>
-                  </select>
+                  </SearchableSelect>
                 </div>
                 <div className="sm:col-span-1 flex justify-end pb-1">
                   <button

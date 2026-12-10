@@ -170,7 +170,8 @@ async def test_booking_to_duty_lifecycle():
         # 4. Create Duty from Booking
         duty_payload = {
             "scheduled_start_time": "2026-10-01T10:00:00Z",
-            "scheduled_end_time": "2026-10-01T18:00:00Z"
+            "scheduled_end_time": "2026-10-01T18:00:00Z",
+            "vehicle_id": vehicle_id,
         }
         res = await client.post(f"/api/v1/bookings/{booking_id}/create-duty", json=duty_payload, headers=headers)
         assert res.status_code == 201, res.text

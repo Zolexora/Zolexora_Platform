@@ -5,6 +5,7 @@ import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { resolveBookingFieldSchema, type CustomFieldDefinition } from '../booking-field-schemas/api';
 import { outputFieldKeys, type RateRuleDraft } from './RateRulesEditor';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface Party { id: string; name: string; zolexora_id?: string }
 interface Service { id: string; name: string; service_category: string }
@@ -265,28 +266,28 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
       {mode === 'CLIENT' ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs text-slate-400">Client
-            <select value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+            <SearchableSelect value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
               <option value="">Select client</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.zolexora_id || client.id} — {client.name}</option>)}
-            </select>
+            </SearchableSelect>
           </label>
           <label className="text-xs text-slate-400">Service
-            <select value={serviceId} disabled={!clientId} onChange={(event) => { setServiceId(event.target.value); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
+            <SearchableSelect value={serviceId} disabled={!clientId} onChange={(event) => { setServiceId(event.target.value); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
               <option value="">Select service</option>{services.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}
-            </select>
+            </SearchableSelect>
           </label>
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="text-xs text-slate-400">Linked Client Rate Card (Rate Card ID)
-            <select value={linkedRateCardId} onChange={(event) => { setLinkedRateCardId(event.target.value); setVendorId(''); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
+            <SearchableSelect value={linkedRateCardId} onChange={(event) => { setLinkedRateCardId(event.target.value); setVendorId(''); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
               <option value="">{rateCards.length ? 'Select client rate card' : 'Create a client rate card first'}</option>
               {rateCards.map((card) => <option key={card.id} value={card.id}>{card.name} ({card.id})</option>)}
-            </select>
+            </SearchableSelect>
           </label>
           <label className="text-xs text-slate-400">Vendor
-            <select value={vendorId} disabled={isVendorsLoading || Boolean(vendorsError) || !availableVendors.length} onChange={(event) => setVendorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
+            <SearchableSelect value={vendorId} disabled={isVendorsLoading || Boolean(vendorsError) || !availableVendors.length} onChange={(event) => setVendorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
               <option value="">{isVendorsLoading ? 'Loading vendors…' : vendorsError ? 'Unable to load vendors' : availableVendors.length ? 'Select vendor' : vendors.length ? 'All vendors are already linked to this rate card' : 'No vendors found'}</option>{availableVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.zolexora_id || vendor.id} — {vendor.name}</option>)}
-            </select>
+            </SearchableSelect>
           </label>
         </div>
       )}
@@ -316,7 +317,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
                 </div>
               )}
             </div>
-            <select
+            <SearchableSelect
               value={outputFieldKey}
               onChange={(event) => {
                 setOutputFieldKey(event.target.value);
@@ -335,7 +336,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
                   {field.label} ({field.key})
                 </option>
               ))}
-            </select>
+            </SearchableSelect>
           </div>
           <div>
             <p className="font-medium text-cyan-200">Deciding factor columns (CSV columns)</p>

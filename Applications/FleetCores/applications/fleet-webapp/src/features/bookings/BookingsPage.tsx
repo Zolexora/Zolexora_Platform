@@ -64,6 +64,7 @@ import type {
   OrganisationService,
   Vehicle,
 } from '../../types';
+import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -297,7 +298,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   // Booking form state
   const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType, initialStatus));
   const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
-  const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', notes: '' });
+  const [dutyForm, setDutyForm] = useState({ scheduled_start_time: '', scheduled_end_time: '', vehicle_id: '', notes: '' });
 
   // Queries
   const { data: customers } = useQuery({
@@ -312,14 +313,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const { data: orgServices = [] } = useQuery({
-    queryKey: ['organisation-services', 'active', requestForm.customer_id || 'all'],
-    queryFn: () => {
-      const qs = requestForm.customer_id
-        ? `active_only=true&client_id=${encodeURIComponent(requestForm.customer_id)}`
-        : 'active_only=true';
-      return apiClient<OrganisationService[]>(`/api/v1/services?${qs}`);
-    },
-    enabled: isRequestModalOpen,
+    queryKey: ['organisation-services', 'active', requestForm.customer_id],
+    queryFn: () => apiClient<OrganisationService[]>(`/api/v1/services?active_only=true&client_id=${encodeURIComponent(requestForm.customer_id)}`),
+    enabled: Boolean(requestForm.customer_id),
   });
 
   const selectedRequestService = orgServices.find((service) => service.code === requestForm.booking_type);
@@ -332,13 +328,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
   const selectableRateCardVersions = getSelectableRateCardVersions(
     rateCards,
-    requestForm.customer_id || '',
+    requestForm.customer_id,
     requestForm.booking_type,
   );
   const { data: resolvedRequestSchema, isLoading: isSchemaLoading } = useQuery({
-    queryKey: ['booking-field-schema-resolve', requestForm.customer_id || null, selectedRequestService?.id],
-    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id || null, selectedRequestService?.id),
-    enabled: isRequestModalOpen && !!selectedRequestService?.id,
+    queryKey: ['booking-field-schema-resolve', requestForm.customer_id, selectedRequestService?.id],
+    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id, selectedRequestService?.id),
+    enabled: isRequestModalOpen && !!requestForm.customer_id && !!selectedRequestService?.id,
   });
 
   const { data: bulkOrgServices = [] } = useQuery({
@@ -355,7 +351,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const isCreateMode = !amendingBooking;
-  const hasServiceSelection = Boolean(requestForm.booking_type);
+  const hasServiceSelection = Boolean(requestForm.customer_id && requestForm.booking_type);
   const standardFieldRule = (field: string) =>
     hasServiceSelection ? (resolvedRequestSchema?.standard_fields?.[field] ?? 'HIDDEN') : 'HIDDEN';
   const isParentEnabled = (field: string) => hasServiceSelection && standardFieldRule(field) !== 'HIDDEN';
@@ -421,8 +417,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     queryKey: ['vehicles'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
     enabled:
-      isRequestModalOpen &&
-      (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')),
+      (isRequestModalOpen &&
+        (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number'))) ||
+      isDutyModalOpen ||
+      (Boolean(selectedBooking) && profileTab === 'duty'),
   });
 
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
@@ -599,7 +597,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       }
 
       const bookingPayload = {
-        customer_id: data.customer_id || null,
+        customer_id: data.customer_id,
         operating_unit_id: selectedRequestService?.operating_unit_id || undefined,
         booking_type: data.booking_type,
         service_type: data.service_type,
@@ -711,6 +709,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         body: JSON.stringify({
           scheduled_start_time: new Date(dutyForm.scheduled_start_time).toISOString(),
           scheduled_end_time: new Date(dutyForm.scheduled_end_time).toISOString(),
+          vehicle_id: dutyForm.vehicle_id,
           notes: dutyForm.notes,
         }),
       }),
@@ -912,7 +911,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     const baseMs = b.duty_start_time ? new Date(b.duty_start_time).getTime() : Date.now();
     const start = new Date(baseMs).toISOString().slice(0, 16);
     const end = new Date(baseMs + 4 * 3600000).toISOString().slice(0, 16);
-    setDutyForm({ scheduled_start_time: start, scheduled_end_time: end, notes: '' });
+    setDutyForm({ scheduled_start_time: start, scheduled_end_time: end, vehicle_id: b.default_vehicle_id || '', notes: '' });
     setFormError('');
     setIsDutyModalOpen(true);
   };
@@ -2087,6 +2086,22 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </div>
                 </div>
                 <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Vehicle *</label>
+                  <SearchableSelect
+                    required
+                    value={dutyForm.vehicle_id}
+                    onChange={(e) => setDutyForm({ ...dutyForm, vehicle_id: e.target.value })}
+                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                  >
+                    <option value="">Select a vehicle...</option>
+                    {rosterVehicles.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.registration_number} ({v.vehicle_type})
+                      </option>
+                    ))}
+                  </SearchableSelect>
+                </div>
+                <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1">Duty Notes</label>
                   <textarea
                     rows={3}
@@ -2207,22 +2222,23 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               {/* Customer & Service */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer (Optional)</label>
-                  <select
-                    value={requestForm.customer_id || ''}
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer Zolexora ID *</label>
+                  <SearchableSelect
+                    required
+                    value={requestForm.customer_id}
                     onChange={(e) => {
                       setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '', rate_card_version_id: undefined });
                       setRequestCustomValues({});
                     }}
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                   >
-                    <option value="">No client (Internal / Unassigned)</option>
+                    <option value="">Select a customer...</option>
                     {customers?.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.zolexora_id || c.client_code || c.id} — {c.name}{c.gstin ? ` (${c.gstin})` : ''}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
@@ -2234,7 +2250,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       </span>
                     )}
                   </div>
-                  <select
+                  <SearchableSelect
                     required
                     value={requestForm.booking_type}
                     onChange={(e) => {
@@ -2267,15 +2283,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           ))}
                       </>
                     )}
-                  </select>
+                  </SearchableSelect>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">
-                    Rate-card version {requestForm.customer_id ? '*' : '(Optional)'}
-                  </label>
-                  <select
-                    required={Boolean(requestForm.customer_id)}
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
+                  <SearchableSelect
+                    required
                     value={requestForm.rate_card_version_id ?? ''}
                     disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading}
                     onChange={(e) => setRequestForm({
@@ -2285,18 +2299,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">
-                      {!requestForm.customer_id
-                        ? 'Not required without a client'
-                        : isRateCardsLoading
-                        ? 'Loading rate cards...'
-                        : 'Select rate-card version'}
+                      {isRateCardsLoading ? 'Loading rate cards...' : 'Select rate-card version'}
                     </option>
                     {selectableRateCardVersions.map((version) => (
                       <option key={version.id} value={version.id}>
                         {version.cardName} · v{version.version_number} · {version.currency}
                       </option>
                     ))}
-                  </select>
+                  </SearchableSelect>
                   <p className="mt-1 text-[11px] text-slate-500">
                     {requestForm.customer_id && requestForm.booking_type && !isRateCardsLoading && selectableRateCardVersions.length === 0
                       ? 'No active paired rate-card version is available for this client and service.'
@@ -2307,7 +2317,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
               {!hasServiceSelection && (
                 <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 px-4 py-6 text-center text-xs text-slate-400">
-                  Select a <span className="font-semibold text-white">Service</span> above (and optionally a Client) to load the booking fields configured for that service.
+                  Select a <span className="font-semibold text-white">Customer / Client</span> and{' '}
+                  <span className="font-semibold text-white">Service</span> above to load the booking fields configured for that service.
                 </div>
               )}
 
@@ -2425,12 +2436,12 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                             <div className="grid grid-cols-1 gap-2 md:grid-cols-12">
                               {pVis('name') && <input type="text" required={pReq('name')} placeholder="Passenger name" value={p.name ?? ''} onChange={(e) => updatePassenger(idx, { name: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
                               {pVis('gender') && (
-                                <select aria-label={`Passenger ${idx + 1} gender`} required={pReq('gender')} value={p.gender ?? ''} onChange={(e) => updatePassenger(idx, { gender: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-white">
+                                <SearchableSelect aria-label={`Passenger ${idx + 1} gender`} required={pReq('gender')} value={p.gender ?? ''} onChange={(e) => updatePassenger(idx, { gender: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2 py-1.5 text-xs text-white">
                                   <option value="">Gender</option>
                                   <option value="FEMALE">Female</option>
                                   <option value="MALE">Male</option>
                                   <option value="OTHER">Other</option>
-                                </select>
+                                </SearchableSelect>
                               )}
                               {pVis('phone') && <input type="text" required={pReq('phone')} placeholder="Phone (+91...)" value={p.phone ?? ''} onChange={(e) => updatePassenger(idx, { phone: e.target.value })} className="md:col-span-3 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
                               {pVis('email') && <input type="email" required={pReq('email')} placeholder="Email (optional)" value={p.email ?? ''} onChange={(e) => updatePassenger(idx, { email: e.target.value })} className="md:col-span-2 rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white placeholder-slate-600" />}
@@ -2684,7 +2695,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       </div>
                       <div>
                         <label className="block text-xs text-slate-400 mb-1">Default Driver</label>
-                        <select
+                        <SearchableSelect
                           value={rosterFields.default_driver_id}
                           onChange={(e) => setRosterFields({ ...rosterFields, default_driver_id: e.target.value })}
                           className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
@@ -2693,11 +2704,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           {rosterDrivers.map((d) => (
                             <option key={d.id} value={d.id}>{d.full_name}</option>
                           ))}
-                        </select>
+                        </SearchableSelect>
                       </div>
                       <div>
                         <label className="block text-xs text-slate-400 mb-1">Default Cab / Vehicle</label>
-                        <select
+                        <SearchableSelect
                           value={rosterFields.default_vehicle_id}
                           onChange={(e) => setRosterFields({ ...rosterFields, default_vehicle_id: e.target.value })}
                           className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
@@ -2706,7 +2717,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           {rosterVehicles.map((v) => (
                             <option key={v.id} value={v.id}>{v.registration_number}</option>
                           ))}
-                        </select>
+                        </SearchableSelect>
                       </div>
                     </div>
                   </div>
@@ -2848,7 +2859,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       <div className="font-semibold text-slate-300">Vehicle Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_type') && (
-                        <select
+                        <SearchableSelect
                           required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_type')}
                           value={requestForm.vehicle_requirements?.vehicle_type ?? ''}
                           onChange={(e) =>
@@ -2866,7 +2877,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           <option value="MINI_BUS">Mini-Bus</option>
                           <option value="BUS">Bus</option>
                           <option value="TRUCK">Truck</option>
-                        </select>
+                        </SearchableSelect>
                         )}
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.min_capacity') && (
                         <input
@@ -2887,7 +2898,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       </div>
                       <div className="grid grid-cols-2 gap-2 items-center">
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.body_type') && (
-                        <select
+                        <SearchableSelect
                           required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.body_type')}
                           value={requestForm.vehicle_requirements?.body_type ?? ''}
                           onChange={(e) =>
@@ -2903,7 +2914,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           <option value="OPEN">Open</option>
                           <option value="REFRIGERATED">Refrigerated</option>
                           <option value="FLATBED">Flatbed</option>
-                        </select>
+                        </SearchableSelect>
                         )}
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.ac_required') && (
                         <label className="flex items-center gap-2 text-slate-300">
@@ -2924,7 +2935,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number') && (
-                        <select
+                        <SearchableSelect
                           aria-label="Vehicle Registration Number"
                           required={isSubFieldRequired('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')}
                           value={requestForm.vehicle_requirements?.vehicle_registration_number ?? ''}
@@ -2965,7 +2976,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                                 {v.vendor_name ? ` (${v.vendor_name})` : ` (${v.ownership_type})`}
                               </option>
                             ))}
-                        </select>
+                        </SearchableSelect>
                         )}
                         {isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_owner') && (
                         <input
@@ -3005,7 +3016,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       <div className="font-semibold text-slate-300">Driver Specifications</div>
                       <div className="grid grid-cols-2 gap-2">
                         {isSubFieldVisible('driver_requirements', 'driver_requirements.license_class') && (
-                        <select
+                        <SearchableSelect
                           required={isSubFieldRequired('driver_requirements', 'driver_requirements.license_class')}
                           value={requestForm.driver_requirements?.license_class ?? ''}
                           onChange={(e) =>
@@ -3021,7 +3032,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           <option value="HMV">HMV</option>
                           <option value="HPMV">HPMV</option>
                           <option value="TRANSPORT">Transport</option>
-                        </select>
+                        </SearchableSelect>
                         )}
                         {isSubFieldVisible('driver_requirements', 'driver_requirements.language') && (
                         <input
@@ -3126,7 +3137,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         <div key={idx} className="grid grid-cols-12 gap-2 items-center">
                           <span className="col-span-1 font-mono text-slate-400">#{idx + 1}</span>
                           {sVis('stop_type') && (
-                            <select
+                            <SearchableSelect
                               required={sReq('stop_type')}
                               value={st.stop_type}
                               onChange={(e) =>
@@ -3136,7 +3147,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                             >
                               <option value="PICKUP">PICKUP</option>
                               <option value="DROP">DROP</option>
-                            </select>
+                            </SearchableSelect>
                           )}
                           {sVis('address') && (
                             <input
@@ -3279,6 +3290,22 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             </div>
           </div>
           <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Vehicle *</label>
+            <SearchableSelect
+              required
+              value={dutyForm.vehicle_id}
+              onChange={(e) => setDutyForm({ ...dutyForm, vehicle_id: e.target.value })}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            >
+              <option value="">Select a vehicle...</option>
+              {rosterVehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.registration_number} ({v.vehicle_type})
+                </option>
+              ))}
+            </SearchableSelect>
+          </div>
+          <div>
             <label className="block text-xs font-medium text-slate-400 mb-1">Duty Notes</label>
             <textarea
               rows={3}
@@ -3345,7 +3372,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Customer / Client *</label>
-                <select
+                <SearchableSelect
                   required
                   value={bulkCustomerId}
                   onChange={(e) => {
@@ -3365,7 +3392,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       {c.zolexora_id || c.client_code || c.id} — {c.name}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
               </div>
 
               <div>
@@ -3377,7 +3404,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     </span>
                   )}
                 </div>
-                <select
+                <SearchableSelect
                   required
                   value={bulkServiceCode}
                   disabled={!bulkCustomerId}
@@ -3403,12 +3430,12 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         {s.name}
                       </option>
                     ))}
-                </select>
+                </SearchableSelect>
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
-                <select
+                <SearchableSelect
                   required
                   value={bulkRateCardVersionId}
                   disabled={!bulkCustomerId || !bulkServiceCode || isRateCardsLoading}
@@ -3426,7 +3453,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       {version.cardName} · v{version.version_number} · {version.currency}
                     </option>
                   ))}
-                </select>
+                </SearchableSelect>
                 {bulkCustomerId && bulkServiceCode && !isRateCardsLoading && selectableBulkRateCardVersions.length === 0 && (
                   <p className="mt-1 text-[11px] text-amber-400">
                     No active paired rate-card version is available for this client and service.
