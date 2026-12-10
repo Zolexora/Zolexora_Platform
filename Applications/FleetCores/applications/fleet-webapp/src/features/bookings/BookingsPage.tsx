@@ -312,9 +312,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const { data: orgServices = [] } = useQuery({
-    queryKey: ['organisation-services', 'active', requestForm.customer_id],
-    queryFn: () => apiClient<OrganisationService[]>(`/api/v1/services?active_only=true&client_id=${encodeURIComponent(requestForm.customer_id)}`),
-    enabled: Boolean(requestForm.customer_id),
+    queryKey: ['organisation-services', 'active', requestForm.customer_id || 'all'],
+    queryFn: () => {
+      const qs = requestForm.customer_id
+        ? `active_only=true&client_id=${encodeURIComponent(requestForm.customer_id)}`
+        : 'active_only=true';
+      return apiClient<OrganisationService[]>(`/api/v1/services?${qs}`);
+    },
+    enabled: isRequestModalOpen,
   });
 
   const selectedRequestService = orgServices.find((service) => service.code === requestForm.booking_type);
@@ -327,13 +332,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
   const selectableRateCardVersions = getSelectableRateCardVersions(
     rateCards,
-    requestForm.customer_id,
+    requestForm.customer_id || '',
     requestForm.booking_type,
   );
   const { data: resolvedRequestSchema, isLoading: isSchemaLoading } = useQuery({
-    queryKey: ['booking-field-schema-resolve', requestForm.customer_id, selectedRequestService?.id],
-    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id, selectedRequestService?.id),
-    enabled: isRequestModalOpen && !!requestForm.customer_id && !!selectedRequestService?.id,
+    queryKey: ['booking-field-schema-resolve', requestForm.customer_id || null, selectedRequestService?.id],
+    queryFn: () => resolveBookingFieldSchema(requestForm.customer_id || null, selectedRequestService?.id),
+    enabled: isRequestModalOpen && !!selectedRequestService?.id,
   });
 
   const { data: bulkOrgServices = [] } = useQuery({
@@ -350,7 +355,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const isCreateMode = !amendingBooking;
-  const hasServiceSelection = Boolean(requestForm.customer_id && requestForm.booking_type);
+  const hasServiceSelection = Boolean(requestForm.booking_type);
   const standardFieldRule = (field: string) =>
     hasServiceSelection ? (resolvedRequestSchema?.standard_fields?.[field] ?? 'HIDDEN') : 'HIDDEN';
   const isParentEnabled = (field: string) => hasServiceSelection && standardFieldRule(field) !== 'HIDDEN';
@@ -594,7 +599,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       }
 
       const bookingPayload = {
-        customer_id: data.customer_id,
+        customer_id: data.customer_id || null,
+        operating_unit_id: selectedRequestService?.operating_unit_id || undefined,
         booking_type: data.booking_type,
         service_type: data.service_type,
         route_info: hasVisibleRouteSection ? cleanRouteInfo : {},
@@ -986,7 +992,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       routeAddr.pickup.toLowerCase().includes(q) ||
       routeAddr.drop.toLowerCase().includes(q) ||
       String(b.route_info?.route_code || '').toLowerCase().includes(q) ||
-      (customerMap[b.customer_id] || '').toLowerCase().includes(q)
+      (b.customer_id ? (customerMap[b.customer_id] || '') : '').toLowerCase().includes(q)
     );
     return matchStatus && matchSearch;
   });
@@ -999,7 +1005,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       routeAddr.pickup.toLowerCase().includes(q) ||
       routeAddr.drop.toLowerCase().includes(q) ||
       String(r.route_info?.route_code || '').toLowerCase().includes(q) ||
-      (customerMap[r.customer_id] || '').toLowerCase().includes(q)
+      (r.customer_id ? (customerMap[r.customer_id] || '') : '').toLowerCase().includes(q)
     );
   });
 
@@ -1325,7 +1331,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           )}
                         </div>
                         <div className="text-xs text-slate-400 mt-0.5">
-                          {customerMap[booking.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
+                          {booking.customer_id
+                            ? customerMap[booking.customer_id] || <span className="text-slate-600 italic">Unknown client</span>
+                            : <span className="text-slate-400 italic">No client (Internal)</span>}
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -1545,7 +1553,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       <td className="px-5 py-4">
                         <div className="font-mono font-semibold text-white">{req.booking_number}</div>
                         <div className="text-xs text-slate-400 mt-0.5">
-                          {customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
+                          {req.customer_id
+                            ? customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>
+                            : <span className="text-slate-400 italic">No client (Internal)</span>}
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -1638,7 +1648,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-slate-400">
-                  {customerMap[selectedBooking.customer_id] || selectedBooking.customer_id}
+                  {selectedBooking.customer_id
+                    ? customerMap[selectedBooking.customer_id] || selectedBooking.customer_id
+                    : 'No client (Internal booking)'}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -2195,17 +2207,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               {/* Customer & Service */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer Zolexora ID *</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Customer (Optional)</label>
                   <select
-                    required
-                    value={requestForm.customer_id}
+                    value={requestForm.customer_id || ''}
                     onChange={(e) => {
                       setRequestForm({ ...requestForm, customer_id: e.target.value, booking_type: '', rate_card_version_id: undefined });
                       setRequestCustomValues({});
                     }}
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                   >
-                    <option value="">Select a customer...</option>
+                    <option value="">No client (Internal / Unassigned)</option>
                     {customers?.map((c) => (
                       <option key={c.id} value={c.id}>
                         {c.zolexora_id || c.client_code || c.id} — {c.name}{c.gstin ? ` (${c.gstin})` : ''}
@@ -2260,9 +2271,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">
+                    Rate-card version {requestForm.customer_id ? '*' : '(Optional)'}
+                  </label>
                   <select
-                    required
+                    required={Boolean(requestForm.customer_id)}
                     value={requestForm.rate_card_version_id ?? ''}
                     disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading}
                     onChange={(e) => setRequestForm({
@@ -2272,7 +2285,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">
-                      {isRateCardsLoading ? 'Loading rate cards...' : 'Select rate-card version'}
+                      {!requestForm.customer_id
+                        ? 'Not required without a client'
+                        : isRateCardsLoading
+                        ? 'Loading rate cards...'
+                        : 'Select rate-card version'}
                     </option>
                     {selectableRateCardVersions.map((version) => (
                       <option key={version.id} value={version.id}>
@@ -2290,8 +2307,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
               {!hasServiceSelection && (
                 <div className="rounded-xl border border-dashed border-slate-700 bg-slate-950/60 px-4 py-6 text-center text-xs text-slate-400">
-                  Select a <span className="font-semibold text-white">Customer / Client</span> and{' '}
-                  <span className="font-semibold text-white">Service</span> above to load the booking fields configured for that service.
+                  Select a <span className="font-semibold text-white">Service</span> above (and optionally a Client) to load the booking fields configured for that service.
                 </div>
               )}
 

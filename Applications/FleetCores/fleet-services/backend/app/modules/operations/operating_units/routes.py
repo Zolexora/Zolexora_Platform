@@ -3,11 +3,12 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
-from app.auth.dependencies import get_tenant_context, require_any_permission
+from app.auth.dependencies import OrgContext, get_org_context, get_tenant_context, require_any_permission
 from app.core.tenant import TenantContext
 from app.modules.operations.operating_units.schemas import (
     OperatingUnitCreate, OperatingUnitUpdate, OperatingUnitResponse,
-    OperatingUnitLocationCreate, OperatingUnitLocationUpdate, OperatingUnitLocationResponse
+    OperatingUnitLocationCreate, OperatingUnitLocationUpdate, OperatingUnitLocationResponse,
+    OperatingUnitMemberAdd, OperatingUnitMemberResponse,
 )
 from app.modules.operations.operating_units.service import OperatingUnitService
 
@@ -38,12 +39,38 @@ def get_ou_service(
 async def list_operating_units(
     parent_operating_unit_id: Optional[uuid.UUID] = Query(default=None),
     service: OperatingUnitService = Depends(get_ou_service),
+    ctx: OrgContext = Depends(get_org_context),
 ):
-    return await service.list_operating_units(parent_operating_unit_id=parent_operating_unit_id)
+    from app.modules.operations.access_scope import resolve_operational_scope
+
+    units = await service.list_operating_units(parent_operating_unit_id=parent_operating_unit_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        return [ou for ou in units if scope.allows_operating_unit(ou.id)]
+    return units
 
 @router.post("", response_model=OperatingUnitResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_permission("crm.operating_units.create", "crm.operating_units.edit", "org:profile:edit"))])
 async def create_operating_unit(data: OperatingUnitCreate, service: OperatingUnitService = Depends(get_ou_service)):
     return await service.create_operating_unit(data)
+
+@router.get(
+    "/members",
+    response_model=List[OperatingUnitMemberResponse],
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "crm.operating_units.view",
+                "org:profile:edit",
+                "org:security:manage",
+            )
+        )
+    ],
+)
+async def list_all_ou_members(
+    operating_unit_id: Optional[uuid.UUID] = Query(default=None),
+    service: OperatingUnitService = Depends(get_ou_service),
+):
+    return await service.list_members(operating_unit_id=operating_unit_id)
 
 @router.get("/{ou_id}", response_model=OperatingUnitResponse, dependencies=[Depends(require_any_permission("crm.operating_units.view", "org:profile:edit", "org:security:manage"))])
 async def get_operating_unit(ou_id: uuid.UUID, service: OperatingUnitService = Depends(get_ou_service)):
@@ -64,3 +91,61 @@ async def create_ou_location(ou_id: uuid.UUID, data: OperatingUnitLocationCreate
 @router.patch("/{ou_id}/locations/{location_id}", response_model=OperatingUnitLocationResponse, dependencies=[Depends(require_any_permission("crm.operating_units.edit", "org:profile:edit"))])
 async def update_ou_location(ou_id: uuid.UUID, location_id: uuid.UUID, data: OperatingUnitLocationUpdate, service: OperatingUnitService = Depends(get_ou_service)):
     return await service.update_location(ou_id, location_id, data)
+
+@router.get(
+    "/{ou_id}/members",
+    response_model=List[OperatingUnitMemberResponse],
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "crm.operating_units.view",
+                "org:profile:edit",
+                "org:security:manage",
+            )
+        )
+    ],
+)
+async def list_ou_members(ou_id: uuid.UUID, service: OperatingUnitService = Depends(get_ou_service)):
+    return await service.list_members(operating_unit_id=ou_id)
+
+@router.post(
+    "/{ou_id}/members",
+    response_model=OperatingUnitMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "crm.operating_units.create",
+                "crm.operating_units.edit",
+                "org:profile:edit",
+                "org:security:manage",
+            )
+        )
+    ],
+)
+async def add_ou_member(
+    ou_id: uuid.UUID,
+    data: OperatingUnitMemberAdd,
+    service: OperatingUnitService = Depends(get_ou_service),
+):
+    return await service.add_member(ou_id, data)
+
+@router.delete(
+    "/{ou_id}/members/{member_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "crm.operating_units.edit",
+                "org:profile:edit",
+                "org:security:manage",
+            )
+        )
+    ],
+)
+async def remove_ou_member(
+    ou_id: uuid.UUID,
+    member_id: uuid.UUID,
+    service: OperatingUnitService = Depends(get_ou_service),
+):
+    await service.remove_member(ou_id, member_id)

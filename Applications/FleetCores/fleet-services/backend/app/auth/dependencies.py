@@ -321,13 +321,41 @@ class OrgContext:
     organisation_id: uuid.UUID
     user_id: uuid.UUID
     db: AsyncSession
+    member_id: Optional[uuid.UUID] = None
+    email: Optional[str] = None
+    phone_number: Optional[str] = None
+    zolexora_id: Optional[str] = None
+    is_commander: bool = False
+    role_code: Optional[str] = None
+    permissions: tuple[str, ...] = ()
+    workspace_type: Optional[str] = None
+
+
+async def _build_org_context(user: AuthenticatedUser, db: AsyncSession) -> OrgContext:
+    if not user.is_business_session and not user.is_commander and not user.permissions and user.member_id:
+        role_name, caps = await _resolve_member_permissions(db, user.organisation_id, user.member_id)
+        user.role_code = role_name
+        user.permissions = caps
+    return OrgContext(
+        organisation_id=user.organisation_id,
+        user_id=user.id,
+        db=db,
+        member_id=user.member_id,
+        email=user.email,
+        phone_number=user.phone_number,
+        zolexora_id=user.zolexora_id,
+        is_commander=user.is_commander,
+        role_code=user.role_code,
+        permissions=tuple(sorted(user.permissions or ())),
+        workspace_type=user.workspace_type,
+    )
 
 
 async def get_org_context(
     user: AuthenticatedUser = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ) -> OrgContext:
-    return OrgContext(organisation_id=user.organisation_id, user_id=user.id, db=db)
+    return await _build_org_context(user, db)
 
 
 async def get_current_user(user: AuthenticatedUser = Depends(get_current_active_organisation)) -> AuthenticatedUser:
@@ -435,7 +463,7 @@ def require_org_permission(permission: str) -> Callable:
         db: AsyncSession = Depends(get_db),
     ) -> OrgContext:
         await _resolve_and_enforce(user, db, permission)
-        return OrgContext(organisation_id=user.organisation_id, user_id=user.id, db=db)
+        return await _build_org_context(user, db)
     return dependency
 
 
@@ -445,7 +473,7 @@ def require_org_any_permission(*permissions: str) -> Callable:
         db: AsyncSession = Depends(get_db),
     ) -> OrgContext:
         await _resolve_and_enforce(user, db, *permissions)
-        return OrgContext(organisation_id=user.organisation_id, user_id=user.id, db=db)
+        return await _build_org_context(user, db)
     return dependency
 
 

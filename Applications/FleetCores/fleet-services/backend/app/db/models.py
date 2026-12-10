@@ -48,6 +48,7 @@ from app.modules.core.customization.models import (
 from app.modules.operations.operating_units.models import (
     OperatingUnit,
     OperatingUnitLocation,
+    OperatingUnitMember,
     OperatingUnitStatus
 )
 from app.modules.fleet.vehicles.models import Vehicle
@@ -132,6 +133,7 @@ __all__ = [
     "ApplicationApproval",
     "OperatingUnit",
     "OperatingUnitLocation",
+    "OperatingUnitMember",
     "OperatingUnitStatus"
 ]
 

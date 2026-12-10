@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building, Plus, Search, GitBranch, CornerDownRight, Pencil } from 'lucide-react';
+import { Building, Plus, Search, GitBranch, CornerDownRight, Pencil, Users, Trash2 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
+import { useAuth } from '../auth/useAuth';
+import type { OperatingUnitMember } from '../../types';
 
 interface OperatingUnit {
   id: string;
@@ -24,17 +27,61 @@ const EMPTY_FORM = {
 
 export function OperatingUnitsPage() {
   const queryClient = useQueryClient();
+  const { zolexoraOrgId } = useAuth();
   const [search, setSearch] = useState('');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<ModalMode>('create');
   const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
   const [formError, setFormError] = useState('');
   const [formData, setFormData] = useState(EMPTY_FORM);
+  const [managingMembersUnit, setManagingMembersUnit] = useState<OperatingUnit | null>(null);
+  const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [memberError, setMemberError] = useState('');
 
   const { data: units = [], isLoading } = useQuery({
     queryKey: ['operating-units'],
     queryFn: () => apiClient<OperatingUnit[]>('/api/v1/operations/operating-units'),
   });
+
+  const { data: unitMembers = [] } = useQuery({
+    queryKey: ['operating-unit-members'],
+    queryFn: () => apiClient<OperatingUnitMember[]>('/api/v1/operations/operating-units/members'),
+  });
+
+  const { data: centralMembers = [] } = useQuery({
+    queryKey: ['central-members', zolexoraOrgId],
+    queryFn: () => listCentralMembers(zolexoraOrgId!),
+    enabled: Boolean(zolexoraOrgId),
+  });
+
+  const membersByUnit = useMemo(() => {
+    const map = new Map<string, OperatingUnitMember[]>();
+    for (const row of unitMembers) {
+      const list = map.get(row.operating_unit_id) ?? [];
+      list.push(row);
+      map.set(row.operating_unit_id, list);
+    }
+    return map;
+  }, [unitMembers]);
+
+  const centralMemberById = useMemo(
+    () => new Map(centralMembers.map((m) => [m.id, m])),
+    [centralMembers],
+  );
+
+  const staffCentralMembers = useMemo(
+    () =>
+      centralMembers.filter((m) => {
+        if (m.status !== 'active') return false;
+        const keys = new Set((m.roles ?? []).map((r) => r.key?.toLowerCase()));
+        // Skip pure portal roles (drivers, vendors, clients are exempt from OU scoping)
+        const onlyPortalRole =
+          keys.size > 0 &&
+          Array.from(keys).every((k) => k === 'driver' || k === 'vendor' || k === 'client');
+        return !onlyPortalRole;
+      }),
+    [centralMembers],
+  );
 
   const unitById = useMemo(() => new Map(units.map((u) => [u.id, u])), [units]);
 
@@ -163,6 +210,42 @@ export function OperatingUnitsPage() {
     },
   });
 
+  const addMemberMutation = useMutation({
+    mutationFn: ({ ouId, member }: { ouId: string; member: CentralMember }) =>
+      apiClient<OperatingUnitMember>(`/api/v1/operations/operating-units/${ouId}/members`, {
+        method: 'POST',
+        body: JSON.stringify({
+          member_id: member.id,
+          user_id: member.user_id || member.id,
+          zolexora_id: member.zolexora_id || null,
+          member_name: member.display_name || member.legal_name || member.email || member.zolexora_id,
+          member_email: member.email || null,
+        }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['operating-unit-members'] });
+      setSelectedMemberId('');
+      setMemberError('');
+    },
+    onError: (err: any) => {
+      setMemberError(err.message || 'Failed to add member to operating unit');
+    },
+  });
+
+  const removeMemberMutation = useMutation({
+    mutationFn: ({ ouId, memberId }: { ouId: string; memberId: string }) =>
+      apiClient<void>(`/api/v1/operations/operating-units/${ouId}/members/${memberId}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['operating-unit-members'] });
+      setMemberError('');
+    },
+    onError: (err: any) => {
+      setMemberError(err.message || 'Failed to remove member from operating unit');
+    },
+  });
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!formData.name.trim() || !formData.code.trim()) {
@@ -221,6 +304,7 @@ export function OperatingUnitsPage() {
     const parentUnit = unit.parent_operating_unit_id
       ? unitById.get(unit.parent_operating_unit_id)
       : undefined;
+    const assignedMembers = membersByUnit.get(unit.id) ?? [];
 
     return (
       <div key={unit.id} className={depth > 0 ? 'mt-3 pl-5 border-l border-slate-800' : ''}>
@@ -240,15 +324,62 @@ export function OperatingUnitsPage() {
                   </span>
                 )}
               </div>
-              <div className="mt-2.5 flex items-center gap-3 text-xs text-slate-400">
+              <div className="mt-2.5 flex flex-wrap items-center gap-3 text-xs text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <GitBranch className="h-3.5 w-3.5" />
                   {allChildren.length} {allChildren.length === 1 ? 'Sub Unit' : 'Sub Units'}
                 </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5" />
+                  {assignedMembers.length} {assignedMembers.length === 1 ? 'Member' : 'Members'}
+                </span>
               </div>
+              {assignedMembers.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {assignedMembers.map((am) => {
+                    const central = centralMemberById.get(am.member_id);
+                    const label =
+                      central?.display_name ||
+                      am.member_name ||
+                      am.zolexora_id ||
+                      am.member_email ||
+                      am.member_id.slice(0, 8);
+                    return (
+                      <span
+                        key={am.id}
+                        className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-800/70 px-2.5 py-0.5 text-[11px] text-slate-200"
+                      >
+                        {label}
+                        <button
+                          type="button"
+                          title={`Remove ${label}`}
+                          onClick={() =>
+                            removeMemberMutation.mutate({ ouId: unit.id, memberId: am.member_id })
+                          }
+                          className="ml-0.5 text-slate-400 hover:text-rose-400"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setManagingMembersUnit(unit);
+                  setSelectedMemberId('');
+                  setMemberError('');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-navy-600/40 bg-navy-600/15 px-2.5 py-1 text-xs font-medium text-silver-200 transition hover:bg-navy-600/30"
+              >
+                <Users className="h-3.5 w-3.5" />
+                Members ({assignedMembers.length})
+              </button>
               <button
                 type="button"
                 onClick={() => openCreateSubModal(unit.id)}
@@ -454,6 +585,134 @@ export function OperatingUnitsPage() {
           </div>
         )}
       </FormModal>
+
+      {managingMembersUnit && (
+        <FormModal
+          isOpen={Boolean(managingMembersUnit)}
+          onClose={() => {
+            setManagingMembersUnit(null);
+            setSelectedMemberId('');
+            setMemberError('');
+          }}
+          size="compact"
+          title={`Unit Members — ${managingMembersUnit.name}`}
+          subtitle="Assign staff members allowed to view and operate within this operating unit (and its sub units)."
+          error={memberError}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!selectedMemberId) return;
+            const picked = staffCentralMembers.find((m) => m.id === selectedMemberId);
+            if (!picked) {
+              setMemberError('Please select a valid organisation member');
+              return;
+            }
+            addMemberMutation.mutate({ ouId: managingMembersUnit.id, member: picked });
+          }}
+          footer={
+            <button
+              type="button"
+              onClick={() => setManagingMembersUnit(null)}
+              className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800 transition"
+            >
+              Done
+            </button>
+          }
+        >
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-400">
+              Members added here can only perform operations and view details within their assigned unit(s) according to their role &amp; permissions. Drivers, Vehicles, Clients &amp; Vendors are never restricted by operating units.
+            </div>
+
+            <div className="flex items-end gap-2">
+              <div className="flex-1">
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Add Staff Member
+                </label>
+                <select
+                  aria-label="Add Staff Member"
+                  value={selectedMemberId}
+                  onChange={(e) => setSelectedMemberId(e.target.value)}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                >
+                  <option value="">Select member...</option>
+                  {staffCentralMembers
+                    .filter(
+                      (cm) =>
+                        !(membersByUnit.get(managingMembersUnit.id) ?? []).some(
+                          (am) => am.member_id === cm.id,
+                        ),
+                    )
+                    .map((cm) => {
+                      const roleLabel = cm.roles?.map((r) => r.name).join(', ');
+                      return (
+                        <option key={cm.id} value={cm.id}>
+                          {cm.display_name || cm.email || cm.zolexora_id} ({cm.zolexora_id})
+                          {roleLabel ? ` — ${roleLabel}` : ''}
+                        </option>
+                      );
+                    })}
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={!selectedMemberId || addMemberMutation.isPending}
+                className="rounded-xl bg-navy-600 px-3.5 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition disabled:opacity-50"
+              >
+                {addMemberMutation.isPending ? 'Adding...' : 'Add'}
+              </button>
+            </div>
+
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {(membersByUnit.get(managingMembersUnit.id) ?? []).length === 0 ? (
+                <div className="rounded-xl border border-dashed border-slate-800 p-4 text-center text-xs text-slate-500">
+                  No staff members explicitly assigned to this unit yet.
+                </div>
+              ) : (
+                (membersByUnit.get(managingMembersUnit.id) ?? []).map((am) => {
+                  const cm = centralMemberById.get(am.member_id);
+                  const displayName =
+                    cm?.display_name || am.member_name || am.zolexora_id || am.member_id;
+                  const roleLabel = cm?.roles?.map((r) => r.name).join(', ');
+                  return (
+                    <div
+                      key={am.id}
+                      className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/70 px-3 py-2 text-xs"
+                    >
+                      <div>
+                        <div className="font-medium text-white">
+                          {displayName}{' '}
+                          {(cm?.zolexora_id || am.zolexora_id) && (
+                            <span className="font-mono text-slate-400">
+                              ({cm?.zolexora_id || am.zolexora_id})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          {roleLabel || am.member_email || 'Organisation Member'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={removeMemberMutation.isPending}
+                        onClick={() =>
+                          removeMemberMutation.mutate({
+                            ouId: managingMembersUnit.id,
+                            memberId: am.member_id,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Remove
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </FormModal>
+      )}
     </div>
   );
 }

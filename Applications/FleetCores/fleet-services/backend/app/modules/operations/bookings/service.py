@@ -16,11 +16,19 @@ from app.core.geocoding import geocoding_service
 from app.core.websocket import ws_manager
 from app.modules.crm.clients.models import Client
 from app.modules.identity.organisations.models import Organisation
+from app.modules.operations.access_scope import (
+    booking_scope_clause,
+    ensure_booking_access,
+    ensure_operating_unit_access,
+    resolve_operational_scope,
+)
 from app.modules.operations.booking_field_schemas.service import (
     resolve_effective_schema,
     validate_booking_custom_fields,
 )
 from app.modules.operations.bookings.models import Booking, BookingSequence
+from app.modules.operations.bookings.services_catalog import OrganisationService
+from app.modules.operations.operating_units.models import OperatingUnit
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.duties.schemas import DutyStatus
 from app.modules.operations.bookings.schemas import (
@@ -290,6 +298,27 @@ async def ensure_customer(ctx: OrgContext, customer_id: uuid.UUID) -> None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found in organisation")
 
 
+async def _resolve_service_operating_unit_id(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    booking_type: str,
+    customer_id: Optional[uuid.UUID] = None,
+) -> Optional[uuid.UUID]:
+    stmt = (
+        select(OrganisationService.operating_unit_id)
+        .where(
+            OrganisationService.organisation_id == org_id,
+            OrganisationService.code == booking_type,
+        )
+        .order_by(
+            (OrganisationService.client_id == customer_id).desc() if customer_id else OrganisationService.client_id.is_(None).desc(),
+            OrganisationService.client_id.is_(None).asc(),
+        )
+        .limit(1)
+    )
+    return (await db.execute(stmt)).scalar_one_or_none()
+
+
 async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     res = await ctx.db.execute(
         select(Booking).where(
@@ -301,6 +330,7 @@ async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
     booking = res.scalars().first()
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
+    await ensure_booking_access(ctx, ctx.db, booking)
     return booking
 
 
@@ -462,7 +492,33 @@ async def create_booking(
     parent_booking_id: uuid.UUID | None = None,
     audit_event: str = "CREATED",
 ) -> BookingResponse:
-    await ensure_customer(ctx, req.customer_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    customer_id = req.customer_id or scope.client_id
+    if scope.client_id and customer_id != scope.client_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Clients may only create bookings for their own client account.",
+        )
+    if customer_id is not None:
+        await ensure_customer(ctx, customer_id)
+
+    effective_ou_id = req.operating_unit_id or await _resolve_service_operating_unit_id(
+        ctx.db, ctx.organisation_id, req.booking_type, customer_id
+    )
+    if effective_ou_id is not None:
+        ou_exists = (
+            await ctx.db.execute(
+                select(OperatingUnit.id).where(
+                    OperatingUnit.id == effective_ou_id,
+                    OperatingUnit.organisation_id == ctx.organisation_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not ou_exists:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operating unit not found")
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, effective_ou_id)
+
     if req.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -470,19 +526,24 @@ async def create_booking(
         )
     selected_rate = None
     if req.rate_card_version_id is not None:
+        if customer_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Cannot select a rate card version without a client.",
+            )
         # A user may choose a pricing version while preparing a booking.  It is
         # only a proposed selection until confirmation, when it is validated
         # once more and becomes immutable.
         selected_rate = await select_rate_card_version(
             ctx.db,
             organisation_id=ctx.organisation_id,
-            customer_id=req.customer_id,
+            customer_id=customer_id,
             service_code=req.booking_type,
             effective_at=datetime.datetime.now(datetime.timezone.utc),
             requested_version_id=req.rate_card_version_id,
         )
     resolved_schema = await resolve_effective_schema(
-        ctx.db, ctx.organisation_id, customer_id=req.customer_id, service_code=req.booking_type
+        ctx.db, ctx.organisation_id, customer_id=customer_id, service_code=req.booking_type
     )
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
@@ -529,6 +590,8 @@ async def create_booking(
                     item["drop_lat"], item["drop_lng"] = d_geo.latitude, d_geo.longitude
 
     data = req.model_dump(exclude={"status"})
+    data["customer_id"] = customer_id
+    data["operating_unit_id"] = effective_ou_id
     if selected_rate:
         data["rate_card_version_id"] = selected_rate[1].id
     pin, escort = passenger_safety_defaults(
@@ -568,7 +631,8 @@ async def create_booking(
         "booking", booking.id,
         {
             "booking_number": booking.booking_number,
-            "customer_id": str(req.customer_id),
+            "customer_id": str(customer_id) if customer_id else None,
+            "operating_unit_id": str(effective_ou_id) if effective_ou_id else None,
             "status": booking.status.value,
             **({"rate_card_version_id": str(booking.rate_card_version_id)} if booking.rate_card_version_id else {}),
             **({"parent_booking_id": str(parent_booking_id)} if parent_booking_id else {}),
@@ -579,7 +643,11 @@ async def create_booking(
     await ws_manager.broadcast_to_org(
         ctx.organisation_id,
         "booking.created",
-        {"booking_id": str(booking.id), "booking_number": booking.booking_number, "customer_id": str(req.customer_id)},
+        {
+            "booking_id": str(booking.id),
+            "booking_number": booking.booking_number,
+            "customer_id": str(customer_id) if customer_id else None,
+        },
     )
     return BookingResponse.model_validate(booking)
 
@@ -999,9 +1067,21 @@ async def bulk_create_bookings(
         if r.zolexora_id
     }
 
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    svc_rows = (
+        await ctx.db.execute(
+            select(OrganisationService.code, OrganisationService.client_id, OrganisationService.operating_unit_id).where(
+                OrganisationService.organisation_id == ctx.organisation_id,
+            )
+        )
+    ).all()
+    svc_ou_by_key: dict[tuple[str, Optional[uuid.UUID]], Optional[uuid.UUID]] = {
+        (r.code, r.client_id): r.operating_unit_id for r in svc_rows
+    }
+
     validated_entries: list[tuple[dict[str, Any], Any]] = []
     errors: list[BookingBulkItemError] = []
-    schema_cache: dict[tuple[uuid.UUID, str], Any] = {}
+    schema_cache: dict[tuple[Optional[uuid.UUID], str], Any] = {}
     rate_cache: dict[tuple[uuid.UUID, str, uuid.UUID], Any] = {}
     master_row_cache: dict[str, Any] = {}
     master_sheet_cache: dict[str, Any] = {}
@@ -1016,6 +1096,7 @@ async def bulk_create_bookings(
             continue
 
         resolved_cid: Optional[uuid.UUID] = None
+        client_hint_provided = bool(cleaned.get("customer_id") or public_id or code_raw)
         if cleaned.get("customer_id"):
             try:
                 candidate_cid = uuid.UUID(str(cleaned["customer_id"]))
@@ -1027,7 +1108,12 @@ async def bulk_create_bookings(
             resolved_cid = by_zolexora_id.get(public_id) if public_id else None
         if not resolved_cid:
             resolved_cid = by_code.get(code_raw) if code_raw else None
-        if not resolved_cid:
+        if scope.client_id:
+            if client_hint_provided and resolved_cid != scope.client_id:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client does not match your account"))
+                continue
+            resolved_cid = scope.client_id
+        elif client_hint_provided and not resolved_cid:
             errors.append(BookingBulkItemError(row=idx, reference=ref, error="Client not found in organisation"))
             continue
 
@@ -1059,6 +1145,24 @@ async def bulk_create_bookings(
 
         svc_type = str(cleaned.get("service_type") or "PASSENGER").upper()
         booking_type = str(cleaned.get("booking_type") or "ETS").upper()
+        effective_ou_id: Optional[uuid.UUID] = None
+        if cleaned.get("operating_unit_id"):
+            try:
+                effective_ou_id = uuid.UUID(str(cleaned["operating_unit_id"]))
+            except ValueError:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid operating_unit_id UUID"))
+                continue
+        else:
+            effective_ou_id = svc_ou_by_key.get((booking_type, resolved_cid)) or svc_ou_by_key.get((booking_type, None))
+        if scope.is_ou_restricted and not scope.allows_operating_unit(effective_ou_id):
+            errors.append(
+                BookingBulkItemError(
+                    row=idx,
+                    reference=ref,
+                    error="Selected service Operating Unit is outside your assigned Operating Unit access",
+                )
+            )
+            continue
         cache_key = (resolved_cid, booking_type)
         if cache_key not in schema_cache:
             try:
@@ -1089,6 +1193,9 @@ async def bulk_create_bookings(
             except ValueError:
                 errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid rate_card_version_id UUID"))
                 continue
+            if resolved_cid is None:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error="Cannot select a rate card version without a client"))
+                continue
             rc_key = (resolved_cid, booking_type, req_rcv_id)
             if rc_key not in rate_cache:
                 try:
@@ -1108,6 +1215,7 @@ async def bulk_create_bookings(
         escort_flag = _coerce_bulk_bool(cleaned.get("escort_required"))
         payload = {
             "customer_id": resolved_cid,
+            "operating_unit_id": effective_ou_id,
             "rate_card_version_id": selected_rate[1].id if selected_rate else req_rcv_id,
             "schema_name": cleaned.get("schema_name") or resolved_schema.schema_name,
             "custom_fields": validated_custom,
@@ -1214,7 +1322,7 @@ async def bulk_create_bookings(
             for b in created_bookings:
                 record_audit(
                     ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", b.id,
-                    {"booking_number": b.booking_number, "customer_id": str(b.customer_id), "source": "BULK_CSV"},
+                    {"booking_number": b.booking_number, "customer_id": str(b.customer_id) if b.customer_id else None, "source": "BULK_CSV"},
                 )
             serialized_created = [BookingResponse.model_validate(b) for b in created_bookings]
             await ctx.db.commit()
@@ -1249,6 +1357,10 @@ async def list_bookings(
         Booking.service_provider_id == ctx.organisation_id,
         Booking.is_template.is_(False),
     )
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    scope_clause = booking_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if status_filter:
         stmt = stmt.where(Booking.status == status_filter)
     if customer_id:
@@ -1327,21 +1439,24 @@ async def _apply_amendment_supersession(ctx: OrgContext, booking: Booking) -> No
 
 
 async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "CONFIRMED") -> None:
-    """Validate the selected version (or select one) and permanently pin it."""
-    selected_rate = await select_rate_card_version(
-        ctx.db,
-        organisation_id=ctx.organisation_id,
-        customer_id=booking.customer_id,
-        service_code=booking.booking_type,
-        effective_at=datetime.datetime.now(datetime.timezone.utc),
-        requested_version_id=booking.rate_card_version_id,
-    )
-    if not selected_rate:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="No active paired rate card is available for this client and service. Create or activate one before confirming.",
+    """Validate the selected version (or select one) and permanently pin it when a client is present."""
+    if booking.customer_id is not None:
+        selected_rate = await select_rate_card_version(
+            ctx.db,
+            organisation_id=ctx.organisation_id,
+            customer_id=booking.customer_id,
+            service_code=booking.booking_type,
+            effective_at=datetime.datetime.now(datetime.timezone.utc),
+            requested_version_id=booking.rate_card_version_id,
         )
-    booking.rate_card_version_id = selected_rate[1].id
+        if not selected_rate:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="No active paired rate card is available for this client and service. Create or activate one before confirming.",
+            )
+        booking.rate_card_version_id = selected_rate[1].id
+    else:
+        booking.rate_card_version_id = None
     booking.status = BookingStatus.CONFIRMED
     append_booking_audit(booking, event, ctx.user_id)
     await _apply_amendment_supersession(ctx, booking)
@@ -1354,7 +1469,7 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
         booking.id,
         {
             "booking_number": booking.booking_number,
-            "rate_card_version_id": str(booking.rate_card_version_id),
+            "rate_card_version_id": str(booking.rate_card_version_id) if booking.rate_card_version_id else None,
             "confirmed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         },
     )
@@ -1425,6 +1540,9 @@ async def bulk_confirm_bookings(
         )
 
     ordered = [by_id[bid] for bid in unique_ids]
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    for b in ordered:
+        await ensure_booking_access(ctx, ctx.db, b, scope=scope)
     bad_status = [
         f"{b.booking_number} ({b.status.value})"
         for b in ordered
@@ -1441,26 +1559,27 @@ async def bulk_confirm_bookings(
     confirmed_bookings: list[Booking] = []
     skipped_confirm = 0
     for b in ordered:
-        if b.status == BookingStatus.CONFIRMED and b.rate_card_version_id is not None:
+        if b.status == BookingStatus.CONFIRMED and (b.rate_card_version_id is not None or b.customer_id is None):
             skipped_confirm += 1
             continue
-        cache_key = (b.customer_id, b.booking_type, b.rate_card_version_id)
-        if cache_key not in rate_cache:
-            rate_cache[cache_key] = await select_rate_card_version(
-                ctx.db,
-                organisation_id=ctx.organisation_id,
-                customer_id=b.customer_id,
-                service_code=b.booking_type,
-                effective_at=now,
-                requested_version_id=b.rate_card_version_id,
-            )
-        selected_rate = rate_cache[cache_key]
-        if not selected_rate:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"No active rate card version found for {b.booking_number} ({b.booking_type}).",
-            )
-        b.rate_card_version_id = selected_rate[1].id
+        if b.customer_id is not None:
+            cache_key = (b.customer_id, b.booking_type, b.rate_card_version_id)
+            if cache_key not in rate_cache:
+                rate_cache[cache_key] = await select_rate_card_version(
+                    ctx.db,
+                    organisation_id=ctx.organisation_id,
+                    customer_id=b.customer_id,
+                    service_code=b.booking_type,
+                    effective_at=now,
+                    requested_version_id=b.rate_card_version_id,
+                )
+            selected_rate = rate_cache[cache_key]
+            if not selected_rate:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"No active rate card version found for {b.booking_number} ({b.booking_type}).",
+                )
+            b.rate_card_version_id = selected_rate[1].id
         b.status = BookingStatus.CONFIRMED
         append_booking_audit(b, "CONFIRMED", ctx.user_id)
         await _apply_amendment_supersession(ctx, b)
@@ -1473,7 +1592,7 @@ async def bulk_confirm_bookings(
             b.id,
             {
                 "booking_number": b.booking_number,
-                "rate_card_version_id": str(b.rate_card_version_id),
+                "rate_card_version_id": str(b.rate_card_version_id) if b.rate_card_version_id else None,
                 "confirmed_at": now.isoformat(),
                 "bulk": True,
             },
@@ -1541,10 +1660,13 @@ async def bulk_create_duties_for_bookings(
         )
 
     ordered = [by_id[bid] for bid in unique_ids]
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    for b in ordered:
+        await ensure_booking_access(ctx, ctx.db, b, scope=scope)
     not_confirmed = [
         f"{b.booking_number} ({b.status.value})"
         for b in ordered
-        if b.status != BookingStatus.CONFIRMED or b.rate_card_version_id is None
+        if b.status != BookingStatus.CONFIRMED or (b.customer_id is not None and b.rate_card_version_id is None)
     ]
     if not_confirmed:
         raise HTTPException(

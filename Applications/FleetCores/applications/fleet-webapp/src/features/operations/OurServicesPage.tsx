@@ -250,10 +250,6 @@ export function OurServicesPage() {
       setFormError('Select the operating unit this service belongs to.');
       return;
     }
-    if (!form.client_id) {
-      setFormError('Select the client this service belongs to.');
-      return;
-    }
     const duplicate = services.some(
       (s) => s.id !== editing?.id && s.name.trim().toLowerCase() === cleanName.toLowerCase()
     );
@@ -515,15 +511,14 @@ export function OurServicesPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Client *</label>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Client (Optional)</label>
             <select
               aria-label="Client"
-              required
               value={form.client_id || ''}
               onChange={(e) => setForm({ ...form, client_id: e.target.value })}
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
             >
-              <option value="">Select client...</option>
+              <option value="">All clients / Internal (no client)</option>
               {clients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}
             </select>
           </div>

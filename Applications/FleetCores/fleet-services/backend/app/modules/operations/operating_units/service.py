@@ -1,17 +1,31 @@
 import uuid
 from typing import List, Optional
 from fastapi import HTTPException, status
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.exc import IntegrityError
 from app.core.tenant import TenantContext
-from app.modules.operations.operating_units.models import OperatingUnit, OperatingUnitLocation
-from app.modules.operations.operating_units.repository import OperatingUnitRepository, OperatingUnitLocationRepository
-from app.modules.operations.operating_units.schemas import OperatingUnitCreate, OperatingUnitUpdate, OperatingUnitLocationCreate, OperatingUnitLocationUpdate
+from app.modules.operations.operating_units.models import OperatingUnit, OperatingUnitLocation, OperatingUnitMember
+from app.modules.operations.operating_units.repository import (
+    OperatingUnitRepository,
+    OperatingUnitLocationRepository,
+    OperatingUnitMemberRepository,
+)
+from app.modules.operations.operating_units.schemas import (
+    OperatingUnitCreate,
+    OperatingUnitUpdate,
+    OperatingUnitLocationCreate,
+    OperatingUnitLocationUpdate,
+    OperatingUnitMemberAdd,
+)
 
 class OperatingUnitService:
     def __init__(self, db: AsyncSession, tenant: TenantContext):
+        self.db = db
+        self.tenant = tenant
         self.ou_repo = OperatingUnitRepository(db, tenant)
         self.location_repo = OperatingUnitLocationRepository(db, tenant)
+        self.member_repo = OperatingUnitMemberRepository(db, tenant)
 
     async def _validate_parent_unit(
         self,
@@ -108,3 +122,71 @@ class OperatingUnitService:
             return updated_loc
         except IntegrityError:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Location code conflict")
+
+    async def list_members(
+        self,
+        operating_unit_id: Optional[uuid.UUID] = None,
+    ) -> List[OperatingUnitMember]:
+        if operating_unit_id is not None:
+            await self.get_operating_unit(operating_unit_id)
+        return await self.member_repo.list_members(operating_unit_id=operating_unit_id)
+
+    async def add_member(
+        self,
+        ou_id: uuid.UUID,
+        data: OperatingUnitMemberAdd,
+    ) -> OperatingUnitMember:
+        await self.get_operating_unit(ou_id)
+        existing = (
+            await self.db.execute(
+                select(OperatingUnitMember).where(
+                    OperatingUnitMember.organisation_id == self.tenant.organisation_id,
+                    OperatingUnitMember.operating_unit_id == ou_id,
+                    OperatingUnitMember.member_id == data.member_id,
+                )
+            )
+        ).scalars().first()
+        if existing:
+            if data.user_id is not None:
+                existing.user_id = data.user_id
+            if data.zolexora_id is not None:
+                existing.zolexora_id = data.zolexora_id.strip() or None
+            if data.member_name is not None:
+                existing.member_name = data.member_name.strip() or None
+            if data.member_email is not None:
+                existing.member_email = data.member_email.strip() or None
+            await self.db.commit()
+            await self.db.refresh(existing)
+            return existing
+        member = OperatingUnitMember(
+            organisation_id=self.tenant.organisation_id,
+            operating_unit_id=ou_id,
+            member_id=data.member_id,
+            user_id=data.user_id,
+            zolexora_id=data.zolexora_id.strip() if data.zolexora_id else None,
+            member_name=data.member_name.strip() if data.member_name else None,
+            member_email=data.member_email.strip() if data.member_email else None,
+        )
+        self.db.add(member)
+        await self.db.commit()
+        await self.db.refresh(member)
+        return member
+
+    async def remove_member(self, ou_id: uuid.UUID, member_id: uuid.UUID) -> None:
+        await self.get_operating_unit(ou_id)
+        stmt = delete(OperatingUnitMember).where(
+            OperatingUnitMember.organisation_id == self.tenant.organisation_id,
+            OperatingUnitMember.operating_unit_id == ou_id,
+            or_(
+                OperatingUnitMember.member_id == member_id,
+                OperatingUnitMember.user_id == member_id,
+                OperatingUnitMember.id == member_id,
+            ),
+        )
+        res = await self.db.execute(stmt)
+        if not res.rowcount:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Member is not assigned to this operating unit",
+            )
+        await self.db.commit()

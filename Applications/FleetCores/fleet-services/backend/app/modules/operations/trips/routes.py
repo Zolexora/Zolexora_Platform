@@ -144,6 +144,7 @@ async def list_trips(
         status_filter=status_filter,
         limit=limit,
         offset=offset,
+        ctx=ctx,
     )
 
 
@@ -157,5 +158,6 @@ async def get_trip(
         org_id=ctx.organisation_id,
         trip_id=trip_id,
         db=db,
+        ctx=ctx,
     )
 

@@ -54,3 +54,26 @@ class OperatingUnitLocationResponse(OperatingUnitLocationBase):
     updated_at: datetime
     
     model_config = ConfigDict(from_attributes=True)
+
+
+class OperatingUnitMemberAdd(BaseModel):
+    member_id: uuid.UUID
+    user_id: Optional[uuid.UUID] = None
+    zolexora_id: Optional[str] = None
+    member_name: Optional[str] = None
+    member_email: Optional[str] = None
+
+
+class OperatingUnitMemberResponse(BaseModel):
+    id: uuid.UUID
+    organisation_id: uuid.UUID
+    operating_unit_id: uuid.UUID
+    member_id: uuid.UUID
+    user_id: Optional[uuid.UUID] = None
+    zolexora_id: Optional[str] = None
+    member_name: Optional[str] = None
+    member_email: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)

@@ -23,7 +23,7 @@ class DutyAssignmentStatus(str, enum.Enum):
     CANCELLED = "CANCELLED"
 
 class DutyBase(BaseModel):
-    booking_id: uuid.UUID
+    booking_id: Optional[uuid.UUID] = None
     scheduled_start_time: datetime.datetime
     scheduled_end_time: datetime.datetime
     notes: Optional[str] = None
@@ -35,6 +35,12 @@ class DutyCreate(DutyBase):
     supervisor_id: Optional[uuid.UUID] = None
     supervisor_name: Optional[str] = Field(None, max_length=160)
     supervisor_phone: Optional[str] = Field(None, max_length=32)
+    customer_id: Optional[uuid.UUID] = None
+    operating_unit_id: Optional[uuid.UUID] = None
+    booking_type: str = Field(default="SPOT", min_length=1, max_length=64)
+    service_type: Optional[str] = Field(default="PASSENGER", max_length=32)
+    pickup_address: Optional[str] = None
+    drop_address: Optional[str] = None
 
 class DutyAssignRequest(BaseModel):
     driver_id: Optional[uuid.UUID] = None
@@ -72,6 +78,8 @@ class DutyAssignmentResponse(BaseModel):
 class DutyBookingSummary(BaseModel):
     id: uuid.UUID
     customer_id: Optional[uuid.UUID] = None
+    operating_unit_id: Optional[uuid.UUID] = None
+    operating_unit_name: Optional[str] = None
     booking_number: str
     booking_type: Optional[str] = None
     service_type: Optional[str] = None
@@ -82,10 +90,10 @@ class DutyBookingSummary(BaseModel):
     passenger_phone: Optional[str] = None
     passenger_count: Optional[int] = None
     shift_label: Optional[str] = None
-    pickup_address: str
+    pickup_address: Optional[str] = None
     pickup_lat: Optional[float] = None
     pickup_lng: Optional[float] = None
-    drop_address: str
+    drop_address: Optional[str] = None
     drop_lat: Optional[float] = None
     drop_lng: Optional[float] = None
     duty_start_time: Optional[datetime.datetime] = None

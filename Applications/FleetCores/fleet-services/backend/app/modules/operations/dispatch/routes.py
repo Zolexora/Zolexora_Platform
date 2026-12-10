@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import CurrentUserContext, identity_from_token, require_permission, resolve_membership
 from app.core.websocket import ws_manager
 from app.db.session import AsyncSessionLocal, get_db
+from app.modules.operations.access_scope import duty_scope_clause, resolve_operational_scope
 from app.modules.operations.duties.models import Duty, DutyStatus
 from app.modules.operations.duties.service import apply_duty_search_filter, enrich_duties
 
@@ -30,6 +31,10 @@ async def get_dispatch_board(
         Duty.organisation_id == ctx.organisation_id,
         Duty.status != DutyStatus.CANCELLED,
     )
+    scope = await resolve_operational_scope(ctx, db)
+    scope_clause = duty_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     stmt = apply_duty_search_filter(stmt, ctx.organisation_id, search)
     stmt = stmt.order_by(desc(Duty.scheduled_start_time)).limit(200)
     res = await db.execute(stmt)

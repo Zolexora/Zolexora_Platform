@@ -104,3 +104,43 @@ class OperatingUnitLocation(Base, TimestampMixin):
             name="fk_ou_location_ou_org"
         ),
     )
+
+
+class OperatingUnitMember(Base, TimestampMixin):
+    __tablename__ = "operating_unit_members"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    organisation_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    operating_unit_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True, index=True
+    )
+    zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    member_name: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    member_email: Mapped[str | None] = mapped_column(String(160), nullable=True)
+
+    operating_unit: Mapped["OperatingUnit"] = relationship("OperatingUnit")
+
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id",
+            "operating_unit_id",
+            "member_id",
+            name="uq_ou_member_org_unit_member",
+        ),
+        ForeignKeyConstraint(
+            ["operating_unit_id", "organisation_id"],
+            ["operating_units.id", "operating_units.organisation_id"],
+            ondelete="CASCADE",
+            name="fk_ou_members_ou_org",
+        ),
+    )

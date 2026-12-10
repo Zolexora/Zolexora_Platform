@@ -17,6 +17,7 @@ from app.modules.crm.vendors.routes import find_vendor_for_caller
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.drivers.routes import find_driver_for_caller
 from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.operations.access_scope import duty_scope_clause, ensure_duty_access, resolve_operational_scope
 from app.modules.operations.bookings.enums import BookingServiceType
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.duties.models import Duty, DutyStatus
@@ -52,16 +53,21 @@ async def _ensure_loaded_permissions(ctx: CurrentUserContext, db: AsyncSession) 
 async def _ensure_trip_tracking_write_access(
     ctx: CurrentUserContext, trip: Trip, db: AsyncSession
 ) -> None:
-    """Only the assigned driver, commander, or dispatch/duty editors may post GPS pings."""
+    """Only the assigned driver, commander, or OU-permitted dispatch/duty editors may post GPS pings."""
     await _ensure_loaded_permissions(ctx, db)
+    scope = await resolve_operational_scope(ctx, db)
     if (
         ctx.has_permission("operations.duties.edit")
         or ctx.has_permission("operations.dispatch.assign")
     ):
+        if trip.duty_id and scope.is_ou_restricted:
+            duty = (await db.execute(select(Duty).where(Duty.id == trip.duty_id))).scalars().first()
+            if duty:
+                await ensure_duty_access(ctx, db, duty, scope=scope)
         return
-    if ctx.email or ctx.phone_number:
-        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
-        if driver and driver.id == trip.driver_id:
+    if ctx.email or ctx.phone_number or ctx.zolexora_id:
+        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number, ctx.zolexora_id)
+        if driver and (driver.id == trip.driver_id or (trip.vehicle_id and driver.id == scope.driver_id and trip.vehicle_id in scope.driver_vehicle_ids)):
             return
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -72,19 +78,25 @@ async def _ensure_trip_tracking_write_access(
 async def _ensure_trip_tracking_read_access(
     ctx: CurrentUserContext, trip: Trip, db: AsyncSession
 ) -> None:
-    """Only tracking-permitted users, client portals, assigned driver, or owning vendor may view GPS trail."""
+    """Only tracking-permitted users (within OU), owning client, assigned driver, or owning vendor may view GPS trail."""
     await _ensure_loaded_permissions(ctx, db)
+    scope = await resolve_operational_scope(ctx, db)
     if (
         ctx.has_permission("operations.tracking.view")
         or ctx.has_permission("operations.dispatch.view")
         or ctx.workspace_type == "CLIENT"
+        or scope.client_id
     ):
+        if trip.duty_id and (scope.is_ou_restricted or scope.is_persona_scoped):
+            duty = (await db.execute(select(Duty).where(Duty.id == trip.duty_id))).scalars().first()
+            if duty:
+                await ensure_duty_access(ctx, db, duty, scope=scope)
         return
-    if ctx.email or ctx.phone_number:
-        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
-        if driver and driver.id == trip.driver_id:
+    if ctx.email or ctx.phone_number or ctx.zolexora_id:
+        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number, ctx.zolexora_id)
+        if driver and (driver.id == trip.driver_id or (trip.vehicle_id and driver.id == scope.driver_id and trip.vehicle_id in scope.driver_vehicle_ids)):
             return
-        vendor = await find_vendor_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
+        vendor = await find_vendor_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number, ctx.zolexora_id)
         if vendor:
             veh = (
                 await db.execute(select(Vehicle.vendor_id).where(Vehicle.id == trip.vehicle_id))
@@ -107,29 +119,48 @@ async def ensure_trip_operator_access(
     trip_id: uuid.UUID | None = None,
     duty_id: uuid.UUID | None = None,
 ) -> None:
-    """Authorize trip mutations for operations staff or the assigned driver."""
+    """Authorize trip mutations for OU-scoped operations staff or the assigned driver."""
     await _ensure_loaded_permissions(ctx, db)
+    scope = await resolve_operational_scope(ctx, db)
+    resolved_duty_id = duty_id
+    if resolved_duty_id is None and trip_id is not None:
+        resolved_duty_id = (
+            await db.execute(
+                select(Trip.duty_id).where(Trip.id == trip_id, Trip.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+
     if ctx.has_permission("operations.duties.edit") or ctx.has_permission("operations.dispatch.assign"):
+        if resolved_duty_id and scope.is_ou_restricted:
+            duty = (await db.execute(select(Duty).where(Duty.id == resolved_duty_id))).scalars().first()
+            if duty:
+                await ensure_duty_access(ctx, db, duty, scope=scope)
         return
 
+    driver_id = None
+    vehicle_id = None
     if trip_id is not None:
-        driver_id = (
+        row = (
             await db.execute(
-                select(Trip.driver_id).where(Trip.id == trip_id, Trip.organisation_id == ctx.organisation_id)
+                select(Trip.driver_id, Trip.vehicle_id).where(Trip.id == trip_id, Trip.organisation_id == ctx.organisation_id)
             )
-        ).scalar_one_or_none()
+        ).first()
+        if row:
+            driver_id, vehicle_id = row[0], row[1]
     elif duty_id is not None:
-        driver_id = (
+        row = (
             await db.execute(
-                select(Duty.driver_id).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id)
+                select(Duty.driver_id, Duty.vehicle_id).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id)
             )
-        ).scalar_one_or_none()
+        ).first()
+        if row:
+            driver_id, vehicle_id = row[0], row[1]
     else:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A trip or duty is required")
 
-    if driver_id and (ctx.email or ctx.phone_number):
-        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
-        if driver and driver.id == driver_id:
+    if (driver_id or vehicle_id) and (ctx.email or ctx.phone_number or ctx.zolexora_id):
+        driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number, ctx.zolexora_id)
+        if driver and (driver.id == driver_id or (vehicle_id and driver.id == scope.driver_id and vehicle_id in scope.driver_vehicle_ids)):
             return
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,
@@ -414,12 +445,20 @@ async def get_trip(
     org_id: uuid.UUID,
     trip_id: uuid.UUID,
     db: AsyncSession,
+    ctx: Optional[CurrentUserContext] = None,
 ) -> TripResponse:
     stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id)
     res = await db.execute(stmt)
     trip = res.scalars().first()
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    if ctx is not None:
+        await _ensure_loaded_permissions(ctx, db)
+        scope = await resolve_operational_scope(ctx, db)
+        if trip.duty_id and (scope.is_ou_restricted or scope.is_persona_scoped):
+            duty = (await db.execute(select(Duty).where(Duty.id == trip.duty_id))).scalars().first()
+            if duty:
+                await ensure_duty_access(ctx, db, duty, scope=scope)
     return TripResponse.model_validate(trip)
 
 
@@ -559,8 +598,15 @@ async def list_trips(
     status_filter: Optional[TripStatus] = None,
     limit: int = 50,
     offset: int = 0,
+    ctx: Optional[CurrentUserContext] = None,
 ) -> list[TripResponse]:
     stmt = select(Trip).where(Trip.organisation_id == org_id)
+    if ctx is not None:
+        await _ensure_loaded_permissions(ctx, db)
+        scope = await resolve_operational_scope(ctx, db)
+        d_clause = duty_scope_clause(scope, org_id)
+        if d_clause is not None:
+            stmt = stmt.where(Trip.duty_id.in_(select(Duty.id).where(Duty.organisation_id == org_id, d_clause)))
     if status_filter:
         stmt = stmt.where(Trip.status == status_filter)
     stmt = stmt.order_by(desc(Trip.created_at)).limit(limit).offset(offset)

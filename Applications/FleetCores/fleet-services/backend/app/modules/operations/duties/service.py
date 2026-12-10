@@ -15,20 +15,32 @@ from app.modules.crm.clients.models import Client
 from app.modules.crm.vendors.models import Vendor
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.operations.access_scope import (
+    duty_scope_clause,
+    ensure_booking_access,
+    ensure_duty_access,
+    ensure_operating_unit_access,
+    ensure_staff_duty_permission,
+    resolve_operational_scope,
+)
 from app.modules.operations.bookings.models import Booking
-from app.modules.operations.bookings.enums import BookingStatus
+from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus
 from app.modules.operations.bookings.schemas import BookingStop
 from app.modules.operations.bookings.service import (
     _normalize_route_info,
     append_booking_audit,
     extract_primary_route_summary,
+    make_audit_entry,
+    next_booking_number,
     validate_booking_standard_fields,
 )
+from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.service import (
     resolve_effective_schema,
     validate_booking_custom_fields,
 )
 from app.modules.operations.duties.models import Duty
+from app.modules.operations.operating_units.models import OperatingUnit
 from app.modules.operations.trips.models import Trip, TripEvent
 from app.modules.operations.vehicle_driver_assignments.service import resolve_driver_for_vehicle
 from app.modules.operations.duties.schemas import (
@@ -49,11 +61,12 @@ from app.modules.operations.duties.schemas import (
 )
 
 
-async def _get(ctx: OrgContext, duty_id: uuid.UUID) -> Duty:
+async def _get(ctx: OrgContext, duty_id: uuid.UUID, *, scope=None) -> Duty:
     res = await ctx.db.execute(select(Duty).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id))
     duty = res.scalars().first()
     if not duty:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Duty not found")
+    await ensure_duty_access(ctx, ctx.db, duty, scope=scope)
     return duty
 
 
@@ -113,20 +126,104 @@ async def _push_to_driver(ctx: OrgContext, duty: Duty, event: str) -> None:
 
 
 async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
-    booking = (await ctx.db.execute(
-        select(Booking).where(
-            Booking.id == req.booking_id,
-            Booking.service_provider_id == ctx.organisation_id,
-            Booking.is_template.is_(False),
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(
+        ctx,
+        scope,
+        "operations.duties.create",
+        "operations.dispatch.assign",
+        "operations.bookings.edit",
+        "operations.bookings.create",
+    )
+
+    booking_id = req.booking_id
+    if booking_id is not None:
+        booking = (
+            await ctx.db.execute(
+                select(Booking).where(
+                    Booking.id == booking_id,
+                    Booking.service_provider_id == ctx.organisation_id,
+                    Booking.is_template.is_(False),
+                )
+            )
+        ).scalars().first()
+        if not booking:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
+        await ensure_booking_access(ctx, ctx.db, booking, scope=scope)
+        if booking.status != BookingStatus.CONFIRMED or (
+            booking.customer_id is not None and booking.rate_card_version_id is None
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Confirm the booking and lock its rate card before creating a duty.",
+            )
+    else:
+        customer_id = req.customer_id or scope.client_id
+        if scope.client_id and customer_id != scope.client_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Clients may only create duties for their own client account.",
+            )
+        if customer_id is not None:
+            await _ensure_in_org(ctx, Client, customer_id, "Client")
+
+        effective_ou_id = req.operating_unit_id
+        if effective_ou_id is None:
+            effective_ou_id = (
+                await ctx.db.execute(
+                    select(OrganisationService.operating_unit_id)
+                    .where(
+                        OrganisationService.organisation_id == ctx.organisation_id,
+                        OrganisationService.code == req.booking_type,
+                    )
+                    .order_by(OrganisationService.client_id.is_(None).asc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+        if effective_ou_id is not None:
+            await _ensure_in_org(ctx, OperatingUnit, effective_ou_id, "Operating Unit")
+        if scope.is_ou_restricted:
+            await ensure_operating_unit_access(scope, effective_ou_id)
+
+        raw_svc_type = (req.service_type or "PASSENGER").upper()
+        try:
+            svc_type_enum = BookingServiceType(raw_svc_type)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Invalid service_type (use PASSENGER or CARGO)",
+            ) from exc
+
+        route_info: dict = {}
+        if req.pickup_address or req.drop_address:
+            route_info = _normalize_route_info(
+                svc_type_enum.value,
+                {
+                    "pickup_address": (req.pickup_address or "").strip(),
+                    "drop_address": (req.drop_address or "").strip(),
+                },
+            )
+        booking_number = await next_booking_number(ctx.db, ctx.organisation_id)
+        booking = Booking(
+            booking_number=booking_number,
+            service_provider_id=ctx.organisation_id,
+            customer_id=customer_id,
+            operating_unit_id=effective_ou_id,
+            rate_card_version_id=None,
+            booking_type=req.booking_type.strip() or "SPOT",
+            service_type=svc_type_enum,
+            duty_start_time=req.scheduled_start_time,
+            duty_end_time=req.scheduled_end_time,
+            route_info=route_info,
+            operational_instructions=req.notes,
+            source="DIRECT_DUTY",
+            status=BookingStatus.CONFIRMED,
+            audit_timestamps=[make_audit_entry("DIRECT_DUTY_CREATED", ctx.user_id)],
         )
-    )).scalars().first()
-    if not booking:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
-    if booking.status != BookingStatus.CONFIRMED or booking.rate_card_version_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Confirm the booking and lock its rate card before creating a duty.",
-        )
+        ctx.db.add(booking)
+        await ctx.db.flush()
+        booking_id = booking.id
+
     driver_id = req.driver_id
     if req.driver_zolexora_id:
         driver = (await ctx.db.execute(
@@ -152,7 +249,7 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
     duty = Duty(
         duty_number=f"DTY-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
         organisation_id=ctx.organisation_id,
-        booking_id=req.booking_id,
+        booking_id=booking_id,
         driver_id=driver_id,
         vehicle_id=req.vehicle_id,
         supervisor_id=req.supervisor_id,
@@ -193,6 +290,14 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
         if client_ids:
             c_rows = (await db.execute(select(Client).where(Client.id.in_(client_ids)))).scalars().all()
             clients_map = {c.id: c for c in c_rows}
+        ou_ids = {b.operating_unit_id for b in b_rows if getattr(b, "operating_unit_id", None)}
+    else:
+        ou_ids = set()
+
+    ou_map: dict[uuid.UUID, OperatingUnit] = {}
+    if ou_ids:
+        ou_rows = (await db.execute(select(OperatingUnit).where(OperatingUnit.id.in_(ou_ids)))).scalars().all()
+        ou_map = {ou.id: ou for ou in ou_rows}
 
     if vehicle_ids:
         v_rows = (await db.execute(select(Vehicle).where(Vehicle.id.in_(vehicle_ids)))).scalars().all()
@@ -216,7 +321,8 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
         base = DutyResponse.model_validate(d)
         b = bookings_map.get(d.booking_id)
         if b:
-            c = clients_map.get(b.customer_id)
+            c = clients_map.get(b.customer_id) if b.customer_id else None
+            ou = ou_map.get(b.operating_unit_id) if getattr(b, "operating_unit_id", None) else None
             ri = b.route_info if isinstance(b.route_info, dict) else {}
             cargo_items = ri.get("cargo_items") if isinstance(ri.get("cargo_items"), list) else []
             raw_weight = ri.get("weight_kg")
@@ -240,6 +346,8 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
             base.booking = DutyBookingSummary(
                 id=b.id,
                 customer_id=b.customer_id,
+                operating_unit_id=getattr(b, "operating_unit_id", None),
+                operating_unit_name=ou.name if ou else None,
                 booking_number=b.booking_number,
                 booking_type=b.booking_type.value if hasattr(b.booking_type, "value") else str(b.booking_type),
                 service_type=svc_val,
@@ -369,7 +477,18 @@ async def list_duties(
     date_from: Optional[datetime.datetime] = None,
     date_to: Optional[datetime.datetime] = None,
 ) -> list[DutyResponse]:
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(
+        ctx,
+        scope,
+        "operations.duties.view",
+        "operations.dispatch.view",
+        "operations.bookings.view",
+    )
     stmt = select(Duty).where(Duty.organisation_id == ctx.organisation_id)
+    scope_clause = duty_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if status_filter:
         stmt = stmt.where(Duty.status == status_filter)
     if driver_id:
@@ -391,7 +510,15 @@ async def list_duties(
 
 
 async def get_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(
+        ctx,
+        scope,
+        "operations.duties.view",
+        "operations.dispatch.view",
+        "operations.bookings.view",
+    )
+    duty = await _get(ctx, duty_id, scope=scope)
     return (await enrich_duties(ctx.db, [duty]))[0]
 
 
@@ -413,7 +540,9 @@ _BOOKING_EDITABLE_FROM_DUTY = {
 
 
 async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateRequest) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.duties.edit", "operations.dispatch.assign")
+    duty = await _get(ctx, duty_id, scope=scope)
     if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -545,7 +674,9 @@ async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateReques
 
 
 async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignRequest) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
+    duty = await _get(ctx, duty_id, scope=scope)
     if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.CANCELLED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
     await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
@@ -638,6 +769,9 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
 
 
 async def dispatch_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
+    await _get(ctx, duty_id, scope=scope)
     return await _update_duty_status(ctx, duty_id, DutyStatus.DISPATCHED, [DutyStatus.ASSIGNED, DutyStatus.ACCEPTED])
 
 
@@ -745,7 +879,9 @@ async def update_duty_stop(
 
 
 async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRequest) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.duties.edit", "operations.dispatch.assign")
+    duty = await _get(ctx, duty_id, scope=scope)
     booking = (
         await ctx.db.execute(
             select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
@@ -817,7 +953,9 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
 
 
 async def notify_passengers(ctx: OrgContext, duty_id: uuid.UUID, public_origin: Optional[str] = None) -> dict:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.duties.edit", "operations.dispatch.assign")
+    duty = await _get(ctx, duty_id, scope=scope)
     result = await notify_passengers_for_duty(
         ctx.db,
         duty,
@@ -844,11 +982,22 @@ async def get_sla_safety_report(
     limit: int = 200,
 ) -> SlaSafetyReportResponse:
     """Computes corporate ETS/cab on-time SLA, boarding/no-show, and night-shift safety compliance."""
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(
+        ctx,
+        scope,
+        "operations.duties.view",
+        "operations.dispatch.view",
+        "operations.bookings.view",
+    )
     stmt = (
         select(Duty)
         .join(Booking, Booking.id == Duty.booking_id)
         .where(Duty.organisation_id == ctx.organisation_id, Duty.status != DutyStatus.CANCELLED)
     )
+    scope_clause = duty_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if date_from:
         stmt = stmt.where(Duty.scheduled_start_time >= date_from)
     if date_to:

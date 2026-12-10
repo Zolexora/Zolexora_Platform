@@ -28,8 +28,22 @@ async def find_vendor_for_caller(
     org_id: uuid.UUID,
     email: Optional[str],
     phone_number: Optional[str],
+    zolexora_id: Optional[str] = None,
 ) -> Optional[Vendor]:
-    """Resolves the Vendor record linked to a signed-in caller's email or verified phone."""
+    """Resolves the Vendor record linked to a signed-in caller's Zolexora ID, email, or verified phone."""
+    if zolexora_id:
+        vendor = (
+            await db.execute(
+                select(Vendor)
+                .where(
+                    Vendor.organisation_id == org_id,
+                    func.lower(Vendor.zolexora_id) == zolexora_id.strip().lower(),
+                )
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if vendor:
+            return vendor
     if email:
         vendor = (
             await db.execute(

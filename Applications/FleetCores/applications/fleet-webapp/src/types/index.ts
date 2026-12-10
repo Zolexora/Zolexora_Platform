@@ -465,7 +465,8 @@ export interface Booking {
   id: string;
   booking_number: string;
   service_provider_id: string;
-  customer_id: string;
+  customer_id?: string | null;
+  operating_unit_id?: string | null;
   rate_card_version_id?: string | null;
   schema_name?: string;
   custom_fields?: Record<string, any>;
@@ -493,7 +494,8 @@ export interface Booking {
 }
 
 export interface BookingCreate {
-  customer_id: string;
+  customer_id?: string | null;
+  operating_unit_id?: string | null;
   rate_card_version_id?: string;
   schema_name?: string;
   custom_fields?: Record<string, any>;
@@ -559,7 +561,9 @@ export interface BookingBulkCreateResponse {
 
 export interface DutyBookingSummary {
   id: string;
-  customer_id?: string;
+  customer_id?: string | null;
+  operating_unit_id?: string | null;
+  operating_unit_name?: string | null;
   booking_number: string;
   booking_type?: string;
   service_type?: string;
@@ -650,7 +654,7 @@ export interface Duty {
 }
 
 export interface DutyCreate {
-  booking_id: string;
+  booking_id?: string;
   scheduled_start_time: string;
   scheduled_end_time: string;
   driver_id?: string;
@@ -659,7 +663,26 @@ export interface DutyCreate {
   supervisor_id?: string;
   supervisor_name?: string;
   supervisor_phone?: string;
+  customer_id?: string | null;
+  operating_unit_id?: string | null;
+  booking_type?: string;
+  service_type?: string;
+  pickup_address?: string;
+  drop_address?: string;
   notes?: string;
+}
+
+export interface OperatingUnitMember {
+  id: string;
+  organisation_id: string;
+  operating_unit_id: string;
+  member_id: string;
+  user_id?: string | null;
+  zolexora_id?: string | null;
+  member_name?: string | null;
+  member_email?: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DutyAssignRequest {

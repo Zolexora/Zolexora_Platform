@@ -31,7 +31,8 @@ class BookingAuditEntry(BaseModel):
 
 
 class BookingBase(BaseModel):
-    customer_id: uuid.UUID
+    customer_id: Optional[uuid.UUID] = None
+    operating_unit_id: Optional[uuid.UUID] = None
     rate_card_version_id: Optional[uuid.UUID] = None
     schema_name: Optional[str] = Field(None, max_length=120)
     custom_fields: Dict[str, Any] = Field(default_factory=dict)
@@ -89,6 +90,7 @@ class BookingCreate(BookingBase):
 
 
 class BookingUpdate(BaseModel):
+    operating_unit_id: Optional[uuid.UUID] = None
     duty_start_time: Optional[datetime.datetime] = None
     duty_end_time: Optional[datetime.datetime] = None
     route_info: Optional[Dict[str, Any]] = None
@@ -109,7 +111,8 @@ class BookingResponse(BaseModel):
     id: uuid.UUID
     booking_number: str
     service_provider_id: uuid.UUID
-    customer_id: uuid.UUID
+    customer_id: Optional[uuid.UUID] = None
+    operating_unit_id: Optional[uuid.UUID] = None
     rate_card_version_id: Optional[uuid.UUID] = None
     schema_name: Optional[str] = None
     custom_fields: Dict[str, Any] = Field(default_factory=dict)

@@ -157,6 +157,20 @@ async def list_services(
         stmt = stmt.where(or_(OrganisationService.operating_unit_id == operating_unit_id, OrganisationService.operating_unit_id.is_(None)))
     if client_id:
         stmt = stmt.where(or_(OrganisationService.client_id == client_id, OrganisationService.client_id.is_(None)))
+    from app.modules.operations.access_scope import resolve_operational_scope
+
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return []
+        stmt = stmt.where(OrganisationService.operating_unit_id.in_(scope.operating_unit_ids))
+    if scope.client_id:
+        stmt = stmt.where(
+            or_(
+                OrganisationService.client_id == scope.client_id,
+                OrganisationService.client_id.is_(None),
+            )
+        )
     stmt = stmt.order_by(OrganisationService.name.asc())
     rows = (await ctx.db.execute(stmt)).scalars().all()
     return [ServiceCatalogResponse.model_validate(r) for r in rows]
@@ -322,6 +336,11 @@ async def create_service(
     ctx: OrgContext = Depends(require_org_permission("operations.services.create")),
 ):
     clean_name = req.name.strip()
+    from app.modules.operations.access_scope import ensure_operating_unit_access, resolve_operational_scope
+
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, req.operating_unit_id)
     await _ensure_unique_name(ctx, clean_name)
     await _ensure_operating_unit(ctx, req.operating_unit_id)
     await _ensure_client(ctx, req.client_id)
@@ -377,6 +396,13 @@ async def update_service(
     ).scalars().first()
     if not svc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
+    from app.modules.operations.access_scope import ensure_operating_unit_access, resolve_operational_scope
+
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, svc.operating_unit_id)
+        if req.operating_unit_id is not None:
+            await ensure_operating_unit_access(scope, req.operating_unit_id)
     if req.name is not None:
         clean_name = req.name.strip()
         await _ensure_unique_name(ctx, clean_name, exclude_id=svc.id)
@@ -440,5 +466,10 @@ async def delete_service(
     ).scalars().first()
     if not svc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Service not found")
+    from app.modules.operations.access_scope import ensure_operating_unit_access, resolve_operational_scope
+
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, svc.operating_unit_id)
     await ctx.db.delete(svc)
     await ctx.db.commit()
