@@ -81,6 +81,7 @@ from app.modules.operations.bookings.models import Booking, BookingSequence
 from app.modules.operations.duties.models import Duty, DutyAssignment
 from app.modules.operations.ride_requests.models import RideRequest
 from app.modules.operations.trips.models import Trip, TripEvent
+from app.modules.operations.vehicle_driver_assignments.models import VehicleDriverAssignment
 
 __all__ = [
     "Base",
@@ -145,7 +146,7 @@ __all__.extend([
 ])
 
 __all__.extend([
-    "AuditLog", "Customer", "Booking", "BookingSequence", "RideRequest", "Duty", "DutyAssignment", "Trip", "TripEvent",
+    "AuditLog", "Customer", "Booking", "BookingSequence", "RideRequest", "Duty", "DutyAssignment", "Trip", "TripEvent", "VehicleDriverAssignment",
     "BillingRecord", "FinancialSnapshot", "FinancialSnapshotLine", "RateCard", "RateCardVersion", "RateCardRule",
     "Expense", "Invoice", "InvoiceLine", "InvoiceTaxLine",
     "FinancialAdjustmentNote", "FinancialAdjustmentNoteLine", "FinancialAdjustmentNoteTaxLine",

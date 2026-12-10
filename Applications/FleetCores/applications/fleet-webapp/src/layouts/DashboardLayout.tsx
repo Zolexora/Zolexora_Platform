@@ -17,6 +17,7 @@ import {
   Building2,
   Navigation,
   LocateFixed,
+  Link2,
 } from 'lucide-react';
 import { useAuth } from '../features/auth/useAuth';
 import { useApplicationRuntime } from '../providers/ApplicationRuntimeProvider';
@@ -74,6 +75,19 @@ const navigation: NavGroup[] = [
         icon: Radio,
         visible: (c) => c.service_provider,
         allow: (a) => a.hasPermission('operations', 'dispatch', 'view'),
+      },
+      {
+        name: 'Driver-Vehicle Pairing',
+        href: '/driver-vehicle-assignments',
+        icon: Link2,
+        visible: (c) => c.service_provider,
+        allow: (a) =>
+          hasAnyPermission(a, [
+            ['operations', 'dispatch', 'view'],
+            ['operations', 'duties', 'view'],
+            ['fleet', 'vehicles', 'view'],
+            ['fleet', 'drivers', 'view'],
+          ]),
       },
       {
         name: 'SLA & Safety Audit',

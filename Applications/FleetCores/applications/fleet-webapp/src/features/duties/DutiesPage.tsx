@@ -33,6 +33,7 @@ import type {
   DutyLifecycleStatus,
   Driver,
   Vehicle,
+  VehicleDriverAssignment,
 } from '../../types';
 
 // ── CSV Export ───────────────────────────────────────────────────────────────
@@ -231,16 +232,31 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   // Fetch Drivers only when assigning or viewing details
   const { data: drivers } = useQuery({
     queryKey: ['drivers'],
-    queryFn: () => apiClient<Driver[]>('/api/v1/drivers'),
+    queryFn: () => apiClient<Driver[]>('/api/v1/drivers?limit=200'),
     enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
   });
 
   // Fetch Vehicles only when assigning, viewing details, or editing duty
   const { data: vehicles } = useQuery({
     queryKey: ['vehicles'],
-    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
+    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=200'),
     enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty) || Boolean(editingDuty)),
   });
+
+  // Fetch Active Vehicle-Driver Pairings when assigning
+  const { data: activePairings = [] } = useQuery({
+    queryKey: ['vehicle-driver-assignments-active'],
+    queryFn: () =>
+      apiClient<VehicleDriverAssignment[]>(
+        '/api/v1/operations/vehicle-driver-assignments?active_only=true&limit=500',
+      ),
+    enabled: !clientPortal && isAssignModalOpen,
+  });
+
+  const activePairingByVehicle = new Map(activePairings.map((p) => [p.vehicle_id, p]));
+  const selectedVehiclePairing = assignmentForm.vehicle_id
+    ? activePairingByVehicle.get(assignmentForm.vehicle_id)
+    : undefined;
 
   // Fetch Organisation Members only when supervisor assignment dialog is open
   const { data: members = [] } = useQuery({
@@ -265,7 +281,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       apiClient<Duty>(`/api/v1/duties/${dutyId}/assign`, {
         method: 'POST',
         body: JSON.stringify({
-          driver_id: data.driver_id,
+          driver_id: data.driver_id || undefined,
           vehicle_id: data.vehicle_id,
           supervisor_id: data.supervisor_id || undefined,
           supervisor_name: data.supervisor_name?.trim() || undefined,
@@ -796,34 +812,57 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           }
         >
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Select Driver *</label>
-                <select
-                  required
-                  value={assignmentForm.driver_id}
-                  onChange={(e) => setAssignmentForm({ ...assignmentForm, driver_id: e.target.value })}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                >
-                  <option value="">Select an enrolled driver...</option>
-                  {drivers?.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.zolexora_id || d.id} — {d.full_name} — {d.license_number} ({d.status})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1">Select Vehicle *</label>
                 <select
                   required
                   value={assignmentForm.vehicle_id}
-                  onChange={(e) => setAssignmentForm({ ...assignmentForm, vehicle_id: e.target.value })}
+                  onChange={(e) => {
+                    const nextVehicleId = e.target.value;
+                    const paired = nextVehicleId ? activePairingByVehicle.get(nextVehicleId) : undefined;
+                    setAssignmentForm((prev) => ({
+                      ...prev,
+                      vehicle_id: nextVehicleId,
+                      driver_id: paired ? paired.driver_id : prev.driver_id,
+                    }));
+                  }}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                 >
                   <option value="">Select a fleet vehicle...</option>
-                  {vehicles?.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.registration_number} — {v.vehicle_type} ({v.status})
+                  {vehicles?.map((v) => {
+                    const paired = activePairingByVehicle.get(v.id);
+                    return (
+                      <option key={v.id} value={v.id}>
+                        {v.registration_number} — {v.vehicle_type}
+                        {paired?.driver_name ? ` (Driver: ${paired.driver_name})` : ''} ({v.status})
+                      </option>
+                    );
+                  })}
+                </select>
+                {selectedVehiclePairing && (
+                  <p className="mt-1 text-[11px] text-emerald-300">
+                    Auto-linked driver: {selectedVehiclePairing.driver_name} (from Driver-Vehicle Pairing — no manual driver selection needed).
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1">
+                  Select Driver {selectedVehiclePairing ? '(Auto-linked / Optional Override)' : '*'}
+                </label>
+                <select
+                  required={!selectedVehiclePairing}
+                  value={assignmentForm.driver_id || ''}
+                  onChange={(e) => setAssignmentForm({ ...assignmentForm, driver_id: e.target.value })}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+                >
+                  <option value="">
+                    {selectedVehiclePairing
+                      ? `Use linked driver (${selectedVehiclePairing.driver_name})`
+                      : 'Select an enrolled driver...'}
+                  </option>
+                  {drivers?.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.zolexora_id || d.id} — {d.full_name} — {d.license_number} ({d.status})
                     </option>
                   ))}
                 </select>

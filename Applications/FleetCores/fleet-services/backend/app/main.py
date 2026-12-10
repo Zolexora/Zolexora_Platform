@@ -44,6 +44,7 @@ from app.modules.operations.rosters.routes import router as rosters_router
 from app.modules.operations.trips.routes import router as trips_router
 from app.modules.operations.trips.share_routes import public_router as trips_public_router
 from app.modules.operations.trips.share_routes import share_router as trips_share_router
+from app.modules.operations.vehicle_driver_assignments.routes import router as vehicle_driver_assignments_router
 
 setup_logging()
 logger = logging.getLogger("zolexora.api")
@@ -173,6 +174,7 @@ for finance_router in (invoices_router, adjustments_router, payments_router, pay
 app.include_router(devices_router)
 app.include_router(fastag_router)
 app.include_router(rosters_router)
+app.include_router(vehicle_driver_assignments_router)
 
 @app.get("/", include_in_schema=False)
 async def root():

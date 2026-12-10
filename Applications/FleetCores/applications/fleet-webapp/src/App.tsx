@@ -31,6 +31,7 @@ const DashboardPage = lazyNamed(() => import('./features/dashboard/DashboardPage
 const BookingsPage = lazyNamed(() => import('./features/bookings/BookingsPage'), 'BookingsPage');
 const DutiesPage = lazyNamed(() => import('./features/duties/DutiesPage'), 'DutiesPage');
 const DispatchPage = lazyNamed(() => import('./features/dispatch/DispatchPage'), 'DispatchPage');
+const VehicleDriverAssignmentsPage = lazyNamed(() => import('./features/operations/VehicleDriverAssignmentsPage'), 'VehicleDriverAssignmentsPage');
 const LiveTrackingPage = lazyNamed(() => import('./features/tracking/LiveTrackingPage'), 'LiveTrackingPage');
 const GpsDevicesPage = lazyNamed(() => import('./features/tracking/GpsDevicesPage'), 'GpsDevicesPage');
 const VehiclesPage = lazyNamed(() => import('./features/fleet/VehiclesPage'), 'VehiclesPage');
@@ -176,6 +177,7 @@ export function App() {
                     <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']])}><BookingsPage /></PermissionRoute>} />
                     <Route path="/duties" element={<PermissionRoute allow={(a) => a.hasPermission('operations', 'duties', 'view')}><DutiesPage /></PermissionRoute>} />
                     <Route path="/dispatch" element={<PermissionRoute allow={(a) => a.hasPermission('operations', 'dispatch', 'view')}><DispatchPage /></PermissionRoute>} />
+                    <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view'], ['operations', 'duties', 'view'], ['fleet', 'vehicles', 'view'], ['fleet', 'drivers', 'view']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />
                     <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
                     <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'duties', 'view']])}><LiveTrackingPage /></PermissionRoute>} />
                     <Route path="/tracking/devices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'tracking', 'view'], ['fleet', 'vehicles', 'view']])}><GpsDevicesPage /></PermissionRoute>} />

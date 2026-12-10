@@ -671,6 +671,25 @@ export interface DutyAssignRequest {
   supervisor_phone?: string;
 }
 
+export interface VehicleDriverAssignment {
+  id: string;
+  organisation_id: string;
+  vehicle_id: string;
+  driver_id: string;
+  assigned_at: string;
+  unassigned_at?: string | null;
+  assigned_by_user_id?: string | null;
+  notes?: string | null;
+  is_active: boolean;
+  vehicle_registration?: string | null;
+  vehicle_type?: string | null;
+  driver_name?: string | null;
+  driver_phone?: string | null;
+  driver_zolexora_id?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface TripStartRequest {
   start_odometer: number | string;
   start_location?: Record<string, any>;

@@ -30,6 +30,7 @@ from app.modules.operations.booking_field_schemas.service import (
 )
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.trips.models import Trip, TripEvent
+from app.modules.operations.vehicle_driver_assignments.service import resolve_driver_for_vehicle
 from app.modules.operations.duties.schemas import (
     DutyAssignRequest,
     DutyBookingSummary,
@@ -137,10 +138,16 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         if not driver:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
         driver_id = driver.id
-    if driver_id:
-        await _ensure_in_org(ctx, Driver, driver_id, "Driver")
     if req.vehicle_id:
         await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
+        if not driver_id:
+            pairing = await resolve_driver_for_vehicle(
+                ctx.db, ctx.organisation_id, req.vehicle_id, at_time=req.scheduled_start_time
+            )
+            if pairing:
+                driver_id = pairing.driver_id
+    if driver_id:
+        await _ensure_in_org(ctx, Driver, driver_id, "Driver")
 
     duty = Duty(
         duty_number=f"DTY-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
@@ -541,7 +548,9 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     duty = await _get(ctx, duty_id)
     if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.CANCELLED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
+    await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
     driver_id = req.driver_id
+    auto_linked_driver = False
     if req.driver_zolexora_id:
         driver = (await ctx.db.execute(
             select(Driver).where(
@@ -553,9 +562,18 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
         driver_id = driver.id
     if not driver_id:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="driver_id or driver_zolexora_id is required")
+        pairing = await resolve_driver_for_vehicle(
+            ctx.db, ctx.organisation_id, req.vehicle_id, at_time=duty.scheduled_start_time
+        )
+        if pairing:
+            driver_id = pairing.driver_id
+            auto_linked_driver = True
+    if not driver_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="No active driver linked to this vehicle. Assign a driver in Driver-Vehicle Pairing or select a driver manually.",
+        )
     await _ensure_in_org(ctx, Driver, driver_id, "Driver")
-    await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
 
     previous = duty.status
     duty.driver_id = driver_id
@@ -567,6 +585,7 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     _audit(ctx, duty, "DUTY_ASSIGNED", previous, {
         "driver_id": str(driver_id),
         "vehicle_id": str(req.vehicle_id),
+        "auto_linked_driver": auto_linked_driver,
         "supervisor_id": str(req.supervisor_id) if req.supervisor_id else None,
         "supervisor_name": duty.supervisor_name,
     })
