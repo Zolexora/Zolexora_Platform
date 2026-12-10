@@ -96,14 +96,19 @@ class ClientService:
                 detail=f"Zolexora ID '{normalized}' is already linked to a client",
             )
 
-    async def list_clients(self, search: Optional[str] = None) -> List[Client]:
-        if not search or not search.strip():
+    async def list_clients(
+        self,
+        search: Optional[str] = None,
+        scope_clause: Optional[Any] = None,
+    ) -> List[Client]:
+        if scope_clause is None and (not search or not search.strip()):
             return await self.client_repo.list_all()
-        term = f"%{search.strip()}%"
-        stmt = (
-            select(Client)
-            .where(
-                Client.organisation_id == self.tenant.organisation_id,
+        filters: list[Any] = [Client.organisation_id == self.tenant.organisation_id]
+        if scope_clause is not None:
+            filters.append(scope_clause)
+        if search and search.strip():
+            term = f"%{search.strip()}%"
+            filters.append(
                 or_(
                     Client.name.ilike(term),
                     Client.client_code.ilike(term),
@@ -112,10 +117,9 @@ class ClientService:
                     Client.phone.ilike(term),
                     Client.email.ilike(term),
                     Client.zolexora_id.ilike(term),
-                ),
+                )
             )
-            .order_by(desc(Client.created_at))
-        )
+        stmt = select(Client).where(*filters).order_by(desc(Client.created_at))
         res = await self.db.execute(stmt)
         return list(res.scalars().all())
 

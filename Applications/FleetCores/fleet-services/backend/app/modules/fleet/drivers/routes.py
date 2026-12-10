@@ -107,7 +107,7 @@ async def list_drivers(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "identity.users.manage", "compliance.view")),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_drivers(
@@ -138,7 +138,7 @@ async def get_my_driver(
 @router.get("/{driver_id}", response_model=DriverResponse)
 async def get_driver(
     driver_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "identity.users.manage", "compliance.view")),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.get_driver(

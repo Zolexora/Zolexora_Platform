@@ -5,7 +5,7 @@ from typing import Optional
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.crm.clients.models import Client
@@ -294,7 +294,11 @@ async def resolve_operational_scope(ctx: object, db: AsyncSession) -> Operationa
         )
 
     if not assigned_ou_ids:
-        return OperationalScope(is_unrestricted=True, is_ou_restricted=False)
+        return OperationalScope(
+            is_unrestricted=False,
+            is_ou_restricted=True,
+            operating_unit_ids=frozenset(),
+        )
 
     expanded = await expand_operating_unit_ids(db, org_id, assigned_ou_ids)
     return OperationalScope(
@@ -575,3 +579,89 @@ def ensure_staff_duty_permission(
         status_code=status.HTTP_403_FORBIDDEN,
         detail=f"Insufficient permissions: requires one of {', '.join(permissions)}",
     )
+
+
+def client_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Client visibility via services in the caller's Operating Units."""
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Client.id.is_(None)
+        clauses.append(
+            Client.id.in_(
+                select(OrganisationService.client_id).where(
+                    OrganisationService.organisation_id == org_id,
+                    OrganisationService.operating_unit_id.in_(scope.operating_unit_ids),
+                    OrganisationService.client_id.is_not(None),
+                )
+            )
+        )
+    if scope.client_id is not None:
+        clauses.append(Client.id == scope.client_id)
+    if scope.is_persona_scoped and not clauses:
+        return Client.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+async def ensure_client_access(
+    ctx: object,
+    db: AsyncSession,
+    client_id: uuid.UUID,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    """Raise 403 if the caller cannot access the specified client within their scope."""
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    clause = client_scope_clause(resolved, ctx.organisation_id)
+    if clause is None:
+        return resolved
+    row = (
+        await db.execute(
+            select(Client.id)
+            .where(Client.organisation_id == ctx.organisation_id, Client.id == client_id, clause)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied for this client outside your assigned Operating Unit or persona scope.",
+        )
+    return resolved
+
+
+def rate_card_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for RateCard visibility via services in the caller's Operating Units."""
+    from app.modules.finance.billing.models import RateCard
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return RateCard.id.is_(None)
+        clauses.append(
+            exists(
+                select(OrganisationService.id).where(
+                    OrganisationService.organisation_id == org_id,
+                    OrganisationService.code == RateCard.booking_type,
+                    OrganisationService.operating_unit_id.in_(scope.operating_unit_ids),
+                    or_(
+                        OrganisationService.client_id == RateCard.customer_id,
+                        OrganisationService.client_id.is_(None),
+                        RateCard.customer_id.is_(None),
+                    ),
+                )
+            )
+        )
+    if scope.client_id is not None:
+        clauses.append(RateCard.customer_id == scope.client_id)
+    if scope.is_persona_scoped and not clauses:
+        return RateCard.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)

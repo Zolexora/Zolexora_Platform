@@ -144,7 +144,7 @@ async def list_services(
     service_category: Optional[str] = Query(None),
     operating_unit_id: Optional[uuid.UUID] = Query(None),
     client_id: Optional[uuid.UUID] = Query(None),
-    ctx: OrgContext = Depends(require_org_any_permission("operations.services.view", "operations.bookings.view", "operations.bookings.create", "finance.rate_cards.view")),
+    ctx: OrgContext = Depends(require_org_any_permission("operations.services.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "finance.rate_cards.view")),
 ):
     stmt = select(OrganisationService).where(
         OrganisationService.organisation_id == ctx.organisation_id

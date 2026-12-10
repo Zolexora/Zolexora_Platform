@@ -20,6 +20,8 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         sub_a_staff_mid = uuid.uuid4()
         parent_staff_uid = uuid.uuid4()
         parent_staff_mid = uuid.uuid4()
+        unassigned_staff_uid = uuid.uuid4()
+        unassigned_staff_mid = uuid.uuid4()
         driver_uid = uuid.uuid4()
         driver_mid = uuid.uuid4()
         vendor_uid = uuid.uuid4()
@@ -41,6 +43,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
                 for mid, uid in (
                     (sub_a_staff_mid, sub_a_staff_uid),
                     (parent_staff_mid, parent_staff_uid),
+                    (unassigned_staff_mid, unassigned_staff_uid),
                     (driver_mid, driver_uid),
                     (vendor_mid, vendor_uid),
                     (client_mid, client_uid),
@@ -60,6 +63,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         cdr_headers = {"Authorization": f"Bearer {cdr_token}", "X-Organization-Id": str(org_id)}
         sub_a_headers = {"Authorization": f"Bearer {make_test_token(sub_a_staff_uid, 'suba@test.com')}", "X-Organization-Id": str(org_id)}
         parent_headers = {"Authorization": f"Bearer {make_test_token(parent_staff_uid, 'parent@test.com')}", "X-Organization-Id": str(org_id)}
+        unassigned_headers = {"Authorization": f"Bearer {make_test_token(unassigned_staff_uid, 'unassigned@test.com')}", "X-Organization-Id": str(org_id)}
         drv_headers = {"Authorization": f"Bearer {make_test_token(driver_uid, 'drv@test.com')}", "X-Organization-Id": str(org_id)}
         vnd_headers = {"Authorization": f"Bearer {make_test_token(vendor_uid, 'vnd@test.com')}", "X-Organization-Id": str(org_id)}
         cli_headers = {"Authorization": f"Bearer {make_test_token(client_uid, 'cli@test.com')}", "X-Organization-Id": str(org_id)}
@@ -84,7 +88,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         assert ops_role_res.status_code == 201, ops_role_res.text
         ops_role_id = ops_role_res.json()["id"]
 
-        for mid in (sub_a_staff_mid, parent_staff_mid):
+        for mid in (sub_a_staff_mid, parent_staff_mid, unassigned_staff_mid):
             r = await client.put(f"/api/v1/organisations/members/{mid}/role", json={"role_id": ops_role_id}, headers=cdr_headers)
             assert r.status_code == 200
 
@@ -107,8 +111,9 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         )
         assert res_m2.status_code == 201, res_m2.text
 
-        # Create Client, Vendor, Driver, Vehicles, Services & Rate Cards
+        # Create Clients, Vendor, Driver, Vehicles, Services & Rate Cards
         client_id = (await client.post("/api/v1/crm/clients", json={"name": "Acme Corp", "email": "cli@test.com"}, headers=cdr_headers)).json()["id"]
+        beta_client_id = (await client.post("/api/v1/crm/clients", json={"name": "Beta Corp", "email": "beta@test.com"}, headers=cdr_headers)).json()["id"]
         vendor_id = (await client.post("/api/v1/vendors", json={"name": "Metro Fleet Vendor", "email": "vnd@test.com"}, headers=cdr_headers)).json()["id"]
         driver_id = (await client.post("/api/v1/drivers", json={"full_name": "Raju Driver", "phone": "+919900001111", "email": "drv@test.com"}, headers=cdr_headers)).json()["id"]
         vehicle_a_id = (await client.post("/api/v1/vehicles", json={"registration_number": f"DL01A{uuid.uuid4().hex[:4].upper()}", "vehicle_type": "SEDAN"}, headers=cdr_headers)).json()["id"]
@@ -132,12 +137,25 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         svc_b_id = svc_b_res.json()["id"]
         svc_b_code = svc_b_res.json()["code"]
 
-        for svc_id, svc_code in ((svc_a_id, svc_a_code), (svc_b_id, svc_b_code)):
+        svc_beta_b_res = await client.post(
+            "/api/v1/services",
+            json={"name": f"Beta SubB Service {uuid.uuid4().hex[:4]}", "operating_unit_id": ou_sub_b, "client_id": beta_client_id, "service_category": "PASSENGER"},
+            headers=cdr_headers,
+        )
+        assert svc_beta_b_res.status_code == 201, svc_beta_b_res.text
+        svc_beta_b_id = svc_beta_b_res.json()["id"]
+        svc_beta_b_code = svc_beta_b_res.json()["code"]
+
+        for svc_id, svc_code, cust_id in (
+            (svc_a_id, svc_a_code, client_id),
+            (svc_b_id, svc_b_code, client_id),
+            (svc_beta_b_id, svc_beta_b_code, beta_client_id),
+        ):
             rc = await client.post(
                 "/api/v1/rate-cards",
                 json={
                     "name": f"RC-{svc_code}",
-                    "customer_id": client_id,
+                    "customer_id": cust_id,
                     "service_id": svc_id,
                     "initial_version": {
                         "customer_rules": [{"rule_type": "FIXED_TRIP", "name": "Flat", "base_amount": 1000}],
@@ -159,6 +177,21 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         assert bad_booking.status_code == 422
 
         # Create & confirm Booking A in Sub-A
+        # First verify OU-scoped supervisor WITHOUT crm.clients.view / finance.rate_cards.view / fleet.vehicles.view
+        # can still load all Create Booking / Generate Duty dropdowns, strictly scoped via OU services
+        sub_a_clients = await client.get("/api/v1/crm/clients", headers=sub_a_headers)
+        assert sub_a_clients.status_code == 200
+        assert {c["id"] for c in sub_a_clients.json()} == {client_id}
+        assert (await client.get(f"/api/v1/crm/clients/{client_id}", headers=sub_a_headers)).status_code == 200
+        assert (await client.get(f"/api/v1/crm/clients/{beta_client_id}", headers=sub_a_headers)).status_code == 403
+        sub_a_svcs = await client.get(f"/api/v1/services?active_only=true&client_id={client_id}", headers=sub_a_headers)
+        assert sub_a_svcs.status_code == 200
+        assert {s["code"] for s in sub_a_svcs.json()} == {svc_a_code}
+        sub_a_rcs = await client.get("/api/v1/rate-cards", headers=sub_a_headers)
+        assert sub_a_rcs.status_code == 200
+        assert {r["name"] for r in sub_a_rcs.json()} == {f"RC-{svc_a_code}"}
+        assert (await client.get("/api/v1/vehicles", headers=sub_a_headers)).status_code == 200
+
         booking_a_res = await client.post(
             "/api/v1/bookings",
             json={
@@ -259,8 +292,34 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=sub_a_headers)).json()} == {duty_a_id}
         assert (await client.get(f"/api/v1/duties/{duty_b_id}", headers=sub_a_headers)).status_code == 403
 
-        # Parent OU staff sees BOTH Sub-A and Sub-B duties
+        # Parent OU staff sees BOTH Sub-A and Sub-B duties, clients, and rate cards
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=parent_headers)).json()} == {duty_a_id, duty_b_id}
+        assert {c["id"] for c in (await client.get("/api/v1/crm/clients", headers=parent_headers)).json()} == {client_id, beta_client_id}
+        assert {r["name"] for r in (await client.get("/api/v1/rate-cards", headers=parent_headers)).json()} == {
+            f"RC-{svc_a_code}",
+            f"RC-{svc_b_code}",
+            f"RC-{svc_beta_b_code}",
+        }
+
+        # Staff member NOT assigned to any Operating Unit sees ZERO duties/bookings/services/clients/rate-cards and gets 403 on mutations/detail
+        assert (await client.get("/api/v1/duties", headers=unassigned_headers)).json() == []
+        assert (await client.get("/api/v1/bookings", headers=unassigned_headers)).json() == []
+        assert (await client.get("/api/v1/services", headers=unassigned_headers)).json() == []
+        assert (await client.get("/api/v1/crm/clients", headers=unassigned_headers)).json() == []
+        assert (await client.get("/api/v1/rate-cards", headers=unassigned_headers)).json() == []
+        assert (await client.get(f"/api/v1/duties/{duty_a_id}", headers=unassigned_headers)).status_code == 403
+        assert (
+            await client.post(
+                "/api/v1/duties",
+                json={
+                    "booking_id": booking_a_id,
+                    "vehicle_id": vehicle_a_id,
+                    "scheduled_start_time": now.isoformat(),
+                    "scheduled_end_time": end.isoformat(),
+                },
+                headers=unassigned_headers,
+            )
+        ).status_code == 403
 
         # Driver & Vendor are EXEMPT from OU restriction and each sees Duty B; Client sees BOTH client bookings/duties across OUs
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=drv_headers)).json()} == {duty_b_id}

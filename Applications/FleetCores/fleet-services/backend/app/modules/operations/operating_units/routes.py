@@ -32,6 +32,13 @@ def get_ou_service(
                 "operations.services.view",
                 "operations.services.create",
                 "operations.services.edit",
+                "operations.bookings.view",
+                "operations.bookings.create",
+                "operations.bookings.edit",
+                "operations.duties.view",
+                "operations.duties.create",
+                "operations.duties.edit",
+                "operations.dispatch.view",
             )
         )
     ],

@@ -63,7 +63,7 @@ async def list_vehicles(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "compliance.view")),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.list_vehicles(
@@ -81,7 +81,7 @@ async def list_vehicles(
 @router.get("/{vehicle_id}", response_model=VehicleResponse)
 async def get_vehicle(
     vehicle_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "compliance.view")),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await service.get_vehicle(

@@ -6,11 +6,18 @@ from app.db.session import get_db
 from app.auth.dependencies import (
     get_tenant_context,
     get_current_user,
+    get_org_context,
+    OrgContext,
     AuthenticatedUser,
     require_permission,
     require_any_permission,
 )
 from app.core.tenant import TenantContext
+from app.modules.operations.access_scope import (
+    client_scope_clause,
+    ensure_client_access,
+    resolve_operational_scope,
+)
 from app.modules.crm.clients.schemas import (
     ClientCreate, ClientUpdate, ClientResponse,
     ClientBulkCreateRequest, ClientBulkCreateResponse,
@@ -32,12 +39,15 @@ def get_client_service(
     token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     return ClientService(db, tenant, user.id, auth_token=token)
 
-@router.get("", response_model=List[ClientResponse], dependencies=[Depends(require_any_permission("crm.clients.view", "identity.users.manage", "compliance.view"))])
+@router.get("", response_model=List[ClientResponse], dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "identity.users.manage", "compliance.view"))])
 async def list_clients(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
 ):
-    return await service.list_clients(search=search)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    clause = client_scope_clause(scope, ctx.organisation_id)
+    return await service.list_clients(search=search, scope_clause=clause)
 
 @router.post("", response_model=ClientResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_permission("crm.clients.create", "identity.users.manage"))])
 async def create_client(data: ClientCreate, service: ClientService = Depends(get_client_service)):
@@ -47,9 +57,15 @@ async def create_client(data: ClientCreate, service: ClientService = Depends(get
 async def bulk_create_clients(data: ClientBulkCreateRequest, service: ClientService = Depends(get_client_service)):
     return await service.bulk_create_clients(data.clients)
 
-@router.get("/{client_id}", response_model=ClientResponse, dependencies=[Depends(require_any_permission("crm.clients.view", "identity.users.manage", "compliance.view"))])
-async def get_client(client_id: uuid.UUID, service: ClientService = Depends(get_client_service)):
-    return await service.get_client(client_id)
+@router.get("/{client_id}", response_model=ClientResponse, dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "identity.users.manage", "compliance.view"))])
+async def get_client(
+    client_id: uuid.UUID,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    client = await service.get_client(client_id)
+    await ensure_client_access(ctx, ctx.db, client.id)
+    return client
 
 @router.patch("/{client_id}", response_model=ClientResponse, dependencies=[Depends(require_any_permission("crm.clients.edit", "compliance.verify", "identity.users.manage"))])
 async def update_client(client_id: uuid.UUID, data: ClientUpdate, service: ClientService = Depends(get_client_service)):

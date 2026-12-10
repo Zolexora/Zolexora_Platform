@@ -17,6 +17,7 @@ from app.modules.crm.vendors.models import Vendor
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
 from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, RateCard, RateCardRule, RateCardVersion
 from app.modules.finance.billing.engine import FinancialEngine
+from app.modules.operations.access_scope import rate_card_scope_clause, resolve_operational_scope
 from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.service import resolve_effective_schema
 from app.modules.operations.duties.models import Duty
@@ -270,11 +271,16 @@ async def _card_response(ctx: OrgContext, card: RateCard, customer_name: Optiona
 
 
 @router.get("/rate-cards")
-async def list_rate_cards(ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.view", "operations.bookings.view", "finance.billing.view"))):
+async def list_rate_cards(ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "finance.billing.view"))):
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    scope_clause = rate_card_scope_clause(scope, ctx.organisation_id)
+    filters = [RateCard.organisation_id == ctx.organisation_id]
+    if scope_clause is not None:
+        filters.append(scope_clause)
     res = await ctx.db.execute(
         select(RateCard, Client.name)
         .outerjoin(Client, Client.id == RateCard.customer_id)
-        .where(RateCard.organisation_id == ctx.organisation_id)
+        .where(*filters)
         .order_by(RateCard.created_at.desc())
     )
     return await _cards_response(ctx, res.all())
@@ -308,7 +314,7 @@ class RateQuoteRequest(BaseModel):
 async def quote_rate_card(
     rate_card_id: uuid.UUID,
     payload: RateQuoteRequest,
-    ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.view", "operations.bookings.view", "finance.billing.view")),
+    ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "finance.billing.view")),
 ):
     card = (await ctx.db.execute(
         select(RateCard).where(RateCard.id == rate_card_id, RateCard.organisation_id == ctx.organisation_id)
