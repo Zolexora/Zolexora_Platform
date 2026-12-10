@@ -116,8 +116,8 @@ export function SecurityPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div className="premium-card bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+    <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+      <div className="xl:col-span-5 premium-card bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
         <div className="flex items-center gap-2">
           <ShieldCheck className="h-5 w-5 text-[#0B1F3A]" />
           <h1 className="text-xl font-semibold text-slate-900">Two-Factor Authentication (TOTP)</h1>
@@ -185,7 +185,7 @@ export function SecurityPage() {
         )}
       </div>
 
-      <div className="premium-card bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+      <div className="xl:col-span-7 premium-card bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <Laptop className="h-5 w-5 text-[#0B1F3A]" />
@@ -236,7 +236,7 @@ export function SecurityPage() {
         </div>
       </div>
 
-      <div className="premium-card bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
+      <div className="xl:col-span-12 premium-card bg-white rounded-2xl border border-slate-200 p-6 space-y-4">
         <div className="flex items-center gap-2">
           <ShieldAlert className="h-5 w-5 text-[#0B1F3A]" />
           <h2 className="text-lg font-semibold text-slate-900">Recent Sign-in Activity</h2>
@@ -244,14 +244,14 @@ export function SecurityPage() {
         {attempts.length === 0 ? (
           <p className="text-sm text-slate-500">No recent sign-in activity recorded.</p>
         ) : (
-          <div className="divide-y divide-slate-100">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {attempts.slice(0, 10).map((a: any, idx: number) => (
-              <div key={a.id || idx} className="py-2.5 flex items-center justify-between text-sm">
+              <div key={a.id || idx} className="p-3 rounded-xl border border-slate-200 flex items-center justify-between gap-3 text-sm">
                 <div>
                   <span className="font-medium text-slate-800">{a.succeeded ? 'Successful login' : 'Failed login attempt'}</span>
                   <span className="text-xs text-slate-500 ml-2">{a.ip || ''}</span>
                 </div>
-                <span className="text-xs text-slate-400">
+                <span className="text-xs text-slate-400 shrink-0">
                   {a.created_at ? new Date(a.created_at).toLocaleString() : ''}
                 </span>
               </div>

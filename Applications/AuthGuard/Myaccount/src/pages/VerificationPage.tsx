@@ -138,54 +138,8 @@ export function VerificationPage({ session }: { session: StoredSession }) {
 
         {isOrg && (
           <div className="pt-2 space-y-4">
-            {orgData?.pan_last4 ? (
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900">
-                PAN on file: <span className="font-mono font-semibold">XXXXXX{orgData.pan_last4}</span> · Business kind:{' '}
-                <span className="font-medium capitalize">{orgData.business_kind || 'unspecified'}</span>
-              </div>
-            ) : (
-              <form onSubmit={handleLinkPan} className="p-4 rounded-xl border border-slate-200 space-y-3 max-w-lg">
-                <div className="text-sm font-medium text-slate-900">Link Business PAN (Optional)</div>
-                <input
-                  type="text"
-                  value={pan}
-                  onChange={(e) => setPan(e.target.value.toUpperCase())}
-                  placeholder="AABCZ1234F"
-                  maxLength={10}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm font-mono uppercase"
-                />
-                {pan[3] === 'P' && (
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={hasReg === true}
-                      onChange={(e) => setHasReg(e.target.checked)}
-                    />
-                    Sole proprietorship with Udyam/Shop Act/GST registration
-                  </label>
-                )}
-                {pan[3] === 'F' && (
-                  <label className="flex items-center gap-2 text-xs text-slate-700">
-                    <input
-                      type="checkbox"
-                      checked={hasLlpin === true}
-                      onChange={(e) => setHasLlpin(e.target.checked)}
-                    />
-                    Registered LLP (has LLPIN)
-                  </label>
-                )}
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 h-9 rounded-lg bg-[#0B1F3A] text-white text-sm font-medium cursor-pointer"
-                >
-                  Save PAN
-                </button>
-              </form>
-            )}
-
             {summary?.checks && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 {summary.checks.map((c: any) => (
                   <div key={c.check} className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between">
                     <span className="text-sm font-medium capitalize text-slate-800">{c.check}</span>
@@ -197,26 +151,74 @@ export function VerificationPage({ session }: { session: StoredSession }) {
               </div>
             )}
 
-            <form onSubmit={handleVerifyGst} className="p-4 rounded-xl border border-slate-200 space-y-3 max-w-lg">
-              <div className="text-sm font-medium text-slate-900">Verify GSTIN</div>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={gstin}
-                  onChange={(e) => setGstin(e.target.value.toUpperCase())}
-                  placeholder="27AABCZ1234F1Z5"
-                  maxLength={15}
-                  className="flex-1 h-10 px-3 rounded-xl border border-slate-300 text-sm font-mono uppercase"
-                />
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="px-4 h-10 rounded-xl bg-[#0B1F3A] text-white text-sm font-medium cursor-pointer"
-                >
-                  Verify GST
-                </button>
-              </div>
-            </form>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+              {orgData?.pan_last4 ? (
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900">
+                  PAN on file: <span className="font-mono font-semibold">XXXXXX{orgData.pan_last4}</span> · Business kind:{' '}
+                  <span className="font-medium capitalize">{orgData.business_kind || 'unspecified'}</span>
+                </div>
+              ) : (
+                <form onSubmit={handleLinkPan} className="p-4 rounded-xl border border-slate-200 space-y-3">
+                  <div className="text-sm font-medium text-slate-900">Link Business PAN (Optional)</div>
+                  <input
+                    type="text"
+                    value={pan}
+                    onChange={(e) => setPan(e.target.value.toUpperCase())}
+                    placeholder="AABCZ1234F"
+                    maxLength={10}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm font-mono uppercase"
+                  />
+                  {pan[3] === 'P' && (
+                    <label className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={hasReg === true}
+                        onChange={(e) => setHasReg(e.target.checked)}
+                      />
+                      Sole proprietorship with Udyam/Shop Act/GST registration
+                    </label>
+                  )}
+                  {pan[3] === 'F' && (
+                    <label className="flex items-center gap-2 text-xs text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={hasLlpin === true}
+                        onChange={(e) => setHasLlpin(e.target.checked)}
+                      />
+                      Registered LLP (has LLPIN)
+                    </label>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 h-9 rounded-lg bg-[#0B1F3A] text-white text-sm font-medium cursor-pointer"
+                  >
+                    Save PAN
+                  </button>
+                </form>
+              )}
+
+              <form onSubmit={handleVerifyGst} className="p-4 rounded-xl border border-slate-200 space-y-3">
+                <div className="text-sm font-medium text-slate-900">Verify GSTIN</div>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={gstin}
+                    onChange={(e) => setGstin(e.target.value.toUpperCase())}
+                    placeholder="27AABCZ1234F1Z5"
+                    maxLength={15}
+                    className="flex-1 h-10 px-3 rounded-xl border border-slate-300 text-sm font-mono uppercase"
+                  />
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="px-4 h-10 rounded-xl bg-[#0B1F3A] text-white text-sm font-medium cursor-pointer"
+                  >
+                    Verify GST
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
         )}
 
@@ -234,30 +236,35 @@ export function VerificationPage({ session }: { session: StoredSession }) {
             <h2 className="text-lg font-semibold text-slate-900">Settlement Payout Accounts</h2>
           </div>
 
-          {payouts.length > 0 && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
             <div className="space-y-2">
-              {payouts.map((pa) => (
-                <div key={pa.id} className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between text-sm">
-                  <div>
-                    <div className="font-medium text-slate-900">
-                      {pa.kind === 'bank' ? `Bank · ••••${pa.last4} (${pa.ifsc})` : `UPI · ${pa.vpa_masked || pa.last4}`}
+              {payouts.length > 0 ? (
+                payouts.map((pa) => (
+                  <div key={pa.id} className="p-3.5 rounded-xl border border-slate-200 flex items-center justify-between text-sm">
+                    <div>
+                      <div className="font-medium text-slate-900">
+                        {pa.kind === 'bank' ? `Bank · ••••${pa.last4} (${pa.ifsc})` : `UPI · ${pa.vpa_masked || pa.last4}`}
+                      </div>
+                      <div className="text-xs text-slate-500">{pa.holder_name}</div>
                     </div>
-                    <div className="text-xs text-slate-500">{pa.holder_name}</div>
+                    <div className="flex items-center gap-2">
+                      {pa.is_primary && (
+                        <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Primary</span>
+                      )}
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 capitalize">
+                        {pa.verification_status}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    {pa.is_primary && (
-                      <span className="text-xs px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">Primary</span>
-                    )}
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 capitalize">
-                      {pa.verification_status}
-                    </span>
-                  </div>
+                ))
+              ) : (
+                <div className="p-4 rounded-xl border border-dashed border-slate-200 text-sm text-slate-500">
+                  No settlement payout accounts linked yet.
                 </div>
-              ))}
+              )}
             </div>
-          )}
 
-          <form onSubmit={handleAddPayout} className="p-4 rounded-xl border border-slate-200 space-y-3 max-w-lg">
+            <form onSubmit={handleAddPayout} className="p-4 rounded-xl border border-slate-200 space-y-3">
             <div className="flex gap-2">
               <button
                 type="button"
@@ -316,9 +323,10 @@ export function VerificationPage({ session }: { session: StoredSession }) {
               disabled={busy}
               className="px-4 h-9 rounded-lg bg-[#0B1F3A] text-white text-sm font-medium cursor-pointer"
             >
-              Add payout account
+              {payoutKind === 'bank' ? 'Add Bank Account' : 'Add UPI VPA'}
             </button>
           </form>
+          </div>
         </div>
       )}
     </div>

@@ -51,7 +51,7 @@ export function AccountShell({ session, children }: Props) {
 
   return (
     <div className="app-shell min-h-screen flex flex-col">
-      <header className="app-header sticky top-0 z-20 border-b px-4 sm:px-8 h-[4.5rem] flex items-center justify-between">
+      <header className="app-header sticky top-0 z-20 border-b px-4 sm:px-6 lg:px-8 h-[4.5rem] flex items-center justify-between">
         <div className="flex items-center gap-3">
           {backHref && (
             <a
@@ -101,8 +101,8 @@ export function AccountShell({ session, children }: Props) {
         </div>
       </header>
 
-      <div className="app-layout flex-1 max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 grid grid-cols-1 md:grid-cols-[240px_1fr] gap-8">
-        <nav className="relative z-[1] flex md:flex-col gap-1.5 overflow-x-auto pb-2 md:pb-0">
+      <div className="app-layout flex-1 w-full px-4 sm:px-6 lg:px-8 py-6 grid grid-cols-1 lg:grid-cols-[256px_minmax(0,1fr)] gap-6 items-start">
+        <nav className="relative z-[1] flex lg:flex-col gap-1.5 overflow-x-auto pb-2 lg:pb-0 lg:sticky lg:top-[5.75rem]">
           {navItems.map(({ to, label, icon: Icon, end }) => (
             <NavLink
               key={to}

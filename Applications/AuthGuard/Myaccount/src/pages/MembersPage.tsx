@@ -316,14 +316,14 @@ export function MembersPage({ session }: { session: StoredSession }) {
                 <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">{selectedMember.overrides.length} custom</span>
               </div>
 
-              <div className="mt-5 divide-y divide-slate-100 rounded-xl border border-slate-200">
+              <div className="mt-5 grid grid-cols-1 2xl:grid-cols-2 gap-2.5">
                 {allPermissions.map((permission) => {
                   const override = overrideMap.get(permission.key);
                   const inherited = rolePermissionSet.has(permission.key);
                   const effective = override === 'grant' || (override !== 'block' && inherited);
                   const busy = busyKey === `override:${permission.key}`;
                   return (
-                    <div key={permission.key} className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div key={permission.key} className="flex flex-col gap-3 rounded-xl border border-slate-200 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="min-w-0">
                         <p className="truncate font-mono text-xs text-slate-800">{permission.key}</p>
                         <p className="mt-0.5 text-xs text-slate-500">{permission.description}</p>

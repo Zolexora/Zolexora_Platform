@@ -527,27 +527,51 @@ export function AuthPage() {
         <ThemeToggle />
       </header>
 
-      <div className="auth-stage flex-1 p-4 sm:p-8">
-        <aside className="auth-hero hidden lg:flex flex-col justify-between">
-          <div className="relative z-[1]">
-            <div className="auth-hero-eyebrow">Zolexora identity layer</div>
-            <h2>One identity for every workspace.</h2>
-            <p>
-              Move between personal and business products with one secure account, one profile, and a clear view of every active session.
-            </p>
-            <div className="auth-hero-pills">
-              <span className="auth-hero-pill">Single sign-on</span>
-              <span className="auth-hero-pill">Built for teams</span>
-              <span className="auth-hero-pill">Security first</span>
+      <div className="auth-stage flex-1 p-4 sm:p-6 lg:p-8">
+        <aside className="auth-hero hidden lg:flex flex-col justify-between gap-8">
+          <div className="relative z-[1] space-y-6">
+            <div>
+              <div className="auth-hero-eyebrow">Zolexora identity layer</div>
+              <h2>One identity for every workspace.</h2>
+              <p>
+                Move between personal and business products with one secure account, one profile, and a clear view of every active session.
+              </p>
+              <div className="auth-hero-pills">
+                <span className="auth-hero-pill">Single sign-on</span>
+                <span className="auth-hero-pill">Built for teams</span>
+                <span className="auth-hero-pill">Security first</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3.5 pt-2">
+              <div className="rounded-2xl border border-sky-200/15 bg-white/5 p-4 backdrop-blur-sm">
+                <div className="text-xs font-semibold uppercase tracking-wider text-sky-300">Unified SSO</div>
+                <div className="mt-1 text-sm text-sky-50/90">Sign in once to access FleetCores, operations, and partner portals.</div>
+              </div>
+              <div className="rounded-2xl border border-sky-200/15 bg-white/5 p-4 backdrop-blur-sm">
+                <div className="text-xs font-semibold uppercase tracking-wider text-sky-300">Role &amp; Team Access</div>
+                <div className="mt-1 text-sm text-sky-50/90">Centralised roles, scoped employee logins, and granular permission controls.</div>
+              </div>
+              <div className="rounded-2xl border border-sky-200/15 bg-white/5 p-4 backdrop-blur-sm">
+                <div className="text-xs font-semibold uppercase tracking-wider text-sky-300">KYC &amp; Payouts</div>
+                <div className="mt-1 text-sm text-sky-50/90">Manage PAN, GSTIN compliance, and verified settlement accounts.</div>
+              </div>
+              <div className="rounded-2xl border border-sky-200/15 bg-white/5 p-4 backdrop-blur-sm">
+                <div className="text-xs font-semibold uppercase tracking-wider text-sky-300">2FA &amp; Sessions</div>
+                <div className="mt-1 text-sm text-sky-50/90">Protect your account with TOTP authenticator apps and device monitoring.</div>
+              </div>
             </div>
           </div>
-          <div className="relative z-[1] flex items-center gap-3 text-sm text-sky-100/80">
-            <Shield className="h-5 w-5 text-cyan-300" />
-            <span>Protected by Zolexora AuthGuard</span>
+          <div className="relative z-[1] flex items-center justify-between gap-3 pt-4 border-t border-sky-200/15 text-sm text-sky-100/80">
+            <span className="inline-flex items-center gap-2.5">
+              <Shield className="h-5 w-5 text-cyan-300" />
+              <span>Protected by Zolexora AuthGuard</span>
+            </span>
+            <span className="text-xs text-sky-200/70 font-mono">PKCE · TLS · Audit Logged</span>
           </div>
         </aside>
 
-        <div className="auth-card space-y-6">
+        <div className="auth-card flex flex-col justify-center space-y-6">
           <div className="text-center space-y-1.5">
             <div className="brand-mark mx-auto h-12 w-12 rounded-2xl font-bold text-lg">
               Z

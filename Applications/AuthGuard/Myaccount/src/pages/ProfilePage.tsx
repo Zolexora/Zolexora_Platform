@@ -91,109 +91,133 @@ export function ProfilePage({ session }: { session: StoredSession }) {
           </p>
         </div>
       ) : (
-        <form onSubmit={handleSave} className="space-y-4 max-w-xl">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">Email</label>
-              <input
-                type="text"
-                disabled
-                value={profile?.email || 'Not set'}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600"
-              />
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.4fr)_320px] gap-6 items-start">
+          <form onSubmit={handleSave} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Email</label>
+                <input
+                  type="text"
+                  disabled
+                  value={profile?.email || 'Not set'}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500 mb-1">Mobile</label>
+                <input
+                  type="text"
+                  disabled
+                  value={profile?.phone_number || 'Not set'}
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600"
+                />
+              </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-500 mb-1">Mobile</label>
-              <input
-                type="text"
-                disabled
-                value={profile?.phone_number || 'Not set'}
-                className="w-full h-10 px-3 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600"
-              />
+
+            {!isOrg ? (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Full name</label>
+                  <input
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Avatar URL (optional)</label>
+                  <input
+                    type="url"
+                    value={avatarUrl}
+                    onChange={(e) => setAvatarUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Legal Business Name</label>
+                  <input
+                    type="text"
+                    value={legalName}
+                    onChange={(e) => setLegalName(e.target.value)}
+                    className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <p className="text-xs text-slate-500 mt-1">
+                    Changing legal name sends previously verified PAN/GST checks back for review.
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Trade / Brand Name</label>
+                  <input
+                    type="text"
+                    value={tradeName}
+                    onChange={(e) => setTradeName(e.target.value)}
+                    className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Primary Business Activity</label>
+                  <select
+                    value={activityPrimary}
+                    onChange={(e) => setActivityPrimary(e.target.value)}
+                    className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
+                  >
+                    <option value="">Select activity</option>
+                    {activities.map((a) => (
+                      <option key={a.key} value={a.key}>
+                        {a.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-slate-700 mb-1">Logo URL (optional)</label>
+                  <input
+                    type="url"
+                    value={logoUrl}
+                    onChange={(e) => setLogoUrl(e.target.value)}
+                    placeholder="https://..."
+                    className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                </div>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-5 h-10 rounded-xl bg-[#0B1F3A] hover:bg-[#143056] text-white text-sm font-medium cursor-pointer"
+            >
+              {saving ? 'Saving...' : 'Save changes'}
+            </button>
+          </form>
+
+          <aside className="rounded-2xl border border-slate-200 bg-slate-50/70 p-5 space-y-4">
+            <div className="text-sm font-semibold text-slate-900">Identity Card</div>
+            <div className="space-y-3 text-xs">
+              <div>
+                <div className="text-slate-500">Zolexora Handle</div>
+                <div className="font-mono text-slate-900 font-medium mt-0.5">{session.account.zolexora_id}</div>
+              </div>
+              <div>
+                <div className="text-slate-500">Account Classification</div>
+                <div className="text-slate-900 font-medium mt-0.5 capitalize">{profile?.account_type || session.account.account_type}</div>
+              </div>
+              {isOrg && (
+                <div>
+                  <div className="text-slate-500">Registered PAN</div>
+                  <div className="font-mono text-slate-900 font-medium mt-0.5">
+                    {profile?.pan_last4 ? `XXXXXX${profile.pan_last4}` : 'Not linked'}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-
-          {!isOrg ? (
-            <>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Full name</label>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Avatar URL (optional)</label>
-                <input
-                  type="url"
-                  value={avatarUrl}
-                  onChange={(e) => setAvatarUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Legal Business Name</label>
-                <input
-                  type="text"
-                  value={legalName}
-                  onChange={(e) => setLegalName(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
-                />
-                <p className="text-xs text-slate-500 mt-1">
-                  Changing legal name sends previously verified PAN/GST checks back for review.
-                </p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Trade / Brand Name</label>
-                <input
-                  type="text"
-                  value={tradeName}
-                  onChange={(e) => setTradeName(e.target.value)}
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Primary Business Activity</label>
-                <select
-                  value={activityPrimary}
-                  onChange={(e) => setActivityPrimary(e.target.value)}
-                  className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm bg-white"
-                >
-                  <option value="">Select activity</option>
-                  {activities.map((a) => (
-                    <option key={a.key} value={a.key}>
-                      {a.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Logo URL (optional)</label>
-                <input
-                  type="url"
-                  value={logoUrl}
-                  onChange={(e) => setLogoUrl(e.target.value)}
-                  placeholder="https://..."
-                  className="w-full h-10 px-3.5 rounded-xl border border-slate-300 text-sm"
-                />
-              </div>
-            </>
-          )}
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-5 h-10 rounded-xl bg-[#0B1F3A] hover:bg-[#143056] text-white text-sm font-medium cursor-pointer"
-          >
-            {saving ? 'Saving...' : 'Save changes'}
-          </button>
-        </form>
+          </aside>
+        </div>
       )}
     </div>
   );
