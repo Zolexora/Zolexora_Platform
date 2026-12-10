@@ -8,6 +8,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.operations.access_scope import (
+    ensure_vehicle_access,
+    resolve_operational_scope,
+    vehicle_scope_clause,
+)
 from app.modules.operations.vehicle_driver_assignments.models import VehicleDriverAssignment
 from app.modules.operations.vehicle_driver_assignments.schemas import (
     VehicleDriverAssignCreate,
@@ -118,8 +123,23 @@ async def list_assignments(
     vehicle_id: Optional[uuid.UUID] = None,
     driver_id: Optional[uuid.UUID] = None,
     limit: int = 200,
+    caller_ctx: Optional[object] = None,
 ) -> list[VehicleDriverAssignmentResponse]:
     stmt = select(VehicleDriverAssignment).where(VehicleDriverAssignment.organisation_id == org_id)
+    if caller_ctx is not None:
+        scope = await resolve_operational_scope(caller_ctx, db)
+        v_clause = vehicle_scope_clause(scope, org_id)
+        if v_clause is not None:
+            scoped_vehicles = select(Vehicle.id).where(Vehicle.organisation_id == org_id, v_clause)
+            if scope.driver_id is not None:
+                stmt = stmt.where(
+                    or_(
+                        VehicleDriverAssignment.vehicle_id.in_(scoped_vehicles),
+                        VehicleDriverAssignment.driver_id == scope.driver_id,
+                    )
+                )
+            else:
+                stmt = stmt.where(VehicleDriverAssignment.vehicle_id.in_(scoped_vehicles))
     if active_only is True:
         stmt = stmt.where(VehicleDriverAssignment.unassigned_at.is_(None))
     elif active_only is False:
@@ -187,8 +207,12 @@ async def create_assignment(
     org_id: uuid.UUID,
     actor_id: Optional[uuid.UUID],
     req: VehicleDriverAssignCreate,
+    *,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleDriverAssignmentResponse:
-    await _ensure_vehicle(db, org_id, req.vehicle_id)
+    vehicle = await _ensure_vehicle(db, org_id, req.vehicle_id)
+    if caller_ctx is not None:
+        await ensure_vehicle_access(caller_ctx, db, vehicle)
     await _ensure_driver(db, org_id, req.driver_id)
 
     assigned_at = _normalize_ts(req.assigned_at) or datetime.datetime.now(datetime.timezone.utc)
@@ -247,6 +271,8 @@ async def update_assignment(
     org_id: uuid.UUID,
     assignment_id: uuid.UUID,
     req: VehicleDriverAssignUpdate,
+    *,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleDriverAssignmentResponse:
     row = (
         await db.execute(
@@ -259,12 +285,20 @@ async def update_assignment(
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found")
 
+    if caller_ctx is not None:
+        current_vehicle = await _ensure_vehicle(db, org_id, row.vehicle_id)
+        scope = await ensure_vehicle_access(caller_ctx, db, current_vehicle)
+    else:
+        scope = None
+
     fields_set = req.model_fields_set
     new_vehicle_id = req.vehicle_id if "vehicle_id" in fields_set and req.vehicle_id else row.vehicle_id
     new_driver_id = req.driver_id if "driver_id" in fields_set and req.driver_id else row.driver_id
 
     if "vehicle_id" in fields_set and req.vehicle_id:
-        await _ensure_vehicle(db, org_id, req.vehicle_id)
+        next_vehicle = await _ensure_vehicle(db, org_id, req.vehicle_id)
+        if caller_ctx is not None:
+            await ensure_vehicle_access(caller_ctx, db, next_vehicle, scope=scope)
     if "driver_id" in fields_set and req.driver_id:
         await _ensure_driver(db, org_id, req.driver_id)
 
@@ -325,6 +359,8 @@ async def end_assignment(
     org_id: uuid.UUID,
     assignment_id: uuid.UUID,
     req: VehicleDriverEndRequest,
+    *,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleDriverAssignmentResponse:
     row = (
         await db.execute(
@@ -336,6 +372,9 @@ async def end_assignment(
     ).scalars().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found")
+    if caller_ctx is not None:
+        current_vehicle = await _ensure_vehicle(db, org_id, row.vehicle_id)
+        await ensure_vehicle_access(caller_ctx, db, current_vehicle)
 
     end_ts = _normalize_ts(req.unassigned_at) or datetime.datetime.now(datetime.timezone.utc)
     start_ts = _normalize_ts(row.assigned_at)
@@ -357,6 +396,8 @@ async def delete_assignment(
     db: AsyncSession,
     org_id: uuid.UUID,
     assignment_id: uuid.UUID,
+    *,
+    caller_ctx: Optional[object] = None,
 ) -> None:
     row = (
         await db.execute(
@@ -368,5 +409,8 @@ async def delete_assignment(
     ).scalars().first()
     if not row:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Assignment not found")
+    if caller_ctx is not None:
+        current_vehicle = await _ensure_vehicle(db, org_id, row.vehicle_id)
+        await ensure_vehicle_access(caller_ctx, db, current_vehicle)
     await db.delete(row)
     await db.commit()

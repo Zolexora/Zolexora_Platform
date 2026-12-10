@@ -5,9 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
     get_tenant_context,
-    CurrentUserContext,
-    require_permission,
-    require_any_permission,
+    OrgContext,
+    require_org_permission,
+    require_org_any_permission,
 )
 from app.core.tenant import TenantContext
 from app.db.session import get_db
@@ -30,28 +30,28 @@ router = APIRouter(prefix="/api/v1/vehicles", tags=["Vehicles"])
 @router.post("/bulk", response_model=VehicleBulkResult, status_code=status.HTTP_200_OK)
 async def bulk_create_vehicles_route(
     req: VehicleBulkCreateRequest,
-    ctx: CurrentUserContext = Depends(require_permission("fleet.vehicles.create")),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(require_org_permission("fleet.vehicles.create")),
 ):
     return await service.bulk_create_vehicles(
         org_id=ctx.organisation_id,
         actor_id=ctx.user_id,
         items=req.vehicles,
-        db=db,
+        db=ctx.db,
+        caller_ctx=ctx,
     )
 
 
 @router.post("", response_model=VehicleResponse, status_code=status.HTTP_201_CREATED)
 async def create_vehicle(
     req: VehicleCreate,
-    ctx: CurrentUserContext = Depends(require_permission("fleet.vehicles.create")),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(require_org_permission("fleet.vehicles.create")),
 ):
     return await service.create_vehicle(
         org_id=ctx.organisation_id,
         actor_id=ctx.user_id,
         req=req,
-        db=db,
+        db=ctx.db,
+        caller_ctx=ctx,
     )
 
 
@@ -60,34 +60,36 @@ async def list_vehicles(
     status: Optional[VehicleOperationalStatus] = None,
     vehicle_type: Optional[VehicleBodyType] = None,
     ownership_type: Optional[VehicleOwnershipType] = None,
+    operating_unit_id: Optional[uuid.UUID] = None,
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "compliance.view")),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "operations.vehicle_driver_assignments.view", "operations.vehicle_driver_assignments.assign", "compliance.view")),
 ):
     return await service.list_vehicles(
         org_id=ctx.organisation_id,
-        db=db,
+        db=ctx.db,
         status_filter=status,
         vehicle_type=vehicle_type,
         ownership_type=ownership_type,
+        operating_unit_id=operating_unit_id,
         search=search,
         skip=skip,
         limit=limit,
+        caller_ctx=ctx,
     )
 
 
 @router.get("/{vehicle_id}", response_model=VehicleResponse)
 async def get_vehicle(
     vehicle_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "compliance.view")),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "operations.vehicle_driver_assignments.view", "operations.vehicle_driver_assignments.assign", "compliance.view")),
 ):
     return await service.get_vehicle(
         org_id=ctx.organisation_id,
         vehicle_id=vehicle_id,
-        db=db,
+        db=ctx.db,
+        caller_ctx=ctx,
     )
 
 
@@ -95,29 +97,29 @@ async def get_vehicle(
 async def update_vehicle(
     vehicle_id: uuid.UUID,
     req: VehicleUpdate,
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.edit", "compliance.verify")),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.edit", "compliance.verify")),
 ):
     return await service.update_vehicle(
         org_id=ctx.organisation_id,
         vehicle_id=vehicle_id,
         actor_id=ctx.user_id,
         req=req,
-        db=db,
+        db=ctx.db,
+        caller_ctx=ctx,
     )
 
 
 @router.delete("/{vehicle_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_vehicle(
     vehicle_id: uuid.UUID,
-    ctx: CurrentUserContext = Depends(require_permission("fleet.vehicles.edit")),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(require_org_permission("fleet.vehicles.edit")),
 ):
     await service.delete_vehicle(
         org_id=ctx.organisation_id,
         vehicle_id=vehicle_id,
         actor_id=ctx.user_id,
-        db=db,
+        db=ctx.db,
+        caller_ctx=ctx,
     )
 
 
@@ -126,9 +128,8 @@ async def upload_document(
     vehicle_id: uuid.UUID,
     doc_type: str = Form(..., description="e.g. rc, insurance, fitness, permit, puc"),
     file: UploadFile = File(...),
-    ctx: CurrentUserContext = Depends(require_any_permission("fleet.vehicles.edit", "compliance.verify")),
+    ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.edit", "compliance.verify")),
     tenant_ctx: TenantContext = Depends(get_tenant_context),
-    db: AsyncSession = Depends(get_db),
 ):
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
@@ -140,7 +141,8 @@ async def upload_document(
         file_name=file.filename or "document.pdf",
         file_bytes=content,
         content_type=file.content_type or "application/pdf",
-        db=db,
+        db=ctx.db,
         tenant_ctx=tenant_ctx,
+        caller_ctx=ctx,
     )
     return {"doc_type": doc_type, "document_url": url}

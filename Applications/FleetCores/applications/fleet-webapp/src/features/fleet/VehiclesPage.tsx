@@ -10,7 +10,15 @@ import type { Vehicle, VehicleBodyType, VehicleCreate, Vendor } from '../../type
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { FormModal } from '../../components/FormModal';
+import { OperatingUnitSelectFields } from '../../components/OperatingUnitSelectFields';
 import { SearchableSelect } from '../../components/SearchableSelect';
+import {
+  buildOperatingUnitMap,
+  formatOperatingUnitLabel,
+  getRootOperatingUnitId,
+  getRootOperatingUnits,
+  type OperatingUnitOption,
+} from '../../lib/operatingUnitHierarchy';
 
 // ── Vehicle Type Options (Public Transport default + Cargo + Custom) ─────────
 
@@ -143,7 +151,7 @@ function downloadCSVTemplate(sampleVendorId?: string) {
 
 const EXPORT_HEADERS = [
   'Registration Number', 'Vehicle Type', 'Custom Type', 'Ownership', 'Status',
-  'Vendor Zolexora ID', 'Vendor Name', 'Vendor PAN',
+  'Operating Unit', 'Vendor Zolexora ID', 'Vendor Name', 'Vendor PAN',
   'Make', 'Model', 'Year', 'Fuel Type', 'Capacity', 'Odometer (KM)',
   'FASTag ID', 'GPS Device ID', 'Created At',
 ];
@@ -157,9 +165,10 @@ function escapeCsvField(val: string | number | undefined): string {
 function downloadVehicleCSV(rows: Vehicle[], filename = 'vehicles_export.csv') {
   const lines = [EXPORT_HEADERS.join(',')];
   for (const v of rows) {
+    const ouLabel = v.operating_unit_name ? `${v.operating_unit_name}${v.operating_unit_code ? ` (${v.operating_unit_code})` : ''}` : '';
     lines.push([
       v.registration_number, v.vehicle_type, v.custom_vehicle_type, v.ownership_type, v.status,
-      v.vendor_zolexora_id || v.vendor_code, v.vendor_name, v.vendor_pan,
+      ouLabel, v.vendor_zolexora_id || v.vendor_code, v.vendor_name, v.vendor_pan,
       v.make, v.model, v.year, v.fuel_type, v.payload_capacity_kg, v.odometer_km,
       v.fastag_id, v.gps_device_id,
       new Date(v.created_at).toLocaleDateString('en-IN'),
@@ -177,6 +186,7 @@ const EMPTY_FORM: VehicleCreate = {
   registration_number: '',
   vehicle_type: 'SEDAN',
   custom_vehicle_type: '',
+  operating_unit_id: undefined,
   vendor_id: undefined,
   vendor_code: '',
   vendor_zolexora_id: '',
@@ -204,6 +214,8 @@ export function VehiclesPage() {
   const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
   const [isEditingVehicle, setIsEditingVehicle] = useState(false);
   const [editFormData, setEditFormData] = useState<VehicleCreate & { status?: Vehicle['status'] }>(EMPTY_FORM);
+  const [selectedCreateParentOuId, setSelectedCreateParentOuId] = useState('');
+  const [selectedEditParentOuId, setSelectedEditParentOuId] = useState('');
   const [editError, setEditError] = useState('');
 
   const openProfile = (v: Vehicle) => {
@@ -213,11 +225,32 @@ export function VehiclesPage() {
     setEditError('');
   };
 
+  const { authMe, isCommander } = useAuth();
+  const runtime = useApplicationRuntime();
+  const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
+
+  const [formData, setFormData] = useState<VehicleCreate>(EMPTY_FORM);
+
+  const { data: operatingUnits = [] } = useQuery({
+    queryKey: ['operating-units'],
+    queryFn: () => apiClient<OperatingUnitOption[]>('/api/v1/operations/operating-units'),
+  });
+  const operatingUnitMap = useMemo(() => buildOperatingUnitMap(operatingUnits), [operatingUnits]);
+  const rootOperatingUnits = useMemo(
+    () => getRootOperatingUnits(operatingUnits.filter((ou) => ou.status === 'ACTIVE')),
+    [operatingUnits],
+  );
+  const ouLabels = useMemo(
+    () => new Map(operatingUnits.map((ou) => [ou.id, formatOperatingUnitLabel(operatingUnitMap, ou.id)])),
+    [operatingUnits, operatingUnitMap],
+  );
+
   const startEdit = (v: Vehicle) => {
     setEditFormData({
       registration_number: v.registration_number,
       vehicle_type: v.vehicle_type,
       custom_vehicle_type: v.custom_vehicle_type || '',
+      operating_unit_id: v.operating_unit_id || undefined,
       vendor_code: v.vendor_code || '',
       vendor_zolexora_id: v.vendor_zolexora_id || '',
       vendor_id: v.vendor_id,
@@ -232,6 +265,7 @@ export function VehiclesPage() {
       gps_device_id: v.gps_device_id || '',
       status: v.status,
     });
+    setSelectedEditParentOuId(getRootOperatingUnitId(operatingUnitMap, v.operating_unit_id));
     setEditError('');
     setIsEditingVehicle(true);
   };
@@ -242,11 +276,6 @@ export function VehiclesPage() {
   const [bulkResult, setBulkResult] = useState<BulkResult | null>(null);
   const [bulkError, setBulkError] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const { authMe } = useAuth();
-  const runtime = useApplicationRuntime();
-  const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
-
-  const [formData, setFormData] = useState<VehicleCreate>(EMPTY_FORM);
 
   // Real-time list of vendor profiles for Zolexora ID dropdown & bulk preview lookup
   const {
@@ -351,6 +380,7 @@ export function VehiclesPage() {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       setIsModalOpen(false);
       setFormData(EMPTY_FORM);
+      setSelectedCreateParentOuId('');
       setFormError('');
     },
     onError: (err: any) => {
@@ -359,7 +389,7 @@ export function VehiclesPage() {
   });
 
   const updateMutation = useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<VehicleCreate> & { status?: Vehicle['status'] } }) =>
+    mutationFn: ({ id, data }: { id: string; data: Partial<Omit<VehicleCreate, 'operating_unit_id'>> & { operating_unit_id?: string | null; status?: Vehicle['status'] } }) =>
       apiClient<Vehicle>(`/api/v1/vehicles/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(data),
@@ -368,6 +398,7 @@ export function VehiclesPage() {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
       setProfileVehicle(updated);
       setIsEditingVehicle(false);
+      setSelectedEditParentOuId('');
       setEditError('');
     },
     onError: (err: any) => setEditError(err.message || 'Failed to update vehicle'),
@@ -388,6 +419,7 @@ export function VehiclesPage() {
       data: {
         vehicle_type: editFormData.vehicle_type,
         custom_vehicle_type: editFormData.vehicle_type === 'OTHER' ? editFormData.custom_vehicle_type?.trim() : undefined,
+        operating_unit_id: editFormData.operating_unit_id || null,
         vendor_code: editFormData.vendor_code || undefined,
         vendor_zolexora_id: resolvedVendor?.zolexora_id || editFormData.vendor_zolexora_id || undefined,
         vendor_id: resolvedVendor?.id,
@@ -422,6 +454,7 @@ export function VehiclesPage() {
       ...formData,
       registration_number: cleanedPlate,
       custom_vehicle_type: formData.vehicle_type === 'OTHER' ? formData.custom_vehicle_type?.trim() : undefined,
+      operating_unit_id: formData.operating_unit_id || undefined,
       vendor_id: selectedVendor?.id,
       vendor_code: formData.vendor_code || undefined,
       vendor_zolexora_id: selectedVendor?.zolexora_id || formData.vendor_zolexora_id || undefined,
@@ -466,6 +499,10 @@ export function VehiclesPage() {
           </button>
           <button
             onClick={() => {
+              const singleDefaultOuId = !isCommander && rootOperatingUnits.length === 1 ? rootOperatingUnits[0].id : '';
+              setFormData({ ...EMPTY_FORM, operating_unit_id: singleDefaultOuId || undefined });
+              setSelectedCreateParentOuId(singleDefaultOuId);
+              setFormError('');
               setIsModalOpen(true);
               void refetchVendors();
             }}
@@ -519,6 +556,11 @@ export function VehiclesPage() {
                     <div className="font-medium text-slate-200">
                       {v.custom_vehicle_type || v.vehicle_type.replace(/_/g, ' ')}
                     </div>
+                    {v.operating_unit_id && (
+                      <div className="text-[11px] text-cyan-300/90 mt-0.5">
+                        {ouLabels.get(v.operating_unit_id) || `${v.operating_unit_name || 'Operating Unit'}${v.operating_unit_code ? ` (${v.operating_unit_code})` : ''}`}
+                      </div>
+                    )}
                     {v.vendor_code ? (
                       <div className="text-silver-300 text-[11px] font-mono mt-0.5">
                         {v.vendor_code} {v.vendor_name ? `· ${v.vendor_name}` : ''}
@@ -900,6 +942,19 @@ export function VehiclesPage() {
                       />
                     </div>
                   )}
+                  <OperatingUnitSelectFields
+                    layout="grid"
+                    operatingUnits={operatingUnits}
+                    selectedParentOuId={selectedEditParentOuId}
+                    operatingUnitId={editFormData.operating_unit_id || ''}
+                    onParentChange={setSelectedEditParentOuId}
+                    onOperatingUnitChange={(nextOuId) =>
+                      setEditFormData({ ...editFormData, operating_unit_id: nextOuId || undefined })
+                    }
+                    required={!isCommander && rootOperatingUnits.length > 0}
+                    selectClassName="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
+                    labelClassName="block text-xs font-medium text-slate-300"
+                  />
                   <div className="grid grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-300">Make</label>
@@ -1007,6 +1062,15 @@ export function VehiclesPage() {
                       <div>
                         <div className="text-[11px] text-slate-500">Ownership</div>
                         <div className="text-white">{profileVehicle.ownership_type}</div>
+                      </div>
+                      <div>
+                        <div className="text-[11px] text-slate-500">Operating Unit</div>
+                        <div className="text-white">
+                          {profileVehicle.operating_unit_id
+                            ? ouLabels.get(profileVehicle.operating_unit_id) ||
+                              `${profileVehicle.operating_unit_name || 'Operating Unit'}${profileVehicle.operating_unit_code ? ` (${profileVehicle.operating_unit_code})` : ''}`
+                            : 'Unassigned'}
+                        </div>
                       </div>
                     </div>
 
@@ -1221,6 +1285,20 @@ export function VehiclesPage() {
                   />
                 </div>
               )}
+
+              <OperatingUnitSelectFields
+                layout="grid"
+                operatingUnits={operatingUnits}
+                selectedParentOuId={selectedCreateParentOuId}
+                operatingUnitId={formData.operating_unit_id || ''}
+                onParentChange={setSelectedCreateParentOuId}
+                onOperatingUnitChange={(nextOuId) =>
+                  setFormData({ ...formData, operating_unit_id: nextOuId || undefined })
+                }
+                required={!isCommander && rootOperatingUnits.length > 0}
+                selectClassName="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
+                labelClassName="block text-xs font-medium text-slate-300"
+              />
 
               {selectedVendor && (
                 <div className="rounded-lg border border-slate-800 bg-slate-950/70 px-3 py-2.5 flex items-center justify-between gap-3 text-xs">

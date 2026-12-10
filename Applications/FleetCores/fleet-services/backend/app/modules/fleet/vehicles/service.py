@@ -23,6 +23,63 @@ from app.modules.fleet.vehicles.schemas import (
     VehicleResponse,
     VehicleUpdate,
 )
+from app.modules.operations.access_scope import (
+    ensure_operating_unit_access,
+    ensure_vehicle_access,
+    resolve_operational_scope,
+    vehicle_scope_clause,
+)
+from app.modules.operations.operating_units.models import OperatingUnit, OperatingUnitStatus
+
+
+async def _ensure_valid_operating_unit(
+    org_id: uuid.UUID,
+    operating_unit_id: uuid.UUID,
+    db: AsyncSession,
+) -> OperatingUnit:
+    ou = (
+        await db.execute(
+            select(OperatingUnit).where(
+                OperatingUnit.id == operating_unit_id,
+                OperatingUnit.organisation_id == org_id,
+            )
+        )
+    ).scalars().first()
+    if not ou:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operating unit not found")
+    if ou.status != OperatingUnitStatus.ACTIVE:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Selected operating unit is not active")
+    return ou
+
+
+async def _resolve_vehicle_ou_for_create(
+    org_id: uuid.UUID,
+    caller_ctx: Optional[object],
+    requested_ou_id: Optional[uuid.UUID],
+    db: AsyncSession,
+) -> Optional[uuid.UUID]:
+    resolved_ou_id = requested_ou_id
+    if caller_ctx is not None:
+        scope = await resolve_operational_scope(caller_ctx, db)
+        if scope.is_ou_restricted:
+            if not scope.operating_unit_ids:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You must be assigned to an Operating Unit before registering vehicles.",
+                )
+            if resolved_ou_id is None:
+                if len(scope.operating_unit_ids) == 1:
+                    resolved_ou_id = next(iter(scope.operating_unit_ids))
+                else:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="Select an Operating Unit for this vehicle.",
+                    )
+            else:
+                await ensure_operating_unit_access(scope, resolved_ou_id)
+    if resolved_ou_id is not None:
+        await _ensure_valid_operating_unit(org_id, resolved_ou_id, db)
+    return resolved_ou_id
 
 
 async def _hydrate_vehicles(
@@ -35,6 +92,12 @@ async def _hydrate_vehicles(
         res = await db.execute(select(Vendor).where(Vendor.id.in_(vendor_ids)))
         vendor_map = {vnd.id: vnd for vnd in res.scalars().all()}
 
+    ou_ids = {v.operating_unit_id for v in vehicles if v.operating_unit_id}
+    ou_map: dict[uuid.UUID, OperatingUnit] = {}
+    if ou_ids:
+        ou_res = await db.execute(select(OperatingUnit).where(OperatingUnit.id.in_(ou_ids)))
+        ou_map = {ou.id: ou for ou in ou_res.scalars().all()}
+
     out: list[VehicleResponse] = []
     for v in vehicles:
         resp = VehicleResponse.model_validate(v)
@@ -44,6 +107,10 @@ async def _hydrate_vehicles(
             resp.vendor_zolexora_id = vnd.zolexora_id
             resp.vendor_name = vnd.name
             resp.vendor_pan = vnd.pan
+        if v.operating_unit_id and v.operating_unit_id in ou_map:
+            ou = ou_map[v.operating_unit_id]
+            resp.operating_unit_name = ou.name
+            resp.operating_unit_code = ou.code
         out.append(resp)
     return out
 
@@ -129,7 +196,9 @@ async def create_vehicle(
     req: VehicleCreate,
     db: AsyncSession,
     tenant_ctx: Optional[TenantContext] = None,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleResponse:
+    resolved_ou_id = await _resolve_vehicle_ou_for_create(org_id, caller_ctx, req.operating_unit_id, db)
     reg_clean = req.registration_number.strip().upper().replace(" ", "")
 
     stmt = select(Vehicle).where(
@@ -156,6 +225,7 @@ async def create_vehicle(
         id=uuid.uuid4(),
         organisation_id=org_id,
         vendor_id=resolved_vendor_id,
+        operating_unit_id=resolved_ou_id,
         registration_number=reg_clean,
         vehicle_type=req.vehicle_type or VehicleBodyType.SEDAN,
         custom_vehicle_type=req.custom_vehicle_type.strip() if req.custom_vehicle_type else None,
@@ -202,7 +272,13 @@ async def bulk_create_vehicles(
     items: list[VehicleBulkCreateItem],
     db: AsyncSession,
     tenant_ctx: Optional[TenantContext] = None,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleBulkResult:
+    default_bulk_ou_id = (
+        await _resolve_vehicle_ou_for_create(org_id, caller_ctx, None, db)
+        if caller_ctx is not None
+        else None
+    )
     succeeded = 0
     errors = []
     seen_in_batch = set()
@@ -322,6 +398,7 @@ async def bulk_create_vehicles(
                 id=uuid.uuid4(),
                 organisation_id=org_id,
                 vendor_id=vendor_id,
+                operating_unit_id=default_bulk_ou_id,
                 registration_number=reg_clean,
                 vehicle_type=vtype,
                 custom_vehicle_type=custom_vtype,
@@ -376,12 +453,21 @@ async def list_vehicles(
     status_filter: Optional[VehicleOperationalStatus] = None,
     vehicle_type: Optional[VehicleBodyType] = None,
     ownership_type: Optional[VehicleOwnershipType] = None,
+    operating_unit_id: Optional[uuid.UUID] = None,
     search: Optional[str] = None,
     skip: int = 0,
     limit: int = 50,
+    caller_ctx: Optional[object] = None,
 ) -> list[VehicleResponse]:
     stmt = select(Vehicle).where(Vehicle.organisation_id == org_id)
 
+    if caller_ctx is not None:
+        scope = await resolve_operational_scope(caller_ctx, db)
+        scope_clause = vehicle_scope_clause(scope, org_id)
+        if scope_clause is not None:
+            stmt = stmt.where(scope_clause)
+    if operating_unit_id:
+        stmt = stmt.where(Vehicle.operating_unit_id == operating_unit_id)
     if status_filter:
         stmt = stmt.where(Vehicle.status == status_filter)
     if vehicle_type:
@@ -403,6 +489,7 @@ async def get_vehicle(
     vehicle_id: uuid.UUID,
     db: AsyncSession,
     tenant_ctx: Optional[TenantContext] = None,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleResponse:
     stmt = select(Vehicle).where(
         Vehicle.organisation_id == org_id,
@@ -415,6 +502,8 @@ async def get_vehicle(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
         )
+    if caller_ctx is not None:
+        await ensure_vehicle_access(caller_ctx, db, vehicle)
     return (await _hydrate_vehicles([vehicle], db))[0]
 
 
@@ -425,6 +514,7 @@ async def update_vehicle(
     req: VehicleUpdate,
     db: AsyncSession,
     tenant_ctx: Optional[TenantContext] = None,
+    caller_ctx: Optional[object] = None,
 ) -> VehicleResponse:
     stmt = select(Vehicle).where(
         Vehicle.organisation_id == org_id,
@@ -437,10 +527,22 @@ async def update_vehicle(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
         )
+    scope = (
+        await ensure_vehicle_access(caller_ctx, db, vehicle)
+        if caller_ctx is not None
+        else None
+    )
 
     update_data = req.model_dump(exclude_unset=True)
     if not update_data:
-        return VehicleResponse.model_validate(vehicle)
+        return (await _hydrate_vehicles([vehicle], db))[0]
+
+    if "operating_unit_id" in update_data:
+        new_ou_id = update_data["operating_unit_id"]
+        if scope is not None and scope.is_ou_restricted:
+            await ensure_operating_unit_access(scope, new_ou_id)
+        if new_ou_id is not None:
+            await _ensure_valid_operating_unit(org_id, new_ou_id, db)
 
     if "registration_number" in update_data and update_data["registration_number"]:
         reg_clean = update_data["registration_number"].strip().upper().replace(" ", "")
@@ -510,6 +612,7 @@ async def delete_vehicle(
     actor_id: uuid.UUID,
     db: AsyncSession,
     tenant_ctx: Optional[TenantContext] = None,
+    caller_ctx: Optional[object] = None,
 ) -> None:
     stmt = select(Vehicle).where(
         Vehicle.organisation_id == org_id,
@@ -522,6 +625,8 @@ async def delete_vehicle(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
         )
+    if caller_ctx is not None:
+        await ensure_vehicle_access(caller_ctx, db, vehicle)
 
     vehicle.status = VehicleOperationalStatus.DECOMMISSIONED
 
@@ -547,6 +652,7 @@ async def upload_vehicle_doc(
     content_type: str,
     db: AsyncSession,
     tenant_ctx: Optional[TenantContext] = None,
+    caller_ctx: Optional[object] = None,
 ) -> str:
     stmt = select(Vehicle).where(
         Vehicle.organisation_id == org_id,
@@ -559,6 +665,8 @@ async def upload_vehicle_doc(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Vehicle not found",
         )
+    if caller_ctx is not None:
+        await ensure_vehicle_access(caller_ctx, db, vehicle)
 
     url = await upload_document_to_r2(
         file_bytes=file_bytes,

@@ -39,7 +39,7 @@ def get_client_service(
     token = auth_header[7:].strip() if auth_header.lower().startswith("bearer ") else None
     return ClientService(db, tenant, user.id, auth_token=token)
 
-@router.get("", response_model=List[ClientResponse], dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "identity.users.manage", "compliance.view"))])
+@router.get("", response_model=List[ClientResponse], dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "finance.rate_cards.view", "finance.rate_cards.create", "finance.rate_cards.edit", "identity.users.manage", "compliance.view"))])
 async def list_clients(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     service: ClientService = Depends(get_client_service),
@@ -57,7 +57,7 @@ async def create_client(data: ClientCreate, service: ClientService = Depends(get
 async def bulk_create_clients(data: ClientBulkCreateRequest, service: ClientService = Depends(get_client_service)):
     return await service.bulk_create_clients(data.clients)
 
-@router.get("/{client_id}", response_model=ClientResponse, dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "identity.users.manage", "compliance.view"))])
+@router.get("/{client_id}", response_model=ClientResponse, dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "finance.rate_cards.view", "finance.rate_cards.create", "finance.rate_cards.edit", "identity.users.manage", "compliance.view"))])
 async def get_client(
     client_id: uuid.UUID,
     service: ClientService = Depends(get_client_service),

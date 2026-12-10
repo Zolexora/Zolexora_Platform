@@ -20,6 +20,7 @@ from app.modules.operations.access_scope import (
     ensure_booking_access,
     ensure_duty_access,
     ensure_staff_duty_permission,
+    ensure_vehicle_access,
     resolve_operational_scope,
 )
 from app.modules.operations.bookings.models import Booking
@@ -73,6 +74,23 @@ async def _ensure_in_org(ctx: OrgContext, model, entity_id: uuid.UUID, label: st
     res = await ctx.db.execute(select(model.id).where(model.id == entity_id, org_col == ctx.organisation_id))
     if not res.scalar():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{label} not found")
+
+
+async def _ensure_vehicle_in_scope(
+    ctx: OrgContext,
+    vehicle_id: uuid.UUID,
+    *,
+    scope=None,
+) -> Vehicle:
+    vehicle = (
+        await ctx.db.execute(
+            select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.organisation_id == ctx.organisation_id)
+        )
+    ).scalars().first()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+    await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+    return vehicle
 
 
 def _audit(ctx: OrgContext, duty: Duty, event: str, previous: Optional[DutyStatus], extra: Optional[dict] = None) -> None:
@@ -170,7 +188,7 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         if not driver:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
         driver_id = driver.id
-    await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
+    await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
     if not driver_id:
         pairing = await resolve_driver_for_vehicle(
             ctx.db, ctx.organisation_id, req.vehicle_id, at_time=req.scheduled_start_time
@@ -613,7 +631,7 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     duty = await _get(ctx, duty_id, scope=scope)
     if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.CANCELLED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
-    await _ensure_in_org(ctx, Vehicle, req.vehicle_id, "Vehicle")
+    await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
     driver_id = req.driver_id
     auto_linked_driver = False
     if req.driver_zolexora_id:

@@ -13,6 +13,7 @@ from app.modules.fleet.vehicles.enums import (
 
 class VehicleBase(BaseModel):
     vendor_id: Optional[uuid.UUID] = None
+    operating_unit_id: Optional[uuid.UUID] = None
     registration_number: str = Field(..., min_length=4, max_length=32)
     vehicle_type: VehicleBodyType = Field(default=VehicleBodyType.SEDAN)
     custom_vehicle_type: Optional[str] = Field(None, max_length=64)
@@ -71,6 +72,7 @@ class VehicleBulkResult(BaseModel):
 
 class VehicleUpdate(BaseModel):
     vendor_id: Optional[uuid.UUID] = None
+    operating_unit_id: Optional[uuid.UUID] = None
     vendor_code: Optional[str] = Field(None, max_length=32)
     vendor_zolexora_id: Optional[str] = Field(None, max_length=64)
     registration_number: Optional[str] = Field(None, min_length=4, max_length=32)
@@ -105,6 +107,8 @@ class VehicleResponse(VehicleBase):
     vendor_zolexora_id: Optional[str] = None
     vendor_name: Optional[str] = None
     vendor_pan: Optional[str] = None
+    operating_unit_name: Optional[str] = None
+    operating_unit_code: Optional[str] = None
     status: VehicleOperationalStatus
     created_at: datetime.datetime
     updated_at: datetime.datetime

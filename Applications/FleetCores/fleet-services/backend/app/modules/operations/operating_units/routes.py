@@ -39,6 +39,9 @@ def get_ou_service(
                 "operations.duties.create",
                 "operations.duties.edit",
                 "operations.dispatch.view",
+                "fleet.vehicles.view",
+                "fleet.vehicles.create",
+                "fleet.vehicles.edit",
             )
         )
     ],

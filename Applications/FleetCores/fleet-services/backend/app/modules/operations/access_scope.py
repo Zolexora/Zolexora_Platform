@@ -607,6 +607,119 @@ def client_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
     return clauses[0] if len(clauses) == 1 else or_(*clauses)
 
 
+def vehicle_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Vehicle visibility by Operating Unit or Driver/Vendor persona."""
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Vehicle.id.is_(None)
+        clauses.append(Vehicle.operating_unit_id.in_(scope.operating_unit_ids))
+    if scope.vendor_id is not None:
+        clauses.append(Vehicle.vendor_id == scope.vendor_id)
+    if scope.driver_id is not None:
+        if scope.driver_vehicle_ids:
+            clauses.append(Vehicle.id.in_(scope.driver_vehicle_ids))
+        clauses.append(
+            Vehicle.id.in_(
+                select(Duty.vehicle_id).where(
+                    Duty.organisation_id == org_id,
+                    Duty.driver_id == scope.driver_id,
+                    Duty.vehicle_id.is_not(None),
+                )
+            )
+        )
+    if scope.is_persona_scoped and not clauses:
+        return Vehicle.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+async def ensure_vehicle_access(
+    ctx: object,
+    db: AsyncSession,
+    vehicle: Vehicle,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    """Raise 403 if the caller cannot access/act on the specified vehicle."""
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    if resolved.is_unrestricted and not resolved.is_persona_scoped:
+        return resolved
+
+    allowed = False
+    if resolved.is_ou_restricted:
+        allowed = resolved.allows_operating_unit(vehicle.operating_unit_id)
+    if not allowed and resolved.vendor_id is not None:
+        allowed = vehicle.vendor_id == resolved.vendor_id
+    if not allowed and resolved.driver_id is not None:
+        if vehicle.id in resolved.driver_vehicle_ids:
+            allowed = True
+        else:
+            hit = (
+                await db.execute(
+                    select(Duty.id)
+                    .where(
+                        Duty.organisation_id == vehicle.organisation_id,
+                        Duty.vehicle_id == vehicle.id,
+                        Duty.driver_id == resolved.driver_id,
+                    )
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if hit:
+                allowed = True
+
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied for this vehicle outside your assigned Operating Unit or persona scope.",
+        )
+    return resolved
+
+
+def driver_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Driver KPIs via scoped vehicles/duties or persona."""
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Driver.id.is_(None)
+        v_ids = select(Vehicle.id).where(
+            Vehicle.organisation_id == org_id,
+            Vehicle.operating_unit_id.in_(scope.operating_unit_ids),
+        )
+        clauses.append(
+            Driver.id.in_(
+                select(VehicleDriverAssignment.driver_id).where(
+                    VehicleDriverAssignment.organisation_id == org_id,
+                    VehicleDriverAssignment.vehicle_id.in_(v_ids),
+                    VehicleDriverAssignment.unassigned_at.is_(None),
+                )
+            )
+        )
+        d_clause = duty_scope_clause(scope, org_id)
+        duty_q = select(Duty.driver_id).where(
+            Duty.organisation_id == org_id,
+            Duty.driver_id.is_not(None),
+        )
+        if d_clause is not None:
+            duty_q = duty_q.where(d_clause)
+        clauses.append(Driver.id.in_(duty_q))
+    if scope.driver_id is not None:
+        clauses.append(Driver.id == scope.driver_id)
+    if scope.vendor_id is not None:
+        clauses.append(Driver.vendor_id == scope.vendor_id)
+    if scope.is_persona_scoped and not clauses:
+        return Driver.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
 async def ensure_client_access(
     ctx: object,
     db: AsyncSession,

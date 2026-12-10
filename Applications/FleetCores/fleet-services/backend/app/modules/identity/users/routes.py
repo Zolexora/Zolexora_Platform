@@ -7,14 +7,16 @@ from app.auth.catalog import expand_auth_permissions
 from app.auth.dependencies import (
     AuthenticatedIdentity,
     AuthenticatedUser,
+    OrgContext,
     ensure_profile,
     get_current_active_organisation,
     get_current_identity,
+    get_org_context,
     requested_org,
     resolve_membership,
 )
 from app.db.session import get_db, rls_bypass, set_tenant_context
-from sqlalchemy import select, text
+from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.core.customization.schemas import RuntimeConfiguration
 from app.modules.core.customization.service import ApplicationRuntimeService
@@ -271,84 +273,359 @@ async def get_my_organisations(
 
 @router.get("/dashboard-summary")
 async def get_dashboard_summary(
-    user: AuthenticatedUser = Depends(get_current_active_organisation),
-    db: AsyncSession = Depends(get_db),
+    ctx: OrgContext = Depends(get_org_context),
 ):
-    """Single-query KPI summary + recent operational items for the FleetCores Dashboard."""
-    org_id = user.organisation_id
-    row = (
-        await db.execute(
-            text("""
-                SELECT
-                  jsonb_build_object(
-                    'vehicles_total', (SELECT COUNT(*) FROM public.vehicles WHERE organisation_id = :org),
-                    'available_vehicles', (SELECT COUNT(*) FROM public.vehicles WHERE organisation_id = :org AND status = 'AVAILABLE'),
-                    'drivers_total', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org),
-                    'available_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'AVAILABLE'),
-                    'on_duty_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'ON_DUTY'),
-                    'customers_total', (SELECT COUNT(*) FROM public.clients WHERE organisation_id = :org),
-                    'vendors_total', (SELECT COUNT(*) FROM public.vendors WHERE organisation_id = :org),
-                    'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false),
-                    'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
-                    'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status = 'CONFIRMED'),
-                    'duties_total', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org),
-                    'active_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
-                    'unassigned_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
-                    'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
-                    'completed_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
-                    'compliance_attention', (SELECT COUNT(*) FROM public.compliance_records WHERE organisation_id = :org AND status IN ('EXPIRED', 'EXPIRING_SOON', 'MISSING', 'VERIFICATION_REQUIRED', 'REJECTED')),
-                    'invoices_total', (SELECT COUNT(*) FROM public.invoices WHERE organisation_id = :org),
-                    'outstanding_amount', (SELECT COALESCE(SUM(amount_due), 0)::float8 FROM public.invoices WHERE organisation_id = :org AND status IN ('FINALIZED', 'PARTIALLY_PAID')),
-                    'total_expenses', (SELECT COALESCE(SUM(amount), 0)::float8 FROM public.expenses WHERE organisation_id = :org)
-                  ) AS counts,
-                  COALESCE(
-                    (SELECT jsonb_agg(sub) FROM (
-                      SELECT d.id::text AS id, d.duty_number, d.status::text AS status, d.scheduled_start_time,
-                             jsonb_build_object(
-                               'customer_name', c.name,
-                               'pickup_address', COALESCE(b.route_info->>'pickup_address', '—'),
-                               'drop_address', COALESCE(b.route_info->>'drop_address', '—')
-                             ) AS booking,
-                             CASE WHEN dr.full_name IS NOT NULL THEN jsonb_build_object('full_name', dr.full_name) ELSE NULL END AS driver,
-                             CASE WHEN v.registration_number IS NOT NULL THEN jsonb_build_object('registration_number', v.registration_number) ELSE NULL END AS vehicle
-                      FROM public.duties d
-                      LEFT JOIN public.bookings b ON b.id = d.booking_id
-                      LEFT JOIN public.clients c ON c.id = b.customer_id
-                      LEFT JOIN public.drivers dr ON dr.id = d.driver_id
-                      LEFT JOIN public.vehicles v ON v.id = d.vehicle_id
-                      WHERE d.organisation_id = :org
-                        AND d.status NOT IN ('DUTY_COMPLETED', 'CANCELLED')
-                      ORDER BY d.scheduled_start_time DESC
-                      LIMIT 6
-                    ) sub),
-                    '[]'::jsonb
-                  ) AS recent_active_duties,
-                  COALESCE(
-                    (SELECT jsonb_agg(sub) FROM (
-                      SELECT b.id::text AS id, b.booking_number, b.booking_type,
-                             b.service_type::text AS service_type,
-                             b.status::text AS status,
-                             c.name AS customer_name,
-                             jsonb_build_object(
-                               'pickup_address', COALESCE(b.route_info->>'pickup_address', '—'),
-                               'drop_address', COALESCE(b.route_info->>'drop_address', '—')
-                             ) AS route_info
-                      FROM public.bookings b
-                      LEFT JOIN public.clients c ON c.id = b.customer_id
-                      WHERE b.service_provider_id = :org AND b.is_template = false
-                        AND b.status IN ('DRAFT', 'REQUESTED')
-                      ORDER BY b.booking_number DESC
-                      LIMIT 5
-                    ) sub),
-                    '[]'::jsonb
-                  ) AS recent_pending_requests
-            """),
-            {"org": org_id},
+    """Scoped KPI summary + recent operational items for the FleetCores Dashboard."""
+    from app.modules.core.compliance.enums import ComplianceEntityType, ComplianceStatus
+    from app.modules.core.compliance.models import ComplianceRecord
+    from app.modules.crm.clients.models import Client
+    from app.modules.finance.expenses.models import Expense
+    from app.modules.finance.invoices.enums import InvoiceStatus
+    from app.modules.finance.invoices.models import Invoice
+    from app.modules.fleet.drivers.enums import DriverStatus
+    from app.modules.fleet.drivers.models import Driver
+    from app.modules.fleet.vehicles.enums import VehicleOperationalStatus
+    from app.modules.fleet.vehicles.models import Vehicle
+    from app.modules.operations.access_scope import (
+        booking_scope_clause,
+        client_scope_clause,
+        driver_scope_clause,
+        duty_scope_clause,
+        resolve_operational_scope,
+        vehicle_scope_clause,
+    )
+    from app.modules.operations.bookings.enums import BookingStatus
+    from app.modules.operations.bookings.models import Booking
+    from app.modules.operations.duties.models import Duty, DutyStatus
+
+    org_id = ctx.organisation_id
+    db = ctx.db
+    scope = await resolve_operational_scope(ctx, db)
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        row = (
+            await db.execute(
+                text("""
+                    SELECT
+                      jsonb_build_object(
+                        'vehicles_total', (SELECT COUNT(*) FROM public.vehicles WHERE organisation_id = :org),
+                        'available_vehicles', (SELECT COUNT(*) FROM public.vehicles WHERE organisation_id = :org AND status = 'AVAILABLE'),
+                        'drivers_total', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org),
+                        'available_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'AVAILABLE'),
+                        'on_duty_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'ON_DUTY'),
+                        'customers_total', (SELECT COUNT(*) FROM public.clients WHERE organisation_id = :org),
+                        'vendors_total', (SELECT COUNT(*) FROM public.vendors WHERE organisation_id = :org),
+                        'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false),
+                        'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
+                        'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status = 'CONFIRMED'),
+                        'duties_total', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org),
+                        'active_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
+                        'unassigned_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
+                        'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
+                        'completed_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
+                        'compliance_attention', (SELECT COUNT(*) FROM public.compliance_records WHERE organisation_id = :org AND status IN ('EXPIRED', 'EXPIRING_SOON', 'MISSING', 'VERIFICATION_REQUIRED', 'REJECTED')),
+                        'invoices_total', (SELECT COUNT(*) FROM public.invoices WHERE organisation_id = :org),
+                        'outstanding_amount', (SELECT COALESCE(SUM(amount_due), 0)::float8 FROM public.invoices WHERE organisation_id = :org AND status IN ('FINALIZED', 'PARTIALLY_PAID')),
+                        'total_expenses', (SELECT COALESCE(SUM(amount), 0)::float8 FROM public.expenses WHERE organisation_id = :org)
+                      ) AS counts,
+                      COALESCE(
+                        (SELECT jsonb_agg(sub) FROM (
+                          SELECT d.id::text AS id, d.duty_number, d.status::text AS status, d.scheduled_start_time,
+                                 jsonb_build_object(
+                                   'customer_name', c.name,
+                                   'pickup_address', COALESCE(b.route_info->>'pickup_address', '—'),
+                                   'drop_address', COALESCE(b.route_info->>'drop_address', '—')
+                                 ) AS booking,
+                                 CASE WHEN dr.full_name IS NOT NULL THEN jsonb_build_object('full_name', dr.full_name) ELSE NULL END AS driver,
+                                 CASE WHEN v.registration_number IS NOT NULL THEN jsonb_build_object('registration_number', v.registration_number) ELSE NULL END AS vehicle
+                          FROM public.duties d
+                          LEFT JOIN public.bookings b ON b.id = d.booking_id
+                          LEFT JOIN public.clients c ON c.id = b.customer_id
+                          LEFT JOIN public.drivers dr ON dr.id = d.driver_id
+                          LEFT JOIN public.vehicles v ON v.id = d.vehicle_id
+                          WHERE d.organisation_id = :org
+                            AND d.status NOT IN ('DUTY_COMPLETED', 'CANCELLED')
+                          ORDER BY d.scheduled_start_time DESC
+                          LIMIT 6
+                        ) sub),
+                        '[]'::jsonb
+                      ) AS recent_active_duties,
+                      COALESCE(
+                        (SELECT jsonb_agg(sub) FROM (
+                          SELECT b.id::text AS id, b.booking_number, b.booking_type,
+                                 b.service_type::text AS service_type,
+                                 b.status::text AS status,
+                                 c.name AS customer_name,
+                                 jsonb_build_object(
+                                   'pickup_address', COALESCE(b.route_info->>'pickup_address', '—'),
+                                   'drop_address', COALESCE(b.route_info->>'drop_address', '—')
+                                 ) AS route_info
+                          FROM public.bookings b
+                          LEFT JOIN public.clients c ON c.id = b.customer_id
+                          WHERE b.service_provider_id = :org AND b.is_template = false
+                            AND b.status IN ('DRAFT', 'REQUESTED')
+                          ORDER BY b.booking_number DESC
+                          LIMIT 5
+                        ) sub),
+                        '[]'::jsonb
+                      ) AS recent_pending_requests
+                """),
+                {"org": org_id},
+            )
+        ).mappings().one()
+        return {
+            "counts": row["counts"],
+            "recent_active_duties": row["recent_active_duties"],
+            "recent_pending_requests": row["recent_pending_requests"],
+        }
+
+    # Unassigned non-commander staff belong to zero Operating Units -> see zero metrics & lists
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        return {
+            "counts": {
+                "vehicles_total": 0,
+                "available_vehicles": 0,
+                "drivers_total": 0,
+                "available_drivers": 0,
+                "on_duty_drivers": 0,
+                "customers_total": 0,
+                "vendors_total": 0,
+                "bookings_total": 0,
+                "pending_bookings": 0,
+                "confirmed_bookings": 0,
+                "duties_total": 0,
+                "active_duties": 0,
+                "unassigned_duties": 0,
+                "live_on_road_duties": 0,
+                "completed_duties": 0,
+                "compliance_attention": 0,
+                "invoices_total": 0,
+                "outstanding_amount": 0.0,
+                "total_expenses": 0.0,
+            },
+            "recent_active_duties": [],
+            "recent_pending_requests": [],
+        }
+
+    v_clause = vehicle_scope_clause(scope, org_id)
+    d_clause = driver_scope_clause(scope, org_id)
+    c_clause = client_scope_clause(scope, org_id)
+    b_clause = booking_scope_clause(scope, org_id)
+    duty_clause = duty_scope_clause(scope, org_id)
+
+    v_filters = [Vehicle.organisation_id == org_id] + ([v_clause] if v_clause is not None else [])
+    d_filters = [Driver.organisation_id == org_id] + ([d_clause] if d_clause is not None else [])
+    c_filters = [Client.organisation_id == org_id] + ([c_clause] if c_clause is not None else [])
+    b_filters = [Booking.service_provider_id == org_id, Booking.is_template.is_(False)] + (
+        [b_clause] if b_clause is not None else []
+    )
+    duty_filters = [Duty.organisation_id == org_id] + ([duty_clause] if duty_clause is not None else [])
+
+    async def _count(stmt) -> int:
+        return int((await db.execute(stmt)).scalar() or 0)
+
+    vehicles_total = await _count(select(func.count(Vehicle.id)).where(*v_filters))
+    available_vehicles = await _count(
+        select(func.count(Vehicle.id)).where(*v_filters, Vehicle.status == VehicleOperationalStatus.AVAILABLE)
+    )
+    drivers_total = await _count(select(func.count(Driver.id)).where(*d_filters))
+    available_drivers = await _count(
+        select(func.count(Driver.id)).where(*d_filters, Driver.status == DriverStatus.AVAILABLE)
+    )
+    on_duty_drivers = await _count(
+        select(func.count(Driver.id)).where(*d_filters, Driver.status == DriverStatus.ON_DUTY)
+    )
+    customers_total = await _count(select(func.count(Client.id)).where(*c_filters))
+    if scope.vendor_id is not None:
+        vendors_total = 1
+    elif scope.is_ou_restricted:
+        vendors_total = await _count(
+            select(func.count(func.distinct(Vehicle.vendor_id))).where(
+                *v_filters, Vehicle.vendor_id.is_not(None)
+            )
         )
-    ).mappings().one()
+    else:
+        vendors_total = 0
+
+    bookings_total = await _count(select(func.count(Booking.id)).where(*b_filters))
+    pending_bookings = await _count(
+        select(func.count(Booking.id)).where(*b_filters, Booking.status.in_([BookingStatus.DRAFT, BookingStatus.REQUESTED]))
+    )
+    confirmed_bookings = await _count(
+        select(func.count(Booking.id)).where(*b_filters, Booking.status == BookingStatus.CONFIRMED)
+    )
+
+    duties_total = await _count(select(func.count(Duty.id)).where(*duty_filters))
+    active_duties = await _count(
+        select(func.count(Duty.id)).where(
+            *duty_filters, Duty.status.notin_([DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED])
+        )
+    )
+    unassigned_duties = await _count(
+        select(func.count(Duty.id)).where(*duty_filters, Duty.status == DutyStatus.UNASSIGNED)
+    )
+    live_on_road_duties = await _count(
+        select(func.count(Duty.id)).where(
+            *duty_filters,
+            Duty.status.in_([DutyStatus.ARRIVED_PICKUP, DutyStatus.IN_TRANSIT, DutyStatus.ARRIVED_DROP]),
+        )
+    )
+    completed_duties = await _count(
+        select(func.count(Duty.id)).where(*duty_filters, Duty.status == DutyStatus.DUTY_COMPLETED)
+    )
+
+    comp_entity_clauses = [
+        and_(
+            ComplianceRecord.entity_type == ComplianceEntityType.VEHICLE,
+            ComplianceRecord.entity_id.in_(select(Vehicle.id).where(*v_filters)),
+        ),
+        and_(
+            ComplianceRecord.entity_type == ComplianceEntityType.DRIVER,
+            ComplianceRecord.entity_id.in_(select(Driver.id).where(*d_filters)),
+        ),
+    ]
+    if scope.is_ou_restricted or scope.client_id is not None:
+        comp_entity_clauses.append(
+            and_(
+                ComplianceRecord.entity_type == ComplianceEntityType.CUSTOMER,
+                ComplianceRecord.entity_id.in_(select(Client.id).where(*c_filters)),
+            )
+        )
+    if scope.vendor_id is not None:
+        comp_entity_clauses.append(
+            and_(
+                ComplianceRecord.entity_type == ComplianceEntityType.VENDOR,
+                ComplianceRecord.entity_id == scope.vendor_id,
+            )
+        )
+    attention_statuses = [
+        ComplianceStatus.EXPIRED,
+        ComplianceStatus.EXPIRING_SOON,
+        ComplianceStatus.MISSING,
+        ComplianceStatus.VERIFICATION_REQUIRED,
+        ComplianceStatus.REJECTED,
+    ]
+    compliance_attention = await _count(
+        select(func.count(ComplianceRecord.id)).where(
+            ComplianceRecord.organisation_id == org_id,
+            ComplianceRecord.status.in_(attention_statuses),
+            or_(*comp_entity_clauses),
+        )
+    )
+
+    if scope.is_ou_restricted or scope.client_id is not None:
+        inv_filters = [
+            Invoice.organisation_id == org_id,
+            Invoice.customer_id.in_(select(Client.id).where(*c_filters)),
+        ]
+        invoices_total = await _count(select(func.count(Invoice.id)).where(*inv_filters))
+        outstanding_amount = float(
+            (
+                await db.execute(
+                    select(func.coalesce(func.sum(Invoice.amount_due), 0)).where(
+                        *inv_filters, Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID])
+                    )
+                )
+            ).scalar()
+            or 0.0
+        )
+    else:
+        invoices_total = 0
+        outstanding_amount = 0.0
+
+    expense_clauses = [
+        Expense.duty_id.in_(select(Duty.id).where(*duty_filters)),
+        Expense.vehicle_id.in_(select(Vehicle.id).where(*v_filters)),
+        Expense.driver_id.in_(select(Driver.id).where(*d_filters)),
+    ]
+    total_expenses = float(
+        (
+            await db.execute(
+                select(func.coalesce(func.sum(Expense.amount), 0)).where(
+                    Expense.organisation_id == org_id,
+                    or_(*expense_clauses),
+                )
+            )
+        ).scalar()
+        or 0.0
+    )
+
+    recent_duties_rows = (
+        await db.execute(
+            select(Duty, Booking, Client.name, Driver.full_name, Vehicle.registration_number)
+            .outerjoin(Booking, Booking.id == Duty.booking_id)
+            .outerjoin(Client, Client.id == Booking.customer_id)
+            .outerjoin(Driver, Driver.id == Duty.driver_id)
+            .outerjoin(Vehicle, Vehicle.id == Duty.vehicle_id)
+            .where(*duty_filters, Duty.status.notin_([DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED]))
+            .order_by(Duty.scheduled_start_time.desc())
+            .limit(6)
+        )
+    ).all()
+    recent_active_duties = [
+        {
+            "id": str(duty.id),
+            "duty_number": duty.duty_number,
+            "status": duty.status.value if hasattr(duty.status, "value") else str(duty.status),
+            "scheduled_start_time": duty.scheduled_start_time.isoformat() if duty.scheduled_start_time else None,
+            "booking": {
+                "customer_name": customer_name,
+                "pickup_address": (booking.route_info or {}).get("pickup_address", "—") if booking else "—",
+                "drop_address": (booking.route_info or {}).get("drop_address", "—") if booking else "—",
+            },
+            "driver": {"full_name": driver_name} if driver_name else None,
+            "vehicle": {"registration_number": reg_no} if reg_no else None,
+        }
+        for duty, booking, customer_name, driver_name, reg_no in recent_duties_rows
+    ]
+
+    recent_bookings_rows = (
+        await db.execute(
+            select(Booking, Client.name)
+            .outerjoin(Client, Client.id == Booking.customer_id)
+            .where(*b_filters, Booking.status.in_([BookingStatus.DRAFT, BookingStatus.REQUESTED]))
+            .order_by(Booking.booking_number.desc())
+            .limit(5)
+        )
+    ).all()
+    recent_pending_requests = [
+        {
+            "id": str(booking.id),
+            "booking_number": booking.booking_number,
+            "booking_type": booking.booking_type,
+            "service_type": booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type),
+            "status": booking.status.value if hasattr(booking.status, "value") else str(booking.status),
+            "customer_name": customer_name,
+            "route_info": {
+                "pickup_address": (booking.route_info or {}).get("pickup_address", "—"),
+                "drop_address": (booking.route_info or {}).get("drop_address", "—"),
+            },
+        }
+        for booking, customer_name in recent_bookings_rows
+    ]
 
     return {
-        "counts": row["counts"],
-        "recent_active_duties": row["recent_active_duties"],
-        "recent_pending_requests": row["recent_pending_requests"],
+        "counts": {
+            "vehicles_total": vehicles_total,
+            "available_vehicles": available_vehicles,
+            "drivers_total": drivers_total,
+            "available_drivers": available_drivers,
+            "on_duty_drivers": on_duty_drivers,
+            "customers_total": customers_total,
+            "vendors_total": vendors_total,
+            "bookings_total": bookings_total,
+            "pending_bookings": pending_bookings,
+            "confirmed_bookings": confirmed_bookings,
+            "duties_total": duties_total,
+            "active_duties": active_duties,
+            "unassigned_duties": unassigned_duties,
+            "live_on_road_duties": live_on_road_duties,
+            "completed_duties": completed_duties,
+            "compliance_attention": compliance_attention,
+            "invoices_total": invoices_total,
+            "outstanding_amount": outstanding_amount,
+            "total_expenses": total_expenses,
+        },
+        "recent_active_duties": recent_active_duties,
+        "recent_pending_requests": recent_pending_requests,
     }
