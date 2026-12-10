@@ -4,12 +4,13 @@ import { CalendarClock, Play, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import type { Customer, OrganisationService } from '../../types';
+import type { Customer, OrganisationService, Vehicle } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface ShiftRosterItem {
   id: string;
   customer_id: string;
+  operating_unit_id?: string | null;
   route_code: string;
   route_name: string;
   booking_type: string;
@@ -19,6 +20,7 @@ interface ShiftRosterItem {
   weekdays: number[];
   pickup_address: string;
   drop_address: string;
+  default_vehicle_id?: string | null;
   escort_required: boolean;
   active: boolean;
 }
@@ -37,6 +39,7 @@ export function RecurringRostersModal({
   const queryClient = useQueryClient();
   const [daysAhead, setDaysAhead] = useState(7);
   const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [overrideVehicleId, setOverrideVehicleId] = useState('');
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [csvCustomerId, setCsvCustomerId] = useState('');
   const [csvBookingType, setCsvBookingType] = useState('ETS');
@@ -54,13 +57,23 @@ export function RecurringRostersModal({
     enabled: isOpen && showCsvImport && Boolean(csvCustomerId),
   });
 
+  const { data: vehicles = [] } = useQuery({
+    queryKey: ['vehicles'],
+    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles'),
+    enabled: isOpen,
+  });
+
   const customerNames = new Map(customers.map((c) => [c.id, c.name]));
 
   const generateMutation = useMutation({
-    mutationFn: (rosterId: string) =>
+    mutationFn: ({ rosterId, vehicleId }: { rosterId: string; vehicleId?: string }) =>
       apiClient<{ created_count: number; skipped_count: number }>(`/api/v1/rosters/${rosterId}/generate-duties`, {
         method: 'POST',
-        body: JSON.stringify({ start_date: startDate, days_ahead: daysAhead }),
+        body: JSON.stringify({
+          start_date: startDate,
+          days_ahead: daysAhead,
+          ...(vehicleId ? { vehicle_id: vehicleId } : {}),
+        }),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
@@ -191,7 +204,7 @@ export function RecurringRostersModal({
 
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/50 px-3.5 py-2.5 text-xs">
         <span className="text-slate-300">Duty Generation Window:</span>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="date"
             value={startDate}
@@ -207,6 +220,18 @@ export function RecurringRostersModal({
             <option value={7}>7 days</option>
             <option value={14}>14 days</option>
             <option value={30}>30 days</option>
+          </SearchableSelect>
+          <SearchableSelect
+            value={overrideVehicleId}
+            onChange={(e) => setOverrideVehicleId(e.target.value)}
+            className="rounded-lg border border-slate-800 bg-slate-900 px-2.5 py-1 text-white"
+          >
+            <option value="">Use roster default vehicle (if set)</option>
+            {vehicles.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.registration_number} ({v.vehicle_type})
+              </option>
+            ))}
           </SearchableSelect>
         </div>
       </div>
@@ -250,8 +275,9 @@ export function RecurringRostersModal({
                 </button>
                 <button
                   type="button"
-                  disabled={!r.active || generateMutation.isPending}
-                  onClick={() => generateMutation.mutate(r.id)}
+                  disabled={!r.active || generateMutation.isPending || (!r.default_vehicle_id && !overrideVehicleId)}
+                  title={!r.default_vehicle_id && !overrideVehicleId ? 'Select a vehicle above to generate duties' : undefined}
+                  onClick={() => generateMutation.mutate({ rosterId: r.id, vehicleId: overrideVehicleId || undefined })}
                   className="inline-flex items-center gap-1 rounded-lg bg-navy-600 px-3 py-1 font-semibold text-white hover:bg-navy-500 disabled:opacity-40"
                 >
                   <Play className="h-3 w-3" />

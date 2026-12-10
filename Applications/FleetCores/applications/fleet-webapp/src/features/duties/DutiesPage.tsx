@@ -509,7 +509,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                     {duty.booking && (
                       <div className="text-xs text-slate-400 mt-0.5 flex flex-wrap items-center gap-1.5">
                         <span className="font-mono text-silver-400">{duty.booking.booking_number}</span>
-                        <span>· {duty.booking.customer_name || 'No client'}</span>
+                        {duty.booking.customer_name && <span>· {duty.booking.customer_name}</span>}
                         {duty.booking.operating_unit_name && (
                           <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
                             {duty.booking.operating_unit_name}

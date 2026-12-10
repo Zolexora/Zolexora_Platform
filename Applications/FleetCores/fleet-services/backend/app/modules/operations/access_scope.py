@@ -5,7 +5,7 @@ from typing import Optional
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.crm.clients.models import Client
@@ -778,3 +778,265 @@ def rate_card_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
     if not clauses:
         return None
     return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+async def ensure_rate_card_access(
+    ctx: object,
+    db: AsyncSession,
+    card,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    """Raise 403 if caller cannot access or modify this RateCard."""
+    from app.modules.finance.billing.models import RateCard
+
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    clause = rate_card_scope_clause(resolved, ctx.organisation_id)
+    if clause is None:
+        return resolved
+    row = (
+        await db.execute(
+            select(RateCard.id)
+            .where(RateCard.organisation_id == ctx.organisation_id, RateCard.id == card.id, clause)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied for this rate card outside your assigned Operating Unit or persona scope.",
+        )
+    return resolved
+
+
+def _scoped_duty_ids_subquery(scope: OperationalScope, org_id: uuid.UUID):
+    clause = duty_scope_clause(scope, org_id)
+    stmt = select(Duty.id).where(Duty.organisation_id == org_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    return stmt
+
+
+def _scoped_client_ids_subquery(scope: OperationalScope, org_id: uuid.UUID):
+    clause = client_scope_clause(scope, org_id)
+    stmt = select(Client.id).where(Client.organisation_id == org_id)
+    if clause is not None:
+        stmt = stmt.where(clause)
+    return stmt
+
+
+def _scoped_vendor_ids_subquery(scope: OperationalScope, org_id: uuid.UUID):
+    v_clause = vehicle_scope_clause(scope, org_id)
+    stmt = select(Vehicle.vendor_id).where(
+        Vehicle.organisation_id == org_id,
+        Vehicle.vendor_id.is_not(None),
+    )
+    if v_clause is not None:
+        stmt = stmt.where(v_clause)
+    return stmt
+
+
+def _scoped_driver_ids_subquery(scope: OperationalScope, org_id: uuid.UUID):
+    d_clause = driver_scope_clause(scope, org_id)
+    stmt = select(Driver.id).where(Driver.organisation_id == org_id)
+    if d_clause is not None:
+        stmt = stmt.where(d_clause)
+    return stmt
+
+
+def billing_record_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for BillingRecord visibility."""
+    from app.modules.finance.billing.models import BillingRecord
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    if scope.client_id is not None:
+        return BillingRecord.customer_id == scope.client_id
+    if scope.is_persona_scoped:
+        return BillingRecord.id.is_(None)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return BillingRecord.id.is_(None)
+        return BillingRecord.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id))
+    return None
+
+
+def invoice_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Invoice visibility."""
+    from app.modules.finance.billing.models import BillingRecord
+    from app.modules.finance.invoices.models import Invoice
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    if scope.client_id is not None:
+        return Invoice.customer_id == scope.client_id
+    if scope.is_persona_scoped:
+        return Invoice.id.is_(None)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Invoice.id.is_(None)
+        br_clause = billing_record_scope_clause(scope, org_id)
+        linked_invoice_ids = select(BillingRecord.invoice_id).where(
+            BillingRecord.organisation_id == org_id,
+            BillingRecord.invoice_id.is_not(None),
+            br_clause,
+        )
+        has_any_br = exists(
+            select(BillingRecord.id).where(
+                BillingRecord.organisation_id == org_id,
+                BillingRecord.invoice_id == Invoice.id,
+            )
+        )
+        return or_(
+            Invoice.id.in_(linked_invoice_ids),
+            and_(~has_any_br, Invoice.customer_id.in_(_scoped_client_ids_subquery(scope, org_id))),
+        )
+    return None
+
+
+def payment_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Payment visibility."""
+    from app.modules.finance.payments.models import Payment, PaymentAllocation
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    if scope.client_id is not None:
+        return Payment.customer_id == scope.client_id
+    if scope.is_persona_scoped:
+        return Payment.id.is_(None)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Payment.id.is_(None)
+        from app.modules.finance.invoices.models import Invoice
+
+        inv_clause = invoice_scope_clause(scope, org_id)
+        scoped_inv_ids = select(Invoice.id).where(Invoice.organisation_id == org_id, inv_clause)
+        has_any_alloc = exists(
+            select(PaymentAllocation.id).where(PaymentAllocation.payment_id == Payment.id)
+        )
+        return or_(
+            Payment.id.in_(
+                select(PaymentAllocation.payment_id).where(PaymentAllocation.invoice_id.in_(scoped_inv_ids))
+            ),
+            and_(~has_any_alloc, Payment.customer_id.in_(_scoped_client_ids_subquery(scope, org_id))),
+        )
+    return None
+
+
+def payable_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Payable visibility."""
+    from app.modules.finance.payables.models import Payable
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if scope.vendor_id is not None:
+        clauses.append(Payable.vendor_id == scope.vendor_id)
+    if scope.driver_id is not None:
+        clauses.append(Payable.driver_id == scope.driver_id)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Payable.id.is_(None)
+        clauses.append(Payable.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)))
+        clauses.append(
+            and_(
+                Payable.duty_id.is_(None),
+                or_(
+                    Payable.vendor_id.in_(_scoped_vendor_ids_subquery(scope, org_id)),
+                    Payable.driver_id.in_(_scoped_driver_ids_subquery(scope, org_id)),
+                ),
+            )
+        )
+    if scope.is_persona_scoped and not clauses:
+        return Payable.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+def settlement_statement_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for VendorSettlementStatement visibility."""
+    from app.modules.finance.payables.models import VendorSettlementStatement
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if scope.vendor_id is not None:
+        clauses.append(VendorSettlementStatement.vendor_id == scope.vendor_id)
+    if scope.driver_id is not None:
+        clauses.append(VendorSettlementStatement.driver_id == scope.driver_id)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return VendorSettlementStatement.id.is_(None)
+        clauses.append(VendorSettlementStatement.vendor_id.in_(_scoped_vendor_ids_subquery(scope, org_id)))
+        clauses.append(VendorSettlementStatement.driver_id.in_(_scoped_driver_ids_subquery(scope, org_id)))
+    if scope.is_persona_scoped and not clauses:
+        return VendorSettlementStatement.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+def expense_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Expense visibility."""
+    from app.modules.finance.expenses.models import Expense
+
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    if scope.client_id is not None:
+        return Expense.id.is_(None)
+    clauses = []
+    if scope.driver_id is not None:
+        clauses.append(Expense.driver_id == scope.driver_id)
+    if scope.vendor_id is not None:
+        v_ids = select(Vehicle.id).where(Vehicle.organisation_id == org_id, Vehicle.vendor_id == scope.vendor_id)
+        clauses.append(Expense.vehicle_id.in_(v_ids))
+        clauses.append(Expense.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)))
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Expense.id.is_(None)
+        v_clause = vehicle_scope_clause(scope, org_id)
+        v_q = select(Vehicle.id).where(Vehicle.organisation_id == org_id)
+        if v_clause is not None:
+            v_q = v_q.where(v_clause)
+        clauses.append(Expense.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)))
+        clauses.append(Expense.vehicle_id.in_(v_q))
+        clauses.append(
+            and_(
+                Expense.duty_id.is_(None),
+                Expense.vehicle_id.is_(None),
+                Expense.driver_id.in_(_scoped_driver_ids_subquery(scope, org_id)),
+            )
+        )
+    if scope.is_persona_scoped and not clauses:
+        return Expense.id.is_(None)
+    if not clauses:
+        return None
+    return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+async def ensure_scoped_entity(
+    ctx: object,
+    db: AsyncSession,
+    model,
+    entity_id: uuid.UUID,
+    clause,
+    label: str,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    """Verify entity exists in caller scope or raise 403."""
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    if clause is None:
+        return resolved
+    found = (
+        await db.execute(
+            select(model.id).where(model.organisation_id == ctx.organisation_id, model.id == entity_id, clause).limit(1)
+        )
+    ).scalar_one_or_none()
+    if found is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access denied for this {label} outside your assigned Operating Unit or persona scope.",
+        )
+    return resolved

@@ -15,6 +15,12 @@ from app.modules.finance.invoices.models import Invoice, InvoiceStatus
 from app.modules.finance.payables.models import Payable, PayableStatus
 from app.modules.finance.expenses.models import Expense
 from app.modules.finance.pl.models import FinancialPeriod, PeriodStatus
+from app.modules.operations.access_scope import (
+    expense_scope_clause,
+    invoice_scope_clause,
+    payable_scope_clause,
+    resolve_operational_scope,
+)
 
 router = APIRouter(prefix="/pl", tags=["Profit & Loss"])
 
@@ -35,15 +41,23 @@ async def get_pnl_summary(
     Revenue: FINALIZED, PARTIALLY_PAID, PAID invoices.
     Costs: APPROVED, SETTLED payables + all captured Expenses.
     """
+    scope = await resolve_operational_scope(current_org_user, db)
+    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+    pay_clause = payable_scope_clause(scope, current_org_user.organisation_id)
+    exp_clause = expense_scope_clause(scope, current_org_user.organisation_id)
+
     # 1. Revenue Calculation
+    inv_filters = [
+        Invoice.organisation_id == current_org_user.organisation_id,
+        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID]),
+    ]
+    if inv_clause is not None:
+        inv_filters.append(inv_clause)
     inv_query = select(
         func.sum(Invoice.grand_total).label("gross"),
         func.sum(Invoice.taxable_amount).label("net"),
         func.sum(Invoice.tax_amount).label("taxes")
-    ).where(
-        Invoice.organisation_id == current_org_user.organisation_id,
-        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID])
-    )
+    ).where(*inv_filters)
     
     if start_date:
         inv_query = inv_query.where(Invoice.invoice_date >= start_date)
@@ -58,10 +72,13 @@ async def get_pnl_summary(
     taxes_coll = _round(inv_row.taxes)
     
     # 2. Payables Calculation
-    pay_query = select(func.sum(Payable.grand_total)).where(
+    pay_filters = [
         Payable.organisation_id == current_org_user.organisation_id,
-        Payable.status.in_([PayableStatus.APPROVED, PayableStatus.SETTLED])
-    )
+        Payable.status.in_([PayableStatus.APPROVED, PayableStatus.SETTLED]),
+    ]
+    if pay_clause is not None:
+        pay_filters.append(pay_clause)
+    pay_query = select(func.sum(Payable.grand_total)).where(*pay_filters)
     
     if start_date:
         pay_query = pay_query.where(Payable.created_at >= datetime.datetime.combine(start_date, datetime.time.min).replace(tzinfo=datetime.timezone.utc))
@@ -72,9 +89,10 @@ async def get_pnl_summary(
     payables_total = _round(pay_res.scalar())
     
     # 3. Expenses Calculation
-    exp_query = select(func.sum(Expense.amount)).where(
-        Expense.organisation_id == current_org_user.organisation_id
-    )
+    exp_filters = [Expense.organisation_id == current_org_user.organisation_id]
+    if exp_clause is not None:
+        exp_filters.append(exp_clause)
+    exp_query = select(func.sum(Expense.amount)).where(*exp_filters)
     
     if start_date:
         exp_query = exp_query.where(Expense.expense_date >= start_date)

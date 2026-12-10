@@ -227,11 +227,11 @@ async def test_update_duty_validates_status_and_schedule(monkeypatch):
         scheduled_end_time=now + datetime.timedelta(hours=2),
     )
 
-    async def fake_get(_ctx, _id):
+    async def fake_get(_ctx, _id, *, scope=None):
         return fake_duty
 
     monkeypatch.setattr(duty_service, "_get", fake_get)
-    ctx = SimpleNamespace(organisation_id=uuid.uuid4(), user_id=uuid.uuid4(), db=None)
+    ctx = SimpleNamespace(organisation_id=uuid.uuid4(), user_id=uuid.uuid4(), is_commander=True, db=None)
 
     with pytest.raises(HTTPException) as completed_exc:
         await duty_service.update_duty(ctx, fake_duty.id, DutyUpdateRequest(notes="late note"))
@@ -567,8 +567,14 @@ async def test_bulk_create_bookings_rejects_entire_csv_atomically_on_any_row_err
     commit_called = False
 
     class _FakeDb:
+        def __init__(self):
+            self._call = 0
+
         async def execute(self, _stmt):
-            return _FakeExec([SimpleNamespace(id=client_id, client_code="AI", zolexora_id="AI")])
+            self._call += 1
+            if self._call == 1:
+                return _FakeExec([SimpleNamespace(id=client_id, client_code="AI", zolexora_id="AI")])
+            return _FakeExec([])
 
         async def commit(self):
             nonlocal commit_called
@@ -615,7 +621,7 @@ async def test_bulk_create_bookings_rejects_entire_csv_atomically_on_any_row_err
     )
     monkeypatch.setattr(booking_service, "next_booking_numbers_batch", fake_batch_numbers)
 
-    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, db=_FakeDb())
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())
     items = [
         {
             "booking_group": "Trip-1",
@@ -657,6 +663,7 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
     from app.modules.operations.bookings import service as booking_service
     from app.modules.operations.bookings.enums import BookingStatus
     from app.modules.operations.bookings.schemas import BookingBulkActionRequest
+    from app.modules.operations.duties.schemas import DutyStatus
 
     org_id = uuid.uuid4()
     cust_id = uuid.uuid4()
@@ -664,6 +671,8 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
     rc_ver_id = uuid.uuid4()
     b1_id = uuid.uuid4()
     b2_id = uuid.uuid4()
+    veh_id = uuid.uuid4()
+    paired_driver_id = uuid.uuid4()
     start_dt = datetime.datetime(2026, 12, 10, 9, 0, tzinfo=datetime.timezone.utc)
 
     b1 = SimpleNamespace(
@@ -702,6 +711,9 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
         def all(self):
             return self._vals
 
+        def first(self):
+            return self._vals[0] if self._vals else None
+
     class _FakeExecResult:
         def __init__(self, vals):
             self._vals = vals
@@ -720,6 +732,8 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
             self._call += 1
             if self._call == 1:
                 return _FakeExecResult([b1, b2])
+            if self._call == 2:
+                return _FakeExecResult([SimpleNamespace(id=veh_id, organisation_id=org_id, operating_unit_id=None)])
             # b2 already has a duty; b1 does not
             return _FakeExecResult([b2_id])
 
@@ -738,16 +752,32 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
     async def fake_select_rc(_db, **_kwargs):
         return SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=rc_ver_id)
 
+    async def fake_resolve_driver(_db, _org_id, _vehicle_id, *, at_time=None):
+        if _vehicle_id == veh_id:
+            return SimpleNamespace(driver_id=paired_driver_id)
+        return None
+
     async def fake_broadcast(*_args, **_kwargs):
         pass
 
     monkeypatch.setattr(booking_service, "select_rate_card_version", fake_select_rc)
+    monkeypatch.setattr(booking_service, "resolve_driver_for_vehicle", fake_resolve_driver)
     monkeypatch.setattr(booking_service.ws_manager, "broadcast_to_org", fake_broadcast)
 
-    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, db=_FakeDb())
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())
+
+    # Creating duties in bulk without vehicle_id must be rejected (422)
+    with pytest.raises(HTTPException) as no_veh_exc:
+        await booking_service.bulk_confirm_bookings(
+            ctx,
+            BookingBulkActionRequest(booking_ids=[b1_id, b2_id], create_duties=True),
+        )
+    assert no_veh_exc.value.status_code == 422
+
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())
     res = await booking_service.bulk_confirm_bookings(
         ctx,
-        BookingBulkActionRequest(booking_ids=[b1_id, b2_id], create_duties=True),
+        BookingBulkActionRequest(booking_ids=[b1_id, b2_id], create_duties=True, vehicle_id=veh_id),
     )
 
     assert b1.status == BookingStatus.CONFIRMED
@@ -758,3 +788,6 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
     added_duties = [obj for obj in added_objs if obj.__class__.__name__ == "Duty"]
     assert len(added_duties) == 1
     assert added_duties[0].booking_id == b1_id
+    assert added_duties[0].vehicle_id == veh_id
+    assert added_duties[0].driver_id == paired_driver_id
+    assert added_duties[0].status == DutyStatus.ASSIGNED

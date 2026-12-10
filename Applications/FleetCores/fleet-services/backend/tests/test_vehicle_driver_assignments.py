@@ -189,11 +189,14 @@ async def test_assign_duty_auto_resolves_driver_from_vehicle_pairing(monkeypatch
         supervisor_phone=None,
     )
 
-    async def fake_get(_ctx, _duty_id):
+    async def fake_get(_ctx, _duty_id, *, scope=None):
         return duty
 
     async def fake_ensure(_ctx, _model, _entity_id, _label):
         return SimpleNamespace(id=_entity_id)
+
+    async def fake_ensure_vehicle(_ctx, _vehicle_id, *, scope=None):
+        return SimpleNamespace(id=_vehicle_id)
 
     async def fake_resolve(_db, _org_id, _vehicle_id, *, at_time=None):
         if _vehicle_id == veh_id:
@@ -205,11 +208,12 @@ async def test_assign_duty_auto_resolves_driver_from_vehicle_pairing(monkeypatch
 
     monkeypatch.setattr(duty_service, "_get", fake_get)
     monkeypatch.setattr(duty_service, "_ensure_in_org", fake_ensure)
+    monkeypatch.setattr(duty_service, "_ensure_vehicle_in_scope", fake_ensure_vehicle)
     monkeypatch.setattr(duty_service, "_audit", lambda *args, **kwargs: None)
     monkeypatch.setattr(duty_service, "resolve_driver_for_vehicle", fake_resolve)
     monkeypatch.setattr(duty_service, "_commit_and_broadcast", fake_commit_and_broadcast)
 
-    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, db=SimpleNamespace())
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=SimpleNamespace())
 
     # Assigning vehicle without specifying driver_id resolves paired driver automatically
     res = await duty_service.assign_duty(ctx, duty_id, DutyAssignRequest(vehicle_id=veh_id))

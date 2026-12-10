@@ -27,6 +27,12 @@ from app.modules.operations.bookings.models import Booking
 from app.modules.finance.payables.models import Payable, PayableLine, PayableStatus
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.fleet.drivers.models import Driver
+from app.modules.operations.access_scope import (
+    billing_record_scope_clause,
+    ensure_scoped_entity,
+    invoice_scope_clause,
+    resolve_operational_scope,
+)
 
 
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
@@ -309,17 +315,23 @@ async def create_invoice(
     if not request.billing_record_ids:
         raise HTTPException(status_code=400, detail="At least one billing record must be provided")
 
+    scope = await resolve_operational_scope(current_org_user, db)
+    br_clause = billing_record_scope_clause(scope, current_org_user.organisation_id)
+
     # Fetch billing records
+    br_filters = [
+        BillingRecord.id.in_(request.billing_record_ids),
+        BillingRecord.organisation_id == current_org_user.organisation_id,
+        BillingRecord.customer_id == request.customer_id,
+    ]
+    if br_clause is not None:
+        br_filters.append(br_clause)
     br_query = await db.execute(
         select(BillingRecord)
         .options(
             selectinload(BillingRecord.snapshot).selectinload(FinancialSnapshot.lines)
         )
-        .where(
-            BillingRecord.id.in_(request.billing_record_ids),
-            BillingRecord.organisation_id == current_org_user.organisation_id,
-            BillingRecord.customer_id == request.customer_id
-        )
+        .where(*br_filters)
     )
     records = br_query.scalars().all()
     
@@ -357,9 +369,14 @@ async def list_invoices(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_BILLING_VIEW_DEP),
 ):
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+    filters = [Invoice.organisation_id == current_org_user.organisation_id]
+    if clause is not None:
+        filters.append(clause)
     query = await db.execute(
         select(Invoice)
-        .where(Invoice.organisation_id == current_org_user.organisation_id)
+        .where(*filters)
         .order_by(Invoice.created_at.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
@@ -381,6 +398,16 @@ async def get_invoice(
     invoice = query.scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Invoice,
+        invoice.id,
+        invoice_scope_clause(scope, current_org_user.organisation_id),
+        "invoice",
+        scope=scope,
+    )
     return invoice
 
 
@@ -397,6 +424,16 @@ async def finalize_invoice(
     
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Invoice,
+        invoice.id,
+        invoice_scope_clause(scope, current_org_user.organisation_id),
+        "invoice",
+        scope=scope,
+    )
         
     if invoice.status != InvoiceStatus.DRAFT:
         raise HTTPException(status_code=400, detail="Only DRAFT invoices can be finalized")
@@ -432,6 +469,16 @@ async def generate_invoice_pdf(
     
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Invoice,
+        invoice.id,
+        invoice_scope_clause(scope, current_org_user.organisation_id),
+        "invoice",
+        scope=scope,
+    )
         
     if invoice.status == InvoiceStatus.DRAFT:
         raise HTTPException(status_code=400, detail="Cannot generate PDF for DRAFT invoice")
@@ -479,6 +526,16 @@ async def cancel_invoice(
     
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Invoice,
+        invoice.id,
+        invoice_scope_clause(scope, current_org_user.organisation_id),
+        "invoice",
+        scope=scope,
+    )
         
     if invoice.status == InvoiceStatus.CANCELLED:
         raise HTTPException(status_code=400, detail="Invoice is already cancelled")
@@ -511,16 +568,21 @@ async def get_receivables_ageing(
     Calculate Receivables Ageing Buckets for outstanding invoices using SQL aggregation.
     """
     today = datetime.date.today()
+    scope = await resolve_operational_scope(current_org_user, db)
+    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+    inv_filters = [
+        Invoice.organisation_id == current_org_user.organisation_id,
+        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID]),
+        Invoice.amount_due > 0,
+    ]
+    if inv_clause is not None:
+        inv_filters.append(inv_clause)
     row = (
         await db.execute(
             select(
                 Invoice.due_date,
                 Invoice.amount_due,
-            ).where(
-                Invoice.organisation_id == current_org_user.organisation_id,
-                Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID]),
-                Invoice.amount_due > 0,
-            )
+            ).where(*inv_filters)
         )
     ).all()
 

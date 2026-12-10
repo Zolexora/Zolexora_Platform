@@ -15,11 +15,15 @@ from app.core.audit import record_audit
 from app.core.geocoding import geocoding_service
 from app.core.websocket import ws_manager
 from app.modules.crm.clients.models import Client
+from app.modules.fleet.drivers.models import Driver
+from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.identity.organisations.models import Organisation
 from app.modules.operations.access_scope import (
     booking_scope_clause,
     ensure_booking_access,
     ensure_operating_unit_access,
+    ensure_staff_duty_permission,
+    ensure_vehicle_access,
     resolve_operational_scope,
 )
 from app.modules.operations.booking_field_schemas.service import (
@@ -31,6 +35,7 @@ from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.operating_units.models import OperatingUnit
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.duties.schemas import DutyStatus
+from app.modules.operations.vehicle_driver_assignments.service import resolve_driver_for_vehicle
 from app.modules.operations.bookings.schemas import (
     BookingBulkActionRequest,
     BookingBulkActionResponse,
@@ -1465,11 +1470,58 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
     )
 
 
+async def _validate_bulk_duty_inputs(
+    ctx: OrgContext,
+    bookings: list[Booking],
+    *,
+    vehicle_id: Optional[uuid.UUID],
+    driver_id: Optional[uuid.UUID],
+    scope,
+) -> None:
+    ensure_staff_duty_permission(
+        ctx,
+        scope,
+        "operations.duties.create",
+        "operations.dispatch.assign",
+        "operations.bookings.edit",
+    )
+    missing_client = [b.booking_number for b in bookings if not b.customer_id]
+    if missing_client:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"A client is required on bookings before creating duties: {', '.join(missing_client[:10])}",
+        )
+    if not vehicle_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A vehicle is required to create duties.",
+        )
+    vehicle = (
+        await ctx.db.execute(
+            select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.organisation_id == ctx.organisation_id)
+        )
+    ).scalars().first()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+    await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+    if driver_id is not None:
+        drv = (
+            await ctx.db.execute(
+                select(Driver.id).where(Driver.id == driver_id, Driver.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+        if not drv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
+
+
 async def _create_duties_for_confirmed_bookings(
     ctx: OrgContext,
     bookings: list[Booking],
+    *,
+    vehicle_id: Optional[uuid.UUID],
+    driver_id: Optional[uuid.UUID] = None,
 ) -> tuple[list[Duty], int]:
-    """Create UNASSIGNED duties in bulk for CONFIRMED bookings that do not already have a duty."""
+    """Create duties in bulk for CONFIRMED bookings that do not already have a duty."""
     if not bookings:
         return [], 0
     booking_ids = [b.id for b in bookings]
@@ -1495,13 +1547,22 @@ async def _create_duties_for_confirmed_bookings(
             if (b.duty_end_time and b.duty_end_time > sched_start)
             else (sched_start + datetime.timedelta(hours=2))
         )
+        resolved_driver_id = driver_id
+        if resolved_driver_id is None and vehicle_id is not None:
+            pairing = await resolve_driver_for_vehicle(
+                ctx.db, ctx.organisation_id, vehicle_id, at_time=sched_start
+            )
+            if pairing:
+                resolved_driver_id = pairing.driver_id
         duty = Duty(
             duty_number=f"DTY-{year}-{uuid.uuid4().hex[:8].upper()}",
             organisation_id=ctx.organisation_id,
             booking_id=b.id,
+            vehicle_id=vehicle_id,
+            driver_id=resolved_driver_id,
             scheduled_start_time=sched_start,
             scheduled_end_time=sched_end,
-            status=DutyStatus.UNASSIGNED,
+            status=DutyStatus.ASSIGNED if (vehicle_id and resolved_driver_id) else DutyStatus.UNASSIGNED,
             notes=b.operational_instructions,
         )
         ctx.db.add(duty)
@@ -1542,6 +1603,10 @@ async def bulk_confirm_bookings(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Cannot confirm bookings in status: {', '.join(bad_status[:10])}",
+        )
+    if req.create_duties:
+        await _validate_bulk_duty_inputs(
+            ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id, scope=scope
         )
 
     rate_cache: dict[tuple[uuid.UUID, str, Optional[uuid.UUID]], Any] = {}
@@ -1591,7 +1656,9 @@ async def bulk_confirm_bookings(
     created_duties: list[Duty] = []
     skipped_duties = 0
     if req.create_duties:
-        created_duties, skipped_duties = await _create_duties_for_confirmed_bookings(ctx, ordered)
+        created_duties, skipped_duties = await _create_duties_for_confirmed_bookings(
+            ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id
+        )
         if created_duties:
             await ctx.db.flush()
             for duty in created_duties:
@@ -1663,7 +1730,13 @@ async def bulk_create_duties_for_bookings(
             detail=f"Confirm bookings before creating duties: {', '.join(not_confirmed[:10])}",
         )
 
-    created_duties, skipped = await _create_duties_for_confirmed_bookings(ctx, ordered)
+    await _validate_bulk_duty_inputs(
+        ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id, scope=scope
+    )
+
+    created_duties, skipped = await _create_duties_for_confirmed_bookings(
+        ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id
+    )
     if created_duties:
         await ctx.db.flush()
         for duty in created_duties:

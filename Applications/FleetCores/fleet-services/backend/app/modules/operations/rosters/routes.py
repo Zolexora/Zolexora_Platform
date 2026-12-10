@@ -15,10 +15,21 @@ from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, get_org_context
 from app.core.audit import record_audit
+from app.modules.fleet.drivers.models import Driver
+from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.operations.access_scope import (
+    booking_scope_clause,
+    ensure_booking_access,
+    ensure_operating_unit_access,
+    ensure_staff_duty_permission,
+    ensure_vehicle_access,
+    resolve_operational_scope,
+)
 from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.schemas import BookingStop
 from app.modules.operations.bookings.service import (
+    _resolve_service_operating_unit_id,
     append_booking_audit,
     ensure_customer,
     make_audit_entry,
@@ -27,12 +38,15 @@ from app.modules.operations.bookings.service import (
 from app.modules.finance.billing.selection import select_rate_card_version
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.duties.schemas import DutyStatus
+from app.modules.operations.operating_units.models import OperatingUnit
+from app.modules.operations.vehicle_driver_assignments.service import resolve_driver_for_vehicle
 
 router = APIRouter(prefix="/api/v1/rosters", tags=["Shift Rosters"])
 
 
 class ShiftRosterCreate(BaseModel):
     customer_id: uuid.UUID
+    operating_unit_id: Optional[uuid.UUID] = None
     route_code: str = Field(..., min_length=2, max_length=64)
     route_name: str = Field(..., min_length=2, max_length=128)
     booking_type: str = Field(default="ETS", min_length=1, max_length=64)
@@ -53,6 +67,7 @@ class ShiftRosterCreate(BaseModel):
 
 
 class ShiftRosterUpdate(BaseModel):
+    operating_unit_id: Optional[uuid.UUID] = None
     route_name: Optional[str] = None
     shift_label: Optional[str] = None
     shift_time: Optional[str] = Field(None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -68,6 +83,7 @@ class ShiftRosterResponse(BaseModel):
     id: uuid.UUID
     organisation_id: uuid.UUID
     customer_id: uuid.UUID
+    operating_unit_id: Optional[uuid.UUID] = None
     route_code: str
     route_name: str
     booking_type: str
@@ -87,6 +103,8 @@ class ShiftRosterResponse(BaseModel):
 class GenerateDutiesRequest(BaseModel):
     start_date: Optional[datetime.date] = None
     days_ahead: int = Field(default=7, ge=1, le=31)
+    vehicle_id: Optional[uuid.UUID] = None
+    driver_id: Optional[uuid.UUID] = None
 
 
 class GenerateDutiesResponse(BaseModel):
@@ -179,6 +197,7 @@ def _to_response(b: Booking) -> ShiftRosterResponse:
         id=b.id,
         organisation_id=b.service_provider_id,
         customer_id=b.customer_id,
+        operating_unit_id=getattr(b, "operating_unit_id", None),
         route_code=b.route_code or "",
         route_name=b.route_name or "",
         booking_type=str(getattr(b.booking_type, "value", b.booking_type)),
@@ -225,7 +244,44 @@ async def create_roster(
     req: ShiftRosterCreate,
     ctx: OrgContext = Depends(get_org_context),
 ):
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.client_id and req.customer_id != scope.client_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Clients may only create rosters for their own account.")
     await ensure_customer(ctx, req.customer_id)
+    effective_ou_id = req.operating_unit_id or await _resolve_service_operating_unit_id(
+        ctx.db, ctx.organisation_id, req.booking_type.strip().upper(), req.customer_id
+    )
+    if effective_ou_id is not None:
+        ou_exists = (
+            await ctx.db.execute(
+                select(OperatingUnit.id).where(
+                    OperatingUnit.id == effective_ou_id,
+                    OperatingUnit.organisation_id == ctx.organisation_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if not ou_exists:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operating unit not found")
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, effective_ou_id)
+    if req.default_vehicle_id is not None:
+        vehicle = (
+            await ctx.db.execute(
+                select(Vehicle).where(Vehicle.id == req.default_vehicle_id, Vehicle.organisation_id == ctx.organisation_id)
+            )
+        ).scalars().first()
+        if not vehicle:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+    if req.default_driver_id is not None:
+        drv = (
+            await ctx.db.execute(
+                select(Driver.id).where(Driver.id == req.default_driver_id, Driver.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+        if not drv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
+
     code = req.route_code.strip().upper()
     dup = (
         await ctx.db.execute(
@@ -245,6 +301,7 @@ async def create_roster(
         booking_number=f"TPL-{code}"[:64],
         service_provider_id=ctx.organisation_id,
         customer_id=req.customer_id,
+        operating_unit_id=effective_ou_id,
         booking_type=req.booking_type.strip().upper(),
         service_type=BookingServiceType.PASSENGER,
         duty_start_time=None,
@@ -288,6 +345,10 @@ async def list_rosters(
         Booking.service_provider_id == ctx.organisation_id,
         Booking.is_template.is_(True),
     )
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    scope_clause = booking_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if active_only:
         stmt = stmt.where(Booking.active.is_(True))
     rows = (await ctx.db.execute(stmt.order_by(Booking.shift_time.asc()))).scalars().all()
@@ -311,8 +372,41 @@ async def update_roster(
     ).scalars().first()
     if not roster:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shift roster not found")
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    await ensure_booking_access(ctx, ctx.db, roster, scope=scope)
 
     data = req.model_dump(exclude_unset=True)
+    if "operating_unit_id" in data:
+        if data["operating_unit_id"] is not None:
+            ou_exists = (
+                await ctx.db.execute(
+                    select(OperatingUnit.id).where(
+                        OperatingUnit.id == data["operating_unit_id"],
+                        OperatingUnit.organisation_id == ctx.organisation_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if not ou_exists:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operating unit not found")
+        if scope.is_ou_restricted:
+            await ensure_operating_unit_access(scope, data["operating_unit_id"])
+    if data.get("default_vehicle_id") is not None:
+        vehicle = (
+            await ctx.db.execute(
+                select(Vehicle).where(Vehicle.id == data["default_vehicle_id"], Vehicle.organisation_id == ctx.organisation_id)
+            )
+        ).scalars().first()
+        if not vehicle:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+    if data.get("default_driver_id") is not None:
+        drv = (
+            await ctx.db.execute(
+                select(Driver.id).where(Driver.id == data["default_driver_id"], Driver.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+        if not drv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
     if "stops" in data and req.stops is not None:
         data["stops"] = [s.model_dump(mode="json") for s in req.stops]
     for k, v in data.items():
@@ -330,6 +424,14 @@ async def generate_duties_from_roster(
     req: GenerateDutiesRequest = GenerateDutiesRequest(),
     ctx: OrgContext = Depends(get_org_context),
 ):
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(
+        ctx,
+        scope,
+        "operations.duties.create",
+        "operations.dispatch.assign",
+        "operations.bookings.edit",
+    )
     roster = (
         await ctx.db.execute(
             select(Booking).where(
@@ -341,8 +443,38 @@ async def generate_duties_from_roster(
     ).scalars().first()
     if not roster:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Shift roster not found")
+    await ensure_booking_access(ctx, ctx.db, roster, scope=scope)
     if not roster.active:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Shift roster is inactive")
+
+    effective_vehicle_id = req.vehicle_id or roster.default_vehicle_id
+    if not effective_vehicle_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A vehicle is required to generate duties from this roster. Assign a Default Vehicle or select one now.",
+        )
+    vehicle = (
+        await ctx.db.execute(
+            select(Vehicle).where(Vehicle.id == effective_vehicle_id, Vehicle.organisation_id == ctx.organisation_id)
+        )
+    ).scalars().first()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+    await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+
+    explicit_driver_id = req.driver_id or roster.default_driver_id
+    if explicit_driver_id is not None:
+        drv = (
+            await ctx.db.execute(
+                select(Driver.id).where(Driver.id == explicit_driver_id, Driver.organisation_id == ctx.organisation_id)
+            )
+        ).scalar_one_or_none()
+        if not drv:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
+
+    effective_ou_id = getattr(roster, "operating_unit_id", None) or await _resolve_service_operating_unit_id(
+        ctx.db, ctx.organisation_id, str(roster.booking_type or "ETS"), roster.customer_id
+    )
 
     base_date = req.start_date or datetime.date.today()
     shift_time = roster.shift_time or "09:00"
@@ -409,6 +541,7 @@ async def generate_duties_from_roster(
             booking_number=booking_num,
             service_provider_id=ctx.organisation_id,
             customer_id=roster.customer_id,
+            operating_unit_id=effective_ou_id,
             rate_card_version_id=rate_card_ver_id,
             booking_type=str(roster.booking_type or "ETS"),
             service_type=BookingServiceType.PASSENGER,
@@ -431,14 +564,21 @@ async def generate_duties_from_roster(
         ctx.db.add(booking)
         await ctx.db.flush()
 
-        has_assignment = bool(roster.default_driver_id and roster.default_vehicle_id)
+        resolved_driver_id = explicit_driver_id
+        if resolved_driver_id is None:
+            pairing = await resolve_driver_for_vehicle(
+                ctx.db, ctx.organisation_id, effective_vehicle_id, at_time=sched_start
+            )
+            if pairing:
+                resolved_driver_id = pairing.driver_id
+        has_assignment = bool(resolved_driver_id and effective_vehicle_id)
         duty = Duty(
             id=uuid.uuid4(),
             duty_number=f"DT-{day.year}-{uuid.uuid4().hex[:8].upper()}",
             organisation_id=ctx.organisation_id,
             booking_id=booking.id,
-            driver_id=roster.default_driver_id,
-            vehicle_id=roster.default_vehicle_id,
+            driver_id=resolved_driver_id,
+            vehicle_id=effective_vehicle_id,
             scheduled_start_time=sched_start,
             scheduled_end_time=sched_end,
             status=DutyStatus.ASSIGNED if has_assignment else DutyStatus.UNASSIGNED,
@@ -466,6 +606,9 @@ async def import_rosters_csv(
     ctx: OrgContext = Depends(get_org_context),
 ):
     """Import or update roster templates (bookings.is_template=True) + ordered employee stops from CSV grouped by route_code."""
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.client_id and req.customer_id != scope.client_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Clients may only import rosters for their own account.")
     await ensure_customer(ctx, req.customer_id)
     reader = csv.DictReader(io.StringIO(req.csv_text.strip()))
     if not reader.fieldnames:
@@ -558,12 +701,19 @@ async def import_rosters_csv(
         )
 
         existing = existing_by_route.get(route_code)
+        effective_ou_id = await _resolve_service_operating_unit_id(
+            ctx.db, ctx.organisation_id, b_type, req.customer_id
+        )
+        if scope.is_ou_restricted:
+            await ensure_operating_unit_access(scope, effective_ou_id)
 
         if existing:
+            await ensure_booking_access(ctx, ctx.db, existing, scope=scope)
             if not req.update_existing:
                 roster_ids.append(existing.id)
                 continue
             existing.customer_id = req.customer_id
+            existing.operating_unit_id = effective_ou_id
             existing.route_name = route_name
             existing.booking_type = b_type
             existing.shift_label = shift_label
@@ -582,6 +732,7 @@ async def import_rosters_csv(
                 booking_number=f"TPL-{route_code}"[:64],
                 service_provider_id=ctx.organisation_id,
                 customer_id=req.customer_id,
+                operating_unit_id=effective_ou_id,
                 booking_type=b_type,
                 service_type=BookingServiceType.PASSENGER,
                 duty_start_time=None,

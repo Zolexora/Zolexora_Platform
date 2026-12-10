@@ -238,15 +238,23 @@ export const dutiesService = {
     route_name: string;
     shift_label: string;
     shift_time: string;
+    default_vehicle_id?: string | null;
     escort_required: boolean;
   }>> {
     return apiClient('/api/v1/rosters');
   },
 
-  generateRosterDuties(rosterId: string, daysAhead = 7): Promise<{ created_count: number; skipped_count: number }> {
+  generateRosterDuties(
+    rosterId: string,
+    daysAhead = 7,
+    vehicleId?: string,
+  ): Promise<{ created_count: number; skipped_count: number }> {
     return apiClient(`/api/v1/rosters/${rosterId}/generate-duties`, {
       method: 'POST',
-      body: JSON.stringify({ days_ahead: daysAhead }),
+      body: JSON.stringify({
+        days_ahead: daysAhead,
+        ...(vehicleId ? { vehicle_id: vehicleId } : {}),
+      }),
     });
   },
 

@@ -377,11 +377,12 @@ export default function WorkspaceScreen() {
                   </Text>
                   <Text style={styles.itemSub}>
                     {r.shift_label} ({r.shift_time}){r.escort_required ? ' · 🛡️ Escort' : ''}
+                    {!r.default_vehicle_id ? ' · Assign default vehicle on web' : ''}
                   </Text>
                 </View>
                 <TouchableOpacity
-                  style={[styles.smallBtn, styles.smallBtnPrimary]}
-                  disabled={generateRosterMutation.isPending}
+                  style={[styles.smallBtn, styles.smallBtnPrimary, !r.default_vehicle_id && { opacity: 0.45 }]}
+                  disabled={generateRosterMutation.isPending || !r.default_vehicle_id}
                   onPress={() => generateRosterMutation.mutate(r.id)}
                 >
                   <Text style={styles.smallBtnPrimaryText}>+7 Days</Text>

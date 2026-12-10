@@ -37,6 +37,13 @@ from app.core.storage import upload_document_to_r2
 from app.modules.identity.organisations.models import Organisation
 from app.modules.crm.vendors.models import Vendor
 from app.modules.fleet.drivers.models import Driver
+from app.modules.operations.access_scope import (
+    ensure_duty_access,
+    ensure_scoped_entity,
+    payable_scope_clause,
+    resolve_operational_scope,
+    settlement_statement_scope_clause,
+)
 from app.modules.operations.duties.models import Duty
 
 
@@ -58,6 +65,12 @@ async def create_payable(
     """
     if bool(request.vendor_id) == bool(request.driver_id):
         raise HTTPException(status_code=400, detail="Specify exactly one of vendor_id or driver_id")
+    scope = await resolve_operational_scope(current_org_user, db)
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before creating payables.",
+        )
 
     if request.vendor_id:
         vendor_exists = await db.scalar(
@@ -79,14 +92,38 @@ async def create_payable(
             raise HTTPException(status_code=404, detail="Driver not found in organisation")
 
     if request.duty_id:
-        duty_exists = await db.scalar(
-            select(Duty.id).where(
-                Duty.id == request.duty_id,
-                Duty.organisation_id == current_org_user.organisation_id,
+        duty_obj = (
+            await db.execute(
+                select(Duty).where(
+                    Duty.id == request.duty_id,
+                    Duty.organisation_id == current_org_user.organisation_id,
+                )
             )
-        )
-        if duty_exists is None:
+        ).scalars().first()
+        if duty_obj is None:
             raise HTTPException(status_code=404, detail="Duty not found in organisation")
+        await ensure_duty_access(current_org_user, db, duty_obj, scope=scope)
+    elif scope.is_ou_restricted:
+        from app.modules.operations.access_scope import _scoped_driver_ids_subquery, _scoped_vendor_ids_subquery
+
+        if request.vendor_id:
+            allowed_v = await db.scalar(
+                select(Vendor.id).where(
+                    Vendor.id == request.vendor_id,
+                    Vendor.id.in_(_scoped_vendor_ids_subquery(scope, current_org_user.organisation_id)),
+                )
+            )
+            if allowed_v is None:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Vendor is outside your assigned Operating Unit scope.")
+        elif request.driver_id:
+            allowed_d = await db.scalar(
+                select(Driver.id).where(
+                    Driver.id == request.driver_id,
+                    Driver.id.in_(_scoped_driver_ids_subquery(scope, current_org_user.organisation_id)),
+                )
+            )
+            if allowed_d is None:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Driver is outside your assigned Operating Unit scope.")
         
     payable = Payable(
         organisation_id=current_org_user.organisation_id,
@@ -168,10 +205,15 @@ async def list_payables(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = payable_scope_clause(scope, current_org_user.organisation_id)
+    filters = [Payable.organisation_id == current_org_user.organisation_id]
+    if clause is not None:
+        filters.append(clause)
     query = await db.execute(
         select(Payable)
         .options(selectinload(Payable.lines))
-        .where(Payable.organisation_id == current_org_user.organisation_id)
+        .where(*filters)
         .order_by(Payable.created_at.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
@@ -187,13 +229,18 @@ async def list_settlement_history(
     current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
     """List all vendor/driver payout settlements across the organisation."""
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = payable_scope_clause(scope, current_org_user.organisation_id)
+    filters = [Payable.organisation_id == current_org_user.organisation_id]
+    if clause is not None:
+        filters.append(clause)
     rows = (
         await db.execute(
             select(Settlement, Payable, Vendor.name, Driver.full_name)
             .join(Payable, Payable.id == Settlement.payable_id)
             .outerjoin(Vendor, Vendor.id == Payable.vendor_id)
             .outerjoin(Driver, Driver.id == Payable.driver_id)
-            .where(Payable.organisation_id == current_org_user.organisation_id)
+            .where(*filters)
             .order_by(Settlement.settlement_date.desc(), Settlement.created_at.desc())
             .offset(skip)
             .limit(limit)
@@ -223,12 +270,17 @@ async def list_settlement_statements(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = settlement_statement_scope_clause(scope, current_org_user.organisation_id)
+    filters = [VendorSettlementStatement.organisation_id == current_org_user.organisation_id]
+    if clause is not None:
+        filters.append(clause)
     rows = (
         await db.execute(
             select(VendorSettlementStatement, Vendor.name, Driver.full_name)
             .outerjoin(Vendor, Vendor.id == VendorSettlementStatement.vendor_id)
             .outerjoin(Driver, Driver.id == VendorSettlementStatement.driver_id)
-            .where(VendorSettlementStatement.organisation_id == current_org_user.organisation_id)
+            .where(*filters)
             .order_by(VendorSettlementStatement.statement_date.desc(), VendorSettlementStatement.created_at.desc())
         )
     ).all()
@@ -267,10 +319,19 @@ async def create_settlement_statement(
         if driver_name is None:
             raise HTTPException(status_code=404, detail="Driver not found in organisation")
 
+    scope = await resolve_operational_scope(current_org_user, db)
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before creating settlement statements.",
+        )
+    p_clause = payable_scope_clause(scope, current_org_user.organisation_id)
     p_stmt = select(Payable).where(
         Payable.organisation_id == current_org_user.organisation_id,
         Payable.status.in_([PayableStatus.APPROVED, PayableStatus.SETTLED]),
     )
+    if p_clause is not None:
+        p_stmt = p_stmt.where(p_clause)
     if request.vendor_id:
         p_stmt = p_stmt.where(Payable.vendor_id == request.vendor_id)
     else:
@@ -340,6 +401,16 @@ async def get_payable(
     payable = query.scalar_one_or_none()
     if not payable:
         raise HTTPException(status_code=404, detail="Payable not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payable,
+        payable.id,
+        payable_scope_clause(scope, current_org_user.organisation_id),
+        "payable",
+        scope=scope,
+    )
     return (await _enrich_payables(db, [payable]))[0]
 
 
@@ -356,6 +427,16 @@ async def approve_payable(
     
     if not payable:
         raise HTTPException(status_code=404, detail="Payable not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payable,
+        payable.id,
+        payable_scope_clause(scope, current_org_user.organisation_id),
+        "payable",
+        scope=scope,
+    )
         
     if payable.status != PayableStatus.DRAFT:
         raise HTTPException(status_code=400, detail="Only DRAFT payables can be approved")
@@ -383,6 +464,16 @@ async def create_settlement(
     
     if not payable:
         raise HTTPException(status_code=404, detail="Payable not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payable,
+        payable.id,
+        payable_scope_clause(scope, current_org_user.organisation_id),
+        "payable",
+        scope=scope,
+    )
         
     if payable.status not in [PayableStatus.APPROVED, PayableStatus.SETTLED]:
         raise HTTPException(status_code=400, detail="Cannot settle a payable that is not APPROVED")
@@ -424,6 +515,16 @@ async def list_settlements_for_payable(
     )
     if not query.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="Payable not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payable,
+        payable_id,
+        payable_scope_clause(scope, current_org_user.organisation_id),
+        "payable",
+        scope=scope,
+    )
         
     s_query = await db.execute(
         select(Settlement)
@@ -447,6 +548,16 @@ async def generate_payable_pdf(
     
     if not payable:
         raise HTTPException(status_code=404, detail="Payable not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payable,
+        payable.id,
+        payable_scope_clause(scope, current_org_user.organisation_id),
+        "payable",
+        scope=scope,
+    )
         
     org_query = await db.execute(select(Organisation).where(Organisation.id == current_org_user.organisation_id))
     org = org_query.scalar_one_or_none()

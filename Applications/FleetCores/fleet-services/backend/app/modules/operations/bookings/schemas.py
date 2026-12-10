@@ -181,6 +181,8 @@ class BookingBulkCreateResponse(BaseModel):
 class BookingBulkActionRequest(BaseModel):
     booking_ids: list[uuid.UUID] = Field(..., min_length=1, max_length=1000)
     create_duties: bool = False
+    vehicle_id: Optional[uuid.UUID] = None
+    driver_id: Optional[uuid.UUID] = None
 
 
 class BookingBulkActionResponse(BaseModel):

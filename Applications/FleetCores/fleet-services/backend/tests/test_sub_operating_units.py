@@ -120,3 +120,109 @@ async def test_sub_operating_unit_creation_and_hierarchy_validation():
         OperatingUnitUpdate(parent_operating_unit_id=None),
     )
     assert promoted.parent_operating_unit_id is None
+
+
+def test_finance_scope_clauses_compile_and_lock_unassigned_staff():
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+
+    from app.modules.finance.billing.models import BillingRecord
+    from app.modules.finance.expenses.models import Expense
+    from app.modules.finance.invoices.models import Invoice
+    from app.modules.finance.payables.models import Payable, VendorSettlementStatement
+    from app.modules.finance.payments.models import Payment
+    from app.modules.operations.access_scope import (
+        OperationalScope,
+        billing_record_scope_clause,
+        expense_scope_clause,
+        invoice_scope_clause,
+        payable_scope_clause,
+        payment_scope_clause,
+        settlement_statement_scope_clause,
+    )
+
+    org_id = uuid.uuid4()
+    ou_id = uuid.uuid4()
+    dialect = postgresql.dialect()
+
+    unrestricted = OperationalScope(is_unrestricted=True)
+    for builder in (
+        billing_record_scope_clause,
+        invoice_scope_clause,
+        payment_scope_clause,
+        payable_scope_clause,
+        settlement_statement_scope_clause,
+        expense_scope_clause,
+    ):
+        assert builder(unrestricted, org_id) is None
+
+    unassigned_staff = OperationalScope(is_unrestricted=False, is_ou_restricted=True, operating_unit_ids=frozenset())
+    for model, builder in (
+        (BillingRecord, billing_record_scope_clause),
+        (Invoice, invoice_scope_clause),
+        (Payment, payment_scope_clause),
+        (Payable, payable_scope_clause),
+        (VendorSettlementStatement, settlement_statement_scope_clause),
+        (Expense, expense_scope_clause),
+    ):
+        clause = builder(unassigned_staff, org_id)
+        assert clause is not None
+        sql_str = str(select(model.id).where(clause).compile(dialect=dialect))
+        assert "IS NULL" in sql_str
+
+    assigned_staff = OperationalScope(is_unrestricted=False, is_ou_restricted=True, operating_unit_ids=frozenset({ou_id}))
+    for model, builder in (
+        (BillingRecord, billing_record_scope_clause),
+        (Invoice, invoice_scope_clause),
+        (Payment, payment_scope_clause),
+        (Payable, payable_scope_clause),
+        (VendorSettlementStatement, settlement_statement_scope_clause),
+        (Expense, expense_scope_clause),
+    ):
+        clause = builder(assigned_staff, org_id)
+        assert clause is not None
+        sql_str = str(select(model.id).where(clause).compile(dialect=dialect))
+        assert "operating_unit_id" in sql_str
+
+
+@pytest.mark.asyncio
+async def test_roster_generate_duties_requires_vehicle():
+    from app.modules.operations.rosters import routes as roster_routes
+
+    org_id = uuid.uuid4()
+    roster = SimpleNamespace(
+        id=uuid.uuid4(),
+        service_provider_id=org_id,
+        customer_id=uuid.uuid4(),
+        operating_unit_id=uuid.uuid4(),
+        booking_type="ETS",
+        active=True,
+        shift_time="09:00",
+        weekdays=[0, 1, 2, 3, 4],
+        duration_minutes=120,
+        route_info={},
+        route_code="RT1",
+        default_vehicle_id=None,
+        default_driver_id=None,
+        stops=[],
+        escort_required=False,
+    )
+
+    class _FakeScalar:
+        def first(self):
+            return roster
+
+    class _FakeRes:
+        def scalars(self):
+            return _FakeScalar()
+
+    class _FakeDb:
+        async def execute(self, _stmt):
+            return _FakeRes()
+
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=uuid.uuid4(), is_commander=True, db=_FakeDb())
+    with pytest.raises(HTTPException) as exc:
+        await roster_routes.generate_duties_from_roster(
+            roster.id, roster_routes.GenerateDutiesRequest(), ctx=ctx
+        )
+    assert exc.value.status_code == 422

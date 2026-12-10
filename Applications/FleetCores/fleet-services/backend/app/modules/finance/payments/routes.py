@@ -18,6 +18,13 @@ from app.auth.dependencies import (
 from app.modules.finance.payments.schemas import PaymentCreateRequest, PaymentResponse
 from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentStatus
 from app.modules.finance.invoices.models import Invoice, InvoiceStatus
+from app.modules.operations.access_scope import (
+    ensure_client_access,
+    ensure_scoped_entity,
+    invoice_scope_clause,
+    payment_scope_clause,
+    resolve_operational_scope,
+)
 
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
@@ -43,6 +50,15 @@ async def create_payment(
     total_allocated = sum(alloc.amount_allocated for alloc in request.allocations)
     if total_allocated > request.amount:
         raise HTTPException(status_code=400, detail="Total allocated amount cannot exceed payment amount")
+
+    scope = await resolve_operational_scope(current_org_user, db)
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before recording payments.",
+        )
+    if request.customer_id is not None and not invoice_ids:
+        await ensure_client_access(current_org_user, db, request.customer_id, scope=scope)
         
     payment = Payment(
         organisation_id=current_org_user.organisation_id,
@@ -73,10 +89,15 @@ async def create_payment(
         invoice_by_id = {invoice.id: invoice for invoice in invoice_query.scalars().all()}
 
     # Process allocations and update invoices without one query per allocation.
+    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
     for alloc in request.allocations:
         invoice = invoice_by_id.get(alloc.invoice_id)
         if not invoice:
             raise HTTPException(status_code=404, detail=f"Invoice {alloc.invoice_id} not found")
+        if inv_clause is not None:
+            await ensure_scoped_entity(
+                current_org_user, db, Invoice, invoice.id, inv_clause, "invoice", scope=scope
+            )
             
         if payment.customer_id is None:
             payment.customer_id = invoice.customer_id
@@ -116,10 +137,15 @@ async def list_payments(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_PAYMENT_VIEW_DEP),
 ):
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = payment_scope_clause(scope, current_org_user.organisation_id)
+    filters = [Payment.organisation_id == current_org_user.organisation_id]
+    if clause is not None:
+        filters.append(clause)
     query = await db.execute(
         select(Payment)
         .options(selectinload(Payment.allocations))
-        .where(Payment.organisation_id == current_org_user.organisation_id)
+        .where(*filters)
         .order_by(Payment.created_at.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
@@ -140,6 +166,16 @@ async def get_payment(
     payment = query.scalar_one_or_none()
     if not payment:
         raise HTTPException(status_code=404, detail="Payment not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payment,
+        payment.id,
+        payment_scope_clause(scope, current_org_user.organisation_id),
+        "payment",
+        scope=scope,
+    )
     return payment
 
 @router.post("/reconcile-statement")
@@ -174,13 +210,16 @@ async def reconcile_bank_statement(
     }
     pending_by_reference = {}
     if references:
-        pending_query = await db.execute(
-            select(Payment).where(
-                Payment.provider_transaction_id.in_(references),
-                Payment.organisation_id == current_org_user.organisation_id,
-                Payment.reconciled_at.is_(None),
-            )
-        )
+        scope = await resolve_operational_scope(current_org_user, db)
+        p_clause = payment_scope_clause(scope, current_org_user.organisation_id)
+        p_filters = [
+            Payment.provider_transaction_id.in_(references),
+            Payment.organisation_id == current_org_user.organisation_id,
+            Payment.reconciled_at.is_(None),
+        ]
+        if p_clause is not None:
+            p_filters.append(p_clause)
+        pending_query = await db.execute(select(Payment).where(*p_filters))
         pending_by_reference = {
             payment.provider_transaction_id: payment
             for payment in pending_query.scalars().all()

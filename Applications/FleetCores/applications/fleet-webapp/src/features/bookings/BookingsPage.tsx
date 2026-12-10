@@ -282,6 +282,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [bulkDutyAction, setBulkDutyAction] = useState<{
+    mode: 'confirm_and_duties' | 'create_duties';
+    bookingIds: string[];
+    vehicle_id: string;
+  } | null>(null);
   const [isRostersOpen, setIsRostersOpen] = useState(false);
 
   // Bulk import state
@@ -420,6 +425,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       (isRequestModalOpen &&
         (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number'))) ||
       isDutyModalOpen ||
+      Boolean(bulkDutyAction) ||
       (Boolean(selectedBooking) && profileTab === 'duty'),
   });
 
@@ -575,10 +581,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         }));
 
       if (isRecurringRoster) {
+        if (!rosterFields.default_vehicle_id) {
+          throw new Error('Default Cab / Vehicle is required to create a recurring roster.');
+        }
         return apiClient('/api/v1/rosters', {
           method: 'POST',
           body: JSON.stringify({
             customer_id: data.customer_id,
+            operating_unit_id: selectedRequestService?.operating_unit_id || undefined,
             booking_type: data.booking_type || 'ETS',
             route_code: rosterFields.route_code.trim(),
             route_name: rosterFields.route_name.trim(),
@@ -589,7 +599,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             pickup_address: cleanPassengers[0]?.pickup_address || '',
             drop_address: cleanPassengers[0]?.drop_address || '',
             default_driver_id: rosterFields.default_driver_id || null,
-            default_vehicle_id: rosterFields.default_vehicle_id || null,
+            default_vehicle_id: rosterFields.default_vehicle_id,
             escort_required: Boolean(data.escort_required),
             stops: cleanStops,
           }),
@@ -723,18 +733,31 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const bulkConfirmMutation = useMutation({
-    mutationFn: ({ bookingIds, createDuties }: { bookingIds: string[]; createDuties: boolean }) =>
+    mutationFn: ({
+      bookingIds,
+      createDuties,
+      vehicleId,
+    }: {
+      bookingIds: string[];
+      createDuties: boolean;
+      vehicleId?: string;
+    }) =>
       apiClient<{ confirmed_count: number; created_duties_count: number; skipped_count: number }>(
         '/api/v1/bookings/bulk-confirm',
         {
           method: 'POST',
-          body: JSON.stringify({ booking_ids: bookingIds, create_duties: createDuties }),
+          body: JSON.stringify({
+            booking_ids: bookingIds,
+            create_duties: createDuties,
+            ...(vehicleId ? { vehicle_id: vehicleId } : {}),
+          }),
         },
       ),
     onSuccess: (res, vars) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       setSelectedBookingIds([]);
+      setBulkDutyAction(null);
       if (vars.createDuties) {
         toast.success(
           `Confirmed ${res.confirmed_count} booking(s) · Created ${res.created_duties_count} duty/duties` +
@@ -752,18 +775,19 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
 
   const bulkCreateDutiesMutation = useMutation({
-    mutationFn: (bookingIds: string[]) =>
+    mutationFn: ({ bookingIds, vehicleId }: { bookingIds: string[]; vehicleId: string }) =>
       apiClient<{ created_duties_count: number; skipped_count: number }>(
         '/api/v1/bookings/bulk-create-duties',
         {
           method: 'POST',
-          body: JSON.stringify({ booking_ids: bookingIds }),
+          body: JSON.stringify({ booking_ids: bookingIds, vehicle_id: vehicleId }),
         },
       ),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       setSelectedBookingIds([]);
+      setBulkDutyAction(null);
       toast.success(
         `Created ${res.created_duties_count} duty/duties` +
           (res.skipped_count ? ` (${res.skipped_count} already had duties)` : ''),
@@ -1235,9 +1259,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         type="button"
                         disabled={bulkActionPending}
                         onClick={() =>
-                          bulkConfirmMutation.mutate({
+                          setBulkDutyAction({
+                            mode: 'confirm_and_duties',
                             bookingIds: [...selectedDraftOrReqIds, ...selectedConfirmedIds],
-                            createDuties: true,
+                            vehicle_id: '',
                           })
                         }
                         className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
@@ -1251,7 +1276,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     <button
                       type="button"
                       disabled={bulkActionPending}
-                      onClick={() => bulkCreateDutiesMutation.mutate(selectedConfirmedIds)}
+                      onClick={() =>
+                        setBulkDutyAction({
+                          mode: 'create_duties',
+                          bookingIds: selectedConfirmedIds,
+                          vehicle_id: '',
+                        })
+                      }
                       className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
                     >
                       {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Truck className="h-3.5 w-3.5" />}
@@ -1330,9 +1361,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           )}
                         </div>
                         <div className="text-xs text-slate-400 mt-0.5">
-                          {booking.customer_id
-                            ? customerMap[booking.customer_id] || <span className="text-slate-600 italic">Unknown client</span>
-                            : <span className="text-slate-400 italic">No client (Internal)</span>}
+                          {customerMap[booking.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -1484,7 +1513,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     type="button"
                     disabled={bulkActionPending}
                     onClick={() =>
-                      bulkConfirmMutation.mutate({ bookingIds: selectedRequestIds, createDuties: true })
+                      setBulkDutyAction({
+                        mode: 'confirm_and_duties',
+                        bookingIds: selectedRequestIds,
+                        vehicle_id: '',
+                      })
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
                   >
@@ -1552,9 +1585,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       <td className="px-5 py-4">
                         <div className="font-mono font-semibold text-white">{req.booking_number}</div>
                         <div className="text-xs text-slate-400 mt-0.5">
-                          {req.customer_id
-                            ? customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>
-                            : <span className="text-slate-400 italic">No client (Internal)</span>}
+                          {customerMap[req.customer_id] || <span className="text-slate-600 italic">Unknown client</span>}
                         </div>
                       </td>
                       <td className="px-5 py-4">
@@ -1647,9 +1678,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-slate-400">
-                  {selectedBooking.customer_id
-                    ? customerMap[selectedBooking.customer_id] || selectedBooking.customer_id
-                    : 'No client (Internal booking)'}
+                  {customerMap[selectedBooking.customer_id] || selectedBooking.customer_id}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -2707,13 +2736,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         </SearchableSelect>
                       </div>
                       <div>
-                        <label className="block text-xs text-slate-400 mb-1">Default Cab / Vehicle</label>
+                        <label className="block text-xs text-slate-400 mb-1">Default Cab / Vehicle *</label>
                         <SearchableSelect
+                          required={isRecurringRoster}
                           value={rosterFields.default_vehicle_id}
                           onChange={(e) => setRosterFields({ ...rosterFields, default_vehicle_id: e.target.value })}
                           className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-xs text-white"
                         >
-                          <option value="">Unassigned</option>
+                          <option value="">Select a vehicle...</option>
                           {rosterVehicles.map((v) => (
                             <option key={v.id} value={v.id}>{v.registration_number}</option>
                           ))}
@@ -3314,6 +3344,74 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               onChange={(e) => setDutyForm({ ...dutyForm, notes: e.target.value })}
               className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
             />
+          </div>
+        </FormModal>
+      )}
+
+      {/* ── Bulk Create Duties Vehicle Picker Modal ───────────────────────── */}
+      {bulkDutyAction && (
+        <FormModal
+          isOpen
+          onClose={() => !bulkActionPending && setBulkDutyAction(null)}
+          title={
+            bulkDutyAction.mode === 'confirm_and_duties'
+              ? 'Confirm Bookings & Create Duties'
+              : 'Create Duties in Bulk'
+          }
+          subtitle={`Select a vehicle for the ${bulkDutyAction.bookingIds.length} selected booking(s). Paired drivers auto-link automatically.`}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!bulkDutyAction.vehicle_id) return;
+            if (bulkDutyAction.mode === 'confirm_and_duties') {
+              bulkConfirmMutation.mutate({
+                bookingIds: bulkDutyAction.bookingIds,
+                createDuties: true,
+                vehicleId: bulkDutyAction.vehicle_id,
+              });
+            } else {
+              bulkCreateDutiesMutation.mutate({
+                bookingIds: bulkDutyAction.bookingIds,
+                vehicleId: bulkDutyAction.vehicle_id,
+              });
+            }
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={bulkActionPending}
+                onClick={() => setBulkDutyAction(null)}
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={bulkActionPending || !bulkDutyAction.vehicle_id}
+                className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+              >
+                {bulkActionPending ? 'Creating Duties...' : 'Confirm Vehicle & Create'}
+              </button>
+            </>
+          }
+        >
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Vehicle *</label>
+            <SearchableSelect
+              required
+              value={bulkDutyAction.vehicle_id}
+              onChange={(e) =>
+                setBulkDutyAction((prev) => (prev ? { ...prev, vehicle_id: e.target.value } : prev))
+              }
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            >
+              <option value="">Select a vehicle...</option>
+              {rosterVehicles.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.registration_number} ({v.vehicle_type})
+                </option>
+              ))}
+            </SearchableSelect>
           </div>
         </FormModal>
       )}

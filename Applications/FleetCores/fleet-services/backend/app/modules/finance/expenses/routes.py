@@ -9,6 +9,13 @@ from app.auth.dependencies import AuthenticatedUser, require_any_permission, req
 from app.core.storage import MAX_UPLOAD_BYTES, upload_document_to_r2
 from app.modules.finance.expenses.schemas import ExpenseCreateRequest, ExpenseResponse
 from app.modules.finance.expenses.models import Expense, ExpenseCategory
+from app.modules.operations.access_scope import (
+    ensure_duty_access,
+    ensure_scoped_entity,
+    ensure_vehicle_access,
+    expense_scope_clause,
+    resolve_operational_scope,
+)
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.trips.models import Trip
 from app.modules.fleet.drivers.models import Driver
@@ -44,6 +51,13 @@ async def create_expense(
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid expense category: {request.category}")
 
+    scope = await resolve_operational_scope(current_org_user, db)
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before recording expenses.",
+        )
+
     references = (
         (request.duty_id, Duty, "Duty"),
         (request.trip_id, Trip, "Trip"),
@@ -53,13 +67,24 @@ async def create_expense(
     for reference_id, model, label in references:
         if reference_id is None:
             continue
-        if await db.scalar(
-            select(model.id).where(
-                model.id == reference_id,
-                model.organisation_id == current_org_user.organisation_id,
+        obj = (
+            await db.execute(
+                select(model).where(
+                    model.id == reference_id,
+                    model.organisation_id == current_org_user.organisation_id,
+                )
             )
-        ) is None:
+        ).scalars().first()
+        if obj is None:
             raise HTTPException(status_code=404, detail=f"{label} not found in organisation")
+        if model is Duty:
+            await ensure_duty_access(current_org_user, db, obj, scope=scope)
+        elif model is Vehicle:
+            await ensure_vehicle_access(current_org_user, db, obj, scope=scope)
+        elif model is Trip and obj.duty_id:
+            trip_duty = (await db.execute(select(Duty).where(Duty.id == obj.duty_id))).scalars().first()
+            if trip_duty:
+                await ensure_duty_access(current_org_user, db, trip_duty, scope=scope)
         
     expense = Expense(
         organisation_id=current_org_user.organisation_id,
@@ -89,9 +114,14 @@ async def list_expenses(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(require_permission("finance.expenses.view")),
 ):
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = expense_scope_clause(scope, current_org_user.organisation_id)
+    filters = [Expense.organisation_id == current_org_user.organisation_id]
+    if clause is not None:
+        filters.append(clause)
     query = await db.execute(
         select(Expense)
-        .where(Expense.organisation_id == current_org_user.organisation_id)
+        .where(*filters)
         .order_by(Expense.expense_date.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
@@ -111,4 +141,14 @@ async def get_expense(
     expense = query.scalar_one_or_none()
     if not expense:
         raise HTTPException(status_code=404, detail="Expense not found")
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Expense,
+        expense.id,
+        expense_scope_clause(scope, current_org_user.organisation_id),
+        "expense",
+        scope=scope,
+    )
     return expense

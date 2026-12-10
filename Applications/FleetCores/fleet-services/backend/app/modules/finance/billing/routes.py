@@ -17,7 +17,13 @@ from app.modules.crm.vendors.models import Vendor
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
 from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, RateCard, RateCardRule, RateCardVersion
 from app.modules.finance.billing.engine import FinancialEngine
-from app.modules.operations.access_scope import rate_card_scope_clause, resolve_operational_scope
+from app.modules.operations.access_scope import (
+    billing_record_scope_clause,
+    ensure_operating_unit_access,
+    ensure_rate_card_access,
+    rate_card_scope_clause,
+    resolve_operational_scope,
+)
 from app.modules.operations.bookings.services_catalog import OrganisationService
 from app.modules.operations.booking_field_schemas.service import resolve_effective_schema
 from app.modules.operations.duties.models import Duty
@@ -321,6 +327,7 @@ async def quote_rate_card(
     )).scalars().first()
     if not card or not card.is_active:
         raise HTTPException(status_code=404, detail="Active rate card not found")
+    await ensure_rate_card_access(ctx, ctx.db, card)
     service_code = payload.service_code or payload.booking_type or card.booking_type
     if service_code != card.booking_type:
         raise HTTPException(status_code=422, detail="Quote service does not match this rate card")
@@ -642,6 +649,7 @@ async def create_vendor_rate_card(
     )).scalars().first()
     if not card:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card not found")
+    await ensure_rate_card_access(ctx, ctx.db, card)
     return await _attach_vendor_schedules_to_rate_card(
         ctx,
         card,
@@ -659,6 +667,7 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
         )).scalars().first()
         if not card:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card not found")
+        await ensure_rate_card_access(ctx, ctx.db, card)
         schedules = list(payload.initial_version.vendor_schedules)
         if not schedules and payload.vendor_id:
             vendor_rules = payload.initial_version.rules or payload.initial_version.customer_rules
@@ -691,6 +700,9 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
     )).scalars().first()
     if service is None:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Select an active service for this client")
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, service.operating_unit_id)
 
     vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
     if vendor_ids:
@@ -822,6 +834,7 @@ async def import_rate_card_csv(
         )).scalars().first()
         if not linked_card:
             raise HTTPException(status_code=404, detail="Linked rate card not found")
+        await ensure_rate_card_access(ctx, ctx.db, linked_card)
         client_rows = []
         vendor_rows = await _read_rate_card_csv_rows(vendor_file, "VENDOR")
     else:
@@ -860,6 +873,9 @@ async def import_rate_card_csv(
     )).scalars().first()
     if service is None:
         raise HTTPException(status_code=422, detail="service_id does not identify an active service in this organisation")
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, service.operating_unit_id)
     if linked_card is not None:
         if linked_card.customer_id != customer_id or linked_card.booking_type != service.code:
             raise HTTPException(
@@ -1060,6 +1076,7 @@ async def update_rate_card_rules(
     card = res.scalars().first()
     if not card:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate card not found")
+    await ensure_rate_card_access(ctx, ctx.db, card)
     versions = await _versions(ctx, rate_card_id)
     if not versions:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Rate card has no versions")
@@ -1167,6 +1184,8 @@ async def list_billing_records(
     ctx: OrgContext = Depends(require_org_any_permission("finance.billing.view", "finance.billing.generate", "reports.finance.view")),
 ):
     """List billing records (pending and invoiced) with customer/duty labels and financial snapshots."""
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    scope_clause = billing_record_scope_clause(scope, ctx.organisation_id)
     stmt = (
         select(BillingRecord, Client.name, Duty.duty_number)
         .outerjoin(Client, Client.id == BillingRecord.customer_id)
@@ -1174,6 +1193,8 @@ async def list_billing_records(
         .options(selectinload(BillingRecord.snapshot).selectinload(FinancialSnapshot.lines))
         .where(BillingRecord.organisation_id == ctx.organisation_id)
     )
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if status is not None:
         stmt = stmt.where(BillingRecord.status == status)
     if customer_id is not None:
