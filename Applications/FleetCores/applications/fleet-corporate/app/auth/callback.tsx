@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
 import { Button } from '../../src/components/Button';
@@ -16,6 +16,13 @@ export default function OAuthCallbackScreen() {
   useEffect(() => {
     if (startedRef.current) return;
     startedRef.current = true;
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.hostname === '127.0.0.1') {
+      const { protocol, port, pathname, search, hash } = window.location;
+      const canonicalOrigin = `${protocol}//localhost${port ? `:${port}` : ''}`;
+      window.location.replace(`${canonicalOrigin}${pathname}${search}${hash}`);
+      return;
+    }
 
     const oauthErr = params.error_description || params.error;
     if (oauthErr) {

@@ -1055,7 +1055,12 @@ export default function DutyDetailScreen() {
                   title="🏁  Complete Trip"
                   variant="success"
                   size="lg"
-                  onPress={() => router.push({ pathname: `/duty/complete-trip/${trip.id}`, params: { duty_id: id } })}
+                  onPress={() =>
+                    router.push({
+                      pathname: '/duty/complete-trip/[trip_id]',
+                      params: { trip_id: trip.id, duty_id: id },
+                    })
+                  }
                 />
                 <View style={[styles.footerRow, { marginTop: 8 }]}>
                   <Button

@@ -85,7 +85,10 @@ function getOAuthRedirectOrigin(): string {
 
 export const authApi = {
   /** Builds MyAccount OAuth2 + PKCE authorize URL and stores verifier/state for callback verification. */
-  async startMyAccountOAuth(mode: 'login' | 'signup' = 'login'): Promise<{
+  async startMyAccountOAuth(
+    mode: 'login' | 'signup' = 'login',
+    prompt?: 'login',
+  ): Promise<{
     url: string;
     state: string;
     redirectUri: string;
@@ -113,6 +116,7 @@ export const authApi = {
     dest.searchParams.set('state', state);
     dest.searchParams.set('return_to', origin);
     dest.searchParams.set('mode', mode);
+    if (prompt) dest.searchParams.set('prompt', prompt);
 
     return { url: dest.toString(), state, redirectUri };
   },

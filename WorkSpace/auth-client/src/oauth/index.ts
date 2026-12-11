@@ -17,6 +17,7 @@ export interface StartOAuthOptions {
   returnTo?: string;
   mode?: "login" | "signup";
   authMode?: "account" | "platform_admin";
+  prompt?: "login";
 }
 
 export interface CompleteOAuthOptions {
@@ -115,6 +116,7 @@ export async function buildOAuthAuthorizeUrl(opts: StartOAuthOptions): Promise<{
   dest.searchParams.set("state", state);
   if (opts.returnTo) dest.searchParams.set("return_to", opts.returnTo);
   if (opts.mode) dest.searchParams.set("mode", opts.mode);
+  if (opts.prompt) dest.searchParams.set("prompt", opts.prompt);
   return { url: dest.toString(), state, redirectUri };
 }
 

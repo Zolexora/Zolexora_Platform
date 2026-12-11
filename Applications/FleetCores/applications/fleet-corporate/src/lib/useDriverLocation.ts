@@ -1,13 +1,14 @@
 /**
  * useDriverLocation – foreground + background GPS tracking hook for drivers.
  *
- * Uses Option B (expo-task-manager + Location.startLocationUpdatesAsync) when
- * background permission is granted, and falls back to foreground polling while
- * the screen is active if the user selected "While Using App".
+ * Uses Option B (expo-task-manager + Location.startLocationUpdatesAsync) on native
+ * when background permission is granted, and falls back to foreground polling (or
+ * browser geolocation on Web).
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import * as Location from 'expo-location';
+import type * as LocationTypes from 'expo-location';
+import { Platform } from 'react-native';
 import {
   isBackgroundTrackingActive,
   recordForegroundLocationPing,
@@ -39,6 +40,22 @@ export function useDriverLocation(tripId: string | null | undefined) {
 
   /** Request foreground permission and capture a one-shot GPS fix. */
   const getLocation = useCallback(async (): Promise<Coords | null> => {
+    if (Platform.OS === 'web') {
+      if (typeof navigator === 'undefined' || !navigator.geolocation) return null;
+      return new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const coords: Coords = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+            setCurrentLocation(coords);
+            resolve(coords);
+          },
+          () => resolve(null),
+          { enableHighAccuracy: false, timeout: 10_000 },
+        );
+      });
+    }
+
+    const Location = require('expo-location') as typeof LocationTypes;
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') return null;
     try {
@@ -69,7 +86,6 @@ export function useDriverLocation(tripId: string | null | undefined) {
         await recordForegroundLocationPing(targetTripId, coords.latitude, coords.longitude);
       }
 
-      // If background permission was denied, maintain a foreground interval while mounted
       if (!bgStarted && !intervalRef.current) {
         intervalRef.current = setInterval(async () => {
           const c = await getLocation();

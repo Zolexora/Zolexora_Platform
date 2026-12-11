@@ -38,7 +38,10 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  startOAuth: (mode?: 'login' | 'signup') => Promise<{ url: string; state: string; redirectUri: string }>;
+  startOAuth: (
+    mode?: 'login' | 'signup',
+    prompt?: 'login',
+  ) => Promise<{ url: string; state: string; redirectUri: string }>;
   completeOAuth: (code: string, state?: string | null, redirectUri?: string) => Promise<void>;
   switchBusiness: () => Promise<void>;
   refreshContext: () => Promise<void>;
@@ -176,9 +179,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storage.setActiveMode(mode).catch(() => {});
   }, []);
 
-  const startOAuth = useCallback(async (mode: 'login' | 'signup' = 'login') => {
+  const startOAuth = useCallback(async (mode: 'login' | 'signup' = 'login', prompt?: 'login') => {
     setError(null);
-    return authApi.startMyAccountOAuth(mode);
+    return authApi.startMyAccountOAuth(mode, prompt);
   }, []);
 
   const completeOAuth = useCallback(

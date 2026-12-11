@@ -61,7 +61,7 @@ export default function ProfileScreen() {
     setSwitchingOrg(true);
     try {
       await switchBusiness();
-      router.replace('/(auth)/login');
+      router.replace({ pathname: '/(auth)/login', params: { prompt: 'login' } });
     } catch (e: any) {
       Alert.alert('Unable to switch workspace', e?.message || 'Try signing in again.');
     } finally {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import '../src/lib/backgroundLocationTask';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,10 +20,26 @@ const queryClient = new QueryClient({
   },
 });
 
+function WebMobileFrame({ children }: { children: React.ReactNode }) {
+  const { width } = useWindowDimensions();
+  if (Platform.OS !== 'web') {
+    return <>{children}</>;
+  }
+  const isWideViewport = width > 430;
+  return (
+    <View style={styles.webBackdrop}>
+      <View style={[styles.webPhoneShell, isWideViewport && styles.webPhoneShellFramed]}>
+        {children}
+      </View>
+    </View>
+  );
+}
+
 export default function RootLayout() {
   return (
     <ErrorBoundary fallbackLabel="Zolexora Fleetcores Corporate hit an unexpected error">
-      <SafeAreaProvider>
+      <WebMobileFrame>
+        <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <OpsWebSocketGate />
@@ -80,7 +97,29 @@ export default function RootLayout() {
           </Stack>
         </AuthProvider>
       </QueryClientProvider>
-    </SafeAreaProvider>
+      </SafeAreaProvider>
+      </WebMobileFrame>
     </ErrorBoundary>
   );
 }
+
+const styles = StyleSheet.create({
+  webBackdrop: {
+    flex: 1,
+    width: '100%',
+    backgroundColor: '#050811',
+    alignItems: 'center',
+  },
+  webPhoneShell: {
+    flex: 1,
+    width: '100%',
+    maxWidth: 430,
+    backgroundColor: theme.colors.background,
+    overflow: 'hidden',
+  },
+  webPhoneShellFramed: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: theme.colors.borderSubtle,
+  },
+});

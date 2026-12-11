@@ -43,7 +43,6 @@ module.exports = ({ config }) => {
       authServiceUrl: process.env.FLEETCORES_AUTH_SERVICE_PUBLIC_URL,
       myAccountUrl: process.env.MYACCOUNT_PUBLIC_URL,
       oauthRedirectOrigin: process.env.NEXT_PUBLIC_FLEETCORES_CLIENT_PORTAL_URL,
-      turnstileSiteKey: process.env.FLEETCORES_TURNSTILE_SITE_KEY,
     },
   };
 };

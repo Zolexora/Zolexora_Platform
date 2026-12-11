@@ -4,8 +4,7 @@ type ConfigKey =
   | 'apiBaseUrl'
   | 'authServiceUrl'
   | 'myAccountUrl'
-  | 'oauthRedirectOrigin'
-  | 'turnstileSiteKey';
+  | 'oauthRedirectOrigin';
 
 function required(key: ConfigKey, source: string): string {
   const value = String(Constants.expoConfig?.extra?.[key] ?? '').trim().replace(/\/$/, '');
@@ -18,5 +17,4 @@ export const config = {
   authServiceUrl: () => required('authServiceUrl', 'FLEETCORES_AUTH_SERVICE_PUBLIC_URL'),
   myAccountUrl: () => required('myAccountUrl', 'MYACCOUNT_PUBLIC_URL'),
   oauthRedirectOrigin: () => required('oauthRedirectOrigin', 'NEXT_PUBLIC_FLEETCORES_CLIENT_PORTAL_URL'),
-  turnstileSiteKey: () => required('turnstileSiteKey', 'FLEETCORES_TURNSTILE_SITE_KEY'),
 };

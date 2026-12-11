@@ -38,6 +38,7 @@ export function AuthPage() {
   const product = searchParams.get('product') || 'myaccount';
   const state = searchParams.get('state') || '';
   const returnTo = searchParams.get('return_to') || '';
+  const promptParam = searchParams.get('prompt') || '';
 
   const isOAuthFlow = Boolean(redirectUri && codeChallenge);
   const existingSession = readSession();
@@ -45,7 +46,7 @@ export function AuthPage() {
   const [step, setStep] = useState<Step>('identifier');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [useExistingSwitch, setUseExistingSwitch] = useState(false);
+  const [useExistingSwitch, setUseExistingSwitch] = useState(promptParam === 'login');
   const [authMethod, setAuthMethod] = useState<'password' | 'google'>('password');
 
   // Config & Turnstile

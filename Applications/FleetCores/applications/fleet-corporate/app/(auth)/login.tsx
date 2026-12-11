@@ -1,53 +1,94 @@
-import React, { useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
-import { WebView, type WebViewNavigation } from 'react-native-webview';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../src/context/AuthContext';
+import { config } from '../../src/lib/config';
 import { theme } from '../../src/lib/theme';
 import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
+import {
+  OAuthWebViewModal,
+  type ActiveOAuthTarget,
+} from '../../src/components/OAuthWebViewModal';
 
-interface ActiveOAuthTarget {
-  url: string;
-  redirectUri: string;
+function getCanonicalWebOrigin(): string {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return '';
+  const { protocol, hostname, port } = window.location;
+  const canonicalHost = hostname === '127.0.0.1' ? 'localhost' : hostname;
+  return `${protocol}//${canonicalHost}${port ? `:${port}` : ''}`;
 }
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { startOAuth, completeOAuth, isLoading, error: sessionError } = useAuth();
+  const params = useLocalSearchParams<{ prompt?: string }>();
+  const initialPrompt = params.prompt === 'login' ? 'login' : undefined;
+  const { isAuthenticated, startOAuth, completeOAuth, isLoading, error: sessionError } = useAuth();
 
   const [oauthTarget, setOauthTarget] = useState<ActiveOAuthTarget | null>(null);
   const [webViewBusy, setWebViewBusy] = useState(false);
   const [exchanging, setExchanging] = useState(false);
+  const [cancelled, setCancelled] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const startedRef = useRef(false);
   const handledRedirectRef = useRef(false);
 
-  const beginAuth = async (mode: 'login' | 'signup') => {
-    setError(null);
-    handledRedirectRef.current = false;
+  const myAccountHost = useMemo(() => {
     try {
-      const target = await startOAuth(mode);
-      if (Platform.OS === 'web' && typeof window !== 'undefined') {
-        window.location.assign(target.url);
+      return config.myAccountUrl().replace(/^https?:\/\//, '');
+    } catch {
+      return '';
+    }
+  }, []);
+
+  const beginAuth = useCallback(
+    async (mode: 'login' | 'signup', prompt?: 'login') => {
+      setError(null);
+      setCancelled(false);
+      handledRedirectRef.current = false;
+      try {
+        const target = await startOAuth(mode, prompt);
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+          window.location.assign(target.url);
+          return;
+        }
+        setWebViewBusy(true);
+        setOauthTarget({ url: target.url, redirectUri: target.redirectUri });
+      } catch (err: any) {
+        setError(err?.message || 'Unable to open Zolexora MyAccount authentication.');
+      }
+    },
+    [startOAuth],
+  );
+
+  // Match fleet-webapp's CentralAuthRedirect: canonicalize loopback host on web and open MyAccount automatically.
+  useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined') {
+      const canonicalOrigin = getCanonicalWebOrigin();
+      if (canonicalOrigin && window.location.origin !== canonicalOrigin) {
+        window.location.replace(
+          `${canonicalOrigin}${window.location.pathname}${window.location.search}${window.location.hash}`,
+        );
         return;
       }
-      setWebViewBusy(true);
-      setOauthTarget({ url: target.url, redirectUri: target.redirectUri });
-    } catch (err: any) {
-      setError(err?.message || 'Unable to start Zolexora MyAccount sign-in.');
     }
-  };
+    if (isLoading || isAuthenticated || startedRef.current || sessionError) return;
+    startedRef.current = true;
+    void beginAuth('login', initialPrompt);
+  }, [beginAuth, initialPrompt, isAuthenticated, isLoading, sessionError]);
+
+  useEffect(() => {
+    if (!isLoading && isAuthenticated) {
+      router.replace('/(tabs)');
+    }
+  }, [isAuthenticated, isLoading, router]);
 
   const processCallbackUrl = async (rawUrl: string, expectedRedirectUri: string) => {
     if (handledRedirectRef.current) return;
@@ -88,24 +129,9 @@ export default function LoginScreen() {
     }
   };
 
-  const handleShouldStartLoad = (request: { url: string }): boolean => {
-    if (!oauthTarget) return true;
-    if (request.url.startsWith(oauthTarget.redirectUri)) {
-      void processCallbackUrl(request.url, oauthTarget.redirectUri);
-      return false;
-    }
-    return true;
-  };
-
-  const handleNavigationStateChange = (navState: WebViewNavigation) => {
-    if (!oauthTarget) return;
-    if (navState.url.startsWith(oauthTarget.redirectUri)) {
-      void processCallbackUrl(navState.url, oauthTarget.redirectUri);
-    }
-  };
-
   const shownError = error || sessionError;
   const busy = isLoading || exchanging;
+  const showFallbackCard = !busy && (!!shownError || cancelled);
 
   return (
     <View style={styles.container}>
@@ -116,81 +142,64 @@ export default function LoginScreen() {
           <Text style={styles.appTagline}>Drivers · Vendors · Dispatch · Clients</Text>
         </View>
 
-        <Card style={styles.card}>
-          <Text style={styles.cardTitle}>Zolexora Account Sign In</Text>
-          <Text style={styles.cardSubtitle}>
-            Authenticate with Zolexora MyAccount using your business account or Fleetcores-scoped member ID.
-          </Text>
+        {!showFallbackCard ? (
+          <View style={styles.redirectState}>
+            <ActivityIndicator size="large" color={theme.colors.primaryLight} />
+            <Text style={styles.redirectTitle}>
+              {exchanging ? 'Completing sign-in…' : 'Opening Zolexora MyAccount…'}
+            </Text>
+            {!!myAccountHost && <Text style={styles.redirectHost}>{myAccountHost}</Text>}
+          </View>
+        ) : (
+          <Card style={styles.card}>
+            <Text style={styles.cardTitle}>
+              {shownError ? 'Authentication unavailable' : 'Sign in with Zolexora Account'}
+            </Text>
+            <Text style={styles.cardSubtitle}>
+              {shownError
+                ? 'Could not complete Zolexora MyAccount sign-in. Try again or create a business account.'
+                : 'Continue to Zolexora MyAccount to sign in with Google, email, mobile number, or Zolexora ID.'}
+            </Text>
 
-          {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}
+            {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}
 
-          <Button
-            title={exchanging ? 'Completing sign-in...' : 'Sign in with Zolexora Account'}
-            onPress={() => void beginAuth('login')}
-            loading={busy}
-            size="lg"
-            style={styles.loginBtn}
-          />
+            <Button
+              title={shownError ? 'Try another account' : 'Sign in with Zolexora Account'}
+              onPress={() => void beginAuth('login', shownError ? 'login' : initialPrompt)}
+              loading={busy}
+              size="lg"
+              style={styles.loginBtn}
+            />
 
-          <Button
-            title="Create Business Account"
-            variant="outline"
-            onPress={() => void beginAuth('signup')}
-            disabled={busy}
-            size="lg"
-            style={styles.secondaryBtn}
-          />
-        </Card>
+            <Button
+              title="Create Business Account"
+              variant="outline"
+              onPress={() => void beginAuth('signup', shownError ? 'login' : initialPrompt)}
+              disabled={busy}
+              size="lg"
+              style={styles.secondaryBtn}
+            />
+          </Card>
+        )}
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>Secured by Zolexora AuthGuard OAuth2 + PKCE</Text>
         </View>
       </ScrollView>
 
-      <Modal
-        visible={!!oauthTarget}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={() => {
+      <OAuthWebViewModal
+        target={oauthTarget}
+        busy={webViewBusy}
+        onBusyChange={setWebViewBusy}
+        onClose={() => {
           setOauthTarget(null);
           setWebViewBusy(false);
+          setCancelled(true);
         }}
-      >
-        <SafeAreaView style={styles.modalContainer}>
-          <View style={styles.modalHeader}>
-            <Text style={styles.modalTitle}>Zolexora Account</Text>
-            <TouchableOpacity
-              onPress={() => {
-                setOauthTarget(null);
-                setWebViewBusy(false);
-              }}
-              style={styles.closeBtn}
-            >
-              <Text style={styles.closeBtnText}>Cancel</Text>
-            </TouchableOpacity>
-          </View>
-          {webViewBusy && (
-            <View style={styles.loadingBar}>
-              <ActivityIndicator size="small" color={theme.colors.primaryLight} />
-              <Text style={styles.loadingBarText}>Loading Zolexora MyAccount…</Text>
-            </View>
-          )}
-          {oauthTarget && (
-            <WebView
-              source={{ uri: oauthTarget.url }}
-              onLoadStart={() => setWebViewBusy(true)}
-              onLoadEnd={() => setWebViewBusy(false)}
-              onShouldStartLoadWithRequest={handleShouldStartLoad}
-              onNavigationStateChange={handleNavigationStateChange}
-              sharedCookiesEnabled
-              thirdPartyCookiesEnabled
-              javaScriptEnabled
-              domStorageEnabled
-              style={styles.webview}
-            />
-          )}
-        </SafeAreaView>
-      </Modal>
+        onCallbackUrl={(rawUrl, expectedRedirectUri) => {
+          void processCallbackUrl(rawUrl, expectedRedirectUri);
+        }}
+      />
     </View>
   );
 }
@@ -202,6 +211,9 @@ const styles = StyleSheet.create({
   logo: { width: 64, height: 64, borderRadius: 16, marginBottom: theme.spacing.md },
   appName: { fontSize: 22, fontWeight: '900', color: theme.colors.textPrimary, letterSpacing: 1.2, textAlign: 'center' },
   appTagline: { fontSize: 13, color: theme.colors.textSecondary, marginTop: 4 },
+  redirectState: { alignItems: 'center', paddingVertical: theme.spacing.xl, gap: 10 },
+  redirectTitle: { fontSize: 15, fontWeight: '600', color: theme.colors.textSecondary, textAlign: 'center' },
+  redirectHost: { fontSize: 12, color: theme.colors.textMuted, textAlign: 'center' },
   card: { padding: theme.spacing.xl },
   cardTitle: { fontSize: 20, fontWeight: '800', color: theme.colors.textPrimary, marginBottom: 4 },
   cardSubtitle: { fontSize: 13, color: theme.colors.textSecondary, marginBottom: theme.spacing.lg, lineHeight: 19 },
@@ -217,28 +229,4 @@ const styles = StyleSheet.create({
   secondaryBtn: { marginTop: theme.spacing.sm },
   footer: { alignItems: 'center', marginTop: theme.spacing.xl },
   footerText: { color: theme.colors.textMuted, fontSize: 12 },
-  modalContainer: { flex: 1, backgroundColor: theme.colors.background },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: theme.spacing.md,
-    backgroundColor: theme.colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.colors.border,
-  },
-  modalTitle: { fontSize: 16, fontWeight: '700', color: theme.colors.textPrimary },
-  closeBtn: { paddingHorizontal: theme.spacing.sm, paddingVertical: 4 },
-  closeBtnText: { fontSize: 14, fontWeight: '600', color: theme.colors.primaryLight },
-  loadingBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: theme.spacing.lg,
-    paddingVertical: 8,
-    backgroundColor: theme.colors.surface,
-  },
-  loadingBarText: { fontSize: 12, color: theme.colors.textSecondary },
-  webview: { flex: 1, backgroundColor: theme.colors.background },
 });

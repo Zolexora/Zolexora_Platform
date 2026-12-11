@@ -23,6 +23,7 @@ services:
       - HOST
       - BASE_URL
       - CORS_ORIGIN
+      - OAUTH_ALLOWED_REDIRECT_ORIGINS
       - TRUST_PROXY
       - AUTH_DATABASE_URL
       - ADMIN_DATABASE_URL
