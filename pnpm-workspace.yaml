@@ -47,6 +47,8 @@ overrides:
   fast-xml-parser@<=5.12.0: ^5.12.1
   glob@<=14.0.5: ^14.0.6
   image-size@>=0.6.3 <=2.0.2: ^2.0.3
+  # Metro passes file paths to image-size; v2 only accepts byte buffers.
+  metro>image-size: 1.1.1
   js-yaml@>=5.0.0 <=5.4.0: ^5.4.1
   minimatch@>=7.0.0 <11.0.1: ^11.0.1
   minimatch@>=7.4.0 <=11.0.7: ^11.0.8
