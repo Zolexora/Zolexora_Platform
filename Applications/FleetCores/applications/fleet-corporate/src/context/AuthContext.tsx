@@ -1,5 +1,5 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { Linking } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Linking, Platform } from 'react-native';
 import {
   BusinessOption,
   BusinessSession,
@@ -12,15 +12,12 @@ import {
   VendorProfile,
 } from '../types/fleetcores';
 import { storage } from '../lib/storage';
-import { authApi, UnifiedLoginResult } from '../lib/authApi';
-import { apiClient, setUnauthorizedHandler } from '../lib/api';
+import { authApi } from '../lib/authApi';
+import { ApiError, apiClient, setUnauthorizedHandler } from '../lib/api';
+import { config } from '../lib/config';
 import { resolvePersonas } from '../lib/personas';
 
-interface UnifiedLoginParams {
-  identifier: string;
-  password: string;
-  turnstileToken?: string;
-}
+const PERMISSION_REVALIDATE_MIN_AGE_MS = 5 * 1000;
 
 interface AuthContextType {
   user: DriverProfile | null;
@@ -41,9 +38,9 @@ interface AuthContextType {
   isAuthenticated: boolean;
   isLoading: boolean;
   error: string | null;
-  login: (params: UnifiedLoginParams) => Promise<UnifiedLoginResult>;
-  completeMfa: (mfaTicket: string, code: string) => Promise<void>;
-  switchBusiness: (orgId: string, mfaCode?: string) => Promise<void>;
+  startOAuth: (mode?: 'login' | 'signup') => Promise<{ url: string; state: string; redirectUri: string }>;
+  completeOAuth: (code: string, state?: string | null, redirectUri?: string) => Promise<void>;
+  switchBusiness: () => Promise<void>;
   refreshContext: () => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -68,22 +65,28 @@ function toDriverProfile(raw: MobileBootstrapResponse['driver']): DriverProfile 
 }
 
 export function openMyAccountPortal(path = '/profile') {
-  void Linking.openURL(`https://myaccount.zolexora.com${path}`).catch(() => {});
+  try {
+    void Linking.openURL(`${config.myAccountUrl()}${path}`).catch(() => {});
+  } catch {
+    // ignore missing config when unconfigured
+  }
 }
 
-/** Unified v2 Track 1 auth context for Organisation owners and scoped Fleetcores members. */
+/** Unified MyAccount OAuth2 + PKCE auth context for Organisation owners and scoped Fleetcores members. */
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [bootstrap, setBootstrap] = useState<MobileBootstrapResponse | null>(null);
   const [session, setSession] = useState<BusinessSession | null>(null);
   const [activeModeState, setActiveModeState] = useState<MobilePersona | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const lastBootstrapAtRef = useRef(0);
 
   const clear = useCallback(async () => {
     await storage.clearSession();
     setBootstrap(null);
     setSession(null);
     setActiveModeState(null);
+    lastBootstrapAtRef.current = 0;
   }, []);
 
   const loadContext = useCallback(async () => {
@@ -94,11 +97,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]);
 
     if (!boot.me.organisation_id || !boot.organisation) {
-      throw new Error('No active Fleetcores workspace is linked to this account yet. Create or join one on myaccount.zolexora.com.');
+      throw new Error('No active Fleetcores workspace is linked to this account yet. Create or join one on Zolexora MyAccount.');
     }
 
+    lastBootstrapAtRef.current = Date.now();
     setBootstrap(boot);
     setSession(storedSession);
+    setError(null);
 
     const resolved = resolvePersonas(boot);
     if (savedMode && resolved.available.includes(savedMode)) {
@@ -109,8 +114,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   useEffect(() => {
+    storage.purgeLegacyLocalSessions();
     setUnauthorizedHandler(() => {
-      clear();
+      void clear();
     });
     (async () => {
       try {
@@ -126,67 +132,88 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => setUnauthorizedHandler(null);
   }, [clear, loadContext]);
 
+  // Revalidate roles/permissions/workspace when app returns to foreground (native AppState or web focus).
+  const isAuthenticated = !!bootstrap?.me?.organisation_id;
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const revalidate = () => {
+      if (Date.now() - lastBootstrapAtRef.current < PERMISSION_REVALIDATE_MIN_AGE_MS) {
+        return;
+      }
+      lastBootstrapAtRef.current = Date.now();
+      void loadContext().catch((err: unknown) => {
+        if (err instanceof ApiError && err.status === 401) {
+          void clear();
+        }
+      });
+    };
+
+    const appStateSub = AppState.addEventListener('change', (nextState) => {
+      if (nextState === 'active') revalidate();
+    });
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof document !== 'undefined') {
+      const onVisibility = () => {
+        if (!document.hidden) revalidate();
+      };
+      window.addEventListener('focus', revalidate);
+      document.addEventListener('visibilitychange', onVisibility);
+      return () => {
+        appStateSub.remove();
+        window.removeEventListener('focus', revalidate);
+        document.removeEventListener('visibilitychange', onVisibility);
+      };
+    }
+
+    return () => {
+      appStateSub.remove();
+    };
+  }, [isAuthenticated, clear, loadContext]);
+
   const setActiveMode = useCallback((mode: MobilePersona) => {
     setActiveModeState(mode);
     storage.setActiveMode(mode).catch(() => {});
   }, []);
 
-  const login = async (params: UnifiedLoginParams): Promise<UnifiedLoginResult> => {
+  const startOAuth = useCallback(async (mode: 'login' | 'signup' = 'login') => {
     setError(null);
-    setIsLoading(true);
-    try {
-      const res = await authApi.unifiedLogin(params);
-      if (res.status === 'signed_in') {
-        if (res.mode !== 'business') {
-          await clear();
-          throw new Error('Zolexora Fleetcores Corporate requires a Business Account or scoped Fleetcores member account.');
-        }
+    return authApi.startMyAccountOAuth(mode);
+  }, []);
+
+  const completeOAuth = useCallback(
+    async (code: string, state?: string | null, redirectUri?: string) => {
+      setError(null);
+      setIsLoading(true);
+      try {
+        await authApi.completeOAuthSignIn(code, state, redirectUri);
         await loadContext();
+      } catch (e: any) {
+        await clear();
+        setError(e?.message ?? 'Sign-in failed');
+        throw e;
+      } finally {
+        setIsLoading(false);
       }
-      return res;
-    } catch (e: any) {
-      await clear();
-      setError(e?.message ?? 'Sign-in failed');
-      throw e;
-    } finally {
-      setIsLoading(false);
-    }
-  };
+    },
+    [clear, loadContext],
+  );
 
-  const completeMfa = async (mfaTicket: string, code: string) => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const res = await authApi.verifyMfa(mfaTicket, code);
-      if (res.status === 'signed_in') {
-        if (res.mode !== 'business') {
-          await clear();
-          throw new Error('Zolexora Fleetcores Corporate requires a Business Account or scoped Fleetcores member account.');
-        }
-        await loadContext();
-      }
-    } catch (e: any) {
-      setError(e?.message ?? 'Verification failed');
-      throw e;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const switchBusiness = async () => {
-    openMyAccountPortal('/profile');
-  };
-
-  const refreshContext = async () => {
-    await loadContext();
-  };
-
-  const logout = async () => {
+  const logout = useCallback(async () => {
     await authApi.logout();
     setBootstrap(null);
     setSession(null);
     setActiveModeState(null);
-  };
+    lastBootstrapAtRef.current = 0;
+  }, []);
+
+  const switchBusiness = useCallback(async () => {
+    await logout();
+  }, [logout]);
+
+  const refreshContext = useCallback(async () => {
+    await loadContext();
+  }, [loadContext]);
 
   const driver = useMemo(() => toDriverProfile(bootstrap?.driver), [bootstrap]);
   const vendor = bootstrap?.vendor ?? null;
@@ -218,11 +245,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveMode,
         businesses: [],
         hasPersonalSession: false,
-        isAuthenticated: !!bootstrap?.me?.organisation_id,
+        isAuthenticated,
         isLoading,
         error,
-        login,
-        completeMfa,
+        startOAuth,
+        completeOAuth,
         switchBusiness,
         refreshContext,
         logout,

@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
-  Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -10,98 +10,105 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { WebView, type WebViewNavigation } from 'react-native-webview';
 import { useAuth } from '../../src/context/AuthContext';
 import { theme } from '../../src/lib/theme';
 import { Button } from '../../src/components/Button';
-import { Input } from '../../src/components/Input';
 import { Card } from '../../src/components/Card';
-import { TurnstileWebView } from '../../src/components/TurnstileWebView';
-import { config } from '../../src/lib/config';
 
-type LoginStep = 'credentials' | 'mfa';
+interface ActiveOAuthTarget {
+  url: string;
+  redirectUri: string;
+}
 
 export default function LoginScreen() {
   const router = useRouter();
-  const { login, completeMfa, isLoading, error: sessionError } = useAuth();
+  const { startOAuth, completeOAuth, isLoading, error: sessionError } = useAuth();
 
-  const [step, setStep] = useState<LoginStep>('credentials');
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [turnstileToken, setTurnstileToken] = useState('');
-  const [turnstileKey, setTurnstileKey] = useState(0);
-  const [mfaTicket, setMfaTicket] = useState<string | null>(null);
-  const [mfaCode, setMfaCode] = useState('');
+  const [oauthTarget, setOauthTarget] = useState<ActiveOAuthTarget | null>(null);
+  const [webViewBusy, setWebViewBusy] = useState(false);
+  const [exchanging, setExchanging] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const handledRedirectRef = useRef(false);
 
-  let siteKey = '';
-  let authUrl = '';
-  try {
-    siteKey = config.turnstileSiteKey();
-    authUrl = config.authServiceUrl();
-  } catch (e: any) {
-    return (
-      <View style={[styles.container, styles.scrollContent]}>
-        <Text style={styles.errorBanner}>{e.message}</Text>
-      </View>
-    );
-  }
-
-  const resetTurnstile = () => {
-    setTurnstileToken('');
-    setTurnstileKey((k) => k + 1);
-  };
-
-  const resetFlow = () => {
-    setStep('credentials');
-    setMfaTicket(null);
-    setMfaCode('');
+  const beginAuth = async (mode: 'login' | 'signup') => {
     setError(null);
-    resetTurnstile();
-  };
-
-  const handleCredentialsSubmit = async () => {
-    if (!identifier.trim() || !password) {
-      setError('Enter your Zolexora ID, email, or phone and password');
-      return;
-    }
-    setError(null);
+    handledRedirectRef.current = false;
     try {
-      const res = await login({ identifier, password, turnstileToken });
-      if (res.status === 'signed_in') {
-        router.replace('/(tabs)');
-      } else if (res.status === 'mfa_required') {
-        setMfaTicket(res.mfa_ticket);
-        setStep('mfa');
+      const target = await startOAuth(mode);
+      if (Platform.OS === 'web' && typeof window !== 'undefined') {
+        window.location.assign(target.url);
+        return;
       }
+      setWebViewBusy(true);
+      setOauthTarget({ url: target.url, redirectUri: target.redirectUri });
     } catch (err: any) {
-      setError(err?.message || 'Sign-in failed. Please check your details.');
-      resetTurnstile();
+      setError(err?.message || 'Unable to start Zolexora MyAccount sign-in.');
     }
   };
 
-  const handleMfaSubmit = async () => {
-    if (!mfaCode.trim()) {
-      setError('Enter the 6-digit authenticator code');
-      return;
-    }
-    if (!mfaTicket) {
-      setError('MFA challenge expired. Sign in again.');
-      return;
-    }
-    setError(null);
+  const processCallbackUrl = async (rawUrl: string, expectedRedirectUri: string) => {
+    if (handledRedirectRef.current) return;
+    handledRedirectRef.current = true;
+    setOauthTarget(null);
+    setWebViewBusy(false);
+
+    let code: string | null = null;
+    let state: string | null = null;
+    let oauthErr: string | null = null;
     try {
-      await completeMfa(mfaTicket, mfaCode);
+      const parsed = new URL(rawUrl);
+      code = parsed.searchParams.get('code');
+      state = parsed.searchParams.get('state');
+      oauthErr = parsed.searchParams.get('error_description') || parsed.searchParams.get('error');
+    } catch {
+      setError('Invalid callback URL received from Zolexora Account.');
+      return;
+    }
+
+    if (oauthErr) {
+      setError(oauthErr);
+      return;
+    }
+    if (!code) {
+      setError('Missing authorization code. Please sign in again.');
+      return;
+    }
+
+    setExchanging(true);
+    try {
+      await completeOAuth(code, state, expectedRedirectUri);
       router.replace('/(tabs)');
     } catch (err: any) {
-      setError(err?.message || 'Invalid authenticator code');
+      setError(err?.message || 'Sign-in failed. Please try again.');
+    } finally {
+      setExchanging(false);
+    }
+  };
+
+  const handleShouldStartLoad = (request: { url: string }): boolean => {
+    if (!oauthTarget) return true;
+    if (request.url.startsWith(oauthTarget.redirectUri)) {
+      void processCallbackUrl(request.url, oauthTarget.redirectUri);
+      return false;
+    }
+    return true;
+  };
+
+  const handleNavigationStateChange = (navState: WebViewNavigation) => {
+    if (!oauthTarget) return;
+    if (navState.url.startsWith(oauthTarget.redirectUri)) {
+      void processCallbackUrl(navState.url, oauthTarget.redirectUri);
     }
   };
 
   const shownError = error || sessionError;
+  const busy = isLoading || exchanging;
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.container}>
+    <View style={styles.container}>
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         <View style={styles.brandContainer}>
           <Image source={require('../../assets/images/icon.png')} style={styles.logo} resizeMode="contain" />
@@ -110,94 +117,81 @@ export default function LoginScreen() {
         </View>
 
         <Card style={styles.card}>
-          {step === 'credentials' && (
-            <>
-              <Text style={styles.cardTitle}>Zolexora Account Sign In</Text>
-              <Text style={styles.cardSubtitle}>
-                Sign in with your business account or Fleetcores-scoped member ID
-              </Text>
+          <Text style={styles.cardTitle}>Zolexora Account Sign In</Text>
+          <Text style={styles.cardSubtitle}>
+            Authenticate with Zolexora MyAccount using your business account or Fleetcores-scoped member ID.
+          </Text>
 
-              {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}
+          {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}
 
-              <Input
-                label="Zolexora ID, Email or Phone"
-                placeholder="name@zolexora.com or email"
-                value={identifier}
-                onChangeText={setIdentifier}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-              />
+          <Button
+            title={exchanging ? 'Completing sign-in...' : 'Sign in with Zolexora Account'}
+            onPress={() => void beginAuth('login')}
+            loading={busy}
+            size="lg"
+            style={styles.loginBtn}
+          />
 
-              <Input
-                label="Password"
-                value={password}
-                onChangeText={setPassword}
-                secureTextEntry
-              />
-
-              <TurnstileWebView
-                key={turnstileKey}
-                siteKey={siteKey}
-                action="track1-public-login"
-                baseUrl={authUrl}
-                onToken={setTurnstileToken}
-              />
-
-              <Button
-                title="Sign In"
-                onPress={handleCredentialsSubmit}
-                loading={isLoading}
-                disabled={!turnstileToken}
-                size="lg"
-                style={styles.loginBtn}
-              />
-
-              <TouchableOpacity
-                style={styles.portalLink}
-                onPress={() => void Linking.openURL('https://myaccount.zolexora.com/authentication?mode=signup&product=fleetcores')}
-              >
-                <Text style={styles.portalLinkText}>
-                  Create or manage account on myaccount.zolexora.com
-                </Text>
-              </TouchableOpacity>
-            </>
-          )}
-
-          {step === 'mfa' && (
-            <>
-              <Text style={styles.cardTitle}>Two-Factor Verification</Text>
-              <Text style={styles.cardSubtitle}>
-                Enter the 6-digit code from your authenticator app
-              </Text>
-              {shownError && <Text style={styles.errorBanner}>{shownError}</Text>}
-
-              <Input
-                label="Authenticator Code"
-                placeholder="123456"
-                value={mfaCode}
-                onChangeText={setMfaCode}
-                keyboardType="number-pad"
-                maxLength={6}
-              />
-
-              <Button
-                title="Verify & Continue"
-                onPress={handleMfaSubmit}
-                loading={isLoading}
-                size="lg"
-                style={styles.loginBtn}
-              />
-              <Button title="Back" variant="outline" onPress={resetFlow} style={styles.loginBtn} />
-            </>
-          )}
+          <Button
+            title="Create Business Account"
+            variant="outline"
+            onPress={() => void beginAuth('signup')}
+            disabled={busy}
+            size="lg"
+            style={styles.secondaryBtn}
+          />
         </Card>
 
         <View style={styles.footer}>
-          <Text style={styles.footerText}>Zolexora Transportation Management System</Text>
+          <Text style={styles.footerText}>Secured by Zolexora AuthGuard OAuth2 + PKCE</Text>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+
+      <Modal
+        visible={!!oauthTarget}
+        animationType="slide"
+        presentationStyle="pageSheet"
+        onRequestClose={() => {
+          setOauthTarget(null);
+          setWebViewBusy(false);
+        }}
+      >
+        <SafeAreaView style={styles.modalContainer}>
+          <View style={styles.modalHeader}>
+            <Text style={styles.modalTitle}>Zolexora Account</Text>
+            <TouchableOpacity
+              onPress={() => {
+                setOauthTarget(null);
+                setWebViewBusy(false);
+              }}
+              style={styles.closeBtn}
+            >
+              <Text style={styles.closeBtnText}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+          {webViewBusy && (
+            <View style={styles.loadingBar}>
+              <ActivityIndicator size="small" color={theme.colors.primaryLight} />
+              <Text style={styles.loadingBarText}>Loading Zolexora MyAccount…</Text>
+            </View>
+          )}
+          {oauthTarget && (
+            <WebView
+              source={{ uri: oauthTarget.url }}
+              onLoadStart={() => setWebViewBusy(true)}
+              onLoadEnd={() => setWebViewBusy(false)}
+              onShouldStartLoadWithRequest={handleShouldStartLoad}
+              onNavigationStateChange={handleNavigationStateChange}
+              sharedCookiesEnabled
+              thirdPartyCookiesEnabled
+              javaScriptEnabled
+              domStorageEnabled
+              style={styles.webview}
+            />
+          )}
+        </SafeAreaView>
+      </Modal>
+    </View>
   );
 }
 
@@ -206,11 +200,11 @@ const styles = StyleSheet.create({
   scrollContent: { flexGrow: 1, justifyContent: 'center', padding: theme.spacing.xl },
   brandContainer: { alignItems: 'center', marginBottom: theme.spacing.xl },
   logo: { width: 64, height: 64, borderRadius: 16, marginBottom: theme.spacing.md },
-  appName: { fontSize: 24, fontWeight: '900', color: theme.colors.textPrimary, letterSpacing: 1.5 },
+  appName: { fontSize: 22, fontWeight: '900', color: theme.colors.textPrimary, letterSpacing: 1.2, textAlign: 'center' },
   appTagline: { fontSize: 13, color: theme.colors.textSecondary, marginTop: 4 },
   card: { padding: theme.spacing.xl },
   cardTitle: { fontSize: 20, fontWeight: '800', color: theme.colors.textPrimary, marginBottom: 4 },
-  cardSubtitle: { fontSize: 13, color: theme.colors.textSecondary, marginBottom: theme.spacing.lg },
+  cardSubtitle: { fontSize: 13, color: theme.colors.textSecondary, marginBottom: theme.spacing.lg, lineHeight: 19 },
   errorBanner: {
     backgroundColor: theme.colors.dangerMuted,
     color: theme.colors.danger,
@@ -219,9 +213,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginBottom: theme.spacing.md,
   },
-  loginBtn: { marginTop: theme.spacing.sm },
-  portalLink: { alignItems: 'center', paddingVertical: theme.spacing.md },
-  portalLinkText: { fontSize: 12, color: theme.colors.primaryLight, textDecorationLine: 'underline' },
+  loginBtn: { marginTop: theme.spacing.xs },
+  secondaryBtn: { marginTop: theme.spacing.sm },
   footer: { alignItems: 'center', marginTop: theme.spacing.xl },
   footerText: { color: theme.colors.textMuted, fontSize: 12 },
+  modalContainer: { flex: 1, backgroundColor: theme.colors.background },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: theme.spacing.md,
+    backgroundColor: theme.colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: theme.colors.border,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '700', color: theme.colors.textPrimary },
+  closeBtn: { paddingHorizontal: theme.spacing.sm, paddingVertical: 4 },
+  closeBtnText: { fontSize: 14, fontWeight: '600', color: theme.colors.primaryLight },
+  loadingBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: theme.spacing.lg,
+    paddingVertical: 8,
+    backgroundColor: theme.colors.surface,
+  },
+  loadingBarText: { fontSize: 12, color: theme.colors.textSecondary },
+  webview: { flex: 1, backgroundColor: theme.colors.background },
 });

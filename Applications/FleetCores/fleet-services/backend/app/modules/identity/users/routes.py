@@ -217,12 +217,16 @@ async def get_mobile_auth_bootstrap(
     """Single-round-trip mobile bootstrap: org/permissions/runtime + optional linked Driver/Vendor profiles."""
     base = await get_auth_bootstrap(request=request, identity=identity, db=db)
     org_id = base.me.organisation_id
-    if not org_id or (not identity.email and not identity.phone_number):
+    if not org_id or (not identity.email and not identity.phone_number and not identity.zolexora_id):
         return MobileBootstrapResponse(**base.model_dump())
 
     await set_tenant_context(db, org_id)
-    driver_obj = await find_driver_for_caller(db, org_id, identity.email, identity.phone_number)
-    vendor_obj = await find_vendor_for_caller(db, org_id, identity.email, identity.phone_number)
+    driver_obj = await find_driver_for_caller(
+        db, org_id, identity.email, identity.phone_number, identity.zolexora_id
+    )
+    vendor_obj = await find_vendor_for_caller(
+        db, org_id, identity.email, identity.phone_number, identity.zolexora_id
+    )
 
     return MobileBootstrapResponse(
         **base.model_dump(),

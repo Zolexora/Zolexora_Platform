@@ -14,13 +14,13 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
-async function send(path: string, options: RequestInit, token: string | null): Promise<Response> {
+async function send(path: string, options: RequestInit, token: string): Promise<Response> {
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as Record<string, string>),
+    Authorization: `Bearer ${token}`,
   };
-  if (token) headers.Authorization = `Bearer ${token}`;
   const session = await storage.getBusinessSession();
   if (session?.org?.zolexora_org_id && !headers['X-Organization-Id']) {
     headers['X-Organization-Id'] = session.org.zolexora_org_id;
@@ -31,7 +31,12 @@ async function send(path: string, options: RequestInit, token: string | null): P
 /** Calls the Fleetcores backend with a fresh ES256 business session token (retrying once on 401 via refresh). */
 export async function apiClient<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  let token = await authApi.getValidAccessToken();
+  const token = await authApi.getValidAccessToken();
+  if (!token) {
+    onUnauthorized?.();
+    throw new ApiError('Session expired. Please sign in again.', 401);
+  }
+
   let response = await send(path, options, token);
 
   if (response.status === 401) {
@@ -42,6 +47,7 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
   }
 
   if (response.status === 401) {
+    await storage.clearSession();
     onUnauthorized?.();
   }
 

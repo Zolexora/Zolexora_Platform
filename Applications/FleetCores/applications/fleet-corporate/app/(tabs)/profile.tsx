@@ -57,10 +57,11 @@ export default function ProfileScreen() {
     ]);
   };
 
-  const handleSwitchBusiness = async (zxOrgId: string) => {
+  const handleSwitchBusiness = async () => {
     setSwitchingOrg(true);
     try {
-      await switchBusiness(zxOrgId);
+      await switchBusiness();
+      router.replace('/(auth)/login');
     } catch (e: any) {
       Alert.alert('Unable to switch workspace', e?.message || 'Try signing in again.');
     } finally {
@@ -173,7 +174,7 @@ export default function ProfileScreen() {
                   key={b.zolexora_org_id}
                   style={styles.infoRow}
                   disabled={current || switchingOrg}
-                  onPress={() => handleSwitchBusiness(b.zolexora_org_id)}
+                  onPress={() => handleSwitchBusiness()}
                 >
                   <Text style={styles.infoLabel}>{b.name}</Text>
                   <Text style={[styles.infoValue, current && { color: theme.colors.success }]}>

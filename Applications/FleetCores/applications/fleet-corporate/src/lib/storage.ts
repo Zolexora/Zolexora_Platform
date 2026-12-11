@@ -3,11 +3,21 @@ import * as SecureStore from 'expo-secure-store';
 import type { BusinessSession, MobilePersona } from '../types/fleetcores';
 
 const BUSINESS_SESSION_KEY = 'zolexora_fleetcores_business_session';
-const PERSONAL_TOKEN_KEY = 'zolexora_fleetcores_personal_token';
 const ACTIVE_MODE_KEY = 'zolexora_fleetcores_active_mode';
+const OAUTH_PKCE_KEY = 'zolexora_fleetcores_oauth_pkce_v2';
+const LEGACY_PERSONAL_TOKEN_KEY = 'zolexora_fleetcores_personal_token';
 const LEGACY_TOKEN_KEY = 'zolexora_fleetcores_session_token';
 const TRACKING_TRIP_KEY = 'zolexora_fleetcores_tracking_trip_id';
 const TRACKING_QUEUE_KEY = 'zolexora_fleetcores_gps_queue';
+
+const WEB_SESSION_AUTH_KEYS = new Set([BUSINESS_SESSION_KEY, ACTIVE_MODE_KEY, OAUTH_PKCE_KEY]);
+
+export interface OAuthPkceState {
+  verifier: string;
+  state: string;
+  redirectUri: string;
+  createdAt: number;
+}
 
 export interface QueuedGpsPing {
   tripId: string;
@@ -16,10 +26,15 @@ export interface QueuedGpsPing {
   timestamp: string;
 }
 
+function getWebStorage(key: string): Storage | null {
+  if (typeof window === 'undefined') return null;
+  return WEB_SESSION_AUTH_KEYS.has(key) ? window.sessionStorage : window.localStorage;
+}
+
 async function getItem(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
     try {
-      return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+      return getWebStorage(key)?.getItem(key) ?? null;
     } catch {
       return null;
     }
@@ -30,7 +45,7 @@ async function getItem(key: string): Promise<string | null> {
 async function setItem(key: string, value: string): Promise<void> {
   if (Platform.OS === 'web') {
     try {
-      if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+      getWebStorage(key)?.setItem(key, value);
     } catch {
       // ignore storage quota errors
     }
@@ -42,7 +57,7 @@ async function setItem(key: string, value: string): Promise<void> {
 async function deleteItem(key: string): Promise<void> {
   if (Platform.OS === 'web') {
     try {
-      if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+      getWebStorage(key)?.removeItem(key);
     } catch {
       // ignore
     }
@@ -51,7 +66,24 @@ async function deleteItem(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(key).catch(() => {});
 }
 
+export function purgeLegacyLocalSessions(): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    [
+      BUSINESS_SESSION_KEY,
+      ACTIVE_MODE_KEY,
+      OAUTH_PKCE_KEY,
+      LEGACY_PERSONAL_TOKEN_KEY,
+      LEGACY_TOKEN_KEY,
+    ].forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // ignore storage restrictions
+  }
+}
+
 export const storage = {
+  purgeLegacyLocalSessions,
+
   async getBusinessSession(): Promise<BusinessSession | null> {
     const raw = await getItem(BUSINESS_SESSION_KEY);
     if (!raw) return null;
@@ -68,16 +100,25 @@ export const storage = {
 
   async getToken(): Promise<string | null> {
     const session = await this.getBusinessSession();
-    if (session?.access_token) return session.access_token;
-    return getItem(LEGACY_TOKEN_KEY);
+    return session?.access_token ?? null;
   },
 
-  getPersonalToken(): Promise<string | null> {
-    return getItem(PERSONAL_TOKEN_KEY);
+  async getOAuthPkce(): Promise<OAuthPkceState | null> {
+    const raw = await getItem(OAUTH_PKCE_KEY);
+    if (!raw) return null;
+    try {
+      return JSON.parse(raw) as OAuthPkceState;
+    } catch {
+      return null;
+    }
   },
 
-  setPersonalToken(token: string): Promise<void> {
-    return setItem(PERSONAL_TOKEN_KEY, token);
+  async setOAuthPkce(pkce: OAuthPkceState): Promise<void> {
+    await setItem(OAUTH_PKCE_KEY, JSON.stringify(pkce));
+  },
+
+  async clearOAuthPkce(): Promise<void> {
+    await deleteItem(OAUTH_PKCE_KEY);
   },
 
   async getActiveMode(): Promise<MobilePersona | null> {
@@ -116,13 +157,15 @@ export const storage = {
   },
 
   async clearSession(): Promise<void> {
+    purgeLegacyLocalSessions();
     await Promise.all([
       deleteItem(BUSINESS_SESSION_KEY),
-      deleteItem(PERSONAL_TOKEN_KEY),
       deleteItem(ACTIVE_MODE_KEY),
-      deleteItem(LEGACY_TOKEN_KEY),
+      deleteItem(OAUTH_PKCE_KEY),
       deleteItem(TRACKING_TRIP_KEY),
       deleteItem(TRACKING_QUEUE_KEY),
+      Platform.OS !== 'web' ? SecureStore.deleteItemAsync(LEGACY_PERSONAL_TOKEN_KEY).catch(() => {}) : Promise.resolve(),
+      Platform.OS !== 'web' ? SecureStore.deleteItemAsync(LEGACY_TOKEN_KEY).catch(() => {}) : Promise.resolve(),
     ]);
   },
 };

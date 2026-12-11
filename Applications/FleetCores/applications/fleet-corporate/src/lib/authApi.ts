@@ -1,4 +1,6 @@
+import { Platform } from 'react-native';
 import { config } from './config';
+import { randomBase64Url, sha256Base64Url } from './pkce';
 import { storage } from './storage';
 import type { BusinessSession } from '../types/fleetcores';
 
@@ -9,19 +11,17 @@ export class AuthApiError extends Error {
   }
 }
 
-export type UnifiedLoginResult =
-  | { status: 'signed_in'; mode: 'business'; session: BusinessSession }
-  | { status: 'signed_in'; mode: 'personal'; token: string }
-  | { status: 'mfa_required'; mfa_ticket: string };
-
 interface SessionResponse {
   access_token: string;
   refresh_token: string;
   expires_in: number;
   session_id: string;
-  customToken?: string;
   org: { zolexora_org_id: string; name: string; role: string | null } | null;
 }
+
+const FLEETCORES_PRODUCT = 'fleetcores';
+const PKCE_PENDING_TTL_MS = 10 * 60 * 1000;
+let refreshPromise: Promise<BusinessSession | null> | null = null;
 
 function toSession(res: SessionResponse): BusinessSession {
   return {
@@ -33,29 +33,30 @@ function toSession(res: SessionResponse): BusinessSession {
   };
 }
 
-async function persistAuthResponse(res: SessionResponse): Promise<UnifiedLoginResult> {
-  const token = res.access_token || res.customToken;
-  if (!token) {
+async function persistBusinessSession(res: SessionResponse): Promise<BusinessSession> {
+  if (!res.access_token || !res.refresh_token) {
     throw new AuthApiError('Auth service did not return a valid session token.', 'NO_SESSION', 500);
   }
-  if (res.org?.zolexora_org_id) {
-    const session = toSession(res);
-    await storage.setBusinessSession(session);
-    return { status: 'signed_in', mode: 'business', session };
+  if (!res.org?.zolexora_org_id) {
+    await storage.clearSession();
+    throw new AuthApiError(
+      'Zolexora Fleetcores Corporate requires a Business Account or scoped Fleetcores member account.',
+      'BUSINESS_REQUIRED',
+      403,
+    );
   }
-  await storage.clearSession();
-  await storage.setPersonalToken(token);
-  return { status: 'signed_in', mode: 'personal', token };
+  const session = toSession(res);
+  await storage.setBusinessSession(session);
+  return session;
 }
 
 async function authFetch<T>(
   path: string,
-  init: { method?: string; token?: string; body?: unknown; turnstile?: string; headers?: Record<string, string> } = {},
+  init: { method?: string; token?: string; body?: unknown; headers?: Record<string, string> } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { ...(init.headers ?? {}) };
   if (init.body !== undefined) headers['Content-Type'] = 'application/json';
   if (init.token) headers.Authorization = `Bearer ${init.token}`;
-  if (init.turnstile) headers['CF-Turnstile-Token'] = init.turnstile;
 
   const res = await fetch(`${config.authServiceUrl()}${path}`, {
     method: init.method ?? (init.body === undefined ? 'GET' : 'POST'),
@@ -73,36 +74,86 @@ async function authFetch<T>(
   return data as T;
 }
 
-const FLEETCORES_PRODUCT = 'fleetcores';
-let refreshPromise: Promise<BusinessSession | null> | null = null;
+function getOAuthRedirectOrigin(): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    const { protocol, hostname, port } = window.location;
+    const canonicalHost = hostname === '127.0.0.1' ? 'localhost' : hostname;
+    return `${protocol}//${canonicalHost}${port ? `:${port}` : ''}`;
+  }
+  return config.oauthRedirectOrigin();
+}
 
 export const authApi = {
-  /** Unified v2 Track 1 login (email, mobile phone, or @zolexora.com ID) for user, organisation, and scoped member accounts. */
-  async unifiedLogin(params: {
-    identifier: string;
-    password: string;
-    turnstileToken?: string;
-  }): Promise<UnifiedLoginResult> {
-    const res = await authFetch<any>('/api/v1/auth/login', {
-      turnstile: params.turnstileToken,
-      body: {
-        product: FLEETCORES_PRODUCT,
-        identifier: params.identifier.trim(),
-        password: params.password,
-        turnstile_token: params.turnstileToken,
-      },
+  /** Builds MyAccount OAuth2 + PKCE authorize URL and stores verifier/state for callback verification. */
+  async startMyAccountOAuth(mode: 'login' | 'signup' = 'login'): Promise<{
+    url: string;
+    state: string;
+    redirectUri: string;
+  }> {
+    const myAccountBase = config.myAccountUrl();
+    const origin = getOAuthRedirectOrigin();
+    const redirectUri = `${origin}/auth/callback`;
+
+    const verifier = randomBase64Url(48);
+    const challenge = sha256Base64Url(verifier);
+    const state = randomBase64Url(24);
+
+    await storage.setOAuthPkce({
+      verifier,
+      state,
+      redirectUri,
+      createdAt: Date.now(),
     });
-    if (res.mfa_required && res.mfa_ticket) {
-      return { status: 'mfa_required', mfa_ticket: res.mfa_ticket };
-    }
-    return persistAuthResponse(res as SessionResponse);
+
+    const dest = new URL(`${myAccountBase}/authentication`);
+    dest.searchParams.set('product', FLEETCORES_PRODUCT);
+    dest.searchParams.set('redirect_uri', redirectUri);
+    dest.searchParams.set('code_challenge', challenge);
+    dest.searchParams.set('code_challenge_method', 'S256');
+    dest.searchParams.set('state', state);
+    dest.searchParams.set('return_to', origin);
+    dest.searchParams.set('mode', mode);
+
+    return { url: dest.toString(), state, redirectUri };
   },
 
-  async verifyMfa(mfaTicket: string, code: string): Promise<UnifiedLoginResult> {
-    const raw = await authFetch<SessionResponse>('/api/v1/auth/mfa/verify', {
-      body: { mfa_ticket: mfaTicket, code: code.trim() },
+  /** Exchanges an OAuth2 authorization code from MyAccount for a Fleetcores business session. */
+  async completeOAuthSignIn(
+    code: string,
+    state?: string | null,
+    expectedRedirectUri?: string,
+  ): Promise<BusinessSession> {
+    if (!code) {
+      throw new AuthApiError('Authorization code is missing.', 'OAUTH_MISSING_CODE', 400);
+    }
+
+    const pending = await storage.getOAuthPkce();
+    await storage.clearOAuthPkce();
+
+    if (!pending) {
+      throw new AuthApiError('Missing PKCE session state. Please start sign-in again.', 'OAUTH_NO_STATE', 400);
+    }
+    if (!state || pending.state !== state) {
+      throw new AuthApiError('OAuth state mismatch. Please start sign-in again.', 'OAUTH_STATE_MISMATCH', 400);
+    }
+    const stateAge = Date.now() - pending.createdAt;
+    if (!Number.isFinite(pending.createdAt) || stateAge < 0 || stateAge > PKCE_PENDING_TTL_MS) {
+      throw new AuthApiError('OAuth sign-in expired. Please start sign-in again.', 'OAUTH_STATE_EXPIRED', 400);
+    }
+    const redirectUri = expectedRedirectUri || pending.redirectUri;
+    if (redirectUri !== pending.redirectUri) {
+      throw new AuthApiError('OAuth redirect URI mismatch. Please start sign-in again.', 'OAUTH_REDIRECT_MISMATCH', 400);
+    }
+
+    const raw = await authFetch<SessionResponse>('/api/v1/oauth/token', {
+      body: {
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: pending.verifier,
+        redirect_uri: redirectUri,
+      },
     });
-    return persistAuthResponse(raw);
+    return persistBusinessSession(raw);
   },
 
   /** Single-flight refresh token rotation. */
@@ -134,15 +185,15 @@ export const authApi = {
 
   async getValidAccessToken(): Promise<string | null> {
     const session = await storage.getBusinessSession();
-    if (!session) return (await storage.getPersonalToken()) ?? (await storage.getToken());
+    if (!session) return null;
     if (session.expires_at - Date.now() > 60_000) return session.access_token;
     const refreshed = await this.refreshSession().catch(() => null);
-    return refreshed?.access_token ?? session.access_token;
+    return refreshed?.access_token ?? null;
   },
 
   async logout(): Promise<void> {
     const session = await storage.getBusinessSession();
-    const token = session?.access_token ?? (await storage.getPersonalToken());
+    const token = session?.access_token;
     await storage.clearSession();
     if (token) {
       await authFetch('/api/v1/auth/tokens/revoke', {

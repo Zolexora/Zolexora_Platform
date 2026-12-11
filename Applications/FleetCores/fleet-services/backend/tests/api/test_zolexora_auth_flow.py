@@ -53,3 +53,78 @@ async def test_invalid_or_missing_token_is_401():
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         assert (await client.get("/api/v1/auth/me", headers=auth("not-a-token"))).status_code == 401
         assert (await client.get("/api/v1/auth/me")).status_code == 401
+
+
+async def test_mobile_bootstrap_resolves_driver_and_vendor_by_zolexora_id():
+    from sqlalchemy import update
+    from app.db.session import AsyncSessionLocal, rls_bypass
+    from app.modules.crm.vendors.models import Vendor
+    from app.modules.fleet.drivers.models import Driver
+    from app.modules.identity.organisations.membership_models import MemberStatus, OrganisationMember
+
+    owner = uuid.uuid4()
+    drv_uid = uuid.uuid4()
+    vnd_uid = uuid.uuid4()
+    drv_zxid = f"d{uuid.uuid4().hex[:6]}@zolexora.com"
+    vnd_zxid = f"v{uuid.uuid4().hex[:6]}@zolexora.com"
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        cdr_headers = auth(token(owner, "owner-zx@fleet.test"))
+        onboard = await client.post(
+            "/api/v1/onboarding",
+            json={"name": f"Mobile ZxId {uuid.uuid4().hex[:6]}", "organisation_type": "Private Limited Company"},
+            headers=cdr_headers,
+        )
+        assert onboard.status_code == 201, onboard.text
+        org_id = uuid.UUID(onboard.json()["organisation"]["id"])
+        org_headers = {**cdr_headers, "X-Organization-Id": str(org_id)}
+
+        drv_res = await client.post(
+            "/api/v1/drivers",
+            json={"full_name": "Zx Driver", "phone": "+919911002200"},
+            headers=org_headers,
+        )
+        assert drv_res.status_code == 201, drv_res.text
+        drv_id = uuid.UUID(drv_res.json()["id"])
+
+        vnd_res = await client.post(
+            "/api/v1/vendors",
+            json={"name": "Zx Vendor"},
+            headers=org_headers,
+        )
+        assert vnd_res.status_code == 201, vnd_res.text
+        vnd_id = uuid.UUID(vnd_res.json()["id"])
+
+        async with AsyncSessionLocal() as db:
+            async with rls_bypass(db):
+                await db.execute(update(Driver).where(Driver.id == drv_id).values(zolexora_id=drv_zxid))
+                await db.execute(update(Vendor).where(Vendor.id == vnd_id).values(zolexora_id=vnd_zxid))
+                for uid in (drv_uid, vnd_uid):
+                    db.add(
+                        OrganisationMember(
+                            id=uuid.uuid4(),
+                            organisation_id=org_id,
+                            user_id=uid,
+                            status=MemberStatus.ACTIVE,
+                            is_creator=False,
+                            is_commander=False,
+                        )
+                    )
+                await db.commit()
+
+        # Token with ONLY zolexora_id (no email or phone_number) resolves linked driver/vendor profiles
+        drv_boot = await client.get(
+            "/api/v1/auth/mobile-bootstrap",
+            headers={**auth(token(drv_uid, None, zolexora_id=drv_zxid.upper())), "X-Organization-Id": str(org_id)},
+        )
+        assert drv_boot.status_code == 200, drv_boot.text
+        assert drv_boot.json()["driver"]["id"] == str(drv_id)
+        assert drv_boot.json()["vendor"] is None
+
+        vnd_boot = await client.get(
+            "/api/v1/auth/mobile-bootstrap",
+            headers={**auth(token(vnd_uid, None, zolexora_id=vnd_zxid.upper())), "X-Organization-Id": str(org_id)},
+        )
+        assert vnd_boot.status_code == 200, vnd_boot.text
+        assert vnd_boot.json()["vendor"]["id"] == str(vnd_id)
+        assert vnd_boot.json()["driver"] is None

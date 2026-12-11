@@ -41,6 +41,8 @@ module.exports = ({ config }) => {
       ...(projectId ? { eas: { projectId } } : {}),
       apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL,
       authServiceUrl: process.env.FLEETCORES_AUTH_SERVICE_PUBLIC_URL,
+      myAccountUrl: process.env.MYACCOUNT_PUBLIC_URL,
+      oauthRedirectOrigin: process.env.NEXT_PUBLIC_FLEETCORES_CLIENT_PORTAL_URL,
       turnstileSiteKey: process.env.FLEETCORES_TURNSTILE_SITE_KEY,
     },
   };
