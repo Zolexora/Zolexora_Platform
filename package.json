@@ -27,6 +27,7 @@
     "dev:fleetcores:mobile:u": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/yatraago-user run dev",
     "dev:fleetcores:mobile:r": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/yatraago-capt run dev",
     "dev:fleetcores:mobile:tunnel": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/fleet-corporate run dev:tunnel",
+    "dev:fleetcores:mobile:web": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/fleet-corporate run web",
     "dev:fleetcores:mobile:android": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/fleet-corporate run android",
     "dev:fleetcores:mobile:ios": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/fleet-corporate run ios",
     "dev:fleetcores:infisical": "bash CmdHelper/setup/with-infisical.sh Applications/FleetCores pnpm --filter @zolexora/fleet-webapp dev",

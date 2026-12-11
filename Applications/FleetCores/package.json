@@ -26,6 +26,7 @@
     "dev:mobile:u": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/yatraago-user run dev",
     "dev:mobile:r": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/yatraago-capt run dev",
     "dev:mobile:tunnel": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/fleet-corporate run dev:tunnel",
+    "dev:mobile:web": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/fleet-corporate run web",
     "mobile:android": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/fleet-corporate run android",
     "mobile:ios": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/fleet-corporate run ios",
     "mobile:typecheck": "pnpm --filter @zolexora/fleet-corporate run typecheck",
