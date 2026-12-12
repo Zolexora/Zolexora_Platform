@@ -1008,18 +1008,6 @@ export default function DutyDetailScreen() {
                   size="lg"
                   onPress={() => router.push(`/duty/start-trip/${id}`)}
                 />
-                <Button
-                  title="💸  Log Expense"
-                  variant="outline"
-                  size="sm"
-                  onPress={() =>
-                    router.push({
-                      pathname: '/expense/log',
-                      params: { duty_id: id, vehicle_id: duty.vehicle_id, driver_id: duty.driver_id },
-                    })
-                  }
-                  style={{ marginTop: 8 }}
-                />
               </View>
             )}
 
@@ -1033,18 +1021,6 @@ export default function DutyDetailScreen() {
                   onPress={() => router.push({ pathname: `/duty/complete-trip/${trip.id}`, params: { duty_id: id } })}
                 />
                 <View style={[styles.footerRow, { marginTop: 8 }]}>
-                  <Button
-                    title="💸  Log Expense"
-                    variant="outline"
-                    size="sm"
-                    onPress={() =>
-                      router.push({
-                        pathname: '/expense/log',
-                        params: { duty_id: id, trip_id: trip.id, vehicle_id: duty.vehicle_id, driver_id: duty.driver_id },
-                      })
-                    }
-                    style={styles.footerBtn}
-                  />
                   <Button
                     title="⚠️  Delay / SOS"
                     variant="danger"

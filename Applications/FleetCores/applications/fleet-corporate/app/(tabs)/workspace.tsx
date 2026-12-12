@@ -621,9 +621,6 @@ export default function WorkspaceScreen() {
               <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>
                 Recent Expenses ({expensesQuery.data?.length ?? 0})
               </Text>
-              <TouchableOpacity style={styles.smallBtn} onPress={() => router.push('/expense/log')}>
-                <Text style={styles.smallBtnText}>+ Log</Text>
-              </TouchableOpacity>
             </View>
             {(expensesQuery.data ?? []).length === 0 ? (
               <Text style={[styles.emptyText, { marginTop: 10 }]}>No expenses logged yet.</Text>

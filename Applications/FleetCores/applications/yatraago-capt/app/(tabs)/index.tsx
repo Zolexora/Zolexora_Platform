@@ -232,7 +232,6 @@ export default function DashboardScreen() {
         <View style={styles.actionsGrid}>
           {[
             { label: 'My Duties', icon: '🚚', route: '/duties' },
-            { label: 'Log Expense', icon: '💸', route: '/expense/log' },
             ...(activeDuty?.vehicle_id
               ? [{ label: 'Assigned Vehicle', icon: '🚛', route: `/vehicle/${activeDuty.vehicle_id}` }]
               : []),

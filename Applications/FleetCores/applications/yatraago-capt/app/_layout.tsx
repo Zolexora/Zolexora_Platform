@@ -57,10 +57,6 @@ export default function RootLayout() {
                 options={{ title: 'Complete Trip', headerBackTitle: 'Back' }}
               />
               <Stack.Screen
-                name="expense/log"
-                options={{ title: 'Log Expense', headerBackTitle: 'Back', presentation: 'modal' }}
-              />
-              <Stack.Screen
                 name="vehicle/[id]"
                 options={{ title: 'Vehicle Details', headerBackTitle: 'Back' }}
               />

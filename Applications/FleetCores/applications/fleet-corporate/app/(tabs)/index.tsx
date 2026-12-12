@@ -232,9 +232,6 @@ export default function DashboardScreen() {
             ...(meta.showWorkspaceTab
               ? [{ label: meta.workspaceTabTitle, icon: meta.workspaceTabIcon, route: '/workspace' }]
               : []),
-            ...(activeMode === 'driver' || activeMode === 'driver_vendor'
-              ? [{ label: 'Log Expense', icon: '💸', route: '/expense/log' }]
-              : []),
             ...(activeMode === 'client' || activeMode === 'owner_ops'
               ? [{ label: 'New Booking', icon: '📦', route: '/booking/new' }]
               : []),
