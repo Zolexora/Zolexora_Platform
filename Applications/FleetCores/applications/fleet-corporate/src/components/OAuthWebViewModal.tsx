@@ -1,6 +1,8 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   StyleSheet,
@@ -26,6 +28,15 @@ interface Props {
 }
 
 export function OAuthWebViewModal({ target, busy, onBusyChange, onClose, onCallbackUrl }: Props) {
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !target) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [target, onClose]);
+
   if (Platform.OS === 'web') {
     return null;
   }
@@ -48,6 +59,44 @@ export function OAuthWebViewModal({ target, busy, onBusyChange, onClose, onCallb
     }
   };
 
+  const headerAndWebView = (
+    <SafeAreaView style={styles.modalContainer}>
+      <View style={styles.modalHeader}>
+        <Text style={styles.modalTitle}>Zolexora Account</Text>
+        <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
+          <Text style={styles.closeBtnText}>Cancel</Text>
+        </TouchableOpacity>
+      </View>
+      {busy && (
+        <View style={styles.loadingBar}>
+          <ActivityIndicator size="small" color={theme.colors.primaryLight} />
+          <Text style={styles.loadingBarText}>Loading Zolexora MyAccount…</Text>
+        </View>
+      )}
+      {target && (
+        <WebView
+          source={{ uri: target.url }}
+          onLoadStart={() => onBusyChange(true)}
+          onLoadEnd={() => onBusyChange(false)}
+          onShouldStartLoadWithRequest={handleShouldStartLoad}
+          onNavigationStateChange={handleNavigationStateChange}
+          sharedCookiesEnabled
+          thirdPartyCookiesEnabled
+          javaScriptEnabled
+          domStorageEnabled
+          style={styles.webview}
+        />
+      )}
+    </SafeAreaView>
+  );
+
+  // Android Modal Dialog windows default to adjustPan and can blank/mis-size WebViews on keyboard open;
+  // rendering inside the main Activity lets adjustResize shrink the WebView cleanly above the keyboard.
+  if (Platform.OS === 'android') {
+    if (!target) return null;
+    return <View style={styles.androidOverlay}>{headerAndWebView}</View>;
+  }
+
   return (
     <Modal
       visible={!!target}
@@ -55,34 +104,9 @@ export function OAuthWebViewModal({ target, busy, onBusyChange, onClose, onCallb
       presentationStyle="pageSheet"
       onRequestClose={onClose}
     >
-      <SafeAreaView style={styles.modalContainer}>
-        <View style={styles.modalHeader}>
-          <Text style={styles.modalTitle}>Zolexora Account</Text>
-          <TouchableOpacity onPress={onClose} style={styles.closeBtn}>
-            <Text style={styles.closeBtnText}>Cancel</Text>
-          </TouchableOpacity>
-        </View>
-        {busy && (
-          <View style={styles.loadingBar}>
-            <ActivityIndicator size="small" color={theme.colors.primaryLight} />
-            <Text style={styles.loadingBarText}>Loading Zolexora MyAccount…</Text>
-          </View>
-        )}
-        {target && (
-          <WebView
-            source={{ uri: target.url }}
-            onLoadStart={() => onBusyChange(true)}
-            onLoadEnd={() => onBusyChange(false)}
-            onShouldStartLoadWithRequest={handleShouldStartLoad}
-            onNavigationStateChange={handleNavigationStateChange}
-            sharedCookiesEnabled
-            thirdPartyCookiesEnabled
-            javaScriptEnabled
-            domStorageEnabled
-            style={styles.webview}
-          />
-        )}
-      </SafeAreaView>
+      <KeyboardAvoidingView behavior="padding" style={styles.iosContainer}>
+        {headerAndWebView}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -111,5 +135,12 @@ const styles = StyleSheet.create({
     backgroundColor: theme.colors.surface,
   },
   loadingBarText: { fontSize: 12, color: theme.colors.textSecondary },
+  androidOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 1000,
+    elevation: 16,
+    backgroundColor: theme.colors.background,
+  },
+  iosContainer: { flex: 1, backgroundColor: theme.colors.background },
   webview: { flex: 1, backgroundColor: theme.colors.background },
 });

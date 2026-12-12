@@ -509,7 +509,7 @@ export function AuthPage() {
   };
 
   return (
-    <div className="auth-page min-h-screen flex flex-col">
+    <div className="auth-page min-h-dvh flex flex-col">
       {/* Top navigation bar with Back / Home button */}
       <header className="auth-topbar px-4 sm:px-8 h-[4.5rem] flex items-center justify-between border-b">
         <a
