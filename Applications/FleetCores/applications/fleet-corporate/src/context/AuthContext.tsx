@@ -100,9 +100,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ]);
 
     if (!boot.me.organisation_id || !boot.organisation) {
+      await storage.setActiveOrgId(null);
       throw new Error('No active Fleetcores workspace is linked to this account yet. Create or join one on Zolexora MyAccount.');
     }
 
+    await storage.setActiveOrgId(boot.me.organisation_id);
     lastBootstrapAtRef.current = Date.now();
     setBootstrap(boot);
     setSession(storedSession);
@@ -189,6 +191,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setError(null);
       setIsLoading(true);
       try {
+        await storage.setActiveOrgId(null);
         await authApi.completeOAuthSignIn(code, state, redirectUri);
         await loadContext();
       } catch (e: any) {

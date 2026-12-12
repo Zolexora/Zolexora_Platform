@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { BusinessSession, MobilePersona } from '../types/fleetcores';
 
 const BUSINESS_SESSION_KEY = 'zolexora_fleetcores_business_session';
+const ACTIVE_ORG_ID_KEY = 'zolexora_fleetcores_active_org_id';
 const ACTIVE_MODE_KEY = 'zolexora_fleetcores_active_mode';
 const OAUTH_PKCE_KEY = 'zolexora_fleetcores_oauth_pkce_v2';
 const LEGACY_PERSONAL_TOKEN_KEY = 'zolexora_fleetcores_personal_token';
@@ -10,7 +11,7 @@ const LEGACY_TOKEN_KEY = 'zolexora_fleetcores_session_token';
 const TRACKING_TRIP_KEY = 'zolexora_fleetcores_tracking_trip_id';
 const TRACKING_QUEUE_KEY = 'zolexora_fleetcores_gps_queue';
 
-const WEB_SESSION_AUTH_KEYS = new Set([BUSINESS_SESSION_KEY, ACTIVE_MODE_KEY, OAUTH_PKCE_KEY]);
+const WEB_SESSION_AUTH_KEYS = new Set([BUSINESS_SESSION_KEY, ACTIVE_ORG_ID_KEY, ACTIVE_MODE_KEY, OAUTH_PKCE_KEY]);
 
 export interface OAuthPkceState {
   verifier: string;
@@ -71,6 +72,7 @@ export function purgeLegacyLocalSessions(): void {
   try {
     [
       BUSINESS_SESSION_KEY,
+      ACTIVE_ORG_ID_KEY,
       ACTIVE_MODE_KEY,
       OAUTH_PKCE_KEY,
       LEGACY_PERSONAL_TOKEN_KEY,
@@ -121,6 +123,14 @@ export const storage = {
     await deleteItem(OAUTH_PKCE_KEY);
   },
 
+  async getActiveOrgId(): Promise<string | null> {
+    return getItem(ACTIVE_ORG_ID_KEY);
+  },
+
+  setActiveOrgId(orgId: string | null): Promise<void> {
+    return orgId ? setItem(ACTIVE_ORG_ID_KEY, orgId) : deleteItem(ACTIVE_ORG_ID_KEY);
+  },
+
   async getActiveMode(): Promise<MobilePersona | null> {
     return (await getItem(ACTIVE_MODE_KEY)) as MobilePersona | null;
   },
@@ -160,6 +170,7 @@ export const storage = {
     purgeLegacyLocalSessions();
     await Promise.all([
       deleteItem(BUSINESS_SESSION_KEY),
+      deleteItem(ACTIVE_ORG_ID_KEY),
       deleteItem(ACTIVE_MODE_KEY),
       deleteItem(OAUTH_PKCE_KEY),
       deleteItem(TRACKING_TRIP_KEY),
