@@ -13,6 +13,7 @@ import { DownloadChoiceModal, type DownloadTarget } from '../../components/Downl
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { OperatingUnitSelectFields } from '../../components/OperatingUnitSelectFields';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import {
   buildOperatingUnitMap,
@@ -847,56 +848,47 @@ export function VehiclesPage() {
                     </span>
                   </td>
                   <td className="px-5 py-4">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => openProfile(v)}
-                        className="inline-flex items-center gap-1 rounded bg-slate-800 px-2 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                        title="View Details & Compliance"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-silver-300" />
-                        View
-                      </button>
-                      {inScope && (
-                        <button
-                          onClick={() =>
+                    <RowActionsMenu
+                      align="left"
+                      items={[
+                        {
+                          key: 'view',
+                          label: 'View Details & Compliance',
+                          icon: <Eye className="h-3.5 w-3.5 text-silver-300" />,
+                          onClick: () => openProfile(v),
+                        },
+                        {
+                          key: 'download',
+                          label: 'Download Details / Docs',
+                          icon: <Download className="h-3.5 w-3.5" />,
+                          hidden: !inScope,
+                          onClick: () =>
                             setDownloadTarget({
                               title: v.registration_number,
                               entityType: 'VEHICLE',
                               entityId: v.id,
                               onDownloadDetails: () => downloadVehicleCSV([v], `vehicle_${v.registration_number}.csv`, operatingUnitMap),
                               fallbackZipName: `${v.registration_number}_docs.zip`,
-                            })
-                          }
-                          className="rounded bg-slate-800 p-1.5 text-slate-400 hover:bg-slate-700 hover:text-white"
-                          title="Download details or compliance docs"
-                        >
-                          <Download className="h-3.5 w-3.5" />
-                        </button>
-                      )}
-                      {canRequestTransfer && (!inScope || isCommander) && (
-                        pendingTransfer ? (
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('transfers')}
-                            className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
-                            title="Transfer request pending"
-                          >
-                            <ArrowRightLeft className="h-3 w-3" />
-                            Pending
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => openTransferModal(v)}
-                            className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20"
-                            title="Request transfer to your Operating Unit"
-                          >
-                            <ArrowRightLeft className="h-3 w-3" />
-                            Transfer
-                          </button>
-                        )
-                      )}
-                    </div>
+                            }),
+                        },
+                        {
+                          key: 'transfer-pending',
+                          label: 'View Pending Transfer',
+                          icon: <ArrowRightLeft className="h-3.5 w-3.5" />,
+                          tone: 'amber',
+                          hidden: !(canRequestTransfer && (!inScope || isCommander) && Boolean(pendingTransfer)),
+                          onClick: () => setActiveTab('transfers'),
+                        },
+                        {
+                          key: 'transfer-request',
+                          label: 'Request Transfer',
+                          icon: <ArrowRightLeft className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: !(canRequestTransfer && (!inScope || isCommander) && !pendingTransfer),
+                          onClick: () => openTransferModal(v),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
                 );
@@ -981,40 +973,37 @@ export function VehiclesPage() {
                     </span>
                   </td>
                   <td className="px-5 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      {tr.can_approve && (
-                        <>
-                          <button
-                            type="button"
-                            disabled={reviewTransferMutation.isPending}
-                            onClick={() => reviewTransferMutation.mutate({ id: tr.id, action: 'APPROVE' })}
-                            className="inline-flex items-center gap-1 rounded bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950 transition disabled:opacity-50"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            disabled={reviewTransferMutation.isPending}
-                            onClick={() => reviewTransferMutation.mutate({ id: tr.id, action: 'REJECT' })}
-                            className="inline-flex items-center gap-1 rounded bg-rose-500/15 border border-rose-500/30 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                            Reject
-                          </button>
-                        </>
-                      )}
-                      {tr.can_cancel && (
-                        <button
-                          type="button"
-                          disabled={cancelTransferMutation.isPending}
-                          onClick={() => cancelTransferMutation.mutate(tr.id)}
-                          className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 transition disabled:opacity-50"
-                        >
-                          Cancel
-                        </button>
-                      )}
-                    </div>
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'approve',
+                          label: 'Approve Transfer',
+                          icon: <Check className="h-3.5 w-3.5" />,
+                          tone: 'emerald',
+                          hidden: !tr.can_approve,
+                          disabled: reviewTransferMutation.isPending,
+                          onClick: () => reviewTransferMutation.mutate({ id: tr.id, action: 'APPROVE' }),
+                        },
+                        {
+                          key: 'reject',
+                          label: 'Reject Transfer',
+                          icon: <X className="h-3.5 w-3.5" />,
+                          tone: 'rose',
+                          hidden: !tr.can_approve,
+                          disabled: reviewTransferMutation.isPending,
+                          onClick: () => reviewTransferMutation.mutate({ id: tr.id, action: 'REJECT' }),
+                        },
+                        {
+                          key: 'cancel',
+                          label: 'Cancel Request',
+                          icon: <X className="h-3.5 w-3.5" />,
+                          hidden: !tr.can_cancel,
+                          disabled: cancelTransferMutation.isPending,
+                          onClick: () => cancelTransferMutation.mutate(tr.id),
+                        },
+                      ]}
+                      fallback={<span className="text-xs text-slate-500">—</span>}
+                    />
                   </td>
                 </tr>
               ))

@@ -8,6 +8,15 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
+from app.core.time_engine import (
+    DEFAULT_DUTY_DURATION,
+    TimeWindow,
+    assert_no_duty_conflicts,
+    assert_no_pairing_overlaps,
+    normalize_utc,
+    parse_datetime,
+    resolve_window,
+)
 from app.core.websocket import ws_manager
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
@@ -29,48 +38,13 @@ from app.modules.operations.vehicle_driver_assignments.schemas import (
     VehicleDriverEndRequest,
 )
 
-_BULK_DATETIME_FORMATS = (
-    "%d-%m-%Y %H:%M:%S",
-    "%d-%m-%Y %H:%M",
-    "%d-%m-%Y",
-    "%d/%m/%Y %H:%M:%S",
-    "%d/%m/%Y %H:%M",
-    "%d/%m/%Y",
-    "%Y/%m/%d %H:%M:%S",
-    "%Y/%m/%d %H:%M",
-    "%Y/%m/%d",
-)
-
-
 def _normalize_ts(ts: Optional[datetime.datetime]) -> Optional[datetime.datetime]:
-    if ts is None:
-        return None
-    if ts.tzinfo is None:
-        return ts.replace(tzinfo=datetime.timezone.utc)
-    return ts
+    return normalize_utc(ts)
 
 
 def _parse_optional_bulk_ts(val: Any, label: str) -> Optional[datetime.datetime]:
     """Parses optional ISO or DD-MM-YYYY / DD/MM/YYYY datetime strings into UTC."""
-    if val is None:
-        return None
-    if isinstance(val, datetime.datetime):
-        return _normalize_ts(val)
-    raw = str(val).strip()
-    if not raw:
-        return None
-    try:
-        normalized = raw.replace(" ", "T", 1) if len(raw) >= 16 and raw[4] == "-" and raw[10] == " " else raw
-        dt = datetime.datetime.fromisoformat(normalized)
-        return _normalize_ts(dt)
-    except ValueError:
-        pass
-    for fmt in _BULK_DATETIME_FORMATS:
-        try:
-            return _normalize_ts(datetime.datetime.strptime(raw, fmt))
-        except ValueError:
-            continue
-    raise ValueError(f"Unsupported {label} datetime format: {raw}")
+    return parse_datetime(val, label=label)
 
 
 def _norm_reg(val: Optional[str]) -> str:
@@ -318,6 +292,22 @@ async def _sync_unassigned_duties_for_pairings(
         drv_id = vehicle_driver_map.get(duty.vehicle_id) if duty.vehicle_id else None
         if not drv_id:
             continue
+        duty_win = resolve_window(
+            getattr(duty, "scheduled_start_time", None) or datetime.datetime.now(datetime.timezone.utc),
+            getattr(duty, "scheduled_end_time", None),
+            default_duration=DEFAULT_DUTY_DURATION,
+            label="duty schedule",
+        )
+        conflict_msg = await assert_no_duty_conflicts(
+            db,
+            org_id,
+            window=duty_win,
+            driver_id=drv_id,
+            exclude_duty_id=duty.id,
+            raise_on_conflict=False,
+        )
+        if conflict_msg:
+            continue
         duty.driver_id = drv_id
         duty.status = DutyStatus.ASSIGNED
         record_audit(
@@ -361,6 +351,14 @@ async def create_assignment(
 
     assigned_at = _normalize_ts(req.assigned_at) or datetime.datetime.now(datetime.timezone.utc)
     unassigned_at = _normalize_ts(req.unassigned_at)
+    pair_win = resolve_window(
+        assigned_at,
+        unassigned_at,
+        allow_open_end=True,
+        allow_zero_length=True,
+        label="vehicle-driver pairing",
+        status_code=status.HTTP_400_BAD_REQUEST,
+    )
     active_conflicts: list[VehicleDriverAssignment] = []
     if unassigned_at is None:
         active_conflicts = list(
@@ -379,6 +377,15 @@ async def create_assignment(
             .scalars()
             .all()
         )
+    # Check non-overlap against historical/other assignments before applying active handover closures.
+    await assert_no_pairing_overlaps(
+        db,
+        org_id,
+        vehicle_id=req.vehicle_id,
+        driver_id=req.driver_id,
+        window=pair_win,
+        exclude_assignment_ids=[c.id for c in active_conflicts if getattr(c, "id", None)],
+    )
     closed = _validate_and_apply_handover(active_conflicts, req.vehicle_id, req.driver_id, assigned_at, unassigned_at)
     if closed:
         await db.flush()
@@ -458,33 +465,22 @@ async def update_assignment(
         else _normalize_ts(row.unassigned_at)
     )
 
-    if new_unassigned_at is not None and new_assigned_at is not None and new_unassigned_at < new_assigned_at:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unassigned timestamp cannot be earlier than Assigned timestamp.",
-        )
-
-    if new_unassigned_at is None:
-        conflict = (
-            await db.execute(
-                select(VehicleDriverAssignment).where(
-                    and_(
-                        VehicleDriverAssignment.organisation_id == org_id,
-                        VehicleDriverAssignment.id != assignment_id,
-                        VehicleDriverAssignment.unassigned_at.is_(None),
-                        or_(
-                            VehicleDriverAssignment.vehicle_id == new_vehicle_id,
-                            VehicleDriverAssignment.driver_id == new_driver_id,
-                        ),
-                    )
-                )
-            )
-        ).scalars().first()
-        if conflict:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Another active assignment already exists for this vehicle or driver. End it first or set an Unassigned At timestamp.",
-            )
+    pair_win = resolve_window(
+        new_assigned_at,
+        new_unassigned_at,
+        allow_open_end=True,
+        allow_zero_length=True,
+        label="vehicle-driver pairing",
+        status_code=status.HTTP_400_BAD_REQUEST,
+    )
+    await assert_no_pairing_overlaps(
+        db,
+        org_id,
+        vehicle_id=new_vehicle_id,
+        driver_id=new_driver_id,
+        window=pair_win,
+        exclude_assignment_ids=[assignment_id],
+    )
 
     row.vehicle_id = new_vehicle_id
     row.driver_id = new_driver_id
@@ -534,11 +530,22 @@ async def end_assignment(
 
     end_ts = _normalize_ts(req.unassigned_at) or datetime.datetime.now(datetime.timezone.utc)
     start_ts = _normalize_ts(row.assigned_at)
-    if start_ts and end_ts < start_ts:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unassigned timestamp cannot be earlier than Assigned timestamp.",
-        )
+    end_win = resolve_window(
+        start_ts,
+        end_ts,
+        allow_open_end=False,
+        allow_zero_length=True,
+        label="vehicle-driver pairing",
+        status_code=status.HTTP_400_BAD_REQUEST,
+    )
+    await assert_no_pairing_overlaps(
+        db,
+        org_id,
+        vehicle_id=row.vehicle_id,
+        driver_id=row.driver_id,
+        window=end_win,
+        exclude_assignment_ids=[assignment_id],
+    )
     row.unassigned_at = end_ts
     if req.notes is not None:
         row.notes = req.notes.strip() if req.notes else None
@@ -693,6 +700,7 @@ async def bulk_create_assignments(
     errors: list[VehicleDriverBulkError] = []
     default_now = datetime.datetime.now(datetime.timezone.utc)
     touched_active_vehicles: dict[uuid.UUID, uuid.UUID] = {}
+    batch_rows: list[VehicleDriverAssignment] = []
 
     for idx, item in enumerate(items, start=1):
         reg_label = (item.vehicle_registration or (str(item.vehicle_id) if item.vehicle_id else None) or "").strip() or None
@@ -735,6 +743,14 @@ async def bulk_create_assignments(
 
             assigned_at = _parse_optional_bulk_ts(item.assigned_at, "assigned_at") or default_now
             unassigned_at = _parse_optional_bulk_ts(item.unassigned_at, "unassigned_at")
+            pair_win = resolve_window(
+                assigned_at,
+                unassigned_at,
+                allow_open_end=True,
+                allow_zero_length=True,
+                label="vehicle-driver pairing",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
 
             conflicts: list[VehicleDriverAssignment] = []
             if unassigned_at is None:
@@ -742,6 +758,35 @@ async def bulk_create_assignments(
                     conflicts.append(active_by_vehicle[vehicle.id])
                 if driver.id in active_by_driver:
                     conflicts.append(active_by_driver[driver.id])
+
+            # Validate non-overlap against historical DB rows + earlier CSV rows before closing active handovers.
+            preview_closed_ids = [
+                c.id for c in conflicts if getattr(c, "id", None) and not (c.vehicle_id == vehicle.id and c.driver_id == driver.id)
+            ]
+            # Validate ordering before checking closed vs open intervals.
+            if unassigned_at is None:
+                for c in conflicts:
+                    if c.vehicle_id == vehicle.id and c.driver_id == driver.id:
+                        raise HTTPException(
+                            status_code=status.HTTP_409_CONFLICT,
+                            detail="This driver is already actively assigned to this vehicle.",
+                        )
+                    c_start = _normalize_ts(c.assigned_at)
+                    if c_start and assigned_at < c_start:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Handover timestamp cannot be earlier than the current active assignment start time.",
+                        )
+
+            await assert_no_pairing_overlaps(
+                db,
+                org_id,
+                vehicle_id=vehicle.id,
+                driver_id=driver.id,
+                window=pair_win,
+                exclude_assignment_ids=preview_closed_ids,
+                in_memory_assignments=[r for r in batch_rows if r not in conflicts],
+            )
 
             closed = _validate_and_apply_handover(conflicts, vehicle.id, driver.id, assigned_at, unassigned_at)
             if closed:
@@ -763,6 +808,7 @@ async def bulk_create_assignments(
             )
             db.add(row)
             await db.flush()
+            batch_rows.append(row)
 
             if unassigned_at is None:
                 active_by_vehicle[vehicle.id] = row

@@ -214,7 +214,11 @@ async def test_assign_duty_auto_resolves_driver_from_vehicle_pairing(monkeypatch
     monkeypatch.setattr(duty_service, "resolve_driver_for_vehicle", fake_resolve)
     monkeypatch.setattr(duty_service, "_commit_and_broadcast", fake_commit_and_broadcast)
 
-    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=SimpleNamespace())
+    class _EmptyDb:
+        async def execute(self, _stmt):
+            return _ScalarResult([])
+
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_EmptyDb())
 
     # Assigning vehicle without specifying driver_id resolves paired driver automatically
     res = await duty_service.assign_duty(ctx, duty_id, DutyAssignRequest(vehicle_id=veh_id))

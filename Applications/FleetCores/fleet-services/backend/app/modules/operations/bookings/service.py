@@ -14,6 +14,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
 from app.core.geocoding import geocoding_service
+from app.core.time_engine import (
+    IST,
+    TimeWindow,
+    assert_no_booking_vehicle_conflicts,
+    assert_no_duty_conflicts,
+    normalize_utc,
+    parse_datetime,
+    resolve_window,
+)
 from app.core.websocket import ws_manager
 from app.modules.crm.clients.models import Client
 from app.modules.fleet.drivers.models import Driver
@@ -633,6 +642,15 @@ async def create_booking(
                     item["drop_lat"], item["drop_lng"] = d_geo.latitude, d_geo.longitude
 
     data = req.model_dump(exclude={"status"})
+    data["duty_start_time"] = normalize_utc(data.get("duty_start_time"))
+    data["duty_end_time"] = normalize_utc(data.get("duty_end_time"))
+    if data["duty_start_time"] is not None and data["duty_end_time"] is not None:
+        resolve_window(
+            data["duty_start_time"],
+            data["duty_end_time"],
+            fill_default_end_if_missing=False,
+            label="booking schedule",
+        )
     data["customer_id"] = customer_id
     data["operating_unit_id"] = effective_ou_id
     if selected_rate:
@@ -662,6 +680,19 @@ async def create_booking(
         if not _matched_veh:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
         await ensure_vehicle_access(ctx, ctx.db, _matched_veh, scope=scope)
+    if data.get("default_vehicle_id") and data.get("duty_start_time") is not None:
+        _booking_win = resolve_window(
+            data["duty_start_time"],
+            data.get("duty_end_time"),
+            label="booking schedule",
+        )
+        await assert_no_booking_vehicle_conflicts(
+            ctx.db,
+            ctx.organisation_id,
+            vehicle_id=data["default_vehicle_id"],
+            window=_booking_win,
+            exclude_booking_ids=[parent_booking_id] if parent_booking_id else (),
+        )
     data["custom_fields"] = validated_custom
     from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
     data["custom_fields"] = await apply_master_sheet_calculations(
@@ -767,8 +798,31 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
         )
     if "route_info" in data and data["route_info"] is not None:
         data["route_info"] = _normalize_route_info(booking.service_type.value, data["route_info"])
+    for ts_key in ("duty_start_time", "duty_end_time", "eway_bill_valid_until"):
+        if ts_key in data:
+            data[ts_key] = normalize_utc(data[ts_key])
     for k, v in data.items():
         setattr(booking, k, v)
+    if booking.duty_start_time is not None and booking.duty_end_time is not None:
+        resolve_window(
+            booking.duty_start_time,
+            booking.duty_end_time,
+            fill_default_end_if_missing=False,
+            label="booking schedule",
+        )
+    if getattr(booking, "default_vehicle_id", None) and booking.duty_start_time is not None:
+        _upd_win = resolve_window(
+            booking.duty_start_time,
+            booking.duty_end_time,
+            label="booking schedule",
+        )
+        await assert_no_booking_vehicle_conflicts(
+            ctx.db,
+            ctx.organisation_id,
+            vehicle_id=booking.default_vehicle_id,
+            window=_upd_win,
+            exclude_booking_ids=[booking.id, booking.parent_booking_id],
+        )
     from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
     booking_calc_payload = {
         "duty_start_time": booking.duty_start_time,
@@ -791,40 +845,9 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     return BookingResponse.model_validate(booking)
 
 
-_BULK_DATETIME_FORMATS = (
-    "%d-%m-%Y %H:%M:%S",
-    "%d-%m-%Y %H:%M",
-    "%d-%m-%Y",
-    "%d/%m/%Y %H:%M:%S",
-    "%d/%m/%Y %H:%M",
-    "%d/%m/%Y",
-    "%Y/%m/%d %H:%M:%S",
-    "%Y/%m/%d %H:%M",
-    "%Y/%m/%d",
-)
-
-
 def _parse_bulk_datetime(val: Any) -> datetime.datetime:
-    if isinstance(val, datetime.datetime):
-        return val if val.tzinfo else val.replace(tzinfo=datetime.timezone.utc)
-    s = str(val).strip()
-    if not s:
-        raise ValueError("duty_start_time is required")
-    dt: Optional[datetime.datetime] = None
-    try:
-        normalized = s.replace(" ", "T", 1) if len(s) >= 16 and s[4] == "-" and s[10] == " " else s
-        dt = datetime.datetime.fromisoformat(normalized)
-    except ValueError:
-        for fmt in _BULK_DATETIME_FORMATS:
-            try:
-                dt = datetime.datetime.strptime(s, fmt)
-                break
-            except ValueError:
-                continue
-    if dt is None:
-        raise ValueError(f"Unsupported datetime format: {s}")
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=IST)
+    dt = parse_datetime(val, label="duty_start_time", default_tz=IST, required=True, preserve_tz=True)
+    assert dt is not None
     return dt
 
 
@@ -1192,6 +1215,13 @@ async def bulk_create_bookings(
                 errors.append(BookingBulkItemError(row=idx, reference=ref, error="Invalid duty_end_time"))
                 continue
 
+        if duty_start is not None and duty_end is not None:
+            try:
+                resolve_window(duty_start, duty_end, fill_default_end_if_missing=False, label="booking schedule")
+            except HTTPException as exc:
+                errors.append(BookingBulkItemError(row=idx, reference=ref, error=str(exc.detail)))
+                continue
+
         eway_valid_until: Optional[datetime.datetime] = None
         if cleaned.get("eway_bill_valid_until"):
             try:
@@ -1357,14 +1387,15 @@ async def bulk_create_bookings(
             detail=_format_bulk_rejection_detail(errors),
         )
 
-    has_booking_vehicle_regs = any(
-        not d.get("default_vehicle_id")
-        and _norm_vehicle_reg(_extract_booking_vehicle_reg(d.get("vehicle_requirements"))) not in _UNSET_VEHICLE_TOKENS
+    has_booking_vehicles = any(
+        d.get("default_vehicle_id") is not None
+        or _norm_vehicle_reg(_extract_booking_vehicle_reg(d.get("vehicle_requirements"))) not in _UNSET_VEHICLE_TOKENS
         for _, _, d, _ in validated_entries
     )
-    if has_booking_vehicle_regs:
+    if has_booking_vehicles:
         _, veh_by_reg_cache = await _load_org_vehicles_maps(ctx)
         veh_scope_errors: list[BookingBulkItemError] = []
+        planned_csv_vehicle_windows: list[tuple[str, uuid.UUID, TimeWindow]] = []
         for row_idx, row_ref, data, _ in validated_entries:
             if not data.get("default_vehicle_id"):
                 raw_reg = _extract_booking_vehicle_reg(data.get("vehicle_requirements"))
@@ -1384,6 +1415,30 @@ async def bulk_create_bookings(
                             )
                             continue
                         data["default_vehicle_id"] = matched_veh.id
+            if data.get("default_vehicle_id") and data.get("duty_start_time") is not None:
+                row_win = resolve_window(
+                    data["duty_start_time"],
+                    data.get("duty_end_time"),
+                    label="booking schedule",
+                )
+                conflict_msg = await assert_no_booking_vehicle_conflicts(
+                    ctx.db,
+                    ctx.organisation_id,
+                    vehicle_id=data["default_vehicle_id"],
+                    window=row_win,
+                    planned_bookings=planned_csv_vehicle_windows,
+                    raise_on_conflict=False,
+                )
+                if conflict_msg:
+                    veh_scope_errors.append(
+                        BookingBulkItemError(
+                            row=row_idx,
+                            reference=row_ref,
+                            error=conflict_msg,
+                        )
+                    )
+                    continue
+                planned_csv_vehicle_windows.append((f"CSV row {row_idx}", data["default_vehicle_id"], row_win))
         if veh_scope_errors:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -1776,32 +1831,43 @@ async def _create_duties_for_confirmed_bookings(
     year = datetime.datetime.now(IST).year
     created: list[Duty] = []
     skipped = 0
+    planned_duties: list[tuple[str, Optional[uuid.UUID], Optional[uuid.UUID], TimeWindow]] = []
     for b in bookings:
         if b.id in existing_duty_bids:
             skipped += 1
             continue
         effective_vehicle_id = (booking_vehicle_map or {}).get(b.id) or vehicle_id
-        sched_start = b.duty_start_time or now
-        sched_end = (
-            b.duty_end_time
-            if (b.duty_end_time and b.duty_end_time > sched_start)
-            else (sched_start + datetime.timedelta(hours=2))
+        duty_win = resolve_window(
+            b.duty_start_time,
+            b.duty_end_time,
+            fallback_start=now,
+            label=f"booking {b.booking_number} duty schedule",
         )
         resolved_driver_id = driver_id
         if resolved_driver_id is None and effective_vehicle_id is not None:
             pairing = await resolve_driver_for_vehicle(
-                ctx.db, ctx.organisation_id, effective_vehicle_id, at_time=sched_start
+                ctx.db, ctx.organisation_id, effective_vehicle_id, at_time=duty_win.start
             )
             if pairing:
                 resolved_driver_id = pairing.driver_id
+        await assert_no_duty_conflicts(
+            ctx.db,
+            ctx.organisation_id,
+            window=duty_win,
+            vehicle_id=effective_vehicle_id,
+            driver_id=resolved_driver_id,
+            exclude_booking_id=b.id,
+            planned_duties=planned_duties,
+        )
+        planned_duties.append((f"Booking {b.booking_number}", effective_vehicle_id, resolved_driver_id, duty_win))
         duty = Duty(
             duty_number=f"DTY-{year}-{uuid.uuid4().hex[:8].upper()}",
             organisation_id=ctx.organisation_id,
             booking_id=b.id,
             vehicle_id=effective_vehicle_id,
             driver_id=resolved_driver_id,
-            scheduled_start_time=sched_start,
-            scheduled_end_time=sched_end,
+            scheduled_start_time=duty_win.start,
+            scheduled_end_time=duty_win.end,
             status=DutyStatus.ASSIGNED if (effective_vehicle_id and resolved_driver_id) else DutyStatus.UNASSIGNED,
             notes=b.operational_instructions,
         )

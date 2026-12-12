@@ -17,6 +17,7 @@ import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
 import { FormModal } from '../../components/FormModal';
 import { PasswordField } from '../../components/password-field';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { ZolexoraIdStatus, type ZolexoraIdCheckState } from '../../components/ZolexoraIdStatus';
 import { hasAnyPermission } from '../../lib/permissions';
 import { BulkCreateMembersModal } from './BulkCreateMembersModal';
@@ -367,22 +368,27 @@ export function MembersPage() {
                       {member.status}
                     </span>
                   </td>
-                  <td className="px-5 py-4 text-right space-x-3 whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => setExplainMemberId(member.id)}
-                      className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-cyan-300"
-                    >
-                      <Eye className="h-3.5 w-3.5" /> Explain
-                    </button>
-                    {!isOwner && (canManage || canAssignProductRole || canOverride) && (
-                      <a
-                        href={`${MYACCOUNT_PUBLIC_URL()}/members?member=${encodeURIComponent(member.id)}`}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
-                      >
-                        Manage <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
-                    )}
+                  <td className="px-5 py-4 text-right whitespace-nowrap">
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'explain',
+                          label: 'Explain Access',
+                          icon: <Eye className="h-3.5 w-3.5" />,
+                          onClick: () => setExplainMemberId(member.id),
+                        },
+                        {
+                          key: 'manage',
+                          label: 'Manage in MyAccount',
+                          icon: <ExternalLink className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: !(!isOwner && (canManage || canAssignProductRole || canOverride)),
+                          href: `${MYACCOUNT_PUBLIC_URL()}/members?member=${encodeURIComponent(member.id)}`,
+                          target: '_blank',
+                          rel: 'noopener noreferrer',
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               );

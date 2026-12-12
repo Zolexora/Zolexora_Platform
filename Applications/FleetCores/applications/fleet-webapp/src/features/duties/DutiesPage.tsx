@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
 import { EditDutyModal } from './EditDutyModal';
 import { getMasterSheet, type MasterSheetColumn } from '../booking-field-schemas/api';
@@ -556,60 +557,53 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                     </span>
                   </td>
                   <td className="px-5 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        onClick={() => setViewDuty(duty)}
-                        className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition"
-                        title={duty.trip ? 'View duty details & live GPS map' : 'View duty details'}
-                      >
-                        {duty.trip ? (
-                          <Navigation className="h-3.5 w-3.5 text-cyan-400" />
-                        ) : (
-                          <Eye className="h-3.5 w-3.5 text-silver-300" />
-                        )}
-                        {duty.trip ? 'Track Live' : 'View'}
-                      </button>
-                      {!clientPortal && duty.status !== 'DUTY_COMPLETED' && duty.status !== 'CANCELLED' && (
-                        <button
-                          onClick={() => setEditingDuty(duty)}
-                          className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-300 hover:bg-amber-500/20 transition"
-                          title="Edit duty & optional booking fields"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit
-                        </button>
-                      )}
-                      {!clientPortal && ASSIGNABLE_STATUSES.has(duty.status) && (
-                        <>
-                          <button
-                            onClick={() => openAssignModal(duty)}
-                            className="inline-flex items-center gap-1 rounded bg-slate-800 border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white transition"
-                          >
-                            {duty.driver_id && duty.vehicle_id ? 'Reallocate' : 'Allocate'}
-                          </button>
-                          {duty.driver_id && duty.vehicle_id && (
-                            <button
-                              onClick={() => dispatchMutation.mutate(duty.id)}
-                              disabled={dispatchMutation.isPending}
-                              className="inline-flex items-center gap-1 rounded bg-navy-600/20 border border-navy-600/30 px-2.5 py-1 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
-                            >
-                              <Send className="h-3.5 w-3.5" />
-                              Dispatch
-                            </button>
-                          )}
-                        </>
-                      )}
-                      {!clientPortal && duty.status === 'DISPATCHED' && (
-                        <button
-                          onClick={() => acceptMutation.mutate(duty.id)}
-                          disabled={acceptMutation.isPending}
-                          className="inline-flex items-center gap-1 rounded bg-silver-800/40 border border-silver-700/40 px-2.5 py-1 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
-                        >
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                          Accept
-                        </button>
-                      )}
-                    </div>
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'view',
+                          label: duty.trip ? 'Track Live' : 'View Details',
+                          icon: duty.trip ? (
+                            <Navigation className="h-3.5 w-3.5 text-cyan-400" />
+                          ) : (
+                            <Eye className="h-3.5 w-3.5 text-silver-300" />
+                          ),
+                          onClick: () => setViewDuty(duty),
+                        },
+                        {
+                          key: 'edit',
+                          label: 'Edit Duty',
+                          icon: <Pencil className="h-3.5 w-3.5" />,
+                          tone: 'amber',
+                          hidden: clientPortal || duty.status === 'DUTY_COMPLETED' || duty.status === 'CANCELLED',
+                          onClick: () => setEditingDuty(duty),
+                        },
+                        {
+                          key: 'allocate',
+                          label: duty.driver_id && duty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew',
+                          icon: <UserCog className="h-3.5 w-3.5" />,
+                          hidden: clientPortal || !ASSIGNABLE_STATUSES.has(duty.status),
+                          onClick: () => openAssignModal(duty),
+                        },
+                        {
+                          key: 'dispatch',
+                          label: 'Dispatch',
+                          icon: <Send className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: clientPortal || !ASSIGNABLE_STATUSES.has(duty.status) || !duty.driver_id || !duty.vehicle_id,
+                          disabled: dispatchMutation.isPending,
+                          onClick: () => dispatchMutation.mutate(duty.id),
+                        },
+                        {
+                          key: 'accept',
+                          label: 'Accept',
+                          icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+                          tone: 'emerald',
+                          hidden: clientPortal || duty.status !== 'DISPATCHED',
+                          disabled: acceptMutation.isPending,
+                          onClick: () => acceptMutation.mutate(duty.id),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))

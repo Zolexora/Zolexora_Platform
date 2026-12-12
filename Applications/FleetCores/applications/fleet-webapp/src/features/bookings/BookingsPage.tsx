@@ -28,6 +28,7 @@ import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
 import { CsvImportProgressOverlay, useCsvImportProgress } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { RequestCaptainModal, YatraaGoIntakePanel } from './RideMarketSection';
 import { RecurringRostersModal } from './RecurringRostersModal';
 import {
@@ -1295,44 +1296,40 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button
-                            onClick={() => openProfile(booking)}
-                            className="inline-flex items-center gap-1.5 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                            title="View booking details"
-                          >
-                            <Eye className="h-3.5 w-3.5 text-silver-300" />
-                            View
-                          </button>
-                          {booking.status === 'CONFIRMED' && (
-                            <button
-                              onClick={() => openAmendment(booking)}
-                              className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition"
-                              title="Create an amendment before a duty is created"
-                            >
-                              <FileCheck className="h-3.5 w-3.5" />
-                              Amend
-                            </button>
-                          )}
-                          {booking.status === 'CONFIRMED' && (
-                            <button
-                              onClick={() => setCaptainBooking(booking)}
-                              className="inline-flex items-center gap-1 rounded border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-semibold text-sky-300 hover:bg-sky-500/20 transition"
-                              title="Publish booking to individual YatraaGo Captains"
-                            >
-                              Captain
-                            </button>
-                          )}
-                          {booking.status === 'CONFIRMED' && (
-                            <button
-                              onClick={() => setCancelConfirm(booking)}
-                              className="rounded bg-rose-500/10 border border-rose-500/20 px-2.5 py-1 text-xs font-semibold text-rose-400 hover:bg-rose-500/20 transition"
-                              title="Cancel booking"
-                            >
-                              <Ban className="h-3.5 w-3.5" />
-                            </button>
-                          )}
-                        </div>
+                        <RowActionsMenu
+                          items={[
+                            {
+                              key: 'view',
+                              label: 'View Details',
+                              icon: <Eye className="h-3.5 w-3.5 text-silver-300" />,
+                              onClick: () => openProfile(booking),
+                            },
+                            {
+                              key: 'amend',
+                              label: 'Amend Booking',
+                              icon: <FileCheck className="h-3.5 w-3.5" />,
+                              tone: 'amber',
+                              hidden: booking.status !== 'CONFIRMED',
+                              onClick: () => openAmendment(booking),
+                            },
+                            {
+                              key: 'captain',
+                              label: 'Publish to Captains',
+                              icon: <Shield className="h-3.5 w-3.5" />,
+                              tone: 'cyan',
+                              hidden: booking.status !== 'CONFIRMED',
+                              onClick: () => setCaptainBooking(booking),
+                            },
+                            {
+                              key: 'cancel',
+                              label: 'Cancel Booking',
+                              icon: <Ban className="h-3.5 w-3.5" />,
+                              tone: 'rose',
+                              hidden: booking.status !== 'CONFIRMED',
+                              onClick: () => setCancelConfirm(booking),
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   );
@@ -1470,28 +1467,27 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                         </span>
                       </td>
                       <td className="px-5 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          {req.status === 'DRAFT' && (
-                            <button
-                              onClick={() => submitRequestMutation.mutate(req.id)}
-                              disabled={submitRequestMutation.isPending}
-                              className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
-                            >
-                              <Clock className="h-3.5 w-3.5" />
-                              Submit
-                            </button>
-                          )}
-                          {(req.status === 'DRAFT' || req.status === 'REQUESTED') && (
-                            <button
-                              onClick={() => confirmRequestMutation.mutate(req.id)}
-                              disabled={confirmRequestMutation.isPending}
-                              className="inline-flex items-center gap-1 rounded bg-silver-800/40 border border-silver-700/40 px-3 py-1.5 text-xs font-semibold text-silver-300 hover:bg-navy-600 hover:text-white transition"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Confirm
-                            </button>
-                          )}
-                        </div>
+                        <RowActionsMenu
+                          items={[
+                            {
+                              key: 'submit',
+                              label: 'Submit Request',
+                              icon: <Clock className="h-3.5 w-3.5" />,
+                              hidden: req.status !== 'DRAFT',
+                              disabled: submitRequestMutation.isPending,
+                              onClick: () => submitRequestMutation.mutate(req.id),
+                            },
+                            {
+                              key: 'confirm',
+                              label: 'Confirm & Create Duty',
+                              icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+                              tone: 'emerald',
+                              hidden: req.status !== 'DRAFT' && req.status !== 'REQUESTED',
+                              disabled: confirmRequestMutation.isPending,
+                              onClick: () => confirmRequestMutation.mutate(req.id),
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                   );

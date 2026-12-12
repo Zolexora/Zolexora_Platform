@@ -13,6 +13,7 @@ import {
 } from '../../lib/authServiceApi';
 import { RoleBuilder } from './RoleBuilder';
 import { ensureOperationalRoles, isLegacyHiddenRole } from './operationalRoles';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 
 export function RolesPage() {
   const queryClient = useQueryClient();
@@ -190,47 +191,44 @@ export function RolesPage() {
                 </td>
                 <td className="whitespace-nowrap px-6 py-4 text-right text-sm font-medium">
                   {canManageRoles && role.key !== 'owner' && (
-                    <div className="flex items-center justify-end gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingRole(role);
-                          setIsBuilderOpen(true);
-                        }}
-                        className="text-slate-400 hover:text-cyan-300"
-                        title="Edit Role"
-                      >
-                        <Edit2 className="h-4 w-4" />
-                      </button>
-                      {!role.disabled ? (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteOrDisable(role, 'disable')}
-                          className="text-slate-400 hover:text-amber-300"
-                          title="Disable Role"
-                        >
-                          <Ban className="h-4 w-4" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => toggleDisableMutation.mutate({ role, disabled: false })}
-                          className="text-xs text-cyan-400 hover:text-cyan-300"
-                        >
-                          Enable
-                        </button>
-                      )}
-                      {!role.built_in && (
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteOrDisable(role, 'delete')}
-                          className="text-slate-400 hover:text-red-400"
-                          title="Delete Role"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'edit',
+                          label: 'Edit Role',
+                          icon: <Edit2 className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          onClick: () => {
+                            setEditingRole(role);
+                            setIsBuilderOpen(true);
+                          },
+                        },
+                        {
+                          key: 'disable',
+                          label: 'Disable Role',
+                          icon: <Ban className="h-3.5 w-3.5" />,
+                          tone: 'amber',
+                          hidden: Boolean(role.disabled),
+                          onClick: () => handleDeleteOrDisable(role, 'disable'),
+                        },
+                        {
+                          key: 'enable',
+                          label: 'Enable Role',
+                          icon: <Shield className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: !role.disabled,
+                          onClick: () => toggleDisableMutation.mutate({ role, disabled: false }),
+                        },
+                        {
+                          key: 'delete',
+                          label: 'Delete Role',
+                          icon: <Trash2 className="h-3.5 w-3.5" />,
+                          tone: 'rose',
+                          hidden: Boolean(role.built_in),
+                          onClick: () => handleDeleteOrDisable(role, 'delete'),
+                        },
+                      ]}
+                    />
                   )}
                 </td>
               </tr>

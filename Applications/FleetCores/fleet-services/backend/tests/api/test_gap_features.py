@@ -292,8 +292,8 @@ async def test_gap_features_end_to_end():
             "/api/v1/duties",
             json={
                 "booking_id": nb_id,
-                "scheduled_start_time": now.isoformat(),
-                "scheduled_end_time": (now + datetime.timedelta(hours=2)).isoformat(),
+                "scheduled_start_time": (now + datetime.timedelta(hours=6)).isoformat(),
+                "scheduled_end_time": (now + datetime.timedelta(hours=8)).isoformat(),
                 "driver_id": driver_id,
                 "vehicle_id": vehicle_id,
             },

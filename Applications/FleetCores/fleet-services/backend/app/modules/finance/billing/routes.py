@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import OrgContext, require_org_any_permission
 from app.core.audit import record_audit
+from app.core.time_engine import normalize_utc, resolve_window
 from app.modules.crm.clients.models import Client
 from app.modules.crm.vendors.models import Vendor
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
@@ -593,11 +594,16 @@ async def _attach_vendor_schedules_to_rate_card(
     ])
 
     now = datetime.datetime.now(datetime.timezone.utc)
-    next_effective_from = effective_from or max(now, current.effective_from + datetime.timedelta(milliseconds=1))
-    if next_effective_from.tzinfo is None:
-        next_effective_from = next_effective_from.replace(tzinfo=datetime.timezone.utc)
-    if current.effective_from >= next_effective_from:
+    cur_eff_from = normalize_utc(current.effective_from) or now
+    next_effective_from = normalize_utc(effective_from) or max(now, cur_eff_from + datetime.timedelta(milliseconds=1))
+    if cur_eff_from >= next_effective_from:
         raise HTTPException(status_code=422, detail="A new rate card version must start after the current version")
+    resolve_window(
+        cur_eff_from,
+        next_effective_from,
+        fill_default_end_if_missing=False,
+        label="rate card version transition",
+    )
 
     new_version = RateCardVersion(
         rate_card_id=card.id,
@@ -1113,11 +1119,17 @@ async def update_rate_card_rules(
             ("client sell schedule", payload.customer_rules),
             *((f"vendor cost schedule {schedule.vendor_id}", schedule.rules) for schedule in vendor_schedules),
         ])
-        effective_from = payload.effective_from or datetime.datetime.now(datetime.timezone.utc)
-        if effective_from.tzinfo is None:
-            effective_from = effective_from.replace(tzinfo=datetime.timezone.utc)
-        if current.effective_from >= effective_from:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        cur_eff_from = normalize_utc(current.effective_from) or now
+        effective_from = normalize_utc(payload.effective_from) or max(now, cur_eff_from + datetime.timedelta(milliseconds=1))
+        if cur_eff_from >= effective_from:
             raise HTTPException(status_code=422, detail="A new rate card version must start after the current version")
+        resolve_window(
+            cur_eff_from,
+            effective_from,
+            fill_default_end_if_missing=False,
+            label="rate card version transition",
+        )
         new_version = RateCardVersion(
             rate_card_id=rate_card_id, version_number=current.version_number + 1,
             is_immutable=True, effective_from=effective_from,
@@ -1151,9 +1163,11 @@ async def update_rate_card_rules(
         if current.is_immutable:
         # Bookings and billing snapshots pin a version, so price changes create a new version.
             now = datetime.datetime.now(datetime.timezone.utc)
-            current.effective_to = now
+            cur_eff_from = normalize_utc(current.effective_from) or now
+            next_eff = max(now, cur_eff_from + datetime.timedelta(milliseconds=1))
+            current.effective_to = next_eff
             new_version = RateCardVersion(rate_card_id=rate_card_id, version_number=current.version_number + 1,
-                                          is_immutable=True, effective_from=now)
+                                          is_immutable=True, effective_from=next_eff)
             ctx.db.add(new_version)
             await ctx.db.flush()
             for rule in rules:

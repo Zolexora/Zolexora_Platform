@@ -8,8 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
 from app.core.passenger_notify import notify_passengers_for_duty
-from app.core.websocket import ws_manager
 from app.core.push import send_duty_assigned_push, send_duty_dispatched_push
+from app.core.time_engine import assert_no_duty_conflicts, normalize_utc, resolve_window
+from app.core.websocket import ws_manager
 from app.modules.core.devices.models import DeviceToken
 from app.modules.crm.clients.models import Client
 from app.modules.crm.vendors.models import Vendor
@@ -198,6 +199,20 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
     if driver_id:
         await _ensure_in_org(ctx, Driver, driver_id, "Driver")
 
+    duty_win = resolve_window(
+        req.scheduled_start_time,
+        req.scheduled_end_time,
+        fill_default_end_if_missing=False,
+        label="duty schedule",
+    )
+    await assert_no_duty_conflicts(
+        ctx.db,
+        ctx.organisation_id,
+        window=duty_win,
+        vehicle_id=req.vehicle_id,
+        driver_id=driver_id,
+    )
+
     duty = Duty(
         duty_number=f"DTY-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
         organisation_id=ctx.organisation_id,
@@ -207,8 +222,8 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         supervisor_id=req.supervisor_id,
         supervisor_name=req.supervisor_name.strip() if req.supervisor_name else None,
         supervisor_phone=req.supervisor_phone.strip() if req.supervisor_phone else None,
-        scheduled_start_time=req.scheduled_start_time,
-        scheduled_end_time=req.scheduled_end_time,
+        scheduled_start_time=duty_win.start,
+        scheduled_end_time=duty_win.end,
         notes=req.notes,
         status=DutyStatus.ASSIGNED if (driver_id and req.vehicle_id) else DutyStatus.UNASSIGNED,
     )
@@ -503,10 +518,22 @@ async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateReques
     data = req.model_dump(exclude_unset=True)
     new_start = data.get("scheduled_start_time", duty.scheduled_start_time)
     new_end = data.get("scheduled_end_time", duty.scheduled_end_time)
-    if new_start and new_end and new_end < new_start:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Scheduled end time must be after scheduled start time.",
+    if "scheduled_start_time" in data or "scheduled_end_time" in data:
+        duty_win = resolve_window(
+            new_start,
+            new_end,
+            fill_default_end_if_missing=False,
+            label="duty schedule",
+        )
+        data["scheduled_start_time"] = duty_win.start
+        data["scheduled_end_time"] = duty_win.end
+        await assert_no_duty_conflicts(
+            ctx.db,
+            ctx.organisation_id,
+            window=duty_win,
+            vehicle_id=duty.vehicle_id,
+            driver_id=duty.driver_id,
+            exclude_duty_id=duty.id,
         )
 
     for key in ("scheduled_start_time", "scheduled_end_time", "notes", "supervisor_name", "supervisor_phone"):
@@ -553,7 +580,18 @@ async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateReques
             "boarding_pin",
         ):
             if scalar_key in booking_updates:
-                setattr(booking, scalar_key, booking_updates[scalar_key])
+                val = booking_updates[scalar_key]
+                if scalar_key in ("duty_start_time", "duty_end_time", "eway_bill_valid_until"):
+                    val = normalize_utc(val)
+                setattr(booking, scalar_key, val)
+
+        if booking.duty_start_time and booking.duty_end_time:
+            resolve_window(
+                booking.duty_start_time,
+                booking.duty_end_time,
+                fill_default_end_if_missing=False,
+                label="booking schedule",
+            )
 
         if "custom_fields" in booking_updates and isinstance(booking_updates["custom_fields"], dict):
             merged_custom = {
@@ -657,6 +695,20 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
             detail="No active driver linked to this vehicle. Assign a driver in Driver-Vehicle Pairing or select a driver manually.",
         )
     await _ensure_in_org(ctx, Driver, driver_id, "Driver")
+
+    duty_win = resolve_window(
+        duty.scheduled_start_time,
+        getattr(duty, "scheduled_end_time", None),
+        label="duty schedule",
+    )
+    await assert_no_duty_conflicts(
+        ctx.db,
+        ctx.organisation_id,
+        window=duty_win,
+        vehicle_id=req.vehicle_id,
+        driver_id=driver_id,
+        exclude_duty_id=duty.id,
+    )
 
     previous = duty.status
     duty.driver_id = driver_id

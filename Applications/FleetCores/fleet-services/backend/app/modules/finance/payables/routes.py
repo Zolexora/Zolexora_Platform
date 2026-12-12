@@ -34,6 +34,7 @@ from app.modules.finance.payables.models import (
 
 from app.modules.finance.invoices.pdf_service import generate_vendor_payable_pdf_bytes
 from app.core.storage import upload_document_to_r2
+from app.core.time_engine import assert_no_settlement_period_overlap, resolve_window
 from app.modules.identity.organisations.models import Organisation
 from app.modules.crm.vendors.models import Vendor
 from app.modules.fleet.drivers.models import Driver
@@ -347,6 +348,20 @@ async def create_settlement_statement(
         if request.period_end
         else None
     )
+    if period_start_dt and period_end_dt:
+        period_win = resolve_window(
+            period_start_dt,
+            period_end_dt,
+            fill_default_end_if_missing=False,
+            label="settlement statement period",
+        )
+        await assert_no_settlement_period_overlap(
+            db,
+            current_org_user.organisation_id,
+            vendor_id=request.vendor_id,
+            driver_id=request.driver_id,
+            window=period_win,
+        )
     if period_start_dt:
         p_stmt = p_stmt.where(Payable.created_at >= period_start_dt)
     if period_end_dt:

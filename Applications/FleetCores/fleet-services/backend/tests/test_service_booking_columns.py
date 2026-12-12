@@ -728,14 +728,17 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
         def __init__(self):
             self._call = 0
 
-        async def execute(self, _stmt):
+        async def execute(self, stmt):
             self._call += 1
-            if self._call == 1:
+            sql = str(stmt)
+            if "FROM bookings" in sql:
                 return _FakeExecResult([b1, b2])
-            if self._call == 2:
+            if "FROM vehicles" in sql:
                 return _FakeExecResult([SimpleNamespace(id=veh_id, organisation_id=org_id, operating_unit_id=None)])
-            # b2 already has a duty; b1 does not
-            return _FakeExecResult([b2_id])
+            if "SELECT duties.booking_id" in sql:
+                # b2 already has a duty; b1 does not
+                return _FakeExecResult([b2_id])
+            return _FakeExecResult([])
 
         def add(self, obj):
             if getattr(obj, "id", None) is None:

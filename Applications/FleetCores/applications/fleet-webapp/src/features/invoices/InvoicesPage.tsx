@@ -4,6 +4,7 @@ import { FileText, IndianRupee, Download, XCircle, PlusCircle, MinusCircle } fro
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 
 export function InvoicesPage() {
   const queryClient = useQueryClient();
@@ -157,52 +158,50 @@ export function InvoicesPage() {
                     <IndianRupee className="inline h-3 w-3 text-slate-500"/> {invoice.grand_total || 0}
                   </td>
                   <td className="p-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {invoice.status === 'DRAFT' && (
-                        <button 
-                          onClick={() => issueMutation.mutate(invoice.id)}
-                          disabled={issueMutation.isPending}
-                          className="rounded-md bg-silver-800/40 px-2 py-1 text-xs font-medium text-silver-300 hover:bg-silver-800/60"
-                        >
-                          Finalize
-                        </button>
-                      )}
-                      {['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status) && (
-                        <>
-                          <button 
-                            onClick={() => pdfMutation.mutate(invoice.id)}
-                            disabled={pdfMutation.isPending}
-                            title="Generate/View PDF"
-                            className="rounded-md bg-blue-600/20 p-1 text-blue-400 hover:bg-blue-600/30"
-                          >
-                            <Download className="h-4 w-4" />
-                          </button>
-                          <button 
-                            onClick={() => openAdj(invoice, 'CREDIT')}
-                            title="Credit Note"
-                            className="rounded-md bg-navy-600/20 p-1 text-silver-400 hover:bg-navy-600/30"
-                          >
-                            <MinusCircle className="h-4 w-4" />
-                          </button>
-                          <button 
-                            onClick={() => openAdj(invoice, 'DEBIT')}
-                            title="Debit Note"
-                            className="rounded-md bg-navy-600/20 p-1 text-silver-400 hover:bg-navy-600/30"
-                          >
-                            <PlusCircle className="h-4 w-4" />
-                          </button>
-                        </>
-                      )}
-                      {['FINALIZED'].includes(invoice.status) && (
-                        <button 
-                          onClick={() => openCancel(invoice)}
-                          title="Cancel Invoice"
-                          className="rounded-md bg-red-600/20 p-1 text-red-400 hover:bg-red-600/30"
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </button>
-                      )}
-                    </div>
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'finalize',
+                          label: 'Finalize Invoice',
+                          icon: <FileText className="h-3.5 w-3.5" />,
+                          tone: 'emerald',
+                          hidden: invoice.status !== 'DRAFT',
+                          disabled: issueMutation.isPending,
+                          onClick: () => issueMutation.mutate(invoice.id),
+                        },
+                        {
+                          key: 'pdf',
+                          label: 'Generate / View PDF',
+                          icon: <Download className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          disabled: pdfMutation.isPending,
+                          onClick: () => pdfMutation.mutate(invoice.id),
+                        },
+                        {
+                          key: 'credit',
+                          label: 'Credit Note',
+                          icon: <MinusCircle className="h-3.5 w-3.5" />,
+                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          onClick: () => openAdj(invoice, 'CREDIT'),
+                        },
+                        {
+                          key: 'debit',
+                          label: 'Debit Note',
+                          icon: <PlusCircle className="h-3.5 w-3.5" />,
+                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          onClick: () => openAdj(invoice, 'DEBIT'),
+                        },
+                        {
+                          key: 'cancel',
+                          label: 'Cancel Invoice',
+                          icon: <XCircle className="h-3.5 w-3.5" />,
+                          tone: 'rose',
+                          hidden: invoice.status !== 'FINALIZED',
+                          onClick: () => openCancel(invoice),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}

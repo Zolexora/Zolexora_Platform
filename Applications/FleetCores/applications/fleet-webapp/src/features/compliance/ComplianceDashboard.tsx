@@ -5,6 +5,7 @@ import { ShieldCheck, ShieldAlert, FileWarning, Clock } from 'lucide-react';
 import { ComplianceEntityType, ComplianceRecord, ComplianceStatus } from './api';
 import { listCentralMembers, type CentralMember } from '@/lib/authServiceApi';
 import { useAuth } from '@/features/auth/useAuth';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
 type RoleComplianceMember = {
@@ -274,34 +275,37 @@ export function ComplianceDashboard() {
                         </td>
                         <td className="p-6 align-middle">{record.expiry_date ? formatDate(record.expiry_date) : 'N/A'}</td>
                         <td className="p-6 align-middle">
-                          <div className="flex items-center gap-2">
-                            {record.document_url && (
-                              <a
-                                href={record.document_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 rounded-lg bg-silver-100 dark:bg-silver-900 px-3 py-1.5 text-xs font-medium hover:bg-silver-200 dark:hover:bg-silver-800 transition"
-                              >
-                                View
-                              </a>
-                            )}
-                            {record.status === 'VERIFICATION_REQUIRED' && (
-                              <>
-                                <button
-                                  onClick={() => verifyRecord.mutateAsync({ id: record.id, method: 'MANUAL', comments: 'Looks good' })}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-silver-900/60 px-3 py-1.5 text-xs font-medium text-silver-300 hover:bg-silver-700/20 transition"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  onClick={() => updateRecord.mutateAsync({ ...record, status: 'REJECTED', rejection_reason: 'Invalid document' })}
-                                  className="inline-flex items-center gap-1 rounded-lg bg-red-500/10 px-3 py-1.5 text-xs font-medium text-red-500 hover:bg-red-500/20 transition"
-                                >
-                                  Reject
-                                </button>
-                              </>
-                            )}
-                          </div>
+                          <RowActionsMenu
+                            align="left"
+                            items={[
+                              {
+                                key: 'view-doc',
+                                label: 'View Document',
+                                icon: <Clock className="h-3.5 w-3.5" />,
+                                hidden: !record.document_url,
+                                href: record.document_url || undefined,
+                                target: '_blank',
+                                rel: 'noopener noreferrer',
+                              },
+                              {
+                                key: 'approve',
+                                label: 'Approve',
+                                icon: <ShieldCheck className="h-3.5 w-3.5" />,
+                                tone: 'emerald',
+                                hidden: record.status !== 'VERIFICATION_REQUIRED',
+                                onClick: () => verifyRecord.mutateAsync({ id: record.id, method: 'MANUAL', comments: 'Looks good' }),
+                              },
+                              {
+                                key: 'reject',
+                                label: 'Reject',
+                                icon: <ShieldAlert className="h-3.5 w-3.5" />,
+                                tone: 'rose',
+                                hidden: record.status !== 'VERIFICATION_REQUIRED',
+                                onClick: () => updateRecord.mutateAsync({ ...record, status: 'REJECTED', rejection_reason: 'Invalid document' }),
+                              },
+                            ]}
+                            fallback={<span className="text-xs text-slate-500">—</span>}
+                          />
                         </td>
                       </tr>
                     );

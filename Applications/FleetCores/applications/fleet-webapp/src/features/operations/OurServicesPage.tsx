@@ -21,6 +21,7 @@ import { resolveServiceConfig } from '../../lib/serviceConfig';
 import { FormModal } from '../../components/FormModal';
 import { MasterSheetModal } from '../../components/MasterSheetModal';
 import { OperatingUnitSelectFields } from '../../components/OperatingUnitSelectFields';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import {
   buildOperatingUnitMap,
   formatOperatingUnitLabel,
@@ -322,23 +323,24 @@ export function OurServicesPage() {
                     </button>
                   </td>
                   <td className="px-5 py-4 text-right">
-                    <div className="flex items-center justify-end gap-1.5">
-                      <button
-                        onClick={() => openEdit(svc)}
-                        className="rounded bg-slate-800 p-1.5 text-slate-300 hover:bg-slate-700 hover:text-white transition"
-                        title="Edit service"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        onClick={() => deleteMutation.mutate(svc.id)}
-                        disabled={deleteMutation.isPending}
-                        className="rounded bg-rose-500/10 p-1.5 text-rose-400 hover:bg-rose-500/20 transition"
-                        title="Delete service"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'edit',
+                          label: 'Edit Service',
+                          icon: <Pencil className="h-3.5 w-3.5" />,
+                          onClick: () => openEdit(svc),
+                        },
+                        {
+                          key: 'delete',
+                          label: 'Delete Service',
+                          icon: <Trash2 className="h-3.5 w-3.5" />,
+                          tone: 'rose',
+                          disabled: deleteMutation.isPending,
+                          onClick: () => deleteMutation.mutate(svc.id),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))

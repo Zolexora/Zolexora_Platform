@@ -5,6 +5,7 @@ import { CheckCircle2, Gauge, Navigation, Pencil, Radio, Search, Truck, WifiOff 
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import type { DispatchBoardItem, Trip, Vehicle } from '../../types';
 
 type GpsFilter = 'all' | 'fitted' | 'missing';
@@ -264,14 +265,16 @@ export function GpsDevicesPage() {
                       </span>
                     </td>
                     <td className="px-5 py-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEdit(v)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Configure GPS
-                      </button>
+                      <RowActionsMenu
+                        items={[
+                          {
+                            key: 'configure',
+                            label: 'Configure GPS & FASTag',
+                            icon: <Pencil className="h-3.5 w-3.5" />,
+                            onClick: () => openEdit(v),
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 );

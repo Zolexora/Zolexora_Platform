@@ -15,6 +15,7 @@ from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, get_org_context
 from app.core.audit import record_audit
+from app.core.time_engine import IST, TimeWindow, assert_no_duty_conflicts, resolve_window
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.access_scope import (
@@ -483,10 +484,10 @@ async def generate_duties_from_roster(
     tpl_ri = roster.route_info if isinstance(roster.route_info, dict) else {}
     duration = roster.duration_minutes or 120
 
-    # IST (+05:30) default shift wall-clock unless already handled
-    ist = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+    ist = IST
     created_ids: List[uuid.UUID] = []
     skipped = 0
+    planned_roster_duties: List[tuple[str, Optional[uuid.UUID], Optional[uuid.UUID], TimeWindow]] = []
 
     candidate_markers = {
         f"ROSTER:{roster.id}:{(base_date + datetime.timedelta(days=offset)).isoformat()}"
@@ -509,14 +510,38 @@ async def generate_duties_from_roster(
         if day.weekday() not in allowed_days:
             continue
 
-        sched_start = datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=ist).astimezone(datetime.timezone.utc)
-        sched_end = sched_start + datetime.timedelta(minutes=duration)
+        duty_win = resolve_window(
+            datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=ist),
+            datetime.datetime(day.year, day.month, day.day, hour, minute, tzinfo=ist) + datetime.timedelta(minutes=duration),
+            fill_default_end_if_missing=False,
+            label=f"roster {roster.route_code} ({day.isoformat()})",
+        )
+        sched_start = duty_win.start
+        sched_end = duty_win.end
         marker = f"ROSTER:{roster.id}:{day.isoformat()}"
 
         # Idempotent: skip if already generated for this roster + day.
         if marker in existing_markers:
             skipped += 1
             continue
+
+        resolved_driver_id = explicit_driver_id
+        if resolved_driver_id is None and effective_vehicle_id is not None:
+            pairing = await resolve_driver_for_vehicle(
+                ctx.db, ctx.organisation_id, effective_vehicle_id, at_time=sched_start
+            )
+            if pairing:
+                resolved_driver_id = pairing.driver_id
+
+        await assert_no_duty_conflicts(
+            ctx.db,
+            ctx.organisation_id,
+            window=duty_win,
+            vehicle_id=effective_vehicle_id,
+            driver_id=resolved_driver_id,
+            planned_duties=planned_roster_duties,
+        )
+        planned_roster_duties.append((f"Roster {roster.route_code} ({day.isoformat()})", effective_vehicle_id, resolved_driver_id, duty_win))
 
         pin = str(secrets.randbelow(9000) + 1000)
         raw_stops = roster.stops if isinstance(roster.stops, list) else []
@@ -564,13 +589,6 @@ async def generate_duties_from_roster(
         ctx.db.add(booking)
         await ctx.db.flush()
 
-        resolved_driver_id = explicit_driver_id
-        if resolved_driver_id is None:
-            pairing = await resolve_driver_for_vehicle(
-                ctx.db, ctx.organisation_id, effective_vehicle_id, at_time=sched_start
-            )
-            if pairing:
-                resolved_driver_id = pairing.driver_id
         has_assignment = bool(resolved_driver_id and effective_vehicle_id)
         duty = Duty(
             id=uuid.uuid4(),

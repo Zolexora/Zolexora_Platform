@@ -18,6 +18,7 @@ import {
 import { apiClient } from '../../lib/api';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import type { Driver, Vehicle, VehicleDriverAssignment } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
@@ -800,40 +801,35 @@ export function VehicleDriverAssignmentsPage() {
                       {row.notes || '—'}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => openEditModal(row)}
-                          title="Edit assignment & timestamps"
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs font-medium text-slate-200 hover:bg-slate-800"
-                        >
-                          <Pencil className="h-3 w-3" />
-                          Edit
-                        </button>
-                        {row.is_active && (
-                          <button
-                            type="button"
-                            onClick={() => openEndModal(row)}
-                            title="End assignment"
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-200 hover:bg-amber-500/20"
-                          >
-                            <Unlink className="h-3 w-3" />
-                            Unassign
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (window.confirm('Delete this pairing record?')) {
-                              deleteMutation.mutate(row.id);
-                            }
-                          }}
-                          title="Delete record"
-                          className="inline-flex items-center rounded-lg border border-rose-500/30 bg-rose-500/10 p-1.5 text-rose-300 hover:bg-rose-500/20"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
+                      <RowActionsMenu
+                        items={[
+                          {
+                            key: 'edit',
+                            label: 'Edit Timestamps',
+                            icon: <Pencil className="h-3.5 w-3.5" />,
+                            onClick: () => openEditModal(row),
+                          },
+                          {
+                            key: 'end',
+                            label: 'Unassign Driver',
+                            icon: <Unlink className="h-3.5 w-3.5" />,
+                            tone: 'amber',
+                            hidden: !row.is_active,
+                            onClick: () => openEndModal(row),
+                          },
+                          {
+                            key: 'delete',
+                            label: 'Delete Record',
+                            icon: <Trash2 className="h-3.5 w-3.5" />,
+                            tone: 'rose',
+                            onClick: () => {
+                              if (window.confirm('Delete this pairing record?')) {
+                                deleteMutation.mutate(row.id);
+                              }
+                            },
+                          },
+                        ]}
+                      />
                     </td>
                   </tr>
                 ))}

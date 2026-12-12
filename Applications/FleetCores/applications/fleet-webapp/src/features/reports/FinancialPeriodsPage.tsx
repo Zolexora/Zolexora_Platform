@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Lock, Unlock, Plus } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 
 export function FinancialPeriodsPage() {
   const queryClient = useQueryClient();
@@ -90,19 +91,24 @@ export function FinancialPeriodsPage() {
                   <td className="p-4 text-slate-400">{new Date(p.created_at).toLocaleDateString()}</td>
                   <td className="p-4 text-slate-400">{p.closed_at ? new Date(p.closed_at).toLocaleDateString() : '-'}</td>
                   <td className="p-4 text-right">
-                    {p.status === 'OPEN' && (
-                      <button 
-                        onClick={() => {
-                          if (confirm(`Are you sure you want to close ${p.month}/${p.year}? This action cannot be reversed and will lock related financial records.`)) {
-                            closeMutation.mutate(p.id);
-                          }
-                        }}
-                        disabled={closeMutation.isPending}
-                        className="rounded-md bg-red-600/20 px-3 py-1.5 text-xs font-medium text-red-400 hover:bg-red-600/30"
-                      >
-                        Close Period
-                      </button>
-                    )}
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'close',
+                          label: 'Close Period',
+                          icon: <Lock className="h-3.5 w-3.5" />,
+                          tone: 'rose',
+                          hidden: p.status !== 'OPEN',
+                          disabled: closeMutation.isPending,
+                          onClick: () => {
+                            if (confirm(`Are you sure you want to close ${p.month}/${p.year}? This action cannot be reversed and will lock related financial records.`)) {
+                              closeMutation.mutate(p.id);
+                            }
+                          },
+                        },
+                      ]}
+                      fallback={<span className="text-xs text-slate-500">—</span>}
+                    />
                   </td>
                 </tr>
               ))}

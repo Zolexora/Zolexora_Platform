@@ -4,6 +4,7 @@ import { Receipt, IndianRupee, Download, CheckCircle, CreditCard, History } from
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 
 interface PayableRow {
   id: string;
@@ -155,24 +156,40 @@ export function PayablesPage() {
                   <td className="p-4 text-white font-semibold text-right"><IndianRupee className="inline h-3 w-3 text-slate-500"/> {payable.grand_total || 0}</td>
                   <td className="p-4 text-slate-300 text-right"><IndianRupee className="inline h-3 w-3 text-slate-500"/> {payable.settled_amount ?? 0}</td>
                   <td className="p-4 text-right">
-                    <div className="flex items-center justify-end gap-2">
-                      {payable.status === 'DRAFT' && (
-                        <button onClick={() => approveMutation.mutate(payable.id)} disabled={approveMutation.isPending} className="rounded-md bg-silver-800/40 p-1 text-silver-300 hover:bg-silver-800/60" title="Approve">
-                          <CheckCircle className="h-4 w-4" />
-                        </button>
-                      )}
-                      {payable.status === 'APPROVED' && (
-                        <button onClick={() => openSettleModal(payable)} className="rounded-md bg-blue-600/20 p-1 text-blue-400 hover:bg-blue-600/30" title="Record Settlement Payment">
-                          <CreditCard className="h-4 w-4" />
-                        </button>
-                      )}
-                      <button onClick={() => setHistoryPayable(payable)} className="rounded-md bg-slate-700/30 p-1 text-slate-300 hover:bg-slate-700/50" title="View Settlement History">
-                        <History className="h-4 w-4" />
-                      </button>
-                      <button onClick={() => pdfMutation.mutate(payable.id)} disabled={pdfMutation.isPending} className="rounded-md bg-slate-600/20 p-1 text-slate-400 hover:bg-slate-600/30" title="Generate PDF Document">
-                        <Download className="h-4 w-4" />
-                      </button>
-                    </div>
+                    <RowActionsMenu
+                      items={[
+                        {
+                          key: 'approve',
+                          label: 'Approve Payable',
+                          icon: <CheckCircle className="h-3.5 w-3.5" />,
+                          tone: 'emerald',
+                          hidden: payable.status !== 'DRAFT',
+                          disabled: approveMutation.isPending,
+                          onClick: () => approveMutation.mutate(payable.id),
+                        },
+                        {
+                          key: 'settle',
+                          label: 'Record Settlement Payment',
+                          icon: <CreditCard className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: payable.status !== 'APPROVED',
+                          onClick: () => openSettleModal(payable),
+                        },
+                        {
+                          key: 'history',
+                          label: 'Settlement History',
+                          icon: <History className="h-3.5 w-3.5" />,
+                          onClick: () => setHistoryPayable(payable),
+                        },
+                        {
+                          key: 'pdf',
+                          label: 'Generate PDF',
+                          icon: <Download className="h-3.5 w-3.5" />,
+                          disabled: pdfMutation.isPending,
+                          onClick: () => pdfMutation.mutate(payable.id),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
               ))}

@@ -13,6 +13,7 @@ import { DownloadChoiceModal, type DownloadTarget } from '../../components/Downl
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
@@ -758,35 +759,37 @@ export function VendorsPage({
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {vendorByRoleMemberId.get(member.id) ? (
-                            <button
-                              type="button"
-                              onClick={() => openProfile(vendorByRoleMemberId.get(member.id)!)}
-                              className="rounded bg-slate-800 px-2.5 py-1 text-xs font-semibold text-slate-300 hover:bg-slate-700 hover:text-white"
-                            >
-                              Fleet profile
-                            </button>
-                          ) : canProvisionVendorProfile ? (
-                            <button
-                              type="button"
-                              onClick={() => provisionRoleMemberMutation.mutate(member)}
-                              disabled={provisionRoleMemberMutation.isPending}
-                              className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600 disabled:cursor-wait disabled:opacity-50"
-                            >
-                              {provisionRoleMemberMutation.isPending && provisionRoleMemberMutation.variables?.id === member.id
-                                ? 'Syncing…'
-                                : 'Sync Fleet profile'}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => setSelectedRoleMember(member)}
-                            className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600"
-                          >
-                            Manage compliance
-                          </button>
-                        </div>
+                        <RowActionsMenu
+                          align="left"
+                          items={[
+                            {
+                              key: 'fleet-profile',
+                              label: 'Open Fleet Profile',
+                              icon: <Eye className="h-3.5 w-3.5 text-silver-300" />,
+                              hidden: !vendorByRoleMemberId.get(member.id),
+                              onClick: () => openProfile(vendorByRoleMemberId.get(member.id)!),
+                            },
+                            {
+                              key: 'sync-profile',
+                              label:
+                                provisionRoleMemberMutation.isPending && provisionRoleMemberMutation.variables?.id === member.id
+                                  ? 'Syncing…'
+                                  : 'Sync Fleet Profile',
+                              icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+                              tone: 'cyan',
+                              hidden: Boolean(vendorByRoleMemberId.get(member.id)) || !canProvisionVendorProfile,
+                              disabled: provisionRoleMemberMutation.isPending,
+                              onClick: () => provisionRoleMemberMutation.mutate(member),
+                            },
+                            {
+                              key: 'compliance',
+                              label: 'Manage Compliance',
+                              icon: <ShieldCheck className="h-3.5 w-3.5" />,
+                              tone: 'cyan',
+                              onClick: () => setSelectedRoleMember(member),
+                            },
+                          ]}
+                        />
                         {provisionRoleMemberMutation.isError && provisionRoleMemberMutation.variables?.id === member.id && (
                           <p className="mt-1 max-w-xs text-[11px] text-rose-300">
                             {provisionRoleMemberMutation.error instanceof Error
@@ -850,31 +853,30 @@ export function VendorsPage({
                     </span>
                   </td>
                   <td className="px-5 py-4">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => openProfile(v)}
-                        className="inline-flex items-center gap-1.5 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                        title="View Profile & Compliance Docs"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-silver-300" />
-                        View
-                      </button>
-                      <button
-                        onClick={() =>
-                          setDownloadTarget({
-                            title: v.name,
-                            entityType: 'VENDOR',
-                            entityId: v.id,
-                            onDownloadDetails: () => downloadVendorCSV([v], `vendor_${v.zolexora_id || v.vendor_code || v.id}.csv`),
-                            fallbackZipName: `${v.name}_docs.zip`,
-                          })
-                        }
-                        className="rounded bg-slate-800 p-1.5 text-slate-400 hover:bg-slate-700 hover:text-white"
-                        title="Download details or compliance docs"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    <RowActionsMenu
+                      align="left"
+                      items={[
+                        {
+                          key: 'view',
+                          label: 'View Profile & Compliance Docs',
+                          icon: <Eye className="h-3.5 w-3.5 text-silver-300" />,
+                          onClick: () => openProfile(v),
+                        },
+                        {
+                          key: 'download',
+                          label: 'Download Details / Docs',
+                          icon: <Download className="h-3.5 w-3.5" />,
+                          onClick: () =>
+                            setDownloadTarget({
+                              title: v.name,
+                              entityType: 'VENDOR',
+                              entityId: v.id,
+                              onDownloadDetails: () => downloadVendorCSV([v], `vendor_${v.zolexora_id || v.vendor_code || v.id}.csv`),
+                              fallbackZipName: `${v.name}_docs.zip`,
+                            }),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
                 ))}

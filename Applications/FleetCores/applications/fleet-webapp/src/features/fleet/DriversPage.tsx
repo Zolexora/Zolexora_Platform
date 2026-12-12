@@ -12,6 +12,7 @@ import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplian
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
@@ -670,13 +671,18 @@ export function DriversPage({
                         </span>
                       </td>
                       <td className="px-5 py-4">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedRoleMember(member)}
-                          className="rounded bg-cyan-700/80 px-2.5 py-1 text-xs font-semibold text-white hover:bg-cyan-600"
-                        >
-                          Manage compliance
-                        </button>
+                        <RowActionsMenu
+                          align="left"
+                          items={[
+                            {
+                              key: 'compliance',
+                              label: 'Manage Compliance',
+                              icon: <ShieldCheck className="h-3.5 w-3.5" />,
+                              tone: 'cyan',
+                              onClick: () => setSelectedRoleMember(member),
+                            },
+                          ]}
+                        />
                       </td>
                     </tr>
                     {selectedRoleMember?.id === member.id && (
@@ -723,31 +729,30 @@ export function DriversPage({
                     </span>
                   </td>
                   <td className="px-5 py-4">
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        onClick={() => openProfile(d)}
-                        className="inline-flex items-center gap-1.5 rounded bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 hover:text-white"
-                        title="View Profile & Compliance Docs"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-silver-300" />
-                        View
-                      </button>
-                      <button
-                        onClick={() =>
-                          setDownloadTarget({
-                            title: d.full_name,
-                            entityType: 'DRIVER',
-                            entityId: d.id,
-                            onDownloadDetails: () => downloadDriverCSV([d], `driver_${d.zolexora_id || d.driver_code || d.id}.csv`),
-                            fallbackZipName: `${d.full_name}_docs.zip`,
-                          })
-                        }
-                        className="rounded bg-slate-800 p-1.5 text-slate-400 hover:bg-slate-700 hover:text-white"
-                        title="Download details or compliance docs"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
+                    <RowActionsMenu
+                      align="left"
+                      items={[
+                        {
+                          key: 'view',
+                          label: 'View Profile & Compliance Docs',
+                          icon: <Eye className="h-3.5 w-3.5 text-silver-300" />,
+                          onClick: () => openProfile(d),
+                        },
+                        {
+                          key: 'download',
+                          label: 'Download Details / Docs',
+                          icon: <Download className="h-3.5 w-3.5" />,
+                          onClick: () =>
+                            setDownloadTarget({
+                              title: d.full_name,
+                              entityType: 'DRIVER',
+                              entityId: d.id,
+                              onDownloadDetails: () => downloadDriverCSV([d], `driver_${d.zolexora_id || d.driver_code || d.id}.csv`),
+                              fallbackZipName: `${d.full_name}_docs.zip`,
+                            }),
+                        },
+                      ]}
+                    />
                   </td>
                 </tr>
                 ))}
