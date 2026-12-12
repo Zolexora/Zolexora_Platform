@@ -10,6 +10,7 @@ from app.core.storage import MAX_UPLOAD_BYTES, upload_document_to_r2
 from app.modules.finance.expenses.schemas import ExpenseCreateRequest, ExpenseResponse
 from app.modules.finance.expenses.models import Expense, ExpenseCategory
 from app.modules.operations.access_scope import (
+    caller_has_any_permission,
     ensure_duty_access,
     ensure_scoped_entity,
     ensure_vehicle_access,
@@ -85,13 +86,26 @@ async def create_expense(
             trip_duty = (await db.execute(select(Duty).where(Duty.id == obj.duty_id))).scalars().first()
             if trip_duty:
                 await ensure_duty_access(current_org_user, db, trip_duty, scope=scope)
-        
+
+    resolved_driver_id = request.driver_id
+    if scope.driver_id is not None and not caller_has_any_permission(
+        current_org_user,
+        "finance.expenses.approve",
+        "operations.duties.edit",
+    ):
+        if request.driver_id is not None and request.driver_id != scope.driver_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Drivers can only log expenses against their own driver profile.",
+            )
+        resolved_driver_id = scope.driver_id
+
     expense = Expense(
         organisation_id=current_org_user.organisation_id,
         duty_id=request.duty_id,
         trip_id=request.trip_id,
         vehicle_id=request.vehicle_id,
-        driver_id=request.driver_id,
+        driver_id=resolved_driver_id,
         category=category_enum,
         amount=request.amount,
         currency=request.currency,

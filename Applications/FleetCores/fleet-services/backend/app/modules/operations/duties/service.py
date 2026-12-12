@@ -453,6 +453,7 @@ async def list_duties(
         "operations.duties.view",
         "operations.dispatch.view",
         "operations.bookings.view",
+        allow_persona=True,
     )
     stmt = select(Duty).where(Duty.organisation_id == ctx.organisation_id)
     scope_clause = duty_scope_clause(scope, ctx.organisation_id)
@@ -486,6 +487,7 @@ async def get_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
         "operations.duties.view",
         "operations.dispatch.view",
         "operations.bookings.view",
+        allow_persona=True,
     )
     duty = await _get(ctx, duty_id, scope=scope)
     return (await enrich_duties(ctx.db, [duty]))[0]
@@ -1080,9 +1082,9 @@ async def get_sla_safety_report(
     ensure_staff_duty_permission(
         ctx,
         scope,
-        "operations.duties.view",
+        "reports.operations.view",
         "operations.dispatch.view",
-        "operations.bookings.view",
+        "operations.duties.edit",
     )
     stmt = (
         select(Duty)

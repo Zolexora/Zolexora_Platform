@@ -126,10 +126,16 @@ async def get_my_driver(
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    """The driver record of the signed-in employee (matched on email or verified phone)."""
-    if not ctx.email and not ctx.phone_number:
-        raise HTTPException(status_code=404, detail="Your account has no email or phone to match a driver record")
-    driver = await find_driver_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
+    """The driver record of the signed-in employee (matched on Zolexora ID, email, or verified phone)."""
+    if not ctx.email and not ctx.phone_number and not ctx.zolexora_id:
+        raise HTTPException(status_code=404, detail="Your account has no Zolexora ID, email, or phone to match a driver record")
+    driver = await find_driver_for_caller(
+        db,
+        ctx.organisation_id,
+        ctx.email,
+        ctx.phone_number,
+        ctx.zolexora_id,
+    )
     if not driver:
         raise HTTPException(status_code=404, detail="No driver record in this organisation matches your account")
     return driver

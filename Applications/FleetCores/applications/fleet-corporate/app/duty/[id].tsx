@@ -106,6 +106,16 @@ export default function DutyDetailScreen() {
 
   const canExecuteDriverActions = activeMode === 'driver' || activeMode === 'driver_vendor';
   const canDispatch = activeMode === 'supervisor' || activeMode === 'owner_ops';
+  const canLogExpense = useMemo(() => {
+    if (me?.is_commander) return true;
+    const permSet = new Set(permissions);
+    return (
+      permSet.has('finance.expenses.create') ||
+      permSet.has('fleetcores:finance_expenses:create') ||
+      permSet.has('operations.duties.edit') ||
+      permSet.has('fleetcores:operations_duties:edit')
+    );
+  }, [me?.is_commander, permissions]);
 
   const { data: duty, isLoading, error } = useQuery({
     queryKey: ['duty', id],
@@ -1033,18 +1043,20 @@ export default function DutyDetailScreen() {
                   size="lg"
                   onPress={() => router.push(`/duty/start-trip/${id}`)}
                 />
-                <Button
-                  title="💸  Log Expense"
-                  variant="outline"
-                  size="sm"
-                  onPress={() =>
-                    router.push({
-                      pathname: '/expense/log',
-                      params: { duty_id: id, vehicle_id: duty.vehicle_id, driver_id: duty.driver_id },
-                    })
-                  }
-                  style={{ marginTop: 8 }}
-                />
+                {canLogExpense && (
+                  <Button
+                    title="💸  Log Expense"
+                    variant="outline"
+                    size="sm"
+                    onPress={() =>
+                      router.push({
+                        pathname: '/expense/log',
+                        params: { duty_id: id, vehicle_id: duty.vehicle_id, driver_id: duty.driver_id },
+                      })
+                    }
+                    style={{ marginTop: 8 }}
+                  />
+                )}
               </View>
             )}
 
@@ -1063,18 +1075,20 @@ export default function DutyDetailScreen() {
                   }
                 />
                 <View style={[styles.footerRow, { marginTop: 8 }]}>
-                  <Button
-                    title="💸  Log Expense"
-                    variant="outline"
-                    size="sm"
-                    onPress={() =>
-                      router.push({
-                        pathname: '/expense/log',
-                        params: { duty_id: id, trip_id: trip.id, vehicle_id: duty.vehicle_id, driver_id: duty.driver_id },
-                      })
-                    }
-                    style={styles.footerBtn}
-                  />
+                  {canLogExpense && (
+                    <Button
+                      title="💸  Log Expense"
+                      variant="outline"
+                      size="sm"
+                      onPress={() =>
+                        router.push({
+                          pathname: '/expense/log',
+                          params: { duty_id: id, trip_id: trip.id, vehicle_id: duty.vehicle_id, driver_id: duty.driver_id },
+                        })
+                      }
+                      style={styles.footerBtn}
+                    />
+                  )}
                   <Button
                     title="⚠️  Delay / SOS"
                     variant="danger"

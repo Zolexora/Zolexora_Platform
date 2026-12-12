@@ -570,11 +570,16 @@ def ensure_staff_duty_permission(
     ctx: object,
     scope: OperationalScope,
     *permissions: str,
+    allow_persona: bool = False,
 ) -> None:
-    """Enforce role permission for non-persona staff members (exempting Commander / Driver / Vendor / Client)."""
+    """Enforce role permission for duty/staff actions.
+
+    Only read paths may pass allow_persona=True so Drivers, Vendors, and Clients
+    can access their own persona-scoped duties; staff mutations must enforce RBAC.
+    """
     if getattr(ctx, "is_commander", False) or getattr(ctx, "role_code", None) == "owner":
         return
-    if scope.is_persona_scoped:
+    if allow_persona and scope.is_persona_scoped:
         return
     if caller_has_any_permission(ctx, *permissions):
         return

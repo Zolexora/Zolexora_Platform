@@ -204,7 +204,13 @@ const ASSIGNABLE_STATUSES = new Set<DutyLifecycleStatus>([
 
 export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } = {}) {
   const queryClient = useQueryClient();
-  const { zolexoraOrgId } = useAuth();
+  const { zolexoraOrgId, isCommander, hasPermission } = useAuth();
+  const canEditDuty =
+    !clientPortal &&
+    (isCommander || hasPermission('operations', 'duties', 'edit') || hasPermission('operations', 'dispatch', 'assign'));
+  const canDispatchDuty =
+    !clientPortal &&
+    (isCommander || hasPermission('operations', 'dispatch', 'assign') || hasPermission('operations', 'duties', 'edit'));
   const { wsConnected } = useOpsWebSocket({
     invalidateKeys: [['duties'], ['trip-events']],
   });
@@ -238,14 +244,14 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const { data: drivers } = useQuery({
     queryKey: ['drivers'],
     queryFn: () => apiClient<Driver[]>('/api/v1/drivers?limit=200'),
-    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty)),
+    enabled: canDispatchDuty && (isAssignModalOpen || Boolean(viewDuty)),
   });
 
   // Fetch Vehicles only when assigning, viewing details, or editing duty
   const { data: vehicles } = useQuery({
     queryKey: ['vehicles'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=200'),
-    enabled: !clientPortal && (isAssignModalOpen || Boolean(viewDuty) || Boolean(editingDuty)),
+    enabled: (canEditDuty || canDispatchDuty) && (isAssignModalOpen || Boolean(viewDuty) || Boolean(editingDuty)),
   });
 
   // Fetch Active Vehicle-Driver Pairings when assigning
@@ -255,7 +261,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       apiClient<VehicleDriverAssignment[]>(
         '/api/v1/operations/vehicle-driver-assignments?active_only=true&limit=500',
       ),
-    enabled: !clientPortal && isAssignModalOpen,
+    enabled: canDispatchDuty && isAssignModalOpen,
   });
 
   const activePairingByVehicle = new Map(activePairings.map((p) => [p.vehicle_id, p]));
@@ -267,7 +273,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const { data: members = [] } = useQuery({
     queryKey: ['central-members', zolexoraOrgId],
     queryFn: () => listCentralMembers(zolexoraOrgId!),
-    enabled: !clientPortal && isAssignModalOpen && !!zolexoraOrgId,
+    enabled: canDispatchDuty && isAssignModalOpen && !!zolexoraOrgId,
   });
 
   const { data: masterSheet } = useQuery({
@@ -526,7 +532,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       </div>
 
       {/* Bulk Dispatch Toolbar */}
-      {!clientPortal && visibleDutiesList.length > 0 && (
+      {canDispatchDuty && visibleDutiesList.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -571,7 +577,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         <table className="w-full text-left text-sm text-slate-300">
           <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <tr>
-              {!clientPortal && (
+              {canDispatchDuty && (
                 <th className="w-10 px-4 py-3.5">
                   <input
                     type="checkbox"
@@ -597,13 +603,13 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           <tbody className="divide-y divide-slate-800/60">
             {isDutiesLoading ? (
               <tr>
-                <td colSpan={clientPortal ? 6 : 7} className="px-5 py-8 text-center text-slate-500">
+                <td colSpan={canDispatchDuty ? 7 : 6} className="px-5 py-8 text-center text-slate-500">
                   Loading transport duties...
                 </td>
               </tr>
             ) : visibleDutiesList.length === 0 ? (
               <tr>
-                <td colSpan={clientPortal ? 6 : 7} className="px-5 py-12 text-center text-slate-500">
+                <td colSpan={canDispatchDuty ? 7 : 6} className="px-5 py-12 text-center text-slate-500">
                   <ClipboardList className="mx-auto h-8 w-8 text-slate-600 mb-2" />
                   No duty rosters matching filter.
                 </td>
@@ -611,7 +617,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             ) : (
               visibleDutiesList.map((duty) => (
                 <tr key={duty.id} className="hover:bg-slate-800/30 transition">
-                  {!clientPortal && (
+                  {canDispatchDuty && (
                     <td className="px-4 py-4">
                       <input
                         type="checkbox"
@@ -692,14 +698,14 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                           label: 'Edit Duty',
                           icon: <Pencil className="h-3.5 w-3.5" />,
                           tone: 'amber',
-                          hidden: clientPortal || duty.status === 'DUTY_COMPLETED' || duty.status === 'CANCELLED',
+                          hidden: !canEditDuty || duty.status === 'DUTY_COMPLETED' || duty.status === 'CANCELLED',
                           onClick: () => setEditingDuty(duty),
                         },
                         {
                           key: 'allocate',
                           label: duty.driver_id && duty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew',
                           icon: <UserCog className="h-3.5 w-3.5" />,
-                          hidden: clientPortal || !ASSIGNABLE_STATUSES.has(duty.status),
+                          hidden: !canDispatchDuty || !ASSIGNABLE_STATUSES.has(duty.status),
                           onClick: () => openAssignModal(duty),
                         },
                         {
@@ -707,7 +713,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                           label: 'Dispatch',
                           icon: <Send className="h-3.5 w-3.5" />,
                           tone: 'cyan',
-                          hidden: clientPortal || !ASSIGNABLE_STATUSES.has(duty.status) || !duty.driver_id || !duty.vehicle_id,
+                          hidden: !canDispatchDuty || !isDutyDispatchable(duty),
                           disabled: dispatchMutation.isPending,
                           onClick: () => dispatchMutation.mutate(duty.id),
                         },
@@ -773,7 +779,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           }
           footer={
             <>
-              {!clientPortal && viewDuty.status !== 'DUTY_COMPLETED' && viewDuty.status !== 'CANCELLED' && (
+              {canEditDuty && viewDuty.status !== 'DUTY_COMPLETED' && viewDuty.status !== 'CANCELLED' && (
                 <button
                   type="button"
                   onClick={() => setEditingDuty(viewDuty)}
@@ -783,7 +789,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                   Edit Duty
                 </button>
               )}
-              {!clientPortal && ASSIGNABLE_STATUSES.has(viewDuty.status) && (
+              {canDispatchDuty && ASSIGNABLE_STATUSES.has(viewDuty.status) && (
                 <button
                   type="button"
                   onClick={() => openAssignModal(viewDuty)}
@@ -892,7 +898,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       )}
 
       {/* ── Allocation Modal (Driver, Vehicle & Supervisor) ────────────────── */}
-      {isAssignModalOpen && selectedDuty && (
+      {canDispatchDuty && isAssignModalOpen && selectedDuty && (
         <FormModal
           onClose={() => setIsAssignModalOpen(false)}
           size="compact"
@@ -1070,7 +1076,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         </FormModal>
       )}
 
-      {editingDuty && (
+      {canEditDuty && editingDuty && (
         <EditDutyModal
           duty={editingDuty}
           vehicles={vehicles ?? []}

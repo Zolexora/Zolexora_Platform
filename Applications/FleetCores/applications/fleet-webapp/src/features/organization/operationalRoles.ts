@@ -1,5 +1,6 @@
 import {
   createCentralRole,
+  updateCentralRole,
   type CentralCatalog,
   type CentralRole,
 } from '../../lib/authServiceApi';
@@ -41,9 +42,10 @@ export const DEFAULT_OPERATIONAL_ROLES: Array<{
     name: 'Driver',
     preferredPermissions: [
       'fleetcores:operations_duties:view',
-      'fleetcores:operations_tracking:view',
+      'fleetcores:operations_trips:view',
+      'fleetcores:operations_trips:create',
+      'fleetcores:operations_trips:complete',
       'fleetcores:operations_tracking:create',
-      'fleetcores:fleet_vehicles:view',
     ],
   },
   {
@@ -57,6 +59,33 @@ export const DEFAULT_OPERATIONAL_ROLES: Array<{
     ],
   },
 ];
+
+const PREVIOUS_DRIVER_DEFAULT_SNAPSHOTS: Array<Set<string>> = [
+  new Set([
+    'fleetcores:operations_duties:view',
+    'fleetcores:operations_tracking:view',
+    'fleetcores:operations_tracking:create',
+    'fleetcores:fleet_vehicles:view',
+  ]),
+  new Set([
+    'fleetcores:operations_duties:view',
+    'fleetcores:operations_trips:view',
+    'fleetcores:operations_trips:create',
+    'fleetcores:operations_trips:complete',
+    'fleetcores:operations_tracking:view',
+    'fleetcores:operations_tracking:create',
+    'fleetcores:finance_expenses:view',
+    'fleetcores:finance_expenses:create',
+  ]),
+];
+
+function isUntouchedLegacyDriverRole(role: CentralRole): boolean {
+  const perms = role.permissions ?? [];
+  if (perms.length === 0) return false;
+  return PREVIOUS_DRIVER_DEFAULT_SNAPSHOTS.some(
+    (snapshot) => perms.length === snapshot.size && perms.every((p) => snapshot.has(p)),
+  );
+}
 
 const ensureInFlight = new Map<string, Promise<boolean>>();
 
@@ -79,24 +108,44 @@ export async function ensureOperationalRoles(
   const missing = DEFAULT_OPERATIONAL_ROLES.filter(
     (def) => !existingKeys.has(def.key) && !existingNames.has(def.name.toLowerCase()),
   );
-  if (missing.length === 0) return false;
+  const driverDef = DEFAULT_OPERATIONAL_ROLES.find((d) => d.key === 'driver');
+  const legacyDriverRole = driverDef
+    ? roles.find(
+        (r) =>
+          (r.key.toLowerCase() === 'driver' || r.name.trim().toLowerCase() === 'driver') &&
+          !r.disabled &&
+          isUntouchedLegacyDriverRole(r),
+      )
+    : undefined;
+  if (missing.length === 0 && !legacyDriverRole) return false;
 
-  const inflightKey = `${orgId}:${missing.map((m) => m.key).join(',')}`;
+  const inflightKey = `${orgId}:${missing.map((m) => m.key).join(',')}:${legacyDriverRole?.id ?? ''}`;
   const current = ensureInFlight.get(inflightKey);
   if (current) return current;
 
   const task = (async () => {
-    let createdAny = false;
+    let changedAny = false;
     for (const def of missing) {
       const perms = def.preferredPermissions.filter((k) => activeCatalogKeys.has(k));
       try {
         await createCentralRole(orgId, { scope: 'fleetcores', name: def.name, permissions: perms });
-        createdAny = true;
+        changedAny = true;
       } catch {
         // Ignore race/conflict or missing permission cleanly
       }
     }
-    return createdAny;
+    if (legacyDriverRole && driverDef) {
+      const nextPerms = driverDef.preferredPermissions.filter((k) => activeCatalogKeys.has(k));
+      if (nextPerms.length > 0) {
+        try {
+          await updateCentralRole(orgId, legacyDriverRole.id, { permissions: nextPerms });
+          changedAny = true;
+        } catch {
+          // Ignore race/conflict or missing permission cleanly
+        }
+      }
+    }
+    return changedAny;
   })().finally(() => {
     ensureInFlight.delete(inflightKey);
   });
