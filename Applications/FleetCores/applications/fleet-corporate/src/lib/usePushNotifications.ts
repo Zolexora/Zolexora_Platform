@@ -4,13 +4,21 @@
  */
 
 import { useEffect, useRef } from 'react';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import type * as NotificationsTypes from 'expo-notifications';
 import { Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { apiClient } from './api';
 
+function isExpoGo(): boolean {
+  return (
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
+    Constants.appOwnership === 'expo'
+  );
+}
+
 function getNativeNotifications(): typeof NotificationsTypes | null {
-  if (Platform.OS === 'web') return null;
+  if (Platform.OS === 'web' || isExpoGo()) return null;
   return require('expo-notifications') as typeof NotificationsTypes;
 }
 
