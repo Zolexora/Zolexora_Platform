@@ -60,7 +60,7 @@
     "@types/passport-jwt": "^4.0.1",
     "prisma": "^5.14.0",
     "ts-node": "^10.9.2",
-    "typescript": "^5.4.0"
+    "typescript": "^7.0.2"
   },
   "prisma": {
     "schema": "prisma/schema.prisma",
