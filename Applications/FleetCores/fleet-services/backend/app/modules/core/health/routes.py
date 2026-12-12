@@ -39,6 +39,23 @@ async def readiness_check(request: Request, db: AsyncSession = Depends(get_db)):
             },
         )
 
+    bootstrap_failures = list(getattr(request.app.state, "bootstrap_failures", ()))
+    if bootstrap_failures:
+        logger.error(
+            "Bootstrap readiness check failed: %s",
+            ", ".join(bootstrap_failures),
+            extra={"request_id": getattr(request.state, "request_id", "unknown")},
+        )
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={
+                "status": "degraded",
+                "service": "zolexora-fleetcores-api",
+                "database": db_status,
+                "bootstrap": "unhealthy",
+            },
+        )
+
     return {
         "status": "ready",
         "service": "zolexora-fleetcores-api",

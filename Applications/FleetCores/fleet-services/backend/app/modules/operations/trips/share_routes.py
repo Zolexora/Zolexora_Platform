@@ -21,8 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
 from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
+from app.core.audit import record_audit
 from app.db.session import get_db, rls_bypass, set_tenant_context
 from app.modules.operations.trips.models import Trip
+from app.modules.operations.trips.service import ensure_trip_share_access
 
 share_router = APIRouter(tags=["Tracking"])
 public_router = APIRouter(tags=["Public Tracking"])
@@ -75,18 +77,28 @@ async def create_share_link(
     trip = res.scalars().first()
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    await ensure_trip_share_access(ctx, trip, db)
 
     # Re-use existing token if still valid
     now = datetime.datetime.now(datetime.timezone.utc)
-    if trip.share_token and trip.share_token_expires_at and trip.share_token_expires_at > now:
-        return _build_response(trip)
-
-    # Generate new token: 72h from now (or 24h after completion)
-    token = secrets.token_urlsafe(32)
-    expires_at = now + datetime.timedelta(hours=72)
-
-    trip.share_token = token
-    trip.share_token_expires_at = expires_at
+    reused = bool(trip.share_token and trip.share_token_expires_at and trip.share_token_expires_at > now)
+    if not reused:
+        # Generate a new token valid for 72 hours.
+        trip.share_token = secrets.token_urlsafe(32)
+        trip.share_token_expires_at = now + datetime.timedelta(hours=72)
+    record_audit(
+        db,
+        ctx.organisation_id,
+        ctx.user_id,
+        "TRIP_SHARE_LINK_ISSUED",
+        "trip",
+        trip.id,
+        {
+            "trip_number": trip.trip_number,
+            "expires_at": trip.share_token_expires_at.isoformat() if trip.share_token_expires_at else None,
+            "reused": reused,
+        },
+    )
     await db.commit()
     await db.refresh(trip)
 

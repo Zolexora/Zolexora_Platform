@@ -112,6 +112,35 @@ async def _ensure_trip_tracking_read_access(
     )
 
 
+async def ensure_trip_share_access(
+    ctx: CurrentUserContext, trip: Trip, db: AsyncSession
+) -> None:
+    """Restrict public-link issuance to scoped tracking or dispatch operators."""
+    await _ensure_loaded_permissions(ctx, db)
+    if not (
+        ctx.has_permission("operations.tracking.view")
+        or ctx.has_permission("operations.dispatch.view")
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Insufficient permissions: 'operations.tracking.view' or 'operations.dispatch.view' required",
+        )
+
+    if not trip.duty_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip duty not found")
+    duty = (
+        await db.execute(
+            select(Duty).where(
+                Duty.id == trip.duty_id,
+                Duty.organisation_id == ctx.organisation_id,
+            )
+        )
+    ).scalars().first()
+    if not duty:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip duty not found")
+    await ensure_duty_access(ctx, db, duty, scope=await resolve_operational_scope(ctx, db))
+
+
 async def ensure_trip_operator_access(
     ctx: CurrentUserContext,
     db: AsyncSession,

@@ -13,6 +13,8 @@ on:
       - '.github/workflows/fleetcores-docker.yml'
       - '.github/workflows/reusable-docker-ghcr.yml'
       - '.github/actions/docker-login/**'
+      - '.github/actions/infisical/**'
+      - '.github/actions/setup-node/**'
   workflow_dispatch:
 
 permissions:
@@ -24,7 +26,60 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify FleetCores
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load development test configuration from Infisical
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /FleetCores
+          environment: dev
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked backend development dependencies
+        working-directory: Applications/FleetCores/fleet-services/backend
+        run: |
+          python -m pip install --disable-pip-version-check 'uv==0.4.25'
+          uv sync --frozen
+      - name: Validate backend and migration graph
+        working-directory: Applications/FleetCores/fleet-services/backend
+        run: |
+          set -euo pipefail
+          uv run python -m compileall -q app tests
+          # Full Ruff style enforcement has a large pre-existing debt backlog.
+          # Gate release on Ruff's fatal parser/name-resolution rules until that
+          # backlog is addressed in a dedicated cleanup.
+          uv run ruff check --select E9,F63,F7,F82 app tests
+          heads="$(uv run alembic heads | awk '{print $1}')"
+          [[ "$(printf '%s\n' "$heads" | sed '/^$/d' | wc -l)" -eq 1 ]] || {
+            echo "::error title=Invalid migration graph::FleetCores must have exactly one Alembic head."
+            exit 1
+          }
+      - name: Run backend test suite
+        working-directory: Applications/FleetCores/fleet-services/backend
+        run: uv run pytest -q tests
+      - name: Build web applications
+        run: |
+          pnpm --filter @zolexora/fleet-webapp run build
+          pnpm --filter @zolexora/fleet-admin run build
+      - name: Type-check mobile applications
+        run: |
+          pnpm --filter @zolexora/fleet-corporate run typecheck
+          pnpm --filter @zolexora/yatraago-user run typecheck
+          pnpm --filter @zolexora/yatraago-capt run typecheck
+
   images:
+    needs: verify
     uses: ./.github/workflows/reusable-docker-ghcr.yml
     with:
       product: fleetcores
@@ -50,9 +105,65 @@ jobs:
           }
         ]
 
+  migrate-staging:
+    name: Migrate staging database
+    needs: images
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: FleetCores-Staging
+    defaults:
+      run:
+        working-directory: Applications/FleetCores/fleet-services/backend
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load staging database configuration from Infisical
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /FleetCores
+          environment: staging
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install locked migration dependencies
+        run: |
+          python -m pip install --disable-pip-version-check 'uv==0.4.25'
+          uv sync --frozen --no-dev
+      - name: Verify staging database configuration
+        run: |
+          set -euo pipefail
+          if [[ -n "${DATABASE_URL:-}" || -n "${DATABASE_ZOLEXORA_FLEETCORES_EXTERNAL_DATABASE_URL:-}" || -n "${DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL:-}" ]]; then
+            exit 0
+          fi
+          missing=0
+          for key in DATABASE_ZOLEXORA_FLEETCORES_HOST DATABASE_ZOLEXORA_FLEETCORES_PORT DATABASE_ZOLEXORA_FLEETCORES_NAME DATABASE_ZOLEXORA_FLEETCORES_USER DATABASE_ZOLEXORA_FLEETCORES_PASSWORD; do
+            [[ -n "${!key:-}" ]] || { echo "::error title=Missing Infisical key::$key (/FleetCores, staging)"; missing=1; }
+          done
+          exit "$missing"
+      - name: Validate migration lineage
+        run: |
+          set -euo pipefail
+          heads="$(uv run alembic heads | awk '{print $1}')"
+          [[ "$(printf '%s\n' "$heads" | sed '/^$/d' | wc -l)" -eq 1 ]] || {
+            echo "::error title=Invalid migration graph::FleetCores must have exactly one Alembic head."
+            exit 1
+          }
+      - name: Apply staging migrations
+        run: |
+          set -euo pipefail
+          expected="$(uv run alembic heads | awk '{print $1}')"
+          uv run alembic upgrade head
+          current="$(uv run alembic current | awk '/\(head\)/ {print $1}')"
+          [[ "$current" == "$expected" ]] || {
+            echo "::error title=Migration verification failed::Database revision does not match the Alembic head."
+            exit 1
+          }
+
   deploy-staging:
     name: Auto-deploy staging (Render)
-    needs: images
+    needs: [images, migrate-staging]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: FleetCores-Staging

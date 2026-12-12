@@ -59,6 +59,7 @@ if settings.SENTRY_DSN:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Starting Zolexora FleetCores API service...")
+    app.state.bootstrap_failures = []
     try:
         from app.modules.identity.roles.seed_platform_templates import seed as seed_role_templates
         # The schema (including RLS policies) is managed only by Alembic: `alembic upgrade head`.
@@ -66,11 +67,16 @@ async def lifespan(app: FastAPI):
         logger.info("Platform role templates verified.")
     except Exception as e:
         logger.warning(f"Database auto-init on startup skipped or failed: {e}")
+        app.state.bootstrap_failures.append("role_templates")
     try:
         from app.auth.catalog import register_catalog
-        await register_catalog()
+        catalog_result = await register_catalog()
+        if not catalog_result.get("synced"):
+            logger.warning("FleetCores permission catalog is not registered: %s", catalog_result.get("reason", "unknown reason"))
+            app.state.bootstrap_failures.append("permission_catalog")
     except Exception as e:
         logger.warning(f"FleetCores permission catalog registration failed: {e}")
+        app.state.bootstrap_failures.append("permission_catalog")
     yield
     from app.auth.zolexora import close_client as close_auth_client
     await close_auth_client()
@@ -83,6 +89,7 @@ app = FastAPI(
     redoc_url="/redoc" if settings.IS_DEV_OR_TEST else None,
     lifespan=lifespan,
 )
+app.state.bootstrap_failures = []
 
 # Register correlation/error middleware inside CORSMiddleware (Starlette applies add_middleware LIFO)
 # so even unhandled 500 JSON responses pass back through CORSMiddleware with CORS headers.
