@@ -27,7 +27,7 @@ import { TopRightProfileMenu, SP_ADMIN_MENU_ITEMS } from '../components/TopRight
 import { useTheme } from '../hooks/useTheme';
 import { MYACCOUNT_PUBLIC_URL } from '../lib/runtime';
 import type { AuthCheckContext } from '../components/PermissionRoute';
-import { canViewComplianceDashboard, hasAnyPermission } from '../lib/permissions';
+import { canViewComplianceDashboard, canViewVehiclesCompliance, hasAnyPermission } from '../lib/permissions';
 import { FleetProfileBackfill } from '../features/organization/FleetProfileBackfill';
 
 
@@ -130,7 +130,7 @@ const navigation: NavGroup[] = [
     section: 'Compliance & Management',
     items: [
       { name: 'Compliance Dashboard', href: '/compliance', icon: Shield, visible: (c) => c.service_provider, allow: canViewComplianceDashboard },
-      { name: 'Vehicles Compliance', href: '/compliance/vehicles', icon: Truck, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['fleet', 'vehicles', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
+      { name: 'Vehicles Compliance', href: '/compliance/vehicles', icon: Truck, visible: (c) => c.service_provider, allow: canViewVehiclesCompliance },
       { name: 'Drivers Compliance', href: '/compliance/drivers', icon: Users, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['fleet', 'drivers', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
       { name: 'Clients Compliance', href: '/compliance/customers', icon: Building2, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['crm', 'clients', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },
       { name: 'Vendors Compliance', href: '/compliance/vendors', icon: Building2, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['crm', 'vendors', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]) },

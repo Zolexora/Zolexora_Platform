@@ -141,22 +141,17 @@ async def create_duty_from_booking(
     req: dict = Body(...),
     ctx: OrgContext = Depends(require_org_any_permission("operations.dispatch.assign", "operations.bookings.edit")),
 ):
-    from fastapi import HTTPException
     from app.modules.operations.duties.schemas import DutyCreate, DutyResponse
     from app.modules.operations.duties import service as duty_service
 
-    if not req.get("vehicle_id"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="A vehicle is required to create a duty.",
-        )
+    vehicle_id = await service.resolve_duty_vehicle_id(ctx, booking_id, req.get("vehicle_id"))
 
     duty_create = DutyCreate(
         booking_id=booking_id,
         scheduled_start_time=req["scheduled_start_time"],
         scheduled_end_time=req["scheduled_end_time"],
         driver_id=req.get("driver_id"),
-        vehicle_id=req["vehicle_id"],
+        vehicle_id=vehicle_id,
         notes=req.get("notes"),
     )
     res = await duty_service.create_duty(ctx, duty_create)

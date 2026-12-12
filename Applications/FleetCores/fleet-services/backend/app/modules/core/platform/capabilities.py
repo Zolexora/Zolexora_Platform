@@ -133,8 +133,11 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     name="Vehicles",
                     actions=[
                         ActionDef(code="view", name="View Vehicles"),
+                        ActionDef(code="view_all", name="View All Fleet Vehicles (Across Units)"),
                         ActionDef(code="create", name="Add Vehicle"),
                         ActionDef(code="edit", name="Edit Vehicle"),
+                        ActionDef(code="transfer_request", name="Request Vehicle Unit Transfer"),
+                        ActionDef(code="transfer_approve", name="Approve Vehicle Unit Transfers"),
                     ]
                 ),
                 PageDef(

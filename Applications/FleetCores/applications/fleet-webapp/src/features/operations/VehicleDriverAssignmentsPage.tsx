@@ -456,6 +456,8 @@ export function VehicleDriverAssignmentsPage() {
   const invalidateAll = () => {
     queryClient.invalidateQueries({ queryKey: ['vehicle-driver-assignments'] });
     queryClient.invalidateQueries({ queryKey: ['vehicle-driver-assignments-active'] });
+    queryClient.invalidateQueries({ queryKey: ['duties'] });
+    queryClient.invalidateQueries({ queryKey: ['dashboard-summary'] });
   };
 
   const createMutation = useMutation({

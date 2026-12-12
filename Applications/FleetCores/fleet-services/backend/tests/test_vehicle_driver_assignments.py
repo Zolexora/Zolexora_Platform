@@ -340,3 +340,127 @@ async def test_bulk_vehicle_driver_assignments_resolution_handover_and_errors():
     assert assignments[0].unassigned_at == datetime.datetime(2026, 12, 12, 10, 0, tzinfo=datetime.timezone.utc)
     assert assignments[1].unassigned_at is None and assignments[1].driver_id == drv2_id
     assert assignments[2].unassigned_at is None and assignments[2].vehicle_id == veh2_id and assignments[2].driver_id == drv1_id
+
+
+@pytest.mark.asyncio
+async def test_pairing_auto_syncs_open_unassigned_duties():
+    org_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    veh1_id = uuid.uuid4()
+    veh2_id = uuid.uuid4()
+    drv1_id = uuid.uuid4()
+    drv2_id = uuid.uuid4()
+    existing_drv_id = uuid.uuid4()
+    now = datetime.datetime(2026, 12, 12, 8, 0, tzinfo=datetime.timezone.utc)
+
+    vehicles = {
+        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="HR55AP8407", vehicle_type="CAB", custom_vehicle_type=None),
+        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="HR55AQ2706", vehicle_type="CAB", custom_vehicle_type=None),
+    }
+    drivers = {
+        drv1_id: SimpleNamespace(id=drv1_id, organisation_id=org_id, full_name="Amit", phone="+919900001111", zolexora_id="DRV-10"),
+        drv2_id: SimpleNamespace(id=drv2_id, organisation_id=org_id, full_name="Sumit", phone="+919900002222", zolexora_id="DRV-20"),
+    }
+    duties = [
+        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh1_id, driver_id=None, status=DutyStatus.UNASSIGNED),
+        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh1_id, driver_id=existing_drv_id, status=DutyStatus.UNASSIGNED),
+        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh1_id, driver_id=None, status=DutyStatus.CANCELLED),
+        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh2_id, driver_id=None, status=DutyStatus.UNASSIGNED),
+    ]
+    assignments: list[VehicleDriverAssignment] = []
+
+    class _FakeSyncDb:
+        async def execute(self, stmt):
+            sql = str(stmt)
+            params = stmt.compile().params
+            if "FROM vehicles" in sql:
+                vids = next((v for v in params.values() if isinstance(v, (list, tuple, set))), None)
+                if vids is not None:
+                    return _ScalarResult([vehicles[i] for i in vids if i in vehicles])
+                vid = next((v for v in params.values() if isinstance(v, uuid.UUID) and v in vehicles), None)
+                return _ScalarResult([vehicles[vid]] if vid else list(vehicles.values()))
+            if "FROM drivers" in sql:
+                dids = next((v for v in params.values() if isinstance(v, (list, tuple, set))), None)
+                if dids is not None:
+                    return _ScalarResult([drivers[i] for i in dids if i in drivers])
+                did = next((v for v in params.values() if isinstance(v, uuid.UUID) and v in drivers), None)
+                return _ScalarResult([drivers[did]] if did else list(drivers.values()))
+            if "FROM duties" in sql:
+                target_vids = next((v for v in params.values() if isinstance(v, (list, tuple, set))), [])
+                matches = [
+                    d for d in duties
+                    if d.vehicle_id in target_vids and d.driver_id is None and d.status == DutyStatus.UNASSIGNED
+                ]
+                return _ScalarResult(matches)
+            if "FROM vehicle_driver_assignments" in sql:
+                if "id !=" in sql:
+                    excluded = params.get("id_1")
+                    return _ScalarResult([
+                        a for a in assignments
+                        if a.id != excluded and a.unassigned_at is None
+                        and (a.vehicle_id in params.values() or a.driver_id in params.values())
+                    ])
+                if "WHERE vehicle_driver_assignments.id =" in sql:
+                    aid = params.get("id_1")
+                    return _ScalarResult([a for a in assignments if a.id == aid])
+                return _ScalarResult([
+                    a for a in assignments
+                    if a.unassigned_at is None and (a.vehicle_id in params.values() or a.driver_id in params.values())
+                ])
+            return _ScalarResult([])
+
+        def add(self, obj):
+            if hasattr(obj, "entity_type"):
+                return
+            if getattr(obj, "id", None) is None:
+                obj.id = uuid.uuid4()
+            obj.created_at = getattr(obj, "created_at", None) or now
+            obj.updated_at = getattr(obj, "updated_at", None) or now
+            assignments.append(obj)
+
+        async def flush(self):
+            pass
+
+        async def commit(self):
+            pass
+
+        async def refresh(self, _obj):
+            pass
+
+    db = _FakeSyncDb()
+
+    # Historical closed assignment must NOT touch open UNASSIGNED duties
+    await vda_service.create_assignment(
+        db,
+        org_id,
+        actor_id,
+        VehicleDriverAssignCreate(
+            vehicle_id=veh1_id,
+            driver_id=drv1_id,
+            assigned_at=now - datetime.timedelta(hours=4),
+            unassigned_at=now - datetime.timedelta(hours=1),
+        ),
+    )
+    assert duties[0].driver_id is None and duties[0].status == DutyStatus.UNASSIGNED
+
+    # Active assignment syncs open UNASSIGNED duty with driver_id=None on veh1_id only
+    await vda_service.create_assignment(
+        db,
+        org_id,
+        actor_id,
+        VehicleDriverAssignCreate(vehicle_id=veh1_id, driver_id=drv1_id, assigned_at=now),
+    )
+    assert duties[0].driver_id == drv1_id and duties[0].status == DutyStatus.ASSIGNED
+    assert duties[1].driver_id == existing_drv_id and duties[1].status == DutyStatus.UNASSIGNED
+    assert duties[2].driver_id is None and duties[2].status == DutyStatus.CANCELLED
+    assert duties[3].driver_id is None and duties[3].status == DutyStatus.UNASSIGNED
+
+    # Bulk assignment syncs veh2_id open UNASSIGNED duty as well
+    res = await vda_service.bulk_create_assignments(
+        db,
+        org_id,
+        actor_id,
+        [VehicleDriverBulkItem(vehicle_registration="HR55AQ2706", driver_zolexora_id="DRV-20", assigned_at=now)],
+    )
+    assert res.succeeded == 1
+    assert duties[3].driver_id == drv2_id and duties[3].status == DutyStatus.ASSIGNED

@@ -110,7 +110,14 @@ async def update_vehicle_driver_assignment(
         )
     ),
 ):
-    return await service.update_assignment(ctx.db, ctx.organisation_id, assignment_id, req, caller_ctx=ctx)
+    return await service.update_assignment(
+        ctx.db,
+        ctx.organisation_id,
+        assignment_id,
+        req,
+        caller_ctx=ctx,
+        actor_id=ctx.user_id,
+    )
 
 
 @router.post("/{assignment_id}/end", response_model=VehicleDriverAssignmentResponse)

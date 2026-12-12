@@ -11,6 +11,7 @@ import { AuthProvider, useAuth } from './features/auth/useAuth';
 import {
   canViewComplianceDashboard,
   canViewGeneralSettings,
+  canViewVehiclesCompliance,
   hasAnyPermission,
 } from './lib/permissions';
 import { ProtectedRoute } from './routes/ProtectedRoute';
@@ -194,7 +195,7 @@ export function App() {
 
                     {/* Compliance Dashboard & Ongoing Party Management */}
                     <Route path="/compliance" element={<PermissionRoute allow={canViewComplianceDashboard}><CompliancePage /></PermissionRoute>} />
-                    <Route path="/compliance/vehicles" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['fleet', 'vehicles', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><VehiclesPage /></PermissionRoute>} />
+                    <Route path="/compliance/vehicles" element={<PermissionRoute allow={canViewVehiclesCompliance}><VehiclesPage /></PermissionRoute>} />
                     <Route path="/compliance/drivers" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['fleet', 'drivers', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><DriversPage complianceOnly /></PermissionRoute>} />
                     <Route path="/compliance/customers" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['crm', 'clients', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><CustomersPage complianceOnly /></PermissionRoute>} />
                     <Route path="/compliance/vendors" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['crm', 'vendors', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']])}><VendorsPage complianceOnly /></PermissionRoute>} />

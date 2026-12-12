@@ -55,6 +55,9 @@ class OperationalScope:
 def caller_has_any_permission(ctx: object, *permissions: str) -> bool:
     if getattr(ctx, "is_commander", False) or getattr(ctx, "role_code", None) == "owner":
         return True
+    has_perm_fn = getattr(ctx, "has_permission", None)
+    if callable(has_perm_fn):
+        return any(bool(has_perm_fn(p)) for p in permissions)
     perms = set(getattr(ctx, "permissions", ()) or ())
     return any(p in perms for p in permissions)
 

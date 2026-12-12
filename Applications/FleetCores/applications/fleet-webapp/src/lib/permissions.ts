@@ -65,14 +65,22 @@ export function canViewRateCardSettings(auth: AuthCheckContext): boolean {
   ]);
 }
 
+export function canViewVehiclesCompliance(auth: AuthCheckContext): boolean {
+  return hasAnyPermission(auth, [
+    ['fleet', 'vehicles', 'view'],
+    ['fleet', 'vehicles', 'view_all'],
+    ['fleet', 'vehicles', 'transfer_request'],
+    ['fleet', 'vehicles', 'transfer_approve'],
+    ['compliance', 'records', 'view'],
+    ['compliance', 'records', 'verify'],
+  ]);
+}
+
 export function canViewComplianceDashboard(auth: AuthCheckContext): boolean {
   return (
-    auth.isCommander ||
-    auth.hasPermission('compliance', 'records', 'view') ||
-    auth.hasPermission('compliance', 'records', 'verify') ||
+    canViewVehiclesCompliance(auth) ||
     auth.hasPermission('compliance', 'records', 'manage_rules') ||
     auth.hasAuthPermission('compliance.view') ||
-    auth.hasPermission('fleet', 'vehicles', 'view') ||
     auth.hasPermission('fleet', 'drivers', 'view') ||
     auth.hasPermission('crm', 'clients', 'view') ||
     auth.hasPermission('crm', 'vendors', 'view')

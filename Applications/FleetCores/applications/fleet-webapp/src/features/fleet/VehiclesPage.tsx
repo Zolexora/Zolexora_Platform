@@ -1,12 +1,13 @@
 import { useState, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Truck, Plus, Search, AlertCircle, X, Navigation, ShieldCheck, Upload, Download, CheckCircle2, Building2, Pencil, Eye } from 'lucide-react';
+import { Truck, Plus, Search, AlertCircle, X, Navigation, ShieldCheck, Upload, Download, CheckCircle2, Building2, Pencil, Eye, ArrowRightLeft, Check } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
-import type { Vehicle, VehicleBodyType, VehicleCreate, Vendor } from '../../types';
+import type { Vehicle, VehicleBodyType, VehicleCreate, VehicleTransferRequest, Vendor } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
@@ -280,9 +281,27 @@ export function VehiclesPage() {
     setEditError('');
   };
 
-  const { authMe, isCommander } = useAuth();
+  const { authMe, isCommander, hasPermission } = useAuth();
   const runtime = useApplicationRuntime();
   const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
+
+  const canViewAllUnits = isCommander || hasPermission('fleet', 'vehicles', 'view_all');
+  const canCreateVehicle = isCommander || hasPermission('fleet', 'vehicles', 'create');
+  const canEditVehicle = isCommander || hasPermission('fleet', 'vehicles', 'edit');
+  const canRequestTransfer = isCommander || hasPermission('fleet', 'vehicles', 'transfer_request') || canEditVehicle;
+  const canViewTransfers =
+    canRequestTransfer ||
+    hasPermission('fleet', 'vehicles', 'transfer_approve') ||
+    hasPermission('fleet', 'vehicles', 'view') ||
+    canViewAllUnits;
+
+  const [activeTab, setActiveTab] = useState<'vehicles' | 'transfers'>('vehicles');
+  const [unitViewFilter, setUnitViewFilter] = useState<'all' | 'mine'>('all');
+  const [transferTargetVehicle, setTransferTargetVehicle] = useState<Vehicle | null>(null);
+  const [transferParentOuId, setTransferParentOuId] = useState('');
+  const [transferToOuId, setTransferToOuId] = useState('');
+  const [transferReason, setTransferReason] = useState('');
+  const [transferError, setTransferError] = useState('');
 
   const [formData, setFormData] = useState<VehicleCreate>(EMPTY_FORM);
 
@@ -379,11 +398,91 @@ export function VehiclesPage() {
   );
 
   const { data: vehicles, isLoading } = useQuery({
-    queryKey: ['vehicles', debouncedSearch],
+    queryKey: ['vehicles', debouncedSearch, canViewAllUnits],
     queryFn: () => {
-      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}&limit=1000` : '?limit=1000';
-      return apiClient<Vehicle[]>(`/api/v1/vehicles${q}`);
+      const params = new URLSearchParams({ limit: '1000' });
+      if (debouncedSearch) params.set('search', debouncedSearch);
+      if (canViewAllUnits) params.set('include_all_units', 'true');
+      return apiClient<Vehicle[]>(`/api/v1/vehicles?${params.toString()}`);
     },
+  });
+
+  const { data: transferRequests = [], isLoading: transfersLoading } = useQuery({
+    queryKey: ['vehicle-transfer-requests'],
+    queryFn: () => apiClient<VehicleTransferRequest[]>('/api/v1/vehicles/transfer-requests'),
+    enabled: canViewTransfers,
+  });
+
+  const pendingTransferByVehicleId = useMemo(() => {
+    const map = new Map<string, VehicleTransferRequest>();
+    transferRequests.forEach((tr) => {
+      if (tr.status === 'PENDING') map.set(tr.vehicle_id, tr);
+    });
+    return map;
+  }, [transferRequests]);
+
+  const pendingTransferCount = useMemo(
+    () => transferRequests.filter((tr) => tr.status === 'PENDING').length,
+    [transferRequests],
+  );
+
+  const visibleVehicles = useMemo(() => {
+    if (!vehicles) return [];
+    if (canViewAllUnits && !isCommander && unitViewFilter === 'mine') {
+      return vehicles.filter((v) => v.in_scope !== false);
+    }
+    return vehicles;
+  }, [vehicles, canViewAllUnits, isCommander, unitViewFilter]);
+
+  const openTransferModal = (v: Vehicle) => {
+    const singleDefaultOuId = !isCommander && rootOperatingUnits.length === 1 ? rootOperatingUnits[0].id : '';
+    setTransferTargetVehicle(v);
+    setTransferParentOuId(singleDefaultOuId);
+    setTransferToOuId(singleDefaultOuId);
+    setTransferReason('');
+    setTransferError('');
+  };
+
+  const createTransferMutation = useMutation({
+    mutationFn: (payload: { vehicle_id: string; to_operating_unit_id: string; reason?: string }) =>
+      apiClient<VehicleTransferRequest>('/api/v1/vehicles/transfer-requests', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vehicle-transfer-requests'] });
+      setTransferTargetVehicle(null);
+      setTransferError('');
+      toast.success('Transfer request submitted');
+    },
+    onError: (err: any) => setTransferError(err.message || 'Failed to request vehicle transfer'),
+  });
+
+  const reviewTransferMutation = useMutation({
+    mutationFn: ({ id, action, review_note }: { id: string; action: 'APPROVE' | 'REJECT'; review_note?: string }) =>
+      apiClient<VehicleTransferRequest>(`/api/v1/vehicles/transfer-requests/${id}/review`, {
+        method: 'POST',
+        body: JSON.stringify({ action, ...(review_note ? { review_note } : {}) }),
+      }),
+    onSuccess: (updated) => {
+      queryClient.invalidateQueries({ queryKey: ['vehicle-transfer-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles-all'] });
+      toast.success(updated.status === 'APPROVED' ? 'Vehicle transferred cleanly' : 'Transfer request rejected');
+    },
+    onError: (err: any) => toast.error(err.message || 'Failed to review transfer request'),
+  });
+
+  const cancelTransferMutation = useMutation({
+    mutationFn: (id: string) =>
+      apiClient<VehicleTransferRequest>(`/api/v1/vehicles/transfer-requests/${id}/cancel`, {
+        method: 'POST',
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vehicle-transfer-requests'] });
+      toast.success('Transfer request cancelled');
+    },
+    onError: (err: any) => toast.error(err.message || 'Failed to cancel transfer request'),
   });
 
   function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -555,46 +654,104 @@ export function VehiclesPage() {
         <div className="flex gap-2">
           <button
             onClick={() =>
-              vehicles &&
-              vehicles.length > 0 &&
+              visibleVehicles.length > 0 &&
               setDownloadTarget({
                 title: 'All Vehicles',
                 entityType: 'VEHICLE',
-                onDownloadDetails: () => downloadVehicleCSV(vehicles, 'vehicles_export.csv', operatingUnitMap),
+                onDownloadDetails: () => downloadVehicleCSV(visibleVehicles, 'vehicles_export.csv', operatingUnitMap),
                 fallbackZipName: 'vehicle_all_docs.zip',
               })
             }
-            disabled={!vehicles || vehicles.length === 0}
+            disabled={visibleVehicles.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition disabled:opacity-40 disabled:cursor-not-allowed"
             title="Export vehicle details or compliance docs"
           >
             <Download className="h-4 w-4" />
             Export All
           </button>
-          <button
-            onClick={() => setIsBulkOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition"
-          >
-            <Upload className="h-4 w-4" />
-            Bulk Import / Edit
-          </button>
-          <button
-            onClick={() => {
-              const singleDefaultOuId = !isCommander && rootOperatingUnits.length === 1 ? rootOperatingUnits[0].id : '';
-              setFormData({ ...EMPTY_FORM, operating_unit_id: singleDefaultOuId || undefined });
-              setSelectedCreateParentOuId(singleDefaultOuId);
-              setFormError('');
-              setIsModalOpen(true);
-              void refetchVendors();
-            }}
-            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
-          >
-            <Plus className="h-4 w-4" />
-            Add Vehicle
-          </button>
+          {(canCreateVehicle || canEditVehicle) && (
+            <button
+              onClick={() => setIsBulkOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 transition"
+            >
+              <Upload className="h-4 w-4" />
+              Bulk Import / Edit
+            </button>
+          )}
+          {canCreateVehicle && (
+            <button
+              onClick={() => {
+                const singleDefaultOuId = !isCommander && rootOperatingUnits.length === 1 ? rootOperatingUnits[0].id : '';
+                setFormData({ ...EMPTY_FORM, operating_unit_id: singleDefaultOuId || undefined });
+                setSelectedCreateParentOuId(singleDefaultOuId);
+                setFormError('');
+                setIsModalOpen(true);
+                void refetchVendors();
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Add Vehicle
+            </button>
+          )}
         </div>
       </div>
 
+      {canViewTransfers && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900/60 p-1">
+            <button
+              type="button"
+              onClick={() => setActiveTab('vehicles')}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'vehicles' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Fleet Vehicles ({visibleVehicles.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('transfers')}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition ${
+                activeTab === 'transfers' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              Transfer Requests
+              {pendingTransferCount > 0 && (
+                <span className="rounded-full bg-amber-500/20 border border-amber-500/40 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                  {pendingTransferCount}
+                </span>
+              )}
+            </button>
+          </div>
+          {activeTab === 'vehicles' && canViewAllUnits && !isCommander && (
+            <div className="inline-flex rounded-xl border border-slate-800 bg-slate-900/60 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => setUnitViewFilter('all')}
+                className={`rounded-lg px-3 py-1 font-medium transition ${
+                  unitViewFilter === 'all' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                All Units
+              </button>
+              <button
+                type="button"
+                onClick={() => setUnitViewFilter('mine')}
+                className={`rounded-lg px-3 py-1 font-medium transition ${
+                  unitViewFilter === 'mine' ? 'bg-slate-700 text-white' : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                My Unit Only
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'vehicles' ? (
+      <>
       <div className="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 max-w-md">
         <Search className="h-4 w-4 text-slate-500" />
         <input
@@ -611,7 +768,7 @@ export function VehiclesPage() {
           <thead className="bg-slate-800/80 text-xs uppercase text-slate-400">
             <tr>
               <th className="px-5 py-4 font-semibold">Registration</th>
-              <th className="px-5 py-4 font-semibold">Type &amp; Vendor</th>
+              <th className="px-5 py-4 font-semibold">Type &amp; Unit</th>
               <th className="px-5 py-4 font-semibold">Specs</th>
               <th className="px-5 py-4 font-semibold">Telematics</th>
               <th className="px-5 py-4 font-semibold">Odometer</th>
@@ -626,8 +783,11 @@ export function VehiclesPage() {
                   Loading vehicles...
                 </td>
               </tr>
-            ) : vehicles && vehicles.length > 0 ? (
-              vehicles.map((v) => (
+            ) : visibleVehicles.length > 0 ? (
+              visibleVehicles.map((v) => {
+                const pendingTransfer = pendingTransferByVehicleId.get(v.id);
+                const inScope = v.in_scope !== false;
+                return (
                 <tr key={v.id} className="hover:bg-slate-800/30 transition">
                   <td className="px-5 py-4">
                     <div className="font-mono font-bold text-white text-base">{v.registration_number}</div>
@@ -637,10 +797,19 @@ export function VehiclesPage() {
                     <div className="font-medium text-slate-200">
                       {v.custom_vehicle_type || v.vehicle_type.replace(/_/g, ' ')}
                     </div>
-                    {v.operating_unit_id && (
-                      <div className="text-[11px] text-cyan-300/90 mt-0.5">
-                        {ouLabels.get(v.operating_unit_id) || `${v.operating_unit_name || 'Operating Unit'}${v.operating_unit_code ? ` (${v.operating_unit_code})` : ''}`}
+                    {v.operating_unit_id ? (
+                      <div className="text-[11px] text-cyan-300/90 mt-0.5 flex flex-wrap items-center gap-1.5">
+                        <span>
+                          {v.operating_unit_label || ouLabels.get(v.operating_unit_id) || `${v.operating_unit_name || 'Operating Unit'}${v.operating_unit_code ? ` (${v.operating_unit_code})` : ''}`}
+                        </span>
+                        {!inScope && (
+                          <span className="rounded border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                            Other Unit
+                          </span>
+                        )}
                       </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500 mt-0.5">Unassigned Unit</div>
                     )}
                     {v.vendor_code ? (
                       <div className="text-silver-300 text-[11px] font-mono mt-0.5">
@@ -687,25 +856,51 @@ export function VehiclesPage() {
                         <Eye className="h-3.5 w-3.5 text-silver-300" />
                         View
                       </button>
-                      <button
-                        onClick={() =>
-                          setDownloadTarget({
-                            title: v.registration_number,
-                            entityType: 'VEHICLE',
-                            entityId: v.id,
-                            onDownloadDetails: () => downloadVehicleCSV([v], `vehicle_${v.registration_number}.csv`),
-                            fallbackZipName: `${v.registration_number}_docs.zip`,
-                          })
-                        }
-                        className="rounded bg-slate-800 p-1.5 text-slate-400 hover:bg-slate-700 hover:text-white"
-                        title="Download details or compliance docs"
-                      >
-                        <Download className="h-3.5 w-3.5" />
-                      </button>
+                      {inScope && (
+                        <button
+                          onClick={() =>
+                            setDownloadTarget({
+                              title: v.registration_number,
+                              entityType: 'VEHICLE',
+                              entityId: v.id,
+                              onDownloadDetails: () => downloadVehicleCSV([v], `vehicle_${v.registration_number}.csv`, operatingUnitMap),
+                              fallbackZipName: `${v.registration_number}_docs.zip`,
+                            })
+                          }
+                          className="rounded bg-slate-800 p-1.5 text-slate-400 hover:bg-slate-700 hover:text-white"
+                          title="Download details or compliance docs"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                      {canRequestTransfer && (!inScope || isCommander) && (
+                        pendingTransfer ? (
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('transfers')}
+                            className="inline-flex items-center gap-1 rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-500/20"
+                            title="Transfer request pending"
+                          >
+                            <ArrowRightLeft className="h-3 w-3" />
+                            Pending
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openTransferModal(v)}
+                            className="inline-flex items-center gap-1 rounded border border-cyan-500/30 bg-cyan-500/10 px-2 py-1 text-[11px] font-semibold text-cyan-200 hover:bg-cyan-500/20"
+                            title="Request transfer to your Operating Unit"
+                          >
+                            <ArrowRightLeft className="h-3 w-3" />
+                            Transfer
+                          </button>
+                        )
+                      )}
                     </div>
                   </td>
                 </tr>
-              ))
+                );
+              })
             ) : (
               <tr>
                 <td colSpan={7} className="px-5 py-12 text-center">
@@ -720,6 +915,124 @@ export function VehiclesPage() {
           </tbody>
         </table>
       </div>
+      </>
+      ) : (
+      <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/40">
+        <table className="w-full text-left text-sm text-slate-300">
+          <thead className="bg-slate-800/80 text-xs uppercase text-slate-400">
+            <tr>
+              <th className="px-5 py-4 font-semibold">Vehicle</th>
+              <th className="px-5 py-4 font-semibold">Current Unit → Target Unit</th>
+              <th className="px-5 py-4 font-semibold">Requested By</th>
+              <th className="px-5 py-4 font-semibold">Reason / Review</th>
+              <th className="px-5 py-4 font-semibold">Status</th>
+              <th className="px-5 py-4 font-semibold text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-800/60">
+            {transfersLoading ? (
+              <tr>
+                <td colSpan={6} className="px-5 py-8 text-center text-xs text-slate-500">
+                  Loading transfer requests...
+                </td>
+              </tr>
+            ) : transferRequests.length > 0 ? (
+              transferRequests.map((tr) => (
+                <tr key={tr.id} className="hover:bg-slate-800/30 transition">
+                  <td className="px-5 py-4">
+                    <div className="font-mono font-bold text-white">{tr.vehicle_registration || tr.vehicle_id.slice(0, 8)}</div>
+                    {tr.vehicle_type && <div className="text-[11px] text-slate-400">{tr.vehicle_type.replace(/_/g, ' ')}</div>}
+                  </td>
+                  <td className="px-5 py-4 text-xs">
+                    <span className="text-slate-400">
+                      {tr.from_operating_unit_label || (tr.from_operating_unit_name ? `${tr.from_operating_unit_name} (${tr.from_operating_unit_code || ''})` : 'Unassigned')}
+                    </span>
+                    <span className="mx-2 text-slate-500">→</span>
+                    <span className="font-semibold text-cyan-300">
+                      {tr.to_operating_unit_label || `${tr.to_operating_unit_name || 'Unit'}${tr.to_operating_unit_code ? ` (${tr.to_operating_unit_code})` : ''}`}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-xs">
+                    <div className="text-slate-200">{tr.requested_by_name || 'Member'}</div>
+                    <div className="text-[11px] text-slate-500">{new Date(tr.created_at).toLocaleString('en-IN')}</div>
+                  </td>
+                  <td className="px-5 py-4 text-xs text-slate-300 max-w-xs">
+                    <div>{tr.reason || <span className="text-slate-500 italic">No reason noted</span>}</div>
+                    {tr.reviewed_by_name && (
+                      <div className="text-[11px] text-slate-500 mt-1">
+                        Reviewed by {tr.reviewed_by_name}
+                        {tr.review_note ? ` · ${tr.review_note}` : ''}
+                      </div>
+                    )}
+                  </td>
+                  <td className="px-5 py-4">
+                    <span
+                      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
+                        tr.status === 'PENDING'
+                          ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                          : tr.status === 'APPROVED'
+                          ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
+                          : tr.status === 'REJECTED'
+                          ? 'bg-rose-500/10 text-rose-300 border-rose-500/30'
+                          : 'bg-slate-800 text-slate-400 border-slate-700'
+                      }`}
+                    >
+                      {tr.status}
+                    </span>
+                  </td>
+                  <td className="px-5 py-4 text-right">
+                    <div className="flex items-center justify-end gap-1.5">
+                      {tr.can_approve && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={reviewTransferMutation.isPending}
+                            onClick={() => reviewTransferMutation.mutate({ id: tr.id, action: 'APPROVE' })}
+                            className="inline-flex items-center gap-1 rounded bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-xs font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950 transition disabled:opacity-50"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            disabled={reviewTransferMutation.isPending}
+                            onClick={() => reviewTransferMutation.mutate({ id: tr.id, action: 'REJECT' })}
+                            className="inline-flex items-center gap-1 rounded bg-rose-500/15 border border-rose-500/30 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500 hover:text-white transition disabled:opacity-50"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Reject
+                          </button>
+                        </>
+                      )}
+                      {tr.can_cancel && (
+                        <button
+                          type="button"
+                          disabled={cancelTransferMutation.isPending}
+                          onClick={() => cancelTransferMutation.mutate(tr.id)}
+                          className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-300 hover:bg-slate-700 transition disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              ))
+            ) : (
+              <tr>
+                <td colSpan={6} className="px-5 py-12 text-center">
+                  <div className="flex flex-col items-center justify-center text-center">
+                    <ArrowRightLeft className="h-8 w-8 text-slate-600 mb-2" />
+                    <p className="text-sm font-semibold text-slate-300">No transfer requests</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Supervisors can request transfers from the Fleet Vehicles tab.</p>
+                  </div>
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+      )}
 
       {/* Bulk Import Modal */}
       <FormModal
@@ -995,16 +1308,18 @@ export function VehiclesPage() {
               >
                 Vehicle Details
               </button>
-              <button
-                type="button"
-                onClick={() => { setProfileTab('docs'); setIsEditingVehicle(false); }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  profileTab === 'docs' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
-                }`}
-              >
-                <ShieldCheck className="h-3.5 w-3.5" />
-                Compliance Docs
-              </button>
+              {profileVehicle.in_scope !== false && (
+                <button
+                  type="button"
+                  onClick={() => { setProfileTab('docs'); setIsEditingVehicle(false); }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    profileTab === 'docs' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  <ShieldCheck className="h-3.5 w-3.5" />
+                  Compliance Docs
+                </button>
+              )}
             </div>
 
             {profileTab === 'details' ? (
@@ -1213,7 +1528,8 @@ export function VehiclesPage() {
                         <div className="text-[11px] text-slate-500">Operating Unit</div>
                         <div className="text-white">
                           {profileVehicle.operating_unit_id
-                            ? ouLabels.get(profileVehicle.operating_unit_id) ||
+                            ? profileVehicle.operating_unit_label ||
+                              ouLabels.get(profileVehicle.operating_unit_id) ||
                               `${profileVehicle.operating_unit_name || 'Operating Unit'}${profileVehicle.operating_unit_code ? ` (${profileVehicle.operating_unit_code})` : ''}`
                             : 'Unassigned'}
                         </div>
@@ -1254,32 +1570,50 @@ export function VehiclesPage() {
                   </div>
 
                   <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setDownloadTarget({
-                          title: profileVehicle.registration_number,
-                          entityType: 'VEHICLE',
-                          entityId: profileVehicle.id,
-                          onDownloadDetails: () =>
-                            downloadVehicleCSV([profileVehicle], `vehicle_${profileVehicle.registration_number}.csv`, operatingUnitMap),
-                          fallbackZipName: `${profileVehicle.registration_number}_docs.zip`,
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                      title="Download details or compliance docs"
-                    >
-                      <Download className="h-4 w-4 text-silver-300" />
-                      Download
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => startEdit(profileVehicle)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                    >
-                      <Pencil className="h-4 w-4 text-silver-300" />
-                      Edit Details
-                    </button>
+                    {profileVehicle.in_scope !== false && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDownloadTarget({
+                            title: profileVehicle.registration_number,
+                            entityType: 'VEHICLE',
+                            entityId: profileVehicle.id,
+                            onDownloadDetails: () =>
+                              downloadVehicleCSV([profileVehicle], `vehicle_${profileVehicle.registration_number}.csv`, operatingUnitMap),
+                            fallbackZipName: `${profileVehicle.registration_number}_docs.zip`,
+                          })
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                        title="Download details or compliance docs"
+                      >
+                        <Download className="h-4 w-4 text-silver-300" />
+                        Download
+                      </button>
+                    )}
+                    {canEditVehicle && profileVehicle.in_scope !== false && (
+                      <button
+                        type="button"
+                        onClick={() => startEdit(profileVehicle)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                      >
+                        <Pencil className="h-4 w-4 text-silver-300" />
+                        Edit Details
+                      </button>
+                    )}
+                    {canRequestTransfer && (profileVehicle.in_scope === false || isCommander) && !pendingTransferByVehicleId.has(profileVehicle.id) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const v = profileVehicle;
+                          setProfileVehicle(null);
+                          openTransferModal(v);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-4 py-2 text-sm font-medium text-cyan-200 hover:bg-cyan-500/20 transition"
+                      >
+                        <ArrowRightLeft className="h-4 w-4" />
+                        Request Transfer
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setProfileVehicle(null)}
@@ -1558,6 +1892,81 @@ export function VehiclesPage() {
       </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
+
+      {/* Request Vehicle Unit Transfer Modal */}
+      {transferTargetVehicle && (
+        <FormModal
+          isOpen
+          onClose={() => !createTransferMutation.isPending && setTransferTargetVehicle(null)}
+          locked={createTransferMutation.isPending}
+          size="compact"
+          title="Request Vehicle Unit Transfer"
+          subtitle={
+            <>
+              Request moving <span className="font-mono font-semibold text-white">{transferTargetVehicle.registration_number}</span>
+              {transferTargetVehicle.operating_unit_label || transferTargetVehicle.operating_unit_name
+                ? ` from ${transferTargetVehicle.operating_unit_label || transferTargetVehicle.operating_unit_name}`
+                : ' from Unassigned'}
+            </>
+          }
+          error={transferError}
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!transferToOuId) {
+              setTransferError('Select a target Operating Unit.');
+              return;
+            }
+            createTransferMutation.mutate({
+              vehicle_id: transferTargetVehicle.id,
+              to_operating_unit_id: transferToOuId,
+              reason: transferReason.trim() || undefined,
+            });
+          }}
+          footer={
+            <>
+              <button
+                type="button"
+                disabled={createTransferMutation.isPending}
+                onClick={() => setTransferTargetVehicle(null)}
+                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={createTransferMutation.isPending || !transferToOuId}
+                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
+              >
+                <ArrowRightLeft className="h-4 w-4" />
+                {createTransferMutation.isPending ? 'Submitting...' : 'Submit Transfer Request'}
+              </button>
+            </>
+          }
+        >
+          <OperatingUnitSelectFields
+            layout="grid"
+            operatingUnits={operatingUnits}
+            selectedParentOuId={transferParentOuId}
+            operatingUnitId={transferToOuId}
+            onParentChange={setTransferParentOuId}
+            onOperatingUnitChange={(nextOuId) => setTransferToOuId(nextOuId)}
+            required
+            selectClassName="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
+            labelClassName="block text-xs font-medium text-slate-300"
+          />
+          <div>
+            <label className="block text-xs font-medium text-slate-300">Reason / Notes</label>
+            <textarea
+              rows={3}
+              value={transferReason}
+              onChange={(e) => setTransferReason(e.target.value)}
+              placeholder="e.g. Shifted to Unit A for AI ETS morning roster..."
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-navy-500 focus:outline-none"
+            />
+          </div>
+        </FormModal>
+      )}
+
       <CsvImportProgressOverlay
         active={isBulkOpen && bulkMutation.isPending}
         title={`${bulkMode === 'edit' ? 'Updating' : 'Importing'} ${bulkRows.length} vehicle${bulkRows.length === 1 ? '' : 's'}`}

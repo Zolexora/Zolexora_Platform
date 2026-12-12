@@ -1,8 +1,9 @@
+import datetime
 from decimal import Decimal
 import uuid
 from typing import Optional
 from fastapi import HTTPException, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.storage import upload_document_to_r2
@@ -15,17 +16,21 @@ from app.modules.fleet.vehicles.enums import (
     VehicleOperationalStatus,
     VehicleOwnershipType,
 )
-from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.fleet.vehicles.models import Vehicle, VehicleTransferRequest
 from app.modules.fleet.vehicles.schemas import (
     VehicleBulkCreateItem,
     VehicleBulkEditItem,
     VehicleBulkResult,
     VehicleCreate,
     VehicleResponse,
+    VehicleTransferRequestCreate,
+    VehicleTransferRequestResponse,
+    VehicleTransferReviewRequest,
     VehicleUpdate,
 )
 from app.modules.operations.access_scope import (
     OperationalScope,
+    caller_has_any_permission,
     ensure_operating_unit_access,
     ensure_vehicle_access,
     resolve_operational_scope,
@@ -84,9 +89,31 @@ async def _resolve_vehicle_ou_for_create(
     return resolved_ou_id
 
 
+def _format_ou_hierarchy_label(ou_map: dict[uuid.UUID, OperatingUnit], ou_id: Optional[uuid.UUID]) -> Optional[str]:
+    if not ou_id or ou_id not in ou_map:
+        return None
+    ou = ou_map[ou_id]
+    parts = [f"{ou.name} ({ou.code})"] if ou.code else [ou.name]
+    seen = {ou.id}
+    parent_id = getattr(ou, "parent_operating_unit_id", None)
+    while parent_id and parent_id not in seen and parent_id in ou_map:
+        seen.add(parent_id)
+        parent = ou_map[parent_id]
+        parts.insert(0, parent.name)
+        parent_id = getattr(parent, "parent_operating_unit_id", None)
+    return " / ".join(parts)
+
+
+async def _load_org_ou_map(org_id: uuid.UUID, db: AsyncSession) -> dict[uuid.UUID, OperatingUnit]:
+    ou_res = await db.execute(select(OperatingUnit).where(OperatingUnit.organisation_id == org_id))
+    return {ou.id: ou for ou in ou_res.scalars().all()}
+
+
 async def _hydrate_vehicles(
     vehicles: list[Vehicle],
     db: AsyncSession,
+    *,
+    scope: Optional[OperationalScope] = None,
 ) -> list[VehicleResponse]:
     vendor_ids = {v.vendor_id for v in vehicles if v.vendor_id}
     vendor_map: dict[uuid.UUID, Vendor] = {}
@@ -97,8 +124,8 @@ async def _hydrate_vehicles(
     ou_ids = {v.operating_unit_id for v in vehicles if v.operating_unit_id}
     ou_map: dict[uuid.UUID, OperatingUnit] = {}
     if ou_ids:
-        ou_res = await db.execute(select(OperatingUnit).where(OperatingUnit.id.in_(ou_ids)))
-        ou_map = {ou.id: ou for ou in ou_res.scalars().all()}
+        org_id = vehicles[0].organisation_id
+        ou_map = await _load_org_ou_map(org_id, db)
 
     out: list[VehicleResponse] = []
     for v in vehicles:
@@ -113,6 +140,11 @@ async def _hydrate_vehicles(
             ou = ou_map[v.operating_unit_id]
             resp.operating_unit_name = ou.name
             resp.operating_unit_code = ou.code
+            resp.operating_unit_label = _format_ou_hierarchy_label(ou_map, v.operating_unit_id)
+        if scope is not None and scope.is_ou_restricted:
+            resp.in_scope = scope.allows_operating_unit(v.operating_unit_id)
+        else:
+            resp.in_scope = True
         out.append(resp)
     return out
 
@@ -958,14 +990,23 @@ async def list_vehicles(
     skip: int = 0,
     limit: int = 50,
     caller_ctx: Optional[object] = None,
+    include_all_units: bool = False,
 ) -> list[VehicleResponse]:
     stmt = select(Vehicle).where(Vehicle.organisation_id == org_id)
 
+    scope: Optional[OperationalScope] = None
     if caller_ctx is not None:
         scope = await resolve_operational_scope(caller_ctx, db)
-        scope_clause = vehicle_scope_clause(scope, org_id)
-        if scope_clause is not None:
-            stmt = stmt.where(scope_clause)
+        if include_all_units:
+            if scope.is_ou_restricted and not caller_has_any_permission(caller_ctx, "fleet.vehicles.view_all"):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Insufficient permissions: requires 'fleet.vehicles.view_all' to browse vehicles across Operating Units.",
+                )
+        else:
+            scope_clause = vehicle_scope_clause(scope, org_id)
+            if scope_clause is not None:
+                stmt = stmt.where(scope_clause)
     if operating_unit_id:
         stmt = stmt.where(Vehicle.operating_unit_id == operating_unit_id)
     if status_filter:
@@ -981,7 +1022,7 @@ async def list_vehicles(
     stmt = stmt.order_by(desc(Vehicle.created_at)).offset(skip).limit(limit)
     res = await db.execute(stmt)
     vehicles = list(res.scalars().all())
-    return await _hydrate_vehicles(vehicles, db)
+    return await _hydrate_vehicles(vehicles, db, scope=scope)
 
 
 async def get_vehicle(
@@ -1181,3 +1222,308 @@ async def upload_vehicle_doc(
 
     await db.commit()
     return url
+
+
+def _actor_label(caller_ctx: Optional[object]) -> Optional[str]:
+    if caller_ctx is None:
+        return None
+    full_name = getattr(caller_ctx, "full_name", None)
+    zid = getattr(caller_ctx, "zolexora_id", None)
+    email = getattr(caller_ctx, "email", None)
+    if full_name and zid:
+        return f"{full_name} ({zid})"
+    return full_name or zid or email
+
+
+def _can_approve_transfer(
+    transfer: VehicleTransferRequest,
+    scope: Optional[OperationalScope],
+    caller_ctx: Optional[object],
+) -> bool:
+    if transfer.status != "PENDING" or caller_ctx is None:
+        return False
+    if caller_has_any_permission(caller_ctx, "fleet.vehicles.transfer_approve"):
+        return True
+    if scope is not None and not scope.is_ou_restricted and not scope.is_persona_scoped:
+        return True
+    # Supervisor / staff belonging to the vehicle's current (source) Operating Unit can approve outgoing transfers.
+    if (
+        scope is not None
+        and scope.is_ou_restricted
+        and transfer.from_operating_unit_id is not None
+        and scope.allows_operating_unit(transfer.from_operating_unit_id)
+        and caller_has_any_permission(caller_ctx, "fleet.vehicles.transfer_request", "fleet.vehicles.edit")
+    ):
+        return True
+    return False
+
+
+async def _hydrate_transfer_requests(
+    rows: list[VehicleTransferRequest],
+    org_id: uuid.UUID,
+    db: AsyncSession,
+    *,
+    scope: Optional[OperationalScope],
+    caller_ctx: Optional[object],
+) -> list[VehicleTransferRequestResponse]:
+    if not rows:
+        return []
+    veh_ids = {r.vehicle_id for r in rows}
+    veh_rows = (
+        await db.execute(select(Vehicle).where(Vehicle.organisation_id == org_id, Vehicle.id.in_(veh_ids)))
+    ).scalars().all()
+    veh_map = {v.id: v for v in veh_rows}
+    ou_map = await _load_org_ou_map(org_id, db)
+    caller_id = getattr(caller_ctx, "user_id", None) if caller_ctx is not None else None
+    is_approver = caller_ctx is not None and caller_has_any_permission(caller_ctx, "fleet.vehicles.transfer_approve")
+
+    out: list[VehicleTransferRequestResponse] = []
+    for r in rows:
+        resp = VehicleTransferRequestResponse.model_validate(r)
+        v = veh_map.get(r.vehicle_id)
+        if v:
+            resp.vehicle_registration = v.registration_number
+            resp.vehicle_type = v.custom_vehicle_type or (
+                v.vehicle_type.value if hasattr(v.vehicle_type, "value") else str(v.vehicle_type)
+            )
+        if r.from_operating_unit_id and r.from_operating_unit_id in ou_map:
+            src_ou = ou_map[r.from_operating_unit_id]
+            resp.from_operating_unit_name = src_ou.name
+            resp.from_operating_unit_code = src_ou.code
+            resp.from_operating_unit_label = _format_ou_hierarchy_label(ou_map, r.from_operating_unit_id)
+        if r.to_operating_unit_id in ou_map:
+            dst_ou = ou_map[r.to_operating_unit_id]
+            resp.to_operating_unit_name = dst_ou.name
+            resp.to_operating_unit_code = dst_ou.code
+            resp.to_operating_unit_label = _format_ou_hierarchy_label(ou_map, r.to_operating_unit_id)
+        resp.can_approve = _can_approve_transfer(r, scope, caller_ctx)
+        resp.can_cancel = r.status == "PENDING" and (
+            is_approver or (caller_id is not None and r.requested_by_user_id == caller_id)
+        )
+        out.append(resp)
+    return out
+
+
+async def create_transfer_request(
+    org_id: uuid.UUID,
+    actor_id: Optional[uuid.UUID],
+    req: VehicleTransferRequestCreate,
+    db: AsyncSession,
+    *,
+    caller_ctx: Optional[object] = None,
+) -> VehicleTransferRequestResponse:
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    if scope is not None and scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You must be assigned to an Operating Unit before requesting a vehicle transfer.",
+            )
+        await ensure_operating_unit_access(scope, req.to_operating_unit_id)
+
+    vehicle = (
+        await db.execute(
+            select(Vehicle).where(Vehicle.organisation_id == org_id, Vehicle.id == req.vehicle_id)
+        )
+    ).scalars().first()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+
+    await _ensure_valid_operating_unit(org_id, req.to_operating_unit_id, db)
+    if vehicle.operating_unit_id == req.to_operating_unit_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Vehicle is already assigned to the selected Operating Unit.",
+        )
+
+    existing_pending = (
+        await db.execute(
+            select(VehicleTransferRequest).where(
+                VehicleTransferRequest.organisation_id == org_id,
+                VehicleTransferRequest.vehicle_id == req.vehicle_id,
+                VehicleTransferRequest.status == "PENDING",
+            )
+        )
+    ).scalars().first()
+    if existing_pending:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A pending transfer request already exists for this vehicle.",
+        )
+
+    transfer = VehicleTransferRequest(
+        id=uuid.uuid4(),
+        organisation_id=org_id,
+        vehicle_id=vehicle.id,
+        from_operating_unit_id=vehicle.operating_unit_id,
+        to_operating_unit_id=req.to_operating_unit_id,
+        status="PENDING",
+        requested_by_user_id=actor_id,
+        requested_by_name=_actor_label(caller_ctx),
+        reason=req.reason.strip() if req.reason and req.reason.strip() else None,
+    )
+    db.add(transfer)
+    db.add(
+        AuditLog(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            actor_user_id=actor_id,
+            entity_type="vehicles",
+            entity_id=vehicle.id,
+            action="UNIT_TRANSFER_REQUESTED",
+            metadata_={
+                "transfer_request_id": str(transfer.id),
+                "from_operating_unit_id": str(vehicle.operating_unit_id) if vehicle.operating_unit_id else None,
+                "to_operating_unit_id": str(req.to_operating_unit_id),
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(transfer)
+    return (await _hydrate_transfer_requests([transfer], org_id, db, scope=scope, caller_ctx=caller_ctx))[0]
+
+
+async def list_transfer_requests(
+    org_id: uuid.UUID,
+    db: AsyncSession,
+    *,
+    status_filter: Optional[str] = None,
+    caller_ctx: Optional[object] = None,
+) -> list[VehicleTransferRequestResponse]:
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    stmt = select(VehicleTransferRequest).where(VehicleTransferRequest.organisation_id == org_id)
+
+    has_global_approve = caller_ctx is not None and caller_has_any_permission(caller_ctx, "fleet.vehicles.transfer_approve")
+    if scope is not None and scope.is_ou_restricted and not has_global_approve:
+        clauses = []
+        if scope.operating_unit_ids:
+            clauses.append(VehicleTransferRequest.from_operating_unit_id.in_(scope.operating_unit_ids))
+            clauses.append(VehicleTransferRequest.to_operating_unit_id.in_(scope.operating_unit_ids))
+        caller_id = getattr(caller_ctx, "user_id", None) if caller_ctx is not None else None
+        if caller_id is not None:
+            clauses.append(VehicleTransferRequest.requested_by_user_id == caller_id)
+        if not clauses:
+            return []
+        stmt = stmt.where(or_(*clauses))
+
+    if status_filter and status_filter.strip():
+        stmt = stmt.where(VehicleTransferRequest.status == status_filter.strip().upper())
+
+    stmt = stmt.order_by(desc(VehicleTransferRequest.created_at)).limit(200)
+    rows = list((await db.execute(stmt)).scalars().all())
+    return await _hydrate_transfer_requests(rows, org_id, db, scope=scope, caller_ctx=caller_ctx)
+
+
+async def review_transfer_request(
+    org_id: uuid.UUID,
+    request_id: uuid.UUID,
+    actor_id: Optional[uuid.UUID],
+    req: VehicleTransferReviewRequest,
+    db: AsyncSession,
+    *,
+    caller_ctx: Optional[object] = None,
+) -> VehicleTransferRequestResponse:
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    transfer = (
+        await db.execute(
+            select(VehicleTransferRequest).where(
+                VehicleTransferRequest.organisation_id == org_id,
+                VehicleTransferRequest.id == request_id,
+            )
+        )
+    ).scalars().first()
+    if not transfer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transfer request not found")
+    if transfer.status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Transfer request is already {transfer.status}.",
+        )
+    if not _can_approve_transfer(transfer, scope, caller_ctx):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only a supervisor of the current Operating Unit or a user with 'fleet.vehicles.transfer_approve' can review this transfer.",
+        )
+
+    vehicle = (
+        await db.execute(
+            select(Vehicle).where(Vehicle.organisation_id == org_id, Vehicle.id == transfer.vehicle_id)
+        )
+    ).scalars().first()
+    if not vehicle:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    if req.action == "APPROVE":
+        await _ensure_valid_operating_unit(org_id, transfer.to_operating_unit_id, db)
+        vehicle.operating_unit_id = transfer.to_operating_unit_id
+        transfer.status = "APPROVED"
+        audit_action = "UNIT_TRANSFER_APPROVED"
+    else:
+        transfer.status = "REJECTED"
+        audit_action = "UNIT_TRANSFER_REJECTED"
+
+    transfer.reviewed_by_user_id = actor_id
+    transfer.reviewed_by_name = _actor_label(caller_ctx)
+    transfer.review_note = req.review_note.strip() if req.review_note and req.review_note.strip() else None
+    transfer.reviewed_at = now
+
+    db.add(
+        AuditLog(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            actor_user_id=actor_id,
+            entity_type="vehicles",
+            entity_id=vehicle.id,
+            action=audit_action,
+            metadata_={
+                "transfer_request_id": str(transfer.id),
+                "from_operating_unit_id": str(transfer.from_operating_unit_id) if transfer.from_operating_unit_id else None,
+                "to_operating_unit_id": str(transfer.to_operating_unit_id),
+                "review_note": transfer.review_note,
+            },
+        )
+    )
+    await db.commit()
+    await db.refresh(transfer)
+    return (await _hydrate_transfer_requests([transfer], org_id, db, scope=scope, caller_ctx=caller_ctx))[0]
+
+
+async def cancel_transfer_request(
+    org_id: uuid.UUID,
+    request_id: uuid.UUID,
+    actor_id: Optional[uuid.UUID],
+    db: AsyncSession,
+    *,
+    caller_ctx: Optional[object] = None,
+) -> VehicleTransferRequestResponse:
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    transfer = (
+        await db.execute(
+            select(VehicleTransferRequest).where(
+                VehicleTransferRequest.organisation_id == org_id,
+                VehicleTransferRequest.id == request_id,
+            )
+        )
+    ).scalars().first()
+    if not transfer:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transfer request not found")
+    if transfer.status != "PENDING":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Transfer request is already {transfer.status}.",
+        )
+    is_approver = caller_ctx is not None and caller_has_any_permission(caller_ctx, "fleet.vehicles.transfer_approve")
+    if not is_approver and transfer.requested_by_user_id != actor_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the requester or a transfer approver can cancel a pending request.",
+        )
+
+    transfer.status = "CANCELLED"
+    transfer.reviewed_by_user_id = actor_id
+    transfer.reviewed_by_name = _actor_label(caller_ctx)
+    transfer.reviewed_at = datetime.datetime.now(datetime.timezone.utc)
+    await db.commit()
+    await db.refresh(transfer)
+    return (await _hydrate_transfer_requests([transfer], org_id, db, scope=scope, caller_ctx=caller_ctx))[0]

@@ -51,7 +51,7 @@ from app.modules.operations.operating_units.models import (
     OperatingUnitMember,
     OperatingUnitStatus
 )
-from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.fleet.vehicles.models import Vehicle, VehicleTransferRequest
 from app.modules.fleet.drivers.models import Driver
 from app.modules.core.audit.models import AuditLog
 from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceVerification

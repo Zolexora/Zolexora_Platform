@@ -1,7 +1,7 @@
 import datetime
 from decimal import Decimal
 import uuid
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
 from app.modules.fleet.vehicles.enums import (
     VehicleBodyType,
@@ -141,6 +141,49 @@ class VehicleResponse(VehicleBase):
     vendor_pan: Optional[str] = None
     operating_unit_name: Optional[str] = None
     operating_unit_code: Optional[str] = None
+    operating_unit_label: Optional[str] = None
+    in_scope: bool = True
     status: VehicleOperationalStatus
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class VehicleTransferRequestCreate(BaseModel):
+    vehicle_id: uuid.UUID
+    to_operating_unit_id: uuid.UUID
+    reason: Optional[str] = Field(None, max_length=500)
+
+
+class VehicleTransferReviewRequest(BaseModel):
+    action: Literal["APPROVE", "REJECT"]
+    review_note: Optional[str] = Field(None, max_length=500)
+
+
+class VehicleTransferRequestResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    organisation_id: uuid.UUID
+    vehicle_id: uuid.UUID
+    vehicle_registration: Optional[str] = None
+    vehicle_type: Optional[str] = None
+    from_operating_unit_id: Optional[uuid.UUID] = None
+    from_operating_unit_name: Optional[str] = None
+    from_operating_unit_code: Optional[str] = None
+    from_operating_unit_label: Optional[str] = None
+    to_operating_unit_id: uuid.UUID
+    to_operating_unit_name: Optional[str] = None
+    to_operating_unit_code: Optional[str] = None
+    to_operating_unit_label: Optional[str] = None
+    status: str
+    requested_by_user_id: Optional[uuid.UUID] = None
+    requested_by_name: Optional[str] = None
+    reason: Optional[str] = None
+    reviewed_by_user_id: Optional[uuid.UUID] = None
+    reviewed_by_name: Optional[str] = None
+    review_note: Optional[str] = None
+    reviewed_at: Optional[datetime.datetime] = None
+    can_approve: bool = False
+    can_cancel: bool = False
     created_at: datetime.datetime
     updated_at: datetime.datetime

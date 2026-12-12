@@ -245,6 +245,8 @@ export interface Vehicle {
   operating_unit_id?: string;
   operating_unit_name?: string;
   operating_unit_code?: string;
+  operating_unit_label?: string;
+  in_scope?: boolean;
   vendor_code?: string;
   vendor_zolexora_id?: string;
   vendor_name?: string;
@@ -270,6 +272,34 @@ export interface Vehicle {
   puc_expiry?: string;
   status: 'AVAILABLE' | 'ON_DUTY' | 'MAINTENANCE' | 'DECOMMISSIONED';
   documents: Record<string, string>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface VehicleTransferRequest {
+  id: string;
+  organisation_id: string;
+  vehicle_id: string;
+  vehicle_registration?: string;
+  vehicle_type?: string;
+  from_operating_unit_id?: string;
+  from_operating_unit_name?: string;
+  from_operating_unit_code?: string;
+  from_operating_unit_label?: string;
+  to_operating_unit_id: string;
+  to_operating_unit_name?: string;
+  to_operating_unit_code?: string;
+  to_operating_unit_label?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  requested_by_user_id?: string;
+  requested_by_name?: string;
+  reason?: string;
+  reviewed_by_user_id?: string;
+  reviewed_by_name?: string;
+  review_note?: string;
+  reviewed_at?: string;
+  can_approve: boolean;
+  can_cancel: boolean;
   created_at: string;
   updated_at: string;
 }

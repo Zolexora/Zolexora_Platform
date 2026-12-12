@@ -7,6 +7,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.audit import record_audit
+from app.core.websocket import ws_manager
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.access_scope import (
@@ -14,6 +16,8 @@ from app.modules.operations.access_scope import (
     resolve_operational_scope,
     vehicle_scope_clause,
 )
+from app.modules.operations.duties.models import Duty
+from app.modules.operations.duties.schemas import DutyStatus
 from app.modules.operations.vehicle_driver_assignments.models import VehicleDriverAssignment
 from app.modules.operations.vehicle_driver_assignments.schemas import (
     VehicleDriverAssignCreate,
@@ -289,6 +293,59 @@ async def resolve_driver_for_vehicle(
     ).scalars().first()
 
 
+async def _sync_unassigned_duties_for_pairings(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    vehicle_driver_map: dict[uuid.UUID, uuid.UUID],
+    *,
+    actor_id: Optional[uuid.UUID] = None,
+) -> list[Duty]:
+    """Fills driver_id and moves open UNASSIGNED duties to ASSIGNED when their vehicle gets an active driver."""
+    if not vehicle_driver_map:
+        return []
+    duties = (
+        await db.execute(
+            select(Duty).where(
+                Duty.organisation_id == org_id,
+                Duty.vehicle_id.in_(list(vehicle_driver_map.keys())),
+                Duty.driver_id.is_(None),
+                Duty.status == DutyStatus.UNASSIGNED,
+            )
+        )
+    ).scalars().all()
+    synced: list[Duty] = []
+    for duty in duties:
+        drv_id = vehicle_driver_map.get(duty.vehicle_id) if duty.vehicle_id else None
+        if not drv_id:
+            continue
+        duty.driver_id = drv_id
+        duty.status = DutyStatus.ASSIGNED
+        record_audit(
+            db,
+            org_id,
+            actor_id,
+            "DUTY_ASSIGNED",
+            "duty",
+            duty.id,
+            {
+                "driver_id": str(drv_id),
+                "vehicle_id": str(duty.vehicle_id),
+                "auto_synced_from_pairing": True,
+            },
+        )
+        synced.append(duty)
+    return synced
+
+
+async def _broadcast_synced_duties(org_id: uuid.UUID, duties: list[Duty]) -> None:
+    if not duties:
+        return
+    if len(duties) == 1:
+        await ws_manager.broadcast_to_org(org_id, "duty.assigned", {"duty_id": str(duties[0].id)})
+    else:
+        await ws_manager.broadcast_to_org(org_id, "duties.bulk_assigned", {"count": len(duties)})
+
+
 async def create_assignment(
     db: AsyncSession,
     org_id: uuid.UUID,
@@ -337,8 +394,19 @@ async def create_assignment(
     )
     db.add(row)
     await db.flush()
+    synced_duties = (
+        await _sync_unassigned_duties_for_pairings(
+            db,
+            org_id,
+            {req.vehicle_id: req.driver_id},
+            actor_id=actor_id,
+        )
+        if unassigned_at is None
+        else []
+    )
     await db.commit()
     await db.refresh(row)
+    await _broadcast_synced_duties(org_id, synced_duties)
     return (await _enrich_assignments(db, org_id, [row]))[0]
 
 
@@ -349,6 +417,7 @@ async def update_assignment(
     req: VehicleDriverAssignUpdate,
     *,
     caller_ctx: Optional[object] = None,
+    actor_id: Optional[uuid.UUID] = None,
 ) -> VehicleDriverAssignmentResponse:
     row = (
         await db.execute(
@@ -425,8 +494,19 @@ async def update_assignment(
     if "notes" in fields_set:
         row.notes = req.notes.strip() if req.notes else None
 
+    synced_duties = (
+        await _sync_unassigned_duties_for_pairings(
+            db,
+            org_id,
+            {new_vehicle_id: new_driver_id},
+            actor_id=actor_id,
+        )
+        if new_unassigned_at is None
+        else []
+    )
     await db.commit()
     await db.refresh(row)
+    await _broadcast_synced_duties(org_id, synced_duties)
     return (await _enrich_assignments(db, org_id, [row]))[0]
 
 
@@ -612,6 +692,7 @@ async def bulk_create_assignments(
     succeeded = 0
     errors: list[VehicleDriverBulkError] = []
     default_now = datetime.datetime.now(datetime.timezone.utc)
+    touched_active_vehicles: dict[uuid.UUID, uuid.UUID] = {}
 
     for idx, item in enumerate(items, start=1):
         reg_label = (item.vehicle_registration or (str(item.vehicle_id) if item.vehicle_id else None) or "").strip() or None
@@ -686,6 +767,7 @@ async def bulk_create_assignments(
             if unassigned_at is None:
                 active_by_vehicle[vehicle.id] = row
                 active_by_driver[driver.id] = row
+                touched_active_vehicles[vehicle.id] = driver.id
             succeeded += 1
         except HTTPException as exc:
             errors.append(
@@ -706,8 +788,16 @@ async def bulk_create_assignments(
                 )
             )
 
+    synced_duties: list[Duty] = []
     if succeeded > 0:
+        synced_duties = await _sync_unassigned_duties_for_pairings(
+            db,
+            org_id,
+            touched_active_vehicles,
+            actor_id=actor_id,
+        )
         await db.commit()
+        await _broadcast_synced_duties(org_id, synced_duties)
 
     return VehicleDriverBulkResult(
         total=len(items),

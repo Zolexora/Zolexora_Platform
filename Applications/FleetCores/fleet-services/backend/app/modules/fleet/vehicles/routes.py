@@ -18,6 +18,9 @@ from app.modules.fleet.vehicles.schemas import (
     VehicleBulkUpdateRequest,
     VehicleCreate,
     VehicleResponse,
+    VehicleTransferRequestCreate,
+    VehicleTransferRequestResponse,
+    VehicleTransferReviewRequest,
     VehicleUpdate,
     VehicleBodyType,
     VehicleOperationalStatus,
@@ -88,7 +91,8 @@ async def list_vehicles(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=1000),
-    ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "operations.vehicle_driver_assignments.view", "operations.vehicle_driver_assignments.assign", "compliance.view")),
+    include_all_units: bool = Query(False),
+    ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.view", "fleet.vehicles.view_all", "fleet.vehicles.transfer_request", "fleet.vehicles.transfer_approve", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "operations.vehicle_driver_assignments.view", "operations.vehicle_driver_assignments.assign", "compliance.view")),
 ):
     return await service.list_vehicles(
         org_id=ctx.organisation_id,
@@ -100,6 +104,86 @@ async def list_vehicles(
         search=search,
         skip=skip,
         limit=limit,
+        caller_ctx=ctx,
+        include_all_units=include_all_units,
+    )
+
+
+@router.get("/transfer-requests", response_model=list[VehicleTransferRequestResponse])
+async def list_vehicle_transfer_requests(
+    status_filter: Optional[str] = Query(None, alias="status"),
+    ctx: OrgContext = Depends(
+        require_org_any_permission(
+            "fleet.vehicles.view",
+            "fleet.vehicles.view_all",
+            "fleet.vehicles.edit",
+            "fleet.vehicles.transfer_request",
+            "fleet.vehicles.transfer_approve",
+        )
+    ),
+):
+    return await service.list_transfer_requests(
+        org_id=ctx.organisation_id,
+        db=ctx.db,
+        status_filter=status_filter,
+        caller_ctx=ctx,
+    )
+
+
+@router.post("/transfer-requests", response_model=VehicleTransferRequestResponse, status_code=status.HTTP_201_CREATED)
+async def create_vehicle_transfer_request(
+    req: VehicleTransferRequestCreate,
+    ctx: OrgContext = Depends(
+        require_org_any_permission("fleet.vehicles.transfer_request", "fleet.vehicles.edit")
+    ),
+):
+    return await service.create_transfer_request(
+        org_id=ctx.organisation_id,
+        actor_id=ctx.user_id,
+        req=req,
+        db=ctx.db,
+        caller_ctx=ctx,
+    )
+
+
+@router.post("/transfer-requests/{request_id}/review", response_model=VehicleTransferRequestResponse)
+async def review_vehicle_transfer_request(
+    request_id: uuid.UUID,
+    req: VehicleTransferReviewRequest,
+    ctx: OrgContext = Depends(
+        require_org_any_permission(
+            "fleet.vehicles.transfer_approve",
+            "fleet.vehicles.transfer_request",
+            "fleet.vehicles.edit",
+        )
+    ),
+):
+    return await service.review_transfer_request(
+        org_id=ctx.organisation_id,
+        request_id=request_id,
+        actor_id=ctx.user_id,
+        req=req,
+        db=ctx.db,
+        caller_ctx=ctx,
+    )
+
+
+@router.post("/transfer-requests/{request_id}/cancel", response_model=VehicleTransferRequestResponse)
+async def cancel_vehicle_transfer_request(
+    request_id: uuid.UUID,
+    ctx: OrgContext = Depends(
+        require_org_any_permission(
+            "fleet.vehicles.transfer_request",
+            "fleet.vehicles.transfer_approve",
+            "fleet.vehicles.edit",
+        )
+    ),
+):
+    return await service.cancel_transfer_request(
+        org_id=ctx.organisation_id,
+        request_id=request_id,
+        actor_id=ctx.user_id,
+        db=ctx.db,
         caller_ctx=ctx,
     )
 

@@ -6,7 +6,7 @@ import { DriversPage } from '@/features/fleet/DriversPage';
 import { CustomersPage } from '@/features/fleet/CustomersPage';
 import { VendorsPage } from '@/features/fleet/VendorsPage';
 import { useAuth } from '@/features/auth/useAuth';
-import { hasAnyPermission } from '@/lib/permissions';
+import { canViewVehiclesCompliance, hasAnyPermission } from '@/lib/permissions';
 
 type ComplianceTab = 'overview' | 'vehicles' | 'drivers' | 'clients' | 'vendors' | 'rules';
 
@@ -18,7 +18,7 @@ export default function CompliancePage() {
     auth.isCommander ||
     auth.hasPermission('compliance', 'records', 'manage_rules') ||
     auth.hasAuthPermission('compliance.manage_rules');
-  const canVehicles = hasAnyPermission(auth, [['fleet', 'vehicles', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]);
+  const canVehicles = canViewVehiclesCompliance(auth);
   const canDrivers = hasAnyPermission(auth, [['fleet', 'drivers', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]);
   const canClients = hasAnyPermission(auth, [['crm', 'clients', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]);
   const canVendors = hasAnyPermission(auth, [['crm', 'vendors', 'view'], ['compliance', 'records', 'view'], ['compliance', 'records', 'verify']]);

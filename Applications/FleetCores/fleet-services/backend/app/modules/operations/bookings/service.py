@@ -1,5 +1,6 @@
 import datetime
 import logging
+import re
 import secrets
 import uuid
 from typing import Any, Optional
@@ -50,6 +51,49 @@ from app.modules.finance.billing.selection import select_rate_card_version
 
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
 logger = logging.getLogger(__name__)
+_UNSET_VEHICLE_TOKENS = {"", "NA", "N/A", "NONE", "NULL", "TBD", "-"}
+
+
+def _norm_vehicle_reg(val: Any) -> str:
+    return re.sub(r"[\s-]+", "", str(val or "").strip()).upper()
+
+
+def _extract_booking_vehicle_reg(vehicle_requirements: Any) -> str:
+    if not isinstance(vehicle_requirements, dict):
+        return ""
+    return str(vehicle_requirements.get("vehicle_registration_number") or "").strip()
+
+
+async def _load_org_vehicles_maps(
+    ctx: OrgContext,
+) -> tuple[dict[uuid.UUID, Vehicle], dict[str, Vehicle]]:
+    rows = list(
+        (
+            await ctx.db.execute(
+                select(Vehicle).where(Vehicle.organisation_id == ctx.organisation_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_id = {v.id: v for v in rows}
+    by_reg = {
+        _norm_vehicle_reg(getattr(v, "registration_number", None)): v
+        for v in rows
+        if _norm_vehicle_reg(getattr(v, "registration_number", None))
+    }
+    return by_id, by_reg
+
+
+def _match_vehicle_id_from_vreq(
+    vehicle_requirements: Any,
+    vehicles_by_reg: dict[str, Vehicle],
+) -> Optional[uuid.UUID]:
+    norm = _norm_vehicle_reg(_extract_booking_vehicle_reg(vehicle_requirements))
+    if not norm or norm in _UNSET_VEHICLE_TOKENS:
+        return None
+    matched = vehicles_by_reg.get(norm)
+    return matched.id if matched else None
 
 
 async def next_booking_numbers_batch(
@@ -603,6 +647,21 @@ async def create_booking(
     data["escort_required"] = escort
     data["route_info"] = ri
     data["schema_name"] = req.schema_name or resolved_schema.schema_name
+    if not data.get("default_vehicle_id"):
+        _raw_reg = _extract_booking_vehicle_reg(req.vehicle_requirements)
+        _norm_reg = _norm_vehicle_reg(_raw_reg)
+        if _norm_reg and _norm_reg not in _UNSET_VEHICLE_TOKENS:
+            _, _veh_by_reg = await _load_org_vehicles_maps(ctx)
+            _matched_veh = _veh_by_reg.get(_norm_reg)
+            if _matched_veh:
+                await ensure_vehicle_access(ctx, ctx.db, _matched_veh, scope=scope)
+                data["default_vehicle_id"] = _matched_veh.id
+    elif data.get("default_vehicle_id"):
+        _veh_by_id, _ = await _load_org_vehicles_maps(ctx)
+        _matched_veh = _veh_by_id.get(data["default_vehicle_id"])
+        if not _matched_veh:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        await ensure_vehicle_access(ctx, ctx.db, _matched_veh, scope=scope)
     data["custom_fields"] = validated_custom
     from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
     data["custom_fields"] = await apply_master_sheet_calculations(
@@ -1078,7 +1137,7 @@ async def bulk_create_bookings(
         (r.code, r.client_id): r.operating_unit_id for r in svc_rows
     }
 
-    validated_entries: list[tuple[dict[str, Any], Any]] = []
+    validated_entries: list[tuple[int, Optional[str], dict[str, Any], Any]] = []
     errors: list[BookingBulkItemError] = []
     schema_cache: dict[tuple[Optional[uuid.UUID], str], Any] = {}
     rate_cache: dict[tuple[uuid.UUID, str, uuid.UUID], Any] = {}
@@ -1289,7 +1348,7 @@ async def bulk_create_bookings(
         )
         data["boarding_pin"] = pin
         data["escort_required"] = escort
-        validated_entries.append((data, selected_rate))
+        validated_entries.append((idx, ref, data, selected_rate))
 
     # Reject the entire CSV atomically if any row has an error.
     if errors:
@@ -1298,9 +1357,42 @@ async def bulk_create_bookings(
             detail=_format_bulk_rejection_detail(errors),
         )
 
+    has_booking_vehicle_regs = any(
+        not d.get("default_vehicle_id")
+        and _norm_vehicle_reg(_extract_booking_vehicle_reg(d.get("vehicle_requirements"))) not in _UNSET_VEHICLE_TOKENS
+        for _, _, d, _ in validated_entries
+    )
+    if has_booking_vehicle_regs:
+        _, veh_by_reg_cache = await _load_org_vehicles_maps(ctx)
+        veh_scope_errors: list[BookingBulkItemError] = []
+        for row_idx, row_ref, data, _ in validated_entries:
+            if not data.get("default_vehicle_id"):
+                raw_reg = _extract_booking_vehicle_reg(data.get("vehicle_requirements"))
+                norm_reg = _norm_vehicle_reg(raw_reg)
+                if norm_reg and norm_reg not in _UNSET_VEHICLE_TOKENS:
+                    matched_veh = veh_by_reg_cache.get(norm_reg)
+                    if matched_veh:
+                        try:
+                            await ensure_vehicle_access(ctx, ctx.db, matched_veh, scope=scope)
+                        except HTTPException:
+                            veh_scope_errors.append(
+                                BookingBulkItemError(
+                                    row=row_idx,
+                                    reference=row_ref,
+                                    error=f"Vehicle '{raw_reg}' is outside your assigned Operating Unit scope.",
+                                )
+                            )
+                            continue
+                        data["default_vehicle_id"] = matched_veh.id
+        if veh_scope_errors:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=_format_bulk_rejection_detail(veh_scope_errors),
+            )
+
     booking_numbers = await next_booking_numbers_batch(ctx.db, ctx.organisation_id, len(validated_entries))
     created_bookings: list[Booking] = []
-    for booking_number, (data, selected_rate) in zip(booking_numbers, validated_entries):
+    for booking_number, (_, _, data, selected_rate) in zip(booking_numbers, validated_entries):
         booking = Booking(
             **data,
             booking_number=booking_number,
@@ -1396,8 +1488,60 @@ async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResp
     if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot confirm booking from this status")
     await _confirm_booking(ctx, booking)
+
+    # Auto-create the operational Duty when a booking already carries a registered vehicle.
+    auto_vehicle_id: Optional[uuid.UUID] = None
+    b_default_vid = getattr(booking, "default_vehicle_id", None)
+    raw_reg = _extract_booking_vehicle_reg(getattr(booking, "vehicle_requirements", None))
+    norm_reg = _norm_vehicle_reg(raw_reg)
+    if b_default_vid:
+        by_id, _ = await _load_org_vehicles_maps(ctx)
+        matched = by_id.get(b_default_vid)
+        if not matched:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        scope = await resolve_operational_scope(ctx, ctx.db)
+        await ensure_vehicle_access(ctx, ctx.db, matched, scope=scope)
+        auto_vehicle_id = matched.id
+    elif norm_reg and norm_reg not in _UNSET_VEHICLE_TOKENS:
+        _, by_reg = await _load_org_vehicles_maps(ctx)
+        matched = by_reg.get(norm_reg)
+        if not matched:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Vehicle '{raw_reg}' on booking {booking.booking_number} is not registered in Fleet -> Vehicles. "
+                    "Register the vehicle first."
+                ),
+            )
+        scope = await resolve_operational_scope(ctx, ctx.db)
+        await ensure_vehicle_access(ctx, ctx.db, matched, scope=scope)
+        auto_vehicle_id = matched.id
+
+    created_duties: list[Duty] = []
+    if auto_vehicle_id is not None and booking.customer_id:
+        created_duties, _ = await _create_duties_for_confirmed_bookings(
+            ctx,
+            [booking],
+            vehicle_id=auto_vehicle_id,
+            booking_vehicle_map={booking.id: auto_vehicle_id},
+        )
+        if created_duties:
+            await ctx.db.flush()
+            for duty in created_duties:
+                record_audit(
+                    ctx.db,
+                    ctx.organisation_id,
+                    ctx.user_id,
+                    "DUTY_CREATED",
+                    "duty",
+                    duty.id,
+                    {"duty_number": duty.duty_number, "booking_id": str(duty.booking_id), "auto_on_confirm": True},
+                )
+
     await ctx.db.commit()
     await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.confirmed", {"booking_id": str(booking.id)})
+    if created_duties:
+        await ws_manager.broadcast_to_org(ctx.organisation_id, "duty.created", {"duty_id": str(created_duties[0].id)})
     return BookingResponse.model_validate(booking)
 
 
@@ -1470,6 +1614,37 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
     )
 
 
+async def resolve_duty_vehicle_id(
+    ctx: OrgContext,
+    booking_id: uuid.UUID,
+    explicit_vehicle_id: Optional[Any],
+) -> uuid.UUID:
+    """Uses explicit `vehicle_id` if given, else falls back to the booking's stored vehicle."""
+    if explicit_vehicle_id:
+        return uuid.UUID(str(explicit_vehicle_id))
+    booking = await _get(ctx, booking_id)
+    if getattr(booking, "default_vehicle_id", None):
+        return booking.default_vehicle_id
+    raw_reg = _extract_booking_vehicle_reg(getattr(booking, "vehicle_requirements", None))
+    norm = _norm_vehicle_reg(raw_reg)
+    if norm and norm not in _UNSET_VEHICLE_TOKENS:
+        _, by_reg = await _load_org_vehicles_maps(ctx)
+        matched = by_reg.get(norm)
+        if not matched:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=(
+                    f"Vehicle '{raw_reg}' on booking {booking.booking_number} is not registered in the fleet database. "
+                    "Register the vehicle first or select a vehicle manually."
+                ),
+            )
+        return matched.id
+    raise HTTPException(
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail="A vehicle is required to create a duty.",
+    )
+
+
 async def _validate_bulk_duty_inputs(
     ctx: OrgContext,
     bookings: list[Booking],
@@ -1477,7 +1652,7 @@ async def _validate_bulk_duty_inputs(
     vehicle_id: Optional[uuid.UUID],
     driver_id: Optional[uuid.UUID],
     scope,
-) -> None:
+) -> dict[uuid.UUID, uuid.UUID]:
     ensure_staff_duty_permission(
         ctx,
         scope,
@@ -1491,19 +1666,81 @@ async def _validate_bulk_duty_inputs(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"A client is required on bookings before creating duties: {', '.join(missing_client[:10])}",
         )
-    if not vehicle_id:
+    has_own_vehicles = any(
+        getattr(b, "default_vehicle_id", None)
+        or _norm_vehicle_reg(_extract_booking_vehicle_reg(getattr(b, "vehicle_requirements", None))) not in _UNSET_VEHICLE_TOKENS
+        for b in bookings
+    )
+    if not has_own_vehicles and not vehicle_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A vehicle is required to create duties.",
         )
-    vehicle = (
-        await ctx.db.execute(
-            select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.organisation_id == ctx.organisation_id)
+
+    if not has_own_vehicles and vehicle_id is not None:
+        fallback_vehicle = (
+            await ctx.db.execute(
+                select(Vehicle).where(Vehicle.id == vehicle_id, Vehicle.organisation_id == ctx.organisation_id)
+            )
+        ).scalars().first()
+        if not fallback_vehicle:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        await ensure_vehicle_access(ctx, ctx.db, fallback_vehicle, scope=scope)
+        if driver_id is not None:
+            drv = (
+                await ctx.db.execute(
+                    select(Driver.id).where(Driver.id == driver_id, Driver.organisation_id == ctx.organisation_id)
+                )
+            ).scalar_one_or_none()
+            if not drv:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
+        return {b.id: vehicle_id for b in bookings}
+
+    vehicles_by_id, vehicles_by_reg = await _load_org_vehicles_maps(ctx)
+    fallback_vehicle: Optional[Vehicle] = None
+    if vehicle_id is not None:
+        fallback_vehicle = vehicles_by_id.get(vehicle_id)
+        if not fallback_vehicle:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        await ensure_vehicle_access(ctx, ctx.db, fallback_vehicle, scope=scope)
+
+    booking_vehicle_map: dict[uuid.UUID, uuid.UUID] = {}
+    unregistered_msgs: list[str] = []
+    missing_vehicle_refs: list[str] = []
+    for b in bookings:
+        chosen: Optional[Vehicle] = None
+        b_default_vid = getattr(b, "default_vehicle_id", None)
+        if b_default_vid and b_default_vid in vehicles_by_id:
+            chosen = vehicles_by_id[b_default_vid]
+        else:
+            raw_reg = _extract_booking_vehicle_reg(getattr(b, "vehicle_requirements", None))
+            norm = _norm_vehicle_reg(raw_reg)
+            if norm and norm not in _UNSET_VEHICLE_TOKENS:
+                chosen = vehicles_by_reg.get(norm)
+                if chosen is None and fallback_vehicle is None:
+                    unregistered_msgs.append(f"{b.booking_number} ({raw_reg})")
+                    continue
+        if chosen is None:
+            chosen = fallback_vehicle
+        if chosen is None:
+            missing_vehicle_refs.append(b.booking_number)
+            continue
+        await ensure_vehicle_access(ctx, ctx.db, chosen, scope=scope)
+        booking_vehicle_map[b.id] = chosen.id
+
+    if unregistered_msgs:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                f"Vehicle not found in fleet database for booking(s): {', '.join(unregistered_msgs[:10])}. "
+                "Register the vehicle(s) first or select a fallback vehicle."
+            ),
         )
-    ).scalars().first()
-    if not vehicle:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
-    await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+    if missing_vehicle_refs:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"A vehicle is required to create duties for booking(s): {', '.join(missing_vehicle_refs[:10])}.",
+        )
     if driver_id is not None:
         drv = (
             await ctx.db.execute(
@@ -1512,6 +1749,7 @@ async def _validate_bulk_duty_inputs(
         ).scalar_one_or_none()
         if not drv:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
+    return booking_vehicle_map
 
 
 async def _create_duties_for_confirmed_bookings(
@@ -1520,6 +1758,7 @@ async def _create_duties_for_confirmed_bookings(
     *,
     vehicle_id: Optional[uuid.UUID],
     driver_id: Optional[uuid.UUID] = None,
+    booking_vehicle_map: Optional[dict[uuid.UUID, uuid.UUID]] = None,
 ) -> tuple[list[Duty], int]:
     """Create duties in bulk for CONFIRMED bookings that do not already have a duty."""
     if not bookings:
@@ -1541,6 +1780,7 @@ async def _create_duties_for_confirmed_bookings(
         if b.id in existing_duty_bids:
             skipped += 1
             continue
+        effective_vehicle_id = (booking_vehicle_map or {}).get(b.id) or vehicle_id
         sched_start = b.duty_start_time or now
         sched_end = (
             b.duty_end_time
@@ -1548,9 +1788,9 @@ async def _create_duties_for_confirmed_bookings(
             else (sched_start + datetime.timedelta(hours=2))
         )
         resolved_driver_id = driver_id
-        if resolved_driver_id is None and vehicle_id is not None:
+        if resolved_driver_id is None and effective_vehicle_id is not None:
             pairing = await resolve_driver_for_vehicle(
-                ctx.db, ctx.organisation_id, vehicle_id, at_time=sched_start
+                ctx.db, ctx.organisation_id, effective_vehicle_id, at_time=sched_start
             )
             if pairing:
                 resolved_driver_id = pairing.driver_id
@@ -1558,11 +1798,11 @@ async def _create_duties_for_confirmed_bookings(
             duty_number=f"DTY-{year}-{uuid.uuid4().hex[:8].upper()}",
             organisation_id=ctx.organisation_id,
             booking_id=b.id,
-            vehicle_id=vehicle_id,
+            vehicle_id=effective_vehicle_id,
             driver_id=resolved_driver_id,
             scheduled_start_time=sched_start,
             scheduled_end_time=sched_end,
-            status=DutyStatus.ASSIGNED if (vehicle_id and resolved_driver_id) else DutyStatus.UNASSIGNED,
+            status=DutyStatus.ASSIGNED if (effective_vehicle_id and resolved_driver_id) else DutyStatus.UNASSIGNED,
             notes=b.operational_instructions,
         )
         ctx.db.add(duty)
@@ -1604,16 +1844,75 @@ async def bulk_confirm_bookings(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"Cannot confirm bookings in status: {', '.join(bad_status[:10])}",
         )
+    booking_vehicle_map: dict[uuid.UUID, uuid.UUID] = {}
+    confirm_targets = ordered
+    duty_targets = ordered
+    skipped_reasons: list[str] = []
     if req.create_duties:
-        await _validate_bulk_duty_inputs(
-            ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id, scope=scope
+        has_own_vehicles = any(
+            getattr(b, "default_vehicle_id", None)
+            or _norm_vehicle_reg(_extract_booking_vehicle_reg(getattr(b, "vehicle_requirements", None)))
+            not in _UNSET_VEHICLE_TOKENS
+            for b in ordered
         )
+        if not has_own_vehicles and not req.vehicle_id:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="A vehicle is required to create duties.",
+            )
+        if has_own_vehicles and req.vehicle_id is None:
+            ensure_staff_duty_permission(
+                ctx,
+                scope,
+                "operations.duties.create",
+                "operations.dispatch.assign",
+                "operations.bookings.edit",
+            )
+            vehicles_by_id, vehicles_by_reg = await _load_org_vehicles_maps(ctx)
+            eligible: list[Booking] = []
+            for b in ordered:
+                if not getattr(b, "customer_id", None):
+                    skipped_reasons.append(f"{b.booking_number} (missing client)")
+                    continue
+                chosen: Optional[Vehicle] = None
+                b_default_vid = getattr(b, "default_vehicle_id", None)
+                raw_reg = _extract_booking_vehicle_reg(getattr(b, "vehicle_requirements", None))
+                norm_reg = _norm_vehicle_reg(raw_reg)
+                if b_default_vid and b_default_vid in vehicles_by_id:
+                    chosen = vehicles_by_id[b_default_vid]
+                elif norm_reg and norm_reg not in _UNSET_VEHICLE_TOKENS:
+                    chosen = vehicles_by_reg.get(norm_reg)
+                if chosen is None:
+                    label = raw_reg or "no vehicle"
+                    skipped_reasons.append(f"{b.booking_number} ({label})")
+                    continue
+                try:
+                    await ensure_vehicle_access(ctx, ctx.db, chosen, scope=scope)
+                except HTTPException:
+                    skipped_reasons.append(f"{b.booking_number} ({raw_reg or chosen.registration_number}: outside unit scope)")
+                    continue
+                booking_vehicle_map[b.id] = chosen.id
+                eligible.append(b)
+            if not eligible:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=(
+                        f"Vehicle not found in fleet database for booking(s): {', '.join(skipped_reasons[:10])}. "
+                        "Register the vehicle(s) in Fleet -> Vehicles first."
+                    ),
+                )
+            confirm_targets = eligible
+            duty_targets = eligible
+        else:
+            booking_vehicle_map = await _validate_bulk_duty_inputs(
+                ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id, scope=scope
+            )
 
     rate_cache: dict[tuple[uuid.UUID, str, Optional[uuid.UUID]], Any] = {}
     now = datetime.datetime.now(datetime.timezone.utc)
     confirmed_bookings: list[Booking] = []
     skipped_confirm = 0
-    for b in ordered:
+    for b in confirm_targets:
         if b.status == BookingStatus.CONFIRMED and b.rate_card_version_id is not None:
             skipped_confirm += 1
             continue
@@ -1657,7 +1956,11 @@ async def bulk_confirm_bookings(
     skipped_duties = 0
     if req.create_duties:
         created_duties, skipped_duties = await _create_duties_for_confirmed_bookings(
-            ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id
+            ctx,
+            duty_targets,
+            vehicle_id=req.vehicle_id,
+            driver_id=req.driver_id,
+            booking_vehicle_map=booking_vehicle_map,
         )
         if created_duties:
             await ctx.db.flush()
@@ -1686,12 +1989,14 @@ async def bulk_confirm_bookings(
             {"count": len(created_duties)},
         )
 
+    total_skipped = (skipped_duties + len(skipped_reasons)) if req.create_duties else skipped_confirm
     return BookingBulkActionResponse(
         confirmed_count=len(confirmed_bookings),
         created_duties_count=len(created_duties),
-        skipped_count=skipped_duties if req.create_duties else skipped_confirm,
+        skipped_count=total_skipped,
         booking_ids=[b.id for b in confirmed_bookings],
         duty_ids=[d.id for d in created_duties],
+        skipped_reasons=skipped_reasons,
     )
 
 
@@ -1730,12 +2035,16 @@ async def bulk_create_duties_for_bookings(
             detail=f"Confirm bookings before creating duties: {', '.join(not_confirmed[:10])}",
         )
 
-    await _validate_bulk_duty_inputs(
+    booking_vehicle_map = await _validate_bulk_duty_inputs(
         ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id, scope=scope
     )
 
     created_duties, skipped = await _create_duties_for_confirmed_bookings(
-        ctx, ordered, vehicle_id=req.vehicle_id, driver_id=req.driver_id
+        ctx,
+        ordered,
+        vehicle_id=req.vehicle_id,
+        driver_id=req.driver_id,
+        booking_vehicle_map=booking_vehicle_map,
     )
     if created_duties:
         await ctx.db.flush()

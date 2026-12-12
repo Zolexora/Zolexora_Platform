@@ -191,3 +191,4 @@ class BookingBulkActionResponse(BaseModel):
     skipped_count: int = 0
     booking_ids: list[uuid.UUID] = Field(default_factory=list)
     duty_ids: list[uuid.UUID] = Field(default_factory=list)
+    skipped_reasons: list[str] = Field(default_factory=list)
