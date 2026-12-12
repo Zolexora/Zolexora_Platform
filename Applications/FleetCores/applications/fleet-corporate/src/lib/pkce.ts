@@ -135,11 +135,45 @@ export function sha256Base64Url(input: string): string {
   return encodeBase64Url(digest);
 }
 
+interface ExpoCryptoModule {
+  getRandomValues?: (typedArray: Uint8Array) => Uint8Array | void;
+  getRandomBase64String?: (byteCount: number) => string;
+}
+
+function getExpoCryptoNative(): ExpoCryptoModule | null {
+  try {
+    // Available natively in Expo Go & EAS builds via expo-modules-core without extra JS/native rebuilds.
+    const core = require('expo-modules-core') as {
+      requireOptionalNativeModule?: <T = ExpoCryptoModule>(name: string) => T | null;
+    };
+    if (typeof core?.requireOptionalNativeModule === 'function') {
+      return core.requireOptionalNativeModule('ExpoCrypto');
+    }
+  } catch {
+    // Ignore when expo-modules-core is unavailable (e.g. Web)
+  }
+  return (globalThis as { expo?: { modules?: { ExpoCrypto?: ExpoCryptoModule } } })?.expo?.modules?.ExpoCrypto ?? null;
+}
+
 export function randomBase64Url(byteLength = 48): string {
   const bytes = new Uint8Array(byteLength);
-  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
-    throw new Error('Secure random generator is unavailable for OAuth2 PKCE.');
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+    return encodeBase64Url(bytes);
   }
-  globalThis.crypto.getRandomValues(bytes);
-  return encodeBase64Url(bytes);
+
+  const expoCrypto = getExpoCryptoNative();
+  if (typeof expoCrypto?.getRandomValues === 'function') {
+    expoCrypto.getRandomValues(bytes);
+    return encodeBase64Url(bytes);
+  }
+  if (typeof expoCrypto?.getRandomBase64String === 'function') {
+    return expoCrypto
+      .getRandomBase64String(byteLength)
+      .replace(/\+/g, '-')
+      .replace(/\//g, '_')
+      .replace(/=+$/g, '');
+  }
+
+  throw new Error('Secure random generator is unavailable for OAuth2 PKCE.');
 }
