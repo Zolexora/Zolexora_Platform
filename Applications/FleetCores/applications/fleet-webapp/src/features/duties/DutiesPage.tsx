@@ -722,7 +722,9 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                           label: 'Accept',
                           icon: <CheckCircle2 className="h-3.5 w-3.5" />,
                           tone: 'emerald',
-                          hidden: clientPortal || duty.status !== 'DISPATCHED',
+                          hidden:
+                            clientPortal ||
+                            (duty.status !== 'ASSIGNED' && duty.status !== 'DRIVER_ACCEPTANCE_PENDING'),
                           disabled: acceptMutation.isPending,
                           onClick: () => acceptMutation.mutate(duty.id),
                         },
