@@ -129,6 +129,14 @@ async def reject_duty(
     return await service.driver_reject_duty(ctx, duty_id, reason)
 
 
+@router.post("/{duty_id}/start", response_model=DutyResponse)
+async def start_duty_milestone(
+    duty_id: uuid.UUID,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.update_duty_milestone(ctx, duty_id, DutyStatus.STARTED)
+
+
 @router.post("/{duty_id}/arrived-pickup", response_model=DutyResponse)
 async def arrive_pickup(
     duty_id: uuid.UUID,

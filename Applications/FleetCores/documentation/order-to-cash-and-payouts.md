@@ -30,8 +30,9 @@ Manual Booking    Bulk CSV          Recurring Roster       YatraaGo Intake
          │                 └─► COMPLETED -> Direct APPROVED Payable (CAP-*)
          ▼
   Dispatch & Execution:
-  DISPATCHED -> ARRIVED_PICKUP -> POST /trips/duties/{id}/start (IN_TRANSIT)
-             -> ARRIVED_DROP -> POST /trips/{id}/complete (or /duties/{id}/complete)
+  DISPATCHED -> POST /trips/duties/{id}/start (STARTED + Trip IN_TRANSIT)
+             -> ARRIVED_PICKUP -> IN_TRANSIT -> ARRIVED_DROP
+             -> POST /trips/{id}/complete (or /duties/{id}/complete -> DUTY_COMPLETED)
                                           │
                                           ▼
                          auto_generate_trip_invoice()
@@ -98,10 +99,11 @@ Manual Booking    Bulk CSV          Recurring Roster       YatraaGo Intake
 
 ### Stage 3 — Dispatch & Trip Execution
 - `POST /api/v1/duties/{id}/dispatch` → `DISPATCHED` (push + WebSocket + passenger alert)
+- `POST /api/v1/trips/duties/{id}/start` (fallback `POST /api/v1/duties/{id}/start`) → moves `Duty.status` `DISPATCHED → STARTED`, syncs `Booking.status → IN_PROGRESS`, creates `Trip` (`TR-YYYY-XXXXXX`, `Trip.status = IN_TRANSIT`) with `start_odometer` and `share_token`
 - `POST /api/v1/duties/{id}/arrived-pickup` → `ARRIVED_PICKUP`
-- `POST /api/v1/trips/duties/{id}/start` → creates `Trip` (`TR-YYYY-XXXXXX`), sets `Duty.status = IN_TRANSIT`, records `start_odometer` and `share_token`
+- `POST /api/v1/duties/{id}/in-transit` → `IN_TRANSIT`
 - `POST /api/v1/duties/{id}/arrived-drop` → `ARRIVED_DROP`
-- `POST /api/v1/trips/{id}/complete` (or `POST /api/v1/duties/{id}/complete`) → marks `Trip`/`Duty` completed and triggers `auto_generate_trip_invoice()`.
+- `POST /api/v1/trips/{id}/complete` (or `POST /api/v1/duties/{id}/complete`) → enforces `NIGHT_SHIFT_SAFE_DROP_REQUIRED` when `escort_required=True`, marks `Trip`/`Duty` `DUTY_COMPLETED`, transitions `Booking.status → COMPLETED` when all active duties finish, and triggers `auto_generate_trip_invoice()`.
 
 ### Stage 4 — Billing, Invoices, Adjustments & Customer Payments
 - **`auto_generate_trip_invoice()`**:

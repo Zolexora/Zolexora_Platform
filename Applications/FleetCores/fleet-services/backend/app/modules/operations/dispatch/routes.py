@@ -25,7 +25,7 @@ async def get_dispatch_board(
 ):
     """
     Returns live duties grouped into the operational dispatch lanes:
-    ALLOCATED, DISPATCHED, ARRIVED_PICKUP, IN_TRANSIT, ARRIVED_DROP, DUTY_COMPLETED
+    ALLOCATED, DISPATCHED, STARTED, ARRIVED_PICKUP, IN_TRANSIT, ARRIVED_DROP, DUTY_COMPLETED
     """
     stmt = select(Duty).where(
         Duty.organisation_id == ctx.organisation_id,
@@ -43,6 +43,7 @@ async def get_dispatch_board(
     board = {
         "ALLOCATED": [],
         "DISPATCHED": [],
+        "STARTED": [],
         "ARRIVED_PICKUP": [],
         "IN_TRANSIT": [],
         "ARRIVED_DROP": [],

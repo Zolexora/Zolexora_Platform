@@ -1,5 +1,6 @@
 import uuid
 import datetime
+import enum
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, Tuple
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,23 @@ class FinancialEngine:
     def _round(value: Decimal) -> Decimal:
         """Central rounding policy: round to 2 decimal places using HALF_UP."""
         return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+    @classmethod
+    def _json_safe(cls, value: Any) -> Any:
+        """Convert Decimal, datetime/date, UUID, and Enum values into JSON-serializable primitives."""
+        if isinstance(value, Decimal):
+            return str(value)
+        if isinstance(value, (datetime.datetime, datetime.date)):
+            return value.isoformat()
+        if isinstance(value, uuid.UUID):
+            return str(value)
+        if isinstance(value, enum.Enum):
+            return value.value
+        if isinstance(value, dict):
+            return {str(k): cls._json_safe(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [cls._json_safe(v) for v in value]
+        return value
 
     @staticmethod
     def extract_operational_facts(
@@ -479,7 +497,7 @@ class FinancialEngine:
             side=side,
             pricing_run_id=pricing_run_id or uuid.uuid4(),
             vendor_id=vendor_id if side == "VENDOR" else None,
-            operational_inputs={k: (str(v) if isinstance(v, Decimal) else v) for k, v in facts.items()},
+            operational_inputs=cls._json_safe(facts),
             currency=currency,
             is_finalized=False,
             created_by_user_id=user_id

@@ -9,6 +9,7 @@ interface MilestoneTrackerProps {
 
 const MILESTONES = [
   { key: 'ACCEPTED', label: 'Accepted' },
+  { key: 'STARTED', label: 'Started' },
   { key: 'ARRIVED_PICKUP', label: 'At Pickup' },
   { key: 'IN_TRANSIT', label: 'In Transit' },
   { key: 'ARRIVED_DROP', label: 'At Drop' },
@@ -25,14 +26,16 @@ export const MilestoneTracker: React.FC<MilestoneTrackerProps> = ({ currentStatu
       case DutyStatus.ACCEPTED:
       case DutyStatus.DISPATCHED:
         return 0;
-      case DutyStatus.ARRIVED_PICKUP:
+      case DutyStatus.STARTED:
         return 1;
-      case DutyStatus.IN_TRANSIT:
+      case DutyStatus.ARRIVED_PICKUP:
         return 2;
-      case DutyStatus.ARRIVED_DROP:
+      case DutyStatus.IN_TRANSIT:
         return 3;
-      case DutyStatus.DUTY_COMPLETED:
+      case DutyStatus.ARRIVED_DROP:
         return 4;
+      case DutyStatus.DUTY_COMPLETED:
+        return 5;
       default:
         return -1;
     }

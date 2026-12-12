@@ -182,6 +182,17 @@ async def start_trip(
     if not duty:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Duty not found")
 
+    if duty.status not in (
+        DutyStatus.DISPATCHED,
+        DutyStatus.STARTED,
+        DutyStatus.ARRIVED_PICKUP,
+        DutyStatus.IN_TRANSIT,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot start duty/trip from status {duty.status.value}",
+        )
+
     if not duty.driver_id or not duty.vehicle_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Duty has no assigned driver or vehicle")
 
@@ -230,9 +241,19 @@ async def start_trip(
     )
     db.add(event)
 
-    # Sync duty status and booking root start_odometer
-    duty.status = DutyStatus.IN_TRANSIT
-    duty.actual_start_time = now
+    # Sync duty status, parent booking status, and booking root start_odometer
+    if duty.status == DutyStatus.DISPATCHED:
+        duty.status = DutyStatus.STARTED
+        notify_stage = DutyStatus.STARTED.value
+    elif duty.status == DutyStatus.ARRIVED_PICKUP:
+        duty.status = DutyStatus.IN_TRANSIT
+        notify_stage = DutyStatus.IN_TRANSIT.value
+    else:
+        notify_stage = duty.status.value if hasattr(duty.status, "value") else str(duty.status)
+    if not duty.actual_start_time:
+        duty.actual_start_time = now
+    from app.modules.operations.duties.service import sync_booking_status_for_duty
+    await sync_booking_status_for_duty(db, org_id, duty.booking_id, target_duty_status=duty.status)
     if booking and req.start_odometer is not None:
         ri = dict(booking.route_info or {})
         if ri.get("start_odometer") in (None, ""):
@@ -257,13 +278,19 @@ async def start_trip(
     await ws_manager.broadcast_to_org(
         org_id,
         "trip.started",
-        {"trip_id": str(trip.id), "trip_number": trip.trip_number, "duty_id": str(duty.id)},
+        {
+            "trip_id": str(trip.id),
+            "trip_number": trip.trip_number,
+            "duty_id": str(duty.id),
+            "duty_status": duty.status.value,
+            "share_token": trip.share_token,
+        },
     )
     if is_passenger:
         await notify_passengers_for_duty(
             db,
             duty,
-            stage="IN_TRANSIT",
+            stage=notify_stage,
             trip=trip,
             actor_user_id=actor_id,
             commit_audit=True,
@@ -294,6 +321,16 @@ async def complete_trip(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"ODOMETER_INVALID: Ending odometer ({req.end_odometer}) cannot be less than starting odometer ({trip.start_odometer})",
         )
+
+    duty_stmt = select(Duty).where(Duty.id == trip.duty_id, Duty.organisation_id == org_id)
+    duty_res = await db.execute(duty_stmt)
+    duty = duty_res.scalars().first()
+    if duty:
+        from app.modules.operations.duties.service import (
+            ensure_safe_drop_satisfied,
+            sync_booking_status_for_duty,
+        )
+        await ensure_safe_drop_satisfied(db, org_id, duty.booking_id)
 
     now = datetime.datetime.now(datetime.timezone.utc)
     trip.end_odometer = req.end_odometer
@@ -327,13 +364,11 @@ async def complete_trip(
     )
     db.add(event)
 
-    # Sync duty
-    duty_stmt = select(Duty).where(Duty.id == trip.duty_id)
-    duty_res = await db.execute(duty_stmt)
-    duty = duty_res.scalars().first()
+    # Sync duty & parent booking
     if duty:
         duty.status = DutyStatus.DUTY_COMPLETED
         duty.actual_end_time = now
+        await sync_booking_status_for_duty(db, org_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED)
         if duty.booking_id and req.end_odometer is not None:
             booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
             if booking:

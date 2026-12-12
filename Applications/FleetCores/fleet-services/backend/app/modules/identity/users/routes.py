@@ -280,6 +280,7 @@ async def get_dashboard_summary(
     ctx: OrgContext = Depends(get_org_context),
 ):
     """Scoped KPI summary + recent operational items for the FleetCores Dashboard."""
+    from app.modules.core.audit.models import AuditLog
     from app.modules.core.compliance.enums import ComplianceEntityType, ComplianceStatus
     from app.modules.core.compliance.models import ComplianceRecord
     from app.modules.crm.clients.models import Client
@@ -325,8 +326,12 @@ async def get_dashboard_summary(
                         'duties_total', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org),
                         'active_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
                         'unassigned_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
-                        'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
+                        'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
+                        'pending_acceptance_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('ASSIGNED', 'DRIVER_ACCEPTANCE_PENDING')),
+                        'dispatched_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DISPATCHED'),
                         'completed_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
+                        'cancelled_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'CANCELLED'),
+                        'rejected_duties', (SELECT COUNT(*) FROM public.audit_logs WHERE organisation_id = :org AND action = 'DUTY_REJECTED'),
                         'compliance_attention', (SELECT COUNT(*) FROM public.compliance_records WHERE organisation_id = :org AND status IN ('EXPIRED', 'EXPIRING_SOON', 'MISSING', 'VERIFICATION_REQUIRED', 'REJECTED')),
                         'invoices_total', (SELECT COUNT(*) FROM public.invoices WHERE organisation_id = :org),
                         'outstanding_amount', (SELECT COALESCE(SUM(amount_due), 0)::float8 FROM public.invoices WHERE organisation_id = :org AND status IN ('FINALIZED', 'PARTIALLY_PAID')),
@@ -401,7 +406,11 @@ async def get_dashboard_summary(
                 "active_duties": 0,
                 "unassigned_duties": 0,
                 "live_on_road_duties": 0,
+                "pending_acceptance_duties": 0,
+                "dispatched_duties": 0,
                 "completed_duties": 0,
+                "cancelled_duties": 0,
+                "rejected_duties": 0,
                 "compliance_attention": 0,
                 "invoices_total": 0,
                 "outstanding_amount": 0.0,
@@ -471,12 +480,42 @@ async def get_dashboard_summary(
     live_on_road_duties = await _count(
         select(func.count(Duty.id)).where(
             *duty_filters,
-            Duty.status.in_([DutyStatus.ARRIVED_PICKUP, DutyStatus.IN_TRANSIT, DutyStatus.ARRIVED_DROP]),
+            Duty.status.in_([DutyStatus.STARTED, DutyStatus.ARRIVED_PICKUP, DutyStatus.IN_TRANSIT, DutyStatus.ARRIVED_DROP]),
         )
     )
     completed_duties = await _count(
         select(func.count(Duty.id)).where(*duty_filters, Duty.status == DutyStatus.DUTY_COMPLETED)
     )
+    pending_acceptance_duties = await _count(
+        select(func.count(Duty.id)).where(
+            *duty_filters, Duty.status.in_([DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING])
+        )
+    )
+    dispatched_duties = await _count(
+        select(func.count(Duty.id)).where(*duty_filters, Duty.status == DutyStatus.DISPATCHED)
+    )
+    cancelled_duties = await _count(
+        select(func.count(Duty.id)).where(*duty_filters, Duty.status == DutyStatus.CANCELLED)
+    )
+    if scope.driver_id is not None:
+        rejected_duties = await _count(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.organisation_id == org_id,
+                AuditLog.action == "DUTY_REJECTED",
+                or_(
+                    AuditLog.actor_user_id == ctx.user_id,
+                    AuditLog.metadata_["driver_id"].astext == str(scope.driver_id),
+                ),
+            )
+        )
+    else:
+        rejected_duties = await _count(
+            select(func.count(AuditLog.id)).where(
+                AuditLog.organisation_id == org_id,
+                AuditLog.action == "DUTY_REJECTED",
+                AuditLog.entity_id.in_(select(Duty.id).where(*duty_filters)),
+            )
+        )
 
     comp_entity_clauses = [
         and_(
@@ -624,7 +663,11 @@ async def get_dashboard_summary(
             "active_duties": active_duties,
             "unassigned_duties": unassigned_duties,
             "live_on_road_duties": live_on_road_duties,
+            "pending_acceptance_duties": pending_acceptance_duties,
+            "dispatched_duties": dispatched_duties,
             "completed_duties": completed_duties,
+            "cancelled_duties": cancelled_duties,
+            "rejected_duties": rejected_duties,
             "compliance_attention": compliance_attention,
             "invoices_total": invoices_total,
             "outstanding_amount": outstanding_amount,

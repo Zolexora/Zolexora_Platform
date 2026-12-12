@@ -91,7 +91,7 @@ export function ClientDashboardPage() {
     ['DRAFT', 'REQUESTED', 'CONFIRMED'].includes(b.status),
   );
   const inTransitDuties = duties.filter((d) =>
-    ['DISPATCHED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP'].includes(d.status),
+    ['DISPATCHED', 'STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP'].includes(d.status),
   );
   const unpaidInvoices = invoices.filter((inv) =>
     ['FINALIZED', 'PARTIALLY_PAID'].includes(inv.status),

@@ -27,25 +27,6 @@ import { DutyStatus } from '../../src/types/fleetcores';
 
 type MilestoneAction = 'arrived-pickup' | 'in-transit' | 'arrived-drop' | 'complete';
 
-function getNextAction(status: DutyStatus): {
-  label: string;
-  milestone: MilestoneAction;
-  variant: 'primary' | 'success' | 'secondary';
-} | null {
-  switch (status) {
-    case DutyStatus.DISPATCHED:
-      return { label: '📍  Arrived at Pickup', milestone: 'arrived-pickup', variant: 'primary' };
-    case DutyStatus.ARRIVED_PICKUP:
-      return { label: '🚚  Start Transit', milestone: 'in-transit', variant: 'primary' };
-    case DutyStatus.IN_TRANSIT:
-      return { label: '🏁  Arrived at Drop', milestone: 'arrived-drop', variant: 'primary' };
-    case DutyStatus.ARRIVED_DROP:
-      return { label: '✅  Complete Duty', milestone: 'complete', variant: 'success' };
-    default:
-      return null;
-  }
-}
-
 function openDirections(address: string, lat?: number | null, lng?: number | null) {
   const dest =
     lat != null && lng != null ? `${lat},${lng}` : encodeURIComponent(address);
@@ -106,6 +87,7 @@ export default function DutyDetailScreen() {
 
   const canExecuteDriverActions = activeMode === 'driver' || activeMode === 'driver_vendor';
   const canDispatch = activeMode === 'supervisor' || activeMode === 'owner_ops';
+  const canOperateDuty = canExecuteDriverActions || canDispatch;
 
   const { data: duty, isLoading, error } = useQuery({
     queryKey: ['duty', id],
@@ -140,18 +122,24 @@ export default function DutyDetailScreen() {
 
   const { getLocation, startTracking, stopTracking, currentLocation, isBackgroundActive } = useDriverLocation(trip?.id);
 
-  // Check geofence proximity once for DISPATCHED / IN_TRANSIT driver duties
+  // Check geofence proximity once for STARTED / IN_TRANSIT driver duties
   useEffect(() => {
     if (!canExecuteDriverActions || !isAssignedDriver) return;
-    if (duty?.status === DutyStatus.DISPATCHED || duty?.status === DutyStatus.IN_TRANSIT) {
+    if (duty?.status === DutyStatus.STARTED || duty?.status === DutyStatus.IN_TRANSIT) {
       getLocation().catch(() => {});
     }
   }, [canExecuteDriverActions, duty?.status, getLocation, isAssignedDriver]);
 
-  // Ensure background tracking stays active while driver's trip is IN_TRANSIT, and stops once finished
+  // Ensure background tracking stays active while driver's duty/trip is active, and stops once finished
   useEffect(() => {
     if (!canExecuteDriverActions || !isAssignedDriver) return;
-    if (isTripActive && duty?.status === DutyStatus.IN_TRANSIT && trip?.id) {
+    if (
+      isTripActive &&
+      (duty?.status === DutyStatus.STARTED ||
+        duty?.status === DutyStatus.ARRIVED_PICKUP ||
+        duty?.status === DutyStatus.IN_TRANSIT) &&
+      trip?.id
+    ) {
       startTracking(trip.id).catch(() => {});
     } else if (
       duty?.status === DutyStatus.ARRIVED_DROP ||
@@ -182,7 +170,7 @@ export default function DutyDetailScreen() {
 
   const geofencePrompt = useMemo<{ label: string; milestone: MilestoneAction; distM: number } | null>(() => {
     if (!canExecuteDriverActions || !isAssignedDriver || !currentLocation || !duty?.booking) return null;
-    if (duty.status === DutyStatus.DISPATCHED && duty.booking.pickup_lat != null && duty.booking.pickup_lng != null) {
+    if (duty.status === DutyStatus.STARTED && duty.booking.pickup_lat != null && duty.booking.pickup_lng != null) {
       const distM = distanceMeters(currentLocation.latitude, currentLocation.longitude, duty.booking.pickup_lat, duty.booking.pickup_lng);
       if (distM <= 350) return { label: 'You are within 350m of Pickup', milestone: 'arrived-pickup', distM };
     }
@@ -312,6 +300,7 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['duties'] });
       qc.invalidateQueries({ queryKey: ['duty', id] });
     },
+    onError: (err: Error) => Alert.alert('Action Failed', err.message),
   });
 
   const handleAccept = () => {
@@ -393,8 +382,6 @@ export default function DutyDetailScreen() {
       </View>
     );
   }
-
-  const nextAction = getNextAction(duty.status);
 
   return (
     <SafeAreaView style={styles.safe} edges={['bottom']}>
@@ -580,7 +567,7 @@ export default function DutyDetailScreen() {
                   minute: '2-digit',
                 })}
               </Text>
-            ) : canExecuteDriverActions && isAssignedDriver && (
+            ) : (canDispatch || (canExecuteDriverActions && isAssignedDriver)) && (
               <Button
                 title="🛡️  Confirm Night-Shift Safe Drop"
                 variant="success"
@@ -645,7 +632,7 @@ export default function DutyDetailScreen() {
                           <Text style={styles.quickNavText}>📞 Call</Text>
                         </TouchableOpacity>
                       )}
-                      {canExecuteDriverActions && isAssignedDriver && !isDone && (
+                      {(canDispatch || (canExecuteDriverActions && isAssignedDriver)) && !isDone && (
                         <>
                           {!isArrived && (
                             <TouchableOpacity
@@ -971,77 +958,182 @@ export default function DutyDetailScreen() {
 
       {/* Action Footer */}
       <View style={styles.footer}>
-        {/* Driver execution controls */}
-        {canExecuteDriverActions && (
+        {/* Driver & Ops post-dispatch execution controls */}
+        {canOperateDuty && (
           <>
-            {(duty.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING || duty.status === DutyStatus.ASSIGNED) && (
-              <View style={styles.footerRow}>
-                <Button
-                  title="Reject"
-                  variant="danger"
-                  onPress={handleReject}
-                  loading={actionLoading && rejectMutation.isPending}
-                  style={styles.footerBtn}
-                />
-                <Button
-                  title="Accept Duty"
-                  variant="success"
-                  onPress={handleAccept}
-                  loading={actionLoading && acceptMutation.isPending}
-                  style={styles.footerBtn}
-                />
-              </View>
-            )}
+            {canExecuteDriverActions &&
+              (duty.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING || duty.status === DutyStatus.ASSIGNED) && (
+                <View style={styles.footerRow}>
+                  <Button
+                    title="Reject"
+                    variant="danger"
+                    onPress={handleReject}
+                    loading={actionLoading && rejectMutation.isPending}
+                    style={styles.footerBtn}
+                  />
+                  <Button
+                    title="Accept Duty"
+                    variant="success"
+                    onPress={handleAccept}
+                    loading={actionLoading && acceptMutation.isPending}
+                    style={styles.footerBtn}
+                  />
+                </View>
+              )}
 
-            {duty.status === DutyStatus.ACCEPTED && !canDispatch && (
+            {canExecuteDriverActions && duty.status === DutyStatus.ACCEPTED && !canDispatch && (
               <View style={styles.completedBanner}>
                 <Text style={styles.completedText}>✓ Accepted — Waiting for dispatch release</Text>
               </View>
             )}
 
-            {/* Start Trip — shown when IN_TRANSIT and no trip yet */}
-            {duty.status === DutyStatus.IN_TRANSIT && !trip && (
+            {duty.status === DutyStatus.DISPATCHED && (
+              <Button
+                title="🚀  Start Duty (Odometer & Trip)"
+                variant="primary"
+                size="lg"
+                onPress={() => router.push(`/duty/start-trip/${id}`)}
+              />
+            )}
+
+            {duty.status === DutyStatus.STARTED && (
               <View style={styles.footerCol}>
-                <Button
-                  title="🚀  Start Trip"
-                  variant="primary"
-                  size="lg"
-                  onPress={() => router.push(`/duty/start-trip/${id}`)}
-                />
+                {!trip ? (
+                  <View style={styles.footerRow}>
+                    <Button
+                      title="🚀  Start Trip"
+                      variant="primary"
+                      onPress={() => router.push(`/duty/start-trip/${id}`)}
+                      style={styles.footerBtn}
+                    />
+                    <Button
+                      title="📍  Arrived at Pickup"
+                      variant="success"
+                      onPress={() => handleMilestone('arrived-pickup', 'Confirm Arrived at Pickup?')}
+                      loading={actionLoading && milestoneMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.footerRow}>
+                    <Button
+                      title="📍  Arrived at Pickup"
+                      variant="primary"
+                      onPress={() => handleMilestone('arrived-pickup', 'Confirm Arrived at Pickup?')}
+                      loading={actionLoading && milestoneMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                    <Button
+                      title="⚠️  Delay / SOS"
+                      variant="danger"
+                      onPress={handleReportException}
+                      loading={exceptionMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                  </View>
+                )}
               </View>
             )}
 
-            {/* Complete Trip — shown when trip exists and in transit */}
-            {isTripActive && (
+            {duty.status === DutyStatus.ARRIVED_PICKUP && (
               <View style={styles.footerCol}>
-                <Button
-                  title="🏁  Complete Trip"
-                  variant="success"
-                  size="lg"
-                  onPress={() => router.push({ pathname: `/duty/complete-trip/${trip.id}`, params: { duty_id: id } })}
-                />
-                <View style={[styles.footerRow, { marginTop: 8 }]}>
+                <View style={styles.footerRow}>
                   <Button
-                    title="⚠️  Delay / SOS"
-                    variant="danger"
-                    size="sm"
-                    onPress={handleReportException}
-                    loading={exceptionMutation.isPending}
+                    title="🚗  Start Transit"
+                    variant="primary"
+                    onPress={() => handleMilestone('in-transit', 'Confirm Start Transit to Drop?')}
+                    loading={actionLoading && milestoneMutation.isPending}
                     style={styles.footerBtn}
                   />
+                  {!trip ? (
+                    <Button
+                      title="🚀  Start Trip"
+                      variant="success"
+                      onPress={() => router.push(`/duty/start-trip/${id}`)}
+                      style={styles.footerBtn}
+                    />
+                  ) : (
+                    <Button
+                      title="⚠️  Delay / SOS"
+                      variant="danger"
+                      onPress={handleReportException}
+                      loading={exceptionMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                  )}
                 </View>
               </View>
             )}
 
-            {/* Milestone actions for active duties */}
-            {nextAction && !trip && duty.status !== DutyStatus.IN_TRANSIT && (
-              <Button
-                title={nextAction.label}
-                variant={nextAction.variant}
-                size="lg"
-                onPress={() => handleMilestone(nextAction.milestone, nextAction.label)}
-                loading={actionLoading && milestoneMutation.isPending}
-              />
+            {duty.status === DutyStatus.IN_TRANSIT && (
+              <View style={styles.footerCol}>
+                {!trip ? (
+                  <View style={styles.footerRow}>
+                    <Button
+                      title="🚀  Start Trip"
+                      variant="primary"
+                      onPress={() => router.push(`/duty/start-trip/${id}`)}
+                      style={styles.footerBtn}
+                    />
+                    <Button
+                      title="🏁  Arrived at Drop"
+                      variant="success"
+                      onPress={() => handleMilestone('arrived-drop', 'Confirm Arrived at Drop?')}
+                      loading={actionLoading && milestoneMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                  </View>
+                ) : (
+                  <View style={styles.footerRow}>
+                    <Button
+                      title="🏁  Arrived at Drop"
+                      variant="primary"
+                      onPress={() => handleMilestone('arrived-drop', 'Confirm Arrived at Drop?')}
+                      loading={actionLoading && milestoneMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                    <Button
+                      title="⚠️  Delay / SOS"
+                      variant="danger"
+                      onPress={handleReportException}
+                      loading={exceptionMutation.isPending}
+                      style={styles.footerBtn}
+                    />
+                  </View>
+                )}
+              </View>
+            )}
+
+            {duty.status === DutyStatus.ARRIVED_DROP && (
+              <View style={styles.footerCol}>
+                {trip && trip.status !== 'COMPLETED' ? (
+                  <View style={styles.footerRow}>
+                    <Button
+                      title="✅  Complete Trip & POD"
+                      variant="success"
+                      onPress={() => router.push({ pathname: `/duty/complete-trip/${trip.id}`, params: { duty_id: id } })}
+                      style={styles.footerBtn}
+                    />
+                    {isTripActive && (
+                      <Button
+                        title="⚠️  Delay / SOS"
+                        variant="danger"
+                        onPress={handleReportException}
+                        loading={exceptionMutation.isPending}
+                        style={styles.footerBtn}
+                      />
+                    )}
+                  </View>
+                ) : (
+                  <Button
+                    title="✅  Complete Duty"
+                    variant="success"
+                    size="lg"
+                    onPress={() => handleMilestone('complete', 'Confirm Complete Duty?')}
+                    loading={actionLoading && milestoneMutation.isPending}
+                  />
+                )}
+              </View>
             )}
           </>
         )}

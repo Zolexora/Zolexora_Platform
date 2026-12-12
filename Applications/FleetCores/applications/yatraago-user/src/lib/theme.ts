@@ -70,6 +70,7 @@ export function getStatusColor(status: string): { bg: string; text: string; bord
       return { bg: theme.colors.successMuted, text: theme.colors.success, border: theme.colors.success };
     case 'IN_TRANSIT':
       return { bg: theme.colors.primaryMuted, text: theme.colors.primaryLight, border: theme.colors.primary };
+    case 'STARTED':
     case 'ARRIVED_PICKUP':
     case 'ARRIVED_DROP':
       return { bg: theme.colors.infoMuted, text: theme.colors.info, border: theme.colors.info };

@@ -140,6 +140,7 @@ async def auto_generate_trip_invoice(
     """
     import logging
     log = logging.getLogger("zolexora.invoices")
+    target_id = str(trip.id if trip else duty.id)
     try:
         existing = (
             await db.execute(select(BillingRecord.id).where(BillingRecord.duty_id == duty.id))
@@ -299,7 +300,7 @@ async def auto_generate_trip_invoice(
         await db.commit()
     except Exception as exc:
         await db.rollback()
-        log.warning("Auto invoice generation skipped for %s: %s", trip.id if trip else duty.id, exc)
+        log.warning("Auto invoice generation skipped for %s: %s", target_id, exc)
 
 
 @router.post("", response_model=InvoiceResponse, status_code=status.HTTP_201_CREATED)

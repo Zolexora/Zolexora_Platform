@@ -731,6 +731,67 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     return await _commit_and_broadcast(ctx, duty, "duty.assigned")
 
 
+async def ensure_safe_drop_satisfied(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    booking_id: Optional[uuid.UUID],
+) -> Optional[Booking]:
+    """Blocks completion of escorted night-shift duties until safe drop is confirmed."""
+    if not booking_id:
+        return None
+    booking = (
+        await db.execute(
+            select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
+        )
+    ).scalars().first()
+    if booking and booking.escort_required and not booking.safe_drop_confirmed_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="NIGHT_SHIFT_SAFE_DROP_REQUIRED: Confirm safe drop before completing an escorted night-shift duty.",
+        )
+    return booking
+
+
+async def sync_booking_status_for_duty(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    booking_id: Optional[uuid.UUID],
+    *,
+    target_duty_status: DutyStatus,
+) -> None:
+    """Advances parent booking to IN_PROGRESS on transit or COMPLETED when all active duties finish."""
+    if not booking_id:
+        return
+    booking = (
+        await db.execute(
+            select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
+        )
+    ).scalars().first()
+    if not booking:
+        return
+    if target_duty_status in (DutyStatus.STARTED, DutyStatus.IN_TRANSIT):
+        if booking.status in (BookingStatus.CONFIRMED, BookingStatus.REQUESTED):
+            booking.status = BookingStatus.IN_PROGRESS
+        return
+    if target_duty_status == DutyStatus.DUTY_COMPLETED:
+        statuses = list(
+            (
+                await db.execute(
+                    select(Duty.status).where(
+                        Duty.booking_id == booking_id,
+                        Duty.organisation_id == org_id,
+                        Duty.status != DutyStatus.CANCELLED,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if statuses and all(st == DutyStatus.DUTY_COMPLETED for st in statuses):
+            if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.REQUESTED):
+                booking.status = BookingStatus.COMPLETED
+
+
 async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyStatus, allowed: list[DutyStatus]) -> DutyResponse:
     duty = await _get(ctx, duty_id)
     if duty.status not in allowed:
@@ -739,25 +800,24 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
             detail=f"Invalid transition from {duty.status.value} to {target.value}",
         )
     previous = duty.status
-    duty.status = target
     now = datetime.datetime.now(datetime.timezone.utc)
+    if target == DutyStatus.DUTY_COMPLETED:
+        await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
+    duty.status = target
     if target == DutyStatus.DISPATCHED:
         duty.dispatched_at = now
         duty.dispatched_by_user_id = ctx.user_id
-    elif target == DutyStatus.IN_TRANSIT and not duty.actual_start_time:
-        duty.actual_start_time = now
+    elif target in (DutyStatus.STARTED, DutyStatus.IN_TRANSIT):
+        if not duty.actual_start_time:
+            duty.actual_start_time = now
+        await sync_booking_status_for_duty(
+            ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=target
+        )
     elif target == DutyStatus.DUTY_COMPLETED:
-        booking = (
-            await ctx.db.execute(
-                select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
-            )
-        ).scalars().first()
-        if booking and booking.escort_required and not booking.safe_drop_confirmed_at:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="NIGHT_SHIFT_SAFE_DROP_REQUIRED: Confirm safe drop before completing an escorted night-shift duty.",
-            )
         duty.actual_end_time = now
+        await sync_booking_status_for_duty(
+            ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
+        )
     _audit(ctx, duty, f"DUTY_{target.value}", previous)
     resp = await _commit_and_broadcast(ctx, duty, f"duty.{target.value.lower()}")
     if target == DutyStatus.DUTY_COMPLETED:
@@ -765,7 +825,7 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
 
         trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
         await auto_generate_trip_invoice(ctx.db, ctx.organisation_id, duty, trip, ctx.user_id)
-    if target in (DutyStatus.DISPATCHED, DutyStatus.ARRIVED_PICKUP):
+    if target in (DutyStatus.DISPATCHED, DutyStatus.STARTED, DutyStatus.ARRIVED_PICKUP):
         await notify_passengers_for_duty(
             ctx.db,
             duty,
@@ -876,7 +936,8 @@ async def driver_accept_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyRespons
 
 
 MILESTONE_PREVIOUS = {
-    DutyStatus.ARRIVED_PICKUP: [DutyStatus.DISPATCHED],
+    DutyStatus.STARTED: [DutyStatus.DISPATCHED],
+    DutyStatus.ARRIVED_PICKUP: [DutyStatus.STARTED],
     DutyStatus.IN_TRANSIT: [DutyStatus.ARRIVED_PICKUP],
     DutyStatus.ARRIVED_DROP: [DutyStatus.IN_TRANSIT],
     DutyStatus.DUTY_COMPLETED: [DutyStatus.ARRIVED_DROP],

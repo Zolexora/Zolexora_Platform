@@ -105,8 +105,9 @@ async def send_passenger_boarding_pin_push(
     """Push boarding PIN + live tracking link to a passenger's device token."""
     stage_label = {
         "DISPATCHED": "🚦 Your cab is dispatched",
+        "STARTED": "🚗 Your cab is on the way to pickup",
         "ARRIVED_PICKUP": "📍 Your cab has arrived",
-        "IN_TRANSIT": "🚗 Your trip has started",
+        "IN_TRANSIT": "🚗 Your trip is in progress",
     }.get(stage, f"Trip update ({stage})")
 
     body_parts = [f"{stage_label} — {duty_number}."]

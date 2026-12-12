@@ -1,0 +1,435 @@
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ShieldCheck } from 'lucide-react';
+import { toast } from 'sonner';
+import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
+import type { Duty, Trip, TripCompleteRequest, TripStartRequest } from '../../types';
+
+export interface ExecutionDutyTarget {
+  id: string;
+  duty_number: string;
+  pickup_address?: string;
+  drop_address?: string;
+  escort_required?: boolean | null;
+  safe_drop_confirmed_at?: string | null;
+  booking?: {
+    pickup_address?: string;
+    drop_address?: string;
+    escort_required?: boolean;
+    safe_drop_confirmed_at?: string | null;
+  };
+  vehicle?: {
+    odometer_km?: number | null;
+  };
+}
+
+export function getDutySafeDropState(duty: ExecutionDutyTarget) {
+  const escortRequired = Boolean(duty.booking?.escort_required ?? duty.escort_required);
+  const safeDropConfirmed = Boolean(
+    duty.booking?.safe_drop_confirmed_at ?? duty.safe_drop_confirmed_at
+  );
+  return { escortRequired, safeDropConfirmed };
+}
+
+export function useDutyExecutionActions() {
+  const queryClient = useQueryClient();
+
+  const invalidateExecutionQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['duties'] });
+    queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+    queryClient.invalidateQueries({ queryKey: ['trips'] });
+  };
+
+  const acceptMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/accept`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Duty accepted');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Error accepting duty'),
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: ({ dutyId, reason }: { dutyId: string; reason?: string }) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/reject`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: reason?.trim() || undefined }),
+      }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Duty rejected and returned to unassigned queue');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Error rejecting duty'),
+  });
+
+  const arrivePickupMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/arrived-pickup`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Marked arrived at pickup');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to mark arrived at pickup'),
+  });
+
+  const startTransitMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/in-transit`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Trip is now in transit to drop');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to start transit'),
+  });
+
+  const arriveDropMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/arrived-drop`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Marked arrived at drop');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to mark arrived at drop'),
+  });
+
+  const completeDutyMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/complete`, { method: 'POST' }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Duty completed and ready for billing');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to complete duty'),
+  });
+
+  const confirmSafeDropMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/safe-drop`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Night-shift safe drop confirmed');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to confirm safe drop'),
+  });
+
+  const updateStopMutation = useMutation({
+    mutationFn: ({
+      dutyId,
+      seq,
+      status,
+      pin,
+    }: {
+      dutyId: string;
+      seq: number;
+      status: 'ARRIVED' | 'BOARDED' | 'DROPPED' | 'NO_SHOW' | 'DELIVERED';
+      pin?: string;
+    }) =>
+      apiClient<Duty>(`/api/v1/duties/${dutyId}/stops/${seq}/update`, {
+        method: 'POST',
+        body: JSON.stringify({ status, ...(pin ? { pin } : {}) }),
+      }),
+    onSuccess: (_res, vars) => {
+      invalidateExecutionQueries();
+      toast.success(`Stop #${vars.seq} marked ${vars.status}`);
+    },
+    onError: (err: Error) => toast.error(err.message || 'Failed to update stop'),
+  });
+
+  const startTripMutation = useMutation({
+    mutationFn: ({ dutyId, req }: { dutyId: string; req: TripStartRequest }) =>
+      apiClient<Trip>(`/api/v1/trips/duties/${dutyId}/start`, {
+        method: 'POST',
+        body: JSON.stringify(req),
+      }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Trip started');
+    },
+  });
+
+  const completeTripMutation = useMutation({
+    mutationFn: ({ tripId, req }: { tripId: string; req: TripCompleteRequest }) =>
+      apiClient<Trip>(`/api/v1/trips/${tripId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify(req),
+      }),
+    onSuccess: () => {
+      invalidateExecutionQueries();
+      toast.success('Trip completed and duty ready for billing');
+    },
+  });
+
+  return {
+    acceptMutation,
+    rejectMutation,
+    arrivePickupMutation,
+    startTransitMutation,
+    arriveDropMutation,
+    completeDutyMutation,
+    confirmSafeDropMutation,
+    updateStopMutation,
+    startTripMutation,
+    completeTripMutation,
+  };
+}
+
+export function StartTripModal({
+  duty,
+  onClose,
+  startTripMutation,
+}: {
+  duty: ExecutionDutyTarget;
+  onClose: () => void;
+  startTripMutation: ReturnType<typeof useDutyExecutionActions>['startTripMutation'];
+}) {
+  const [startOdo, setStartOdo] = useState(() =>
+    duty.vehicle?.odometer_km != null ? String(duty.vehicle.odometer_km) : '50000.00'
+  );
+  const [formError, setFormError] = useState('');
+  const pickupAddress = duty.pickup_address ?? duty.booking?.pickup_address;
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+    try {
+      await startTripMutation.mutateAsync({
+        dutyId: duty.id,
+        req: {
+          start_odometer: startOdo,
+          start_location: pickupAddress ? { address: pickupAddress } : {},
+        },
+      });
+      onClose();
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Failed to start trip');
+    }
+  };
+
+  return (
+    <FormModal
+      onClose={onClose}
+      size="compact"
+      title="Start Duty & Trip"
+      subtitle={
+        <>
+          Duty <span className="font-mono text-silver-400 font-semibold">{duty.duty_number}</span>
+        </>
+      }
+      error={formError}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={startTripMutation.isPending}
+            className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
+          >
+            {startTripMutation.isPending ? 'Starting...' : 'Start Duty'}
+          </button>
+        </>
+      }
+    >
+      <div>
+        <label className="block text-xs font-medium text-slate-400 mb-1">Starting Odometer (KM) *</label>
+        <input
+          type="number"
+          step="0.01"
+          required
+          value={startOdo}
+          onChange={(e) => setStartOdo(e.target.value)}
+          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+        />
+      </div>
+
+      {pickupAddress && (
+        <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-xs text-slate-400">
+          <span className="font-semibold text-slate-300">Starting Location: </span>
+          {pickupAddress}
+        </div>
+      )}
+    </FormModal>
+  );
+}
+
+export function CompleteTripModal({
+  duty,
+  tripId,
+  startOdometer,
+  onClose,
+  completeTripMutation,
+  confirmSafeDropMutation,
+}: {
+  duty: ExecutionDutyTarget;
+  tripId: string;
+  startOdometer: number | string;
+  onClose: () => void;
+  completeTripMutation: ReturnType<typeof useDutyExecutionActions>['completeTripMutation'];
+  confirmSafeDropMutation: ReturnType<typeof useDutyExecutionActions>['confirmSafeDropMutation'];
+}) {
+  const [form, setForm] = useState(() => ({
+    end_odometer: (parseFloat(String(startOdometer || 0)) + 50).toFixed(2),
+    toll_amount: '0.00',
+    fuel_amount: '0.00',
+    parking_amount: '0.00',
+    waiting_minutes: 0,
+    notes: '',
+  }));
+  const [formError, setFormError] = useState('');
+  const dropAddress = duty.drop_address ?? duty.booking?.drop_address;
+  const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
+  const [safeDropJustConfirmed, setSafeDropJustConfirmed] = useState(false);
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError('');
+    if (parseFloat(form.end_odometer) < parseFloat(String(startOdometer))) {
+      setFormError(
+        `Ending odometer (${form.end_odometer} KM) cannot be less than starting odometer (${startOdometer} KM)`
+      );
+      return;
+    }
+    try {
+      await completeTripMutation.mutateAsync({
+        tripId,
+        req: {
+          end_odometer: form.end_odometer,
+          end_location: dropAddress ? { address: dropAddress } : {},
+          toll_amount: form.toll_amount,
+          fuel_amount: form.fuel_amount,
+          parking_amount: form.parking_amount,
+          waiting_minutes: Number(form.waiting_minutes),
+          notes: form.notes,
+        },
+      });
+      onClose();
+    } catch (err: unknown) {
+      setFormError(err instanceof Error ? err.message : 'Failed to complete trip');
+    }
+  };
+
+  return (
+    <FormModal
+      onClose={onClose}
+      size="compact"
+      title="Complete Trip & Finalize Duty"
+      subtitle={
+        <>
+          Duty <span className="font-mono text-silver-400 font-semibold">{duty.duty_number}</span>
+        </>
+      }
+      error={formError}
+      onSubmit={handleSubmit}
+      footer={
+        <>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={completeTripMutation.isPending}
+            className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-silver-700 transition disabled:opacity-50"
+          >
+            {completeTripMutation.isPending ? 'Finalizing...' : 'Finalize Trip & Complete Duty'}
+          </button>
+        </>
+      }
+    >
+      {escortRequired && !safeDropConfirmed && !safeDropJustConfirmed && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <span>Escorted night-shift duty requires Safe Drop confirmation before completing.</span>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await confirmSafeDropMutation.mutateAsync(duty.id);
+                setSafeDropJustConfirmed(true);
+                setFormError('');
+              } catch (err: unknown) {
+                setFormError(err instanceof Error ? err.message : 'Failed to confirm safe drop');
+              }
+            }}
+            disabled={confirmSafeDropMutation.isPending}
+            className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1.5 font-semibold text-amber-100 hover:bg-amber-500 hover:text-slate-950 transition disabled:opacity-50"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" />
+            {confirmSafeDropMutation.isPending ? 'Confirming...' : 'Confirm Safe Drop'}
+          </button>
+        </div>
+      )}
+
+      <div>
+        <label className="block text-xs font-medium text-slate-400 mb-1">
+          Ending Odometer (KM) * (Must be &ge; {startOdometer} KM)
+        </label>
+        <input
+          type="number"
+          step="0.01"
+          required
+          value={form.end_odometer}
+          onChange={(e) => setForm({ ...form, end_odometer: e.target.value })}
+          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+        />
+      </div>
+
+      <div className="grid grid-cols-3 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Toll (₹)</label>
+          <input
+            type="number"
+            step="0.01"
+            value={form.toll_amount}
+            onChange={(e) => setForm({ ...form, toll_amount: e.target.value })}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Fuel (₹)</label>
+          <input
+            type="number"
+            step="0.01"
+            value={form.fuel_amount}
+            onChange={(e) => setForm({ ...form, fuel_amount: e.target.value })}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+          />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Parking (₹)</label>
+          <input
+            type="number"
+            step="0.01"
+            value={form.parking_amount}
+            onChange={(e) => setForm({ ...form, parking_amount: e.target.value })}
+            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+          />
+        </div>
+      </div>
+
+      <div>
+        <label className="block text-xs font-medium text-slate-400 mb-1">Trip Closing Notes</label>
+        <textarea
+          rows={2}
+          placeholder="Gate pass number, POD remarks, delivery signature confirmation..."
+          value={form.notes}
+          onChange={(e) => setForm({ ...form, notes: e.target.value })}
+          className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+        />
+      </div>
+    </FormModal>
+  );
+}

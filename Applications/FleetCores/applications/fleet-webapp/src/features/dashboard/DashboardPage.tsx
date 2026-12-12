@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Truck,
@@ -17,8 +17,14 @@ import {
   UserPlus,
   UserCheck,
   UserCog,
+  CheckCircle2,
+  XCircle,
+  Navigation,
+  Maximize2,
+  Minimize2,
+  MapPin,
 } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
@@ -70,7 +76,11 @@ interface DashboardSummaryResponse {
     active_duties: number;
     unassigned_duties: number;
     live_on_road_duties: number;
+    pending_acceptance_duties?: number;
+    dispatched_duties?: number;
     completed_duties: number;
+    cancelled_duties?: number;
+    rejected_duties?: number;
     compliance_attention: number;
     invoices_total: number;
     outstanding_amount: number;
@@ -91,6 +101,8 @@ function dutyStatusClass(status: DutyLifecycleStatus): string {
     case 'ACCEPTED':
     case 'DISPATCHED':
       return 'bg-navy-800/40 text-silver-300 border border-navy-600/30';
+    case 'STARTED':
+      return 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30';
     case 'ARRIVED_PICKUP':
     case 'IN_TRANSIT':
     case 'ARRIVED_DROP':
@@ -105,6 +117,7 @@ function dutyStatusClass(status: DutyLifecycleStatus): string {
 }
 
 export function DashboardPage() {
+  const navigate = useNavigate();
   const auth = useAuth();
   const { organisation, authMe, isCommander } = auth;
   const runtime = useApplicationRuntime();
@@ -133,10 +146,27 @@ export function DashboardPage() {
   const hasAnyWidget =
     canDuties || canBookings || canVehicles || canDrivers || canClients || canVendors || canCompliance || canBilling || canExpenses;
 
+  const [isQueueFullscreen, setIsQueueFullscreen] = useState(false);
+
+  useEffect(() => {
+    if (!isQueueFullscreen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsQueueFullscreen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isQueueFullscreen]);
+
   const { data: summary, isLoading: summaryLoading } = useQuery({
     queryKey: ['dashboard-summary', organisation?.id],
     queryFn: () => apiClient<DashboardSummaryResponse>('/api/v1/auth/dashboard-summary'),
     enabled: !isClientExperience && hasAnyWidget && !!organisation?.id,
+  });
+
+  const { data: expandedDuties, isLoading: expandedDutiesLoading } = useQuery({
+    queryKey: ['dashboard-live-duties-full', organisation?.id],
+    queryFn: () => apiClient<DashboardSummaryDuty[]>('/api/v1/duties?limit=200'),
+    enabled: !isClientExperience && canDuties && isQueueFullscreen && !!organisation?.id,
   });
 
   if (isClientExperience) {
@@ -148,10 +178,15 @@ export function DashboardPage() {
   }
 
   const c = summary?.counts;
+  const dutiesTotal = c?.duties_total ?? 0;
   const activeDutiesCount = c?.active_duties ?? 0;
   const unassignedDutiesCount = c?.unassigned_duties ?? 0;
   const liveOnRoadDutiesCount = c?.live_on_road_duties ?? 0;
+  const pendingAcceptanceDutiesCount = c?.pending_acceptance_duties ?? 0;
+  const dispatchedDutiesCount = c?.dispatched_duties ?? 0;
   const completedDutiesCount = c?.completed_duties ?? 0;
+  const cancelledDutiesCount = c?.cancelled_duties ?? 0;
+  const rejectedDutiesCount = c?.rejected_duties ?? 0;
 
   const vehiclesTotal = c?.vehicles_total ?? 0;
   const availableVehicles = c?.available_vehicles ?? 0;
@@ -272,19 +307,63 @@ export function DashboardPage() {
       {hasAnyWidget && (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {canDuties && (
-            <Link to="/duties" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-navy-600/40 transition">
-              <div className="flex items-center justify-between">
-                <div className="rounded-xl bg-navy-600/15 p-2.5 text-silver-400"><ClipboardList className="h-5 w-5" /></div>
-                <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-silver-400 transition" />
-              </div>
-              <div className="mt-4">
-                <p className="text-2xl font-bold text-white">{summaryLoading ? '…' : activeDutiesCount}</p>
-                <p className="text-xs font-medium text-slate-400 mt-0.5">Active Duties</p>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {unassignedDutiesCount} unassigned · {liveOnRoadDutiesCount} on road
-                </p>
-              </div>
-            </Link>
+            <>
+              <Link to="/duties" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-navy-600/40 transition">
+                <div className="flex items-center justify-between">
+                  <div className="rounded-xl bg-navy-600/15 p-2.5 text-silver-400"><ClipboardList className="h-5 w-5" /></div>
+                  <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-silver-400 transition" />
+                </div>
+                <div className="mt-4">
+                  <p className="text-2xl font-bold text-white">{summaryLoading ? '…' : activeDutiesCount}</p>
+                  <p className="text-xs font-medium text-slate-400 mt-0.5">Active Duties</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {unassignedDutiesCount} unassigned · {pendingAcceptanceDutiesCount} awaiting accept
+                  </p>
+                </div>
+              </Link>
+
+              <Link to="/duties?status=IN_TRANSIT" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-indigo-500/40 transition">
+                <div className="flex items-center justify-between">
+                  <div className="rounded-xl bg-indigo-500/15 p-2.5 text-indigo-400"><Navigation className="h-5 w-5" /></div>
+                  <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-indigo-400 transition" />
+                </div>
+                <div className="mt-4">
+                  <p className="text-2xl font-bold text-white">{summaryLoading ? '…' : liveOnRoadDutiesCount}</p>
+                  <p className="text-xs font-medium text-slate-400 mt-0.5">On Road Now</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {dispatchedDutiesCount} dispatched · pickup to drop
+                  </p>
+                </div>
+              </Link>
+
+              <Link to="/duties?status=DUTY_COMPLETED" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-emerald-500/40 transition">
+                <div className="flex items-center justify-between">
+                  <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-400"><CheckCircle2 className="h-5 w-5" /></div>
+                  <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-emerald-400 transition" />
+                </div>
+                <div className="mt-4">
+                  <p className="text-2xl font-bold text-white">{summaryLoading ? '…' : completedDutiesCount}</p>
+                  <p className="text-xs font-medium text-slate-400 mt-0.5">Completed Duties</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Out of {dutiesTotal} total duties
+                  </p>
+                </div>
+              </Link>
+
+              <Link to="/duties" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-rose-500/40 transition">
+                <div className="flex items-center justify-between">
+                  <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-400"><XCircle className="h-5 w-5" /></div>
+                  <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-rose-400 transition" />
+                </div>
+                <div className="mt-4">
+                  <p className="text-2xl font-bold text-white">{summaryLoading ? '…' : rejectedDutiesCount}</p>
+                  <p className="text-xs font-medium text-slate-400 mt-0.5">Rejected Duties</p>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {cancelledDutiesCount} cancelled duties
+                  </p>
+                </div>
+              </Link>
+            </>
           )}
 
           {canBookings && (
@@ -422,60 +501,136 @@ export function DashboardPage() {
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-          {canDuties && (
-            <div className="lg:col-span-2 rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden">
-              <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-                <div>
-                  <h2 className="text-base font-semibold text-white">Live Duties &amp; Dispatch Queue</h2>
-                  <p className="text-xs text-slate-400">{completedDutiesCount} duties completed total</p>
-                </div>
-                <Link to="/duties" className="text-xs font-semibold text-silver-400 hover:text-silver-300 inline-flex items-center gap-1">
-                  Open Duty Desk <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-
-              {recentActiveDuties.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-400">
-                  No active duties right now.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-800/70">
-                  {recentActiveDuties.map((duty) => (
-                    <div key={duty.id} className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-6 py-4 hover:bg-slate-800/25 transition">
-                      <div className="min-w-0 space-y-1">
-                        <div className="flex items-center gap-2.5 flex-wrap">
-                          <span className="font-mono text-sm font-semibold text-white">{duty.duty_number}</span>
-                          <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${dutyStatusClass(duty.status)}`}>
-                            {duty.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-400 truncate">
-                          {duty.booking?.customer_name || 'Direct Booking'}
-                          {duty.scheduled_start_time ? ` · Pickup ${new Date(duty.scheduled_start_time).toLocaleString()}` : ''}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-4 shrink-0 text-xs">
-                        <span className={`inline-flex items-center gap-1 ${duty.driver?.full_name ? 'text-slate-300' : 'text-amber-400'}`}>
-                          <UserCheck className="h-3.5 w-3.5" />
-                          {duty.driver?.full_name || 'No Driver'}
-                        </span>
-                        <span className={`inline-flex items-center gap-1 ${duty.vehicle?.registration_number ? 'text-slate-300' : 'text-amber-400'}`}>
-                          <Truck className="h-3.5 w-3.5" />
-                          {duty.vehicle?.registration_number || 'No Vehicle'}
-                        </span>
-                        <Link to={canDispatch ? '/dispatch' : '/duties'} className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700">
-                          Manage
-                        </Link>
-                      </div>
+          {canDuties && (() => {
+            const displayDuties = isQueueFullscreen
+              ? (expandedDuties ?? recentActiveDuties)
+              : recentActiveDuties;
+            return (
+              <div
+                className={
+                  isQueueFullscreen
+                    ? 'fixed inset-0 z-50 flex flex-col bg-slate-950/95 backdrop-blur-md p-4 sm:p-6 overflow-hidden'
+                    : 'lg:col-span-3 rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden'
+                }
+              >
+                <div
+                  className={
+                    isQueueFullscreen
+                      ? 'flex flex-col flex-1 min-h-0 rounded-2xl border border-slate-800 bg-slate-900/90 overflow-hidden shadow-2xl'
+                      : ''
+                  }
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-6 py-4">
+                    <div>
+                      <h2 className="text-base font-semibold text-white">Live Duties &amp; Dispatch Queue</h2>
+                      <p className="text-xs text-slate-400">
+                        {activeDutiesCount} active · {completedDutiesCount} completed · {rejectedDutiesCount} rejected
+                      </p>
                     </div>
-                  ))}
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setIsQueueFullscreen((v) => !v)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 transition"
+                      >
+                        {isQueueFullscreen ? (
+                          <>
+                            <Minimize2 className="h-3.5 w-3.5" />
+                            Exit Full Screen
+                          </>
+                        ) : (
+                          <>
+                            <Maximize2 className="h-3.5 w-3.5" />
+                            Full Screen
+                          </>
+                        )}
+                      </button>
+                      <Link
+                        to="/duties"
+                        onClick={() => setIsQueueFullscreen(false)}
+                        className="text-xs font-semibold text-silver-400 hover:text-silver-300 inline-flex items-center gap-1"
+                      >
+                        Open Duty Desk <ArrowRight className="h-3.5 w-3.5" />
+                      </Link>
+                    </div>
+                  </div>
+
+                  {isQueueFullscreen && expandedDutiesLoading && !expandedDuties ? (
+                    <div className="p-8 text-center text-sm text-slate-400">
+                      Loading live duties queue...
+                    </div>
+                  ) : displayDuties.length === 0 ? (
+                    <div className="p-8 text-center text-sm text-slate-400">
+                      No active duties right now.
+                    </div>
+                  ) : (
+                    <div
+                      className={`divide-y divide-slate-800/70 ${
+                        isQueueFullscreen ? 'flex-1 overflow-y-auto' : ''
+                      }`}
+                    >
+                      {displayDuties.map((duty) => (
+                        <div
+                          key={duty.id}
+                          onClick={() => {
+                            setIsQueueFullscreen(false);
+                            navigate(`/duties?dutyId=${duty.id}`);
+                          }}
+                          className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-4 hover:bg-slate-800/35 transition cursor-pointer"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2.5 flex-wrap">
+                              <span className="font-mono text-sm font-semibold text-white">{duty.duty_number}</span>
+                              <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${dutyStatusClass(duty.status)}`}>
+                                {duty.status}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-400 truncate">
+                              {duty.booking?.customer_name || 'Direct Booking'}
+                              {duty.scheduled_start_time ? ` · Pickup ${new Date(duty.scheduled_start_time).toLocaleString()}` : ''}
+                            </p>
+                            {(duty.booking?.pickup_address || duty.booking?.drop_address) && (
+                              <p className="text-[11px] text-slate-500 flex items-center gap-1.5 truncate">
+                                <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+                                <span className="truncate">
+                                  {duty.booking?.pickup_address || '—'} → {duty.booking?.drop_address || '—'}
+                                </span>
+                              </p>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap items-center gap-4 shrink-0 text-xs">
+                            <span className={`inline-flex items-center gap-1 ${duty.driver?.full_name ? 'text-slate-300' : 'text-amber-400'}`}>
+                              <UserCheck className="h-3.5 w-3.5" />
+                              {duty.driver?.full_name || 'No Driver'}
+                            </span>
+                            <span className={`inline-flex items-center gap-1 ${duty.vehicle?.registration_number ? 'text-slate-300' : 'text-amber-400'}`}>
+                              <Truck className="h-3.5 w-3.5" />
+                              {duty.vehicle?.registration_number || 'No Vehicle'}
+                            </span>
+                            {canDispatch && (
+                              <Link
+                                to="/dispatch"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setIsQueueFullscreen(false);
+                                }}
+                                className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-slate-700"
+                              >
+                                Dispatch Board
+                              </Link>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           {canBookings && (
-            <div className="rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden">
+            <div className="lg:col-span-3 rounded-2xl border border-slate-800 bg-slate-900/60 overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
                 <h2 className="text-base font-semibold text-white">Booking Requests</h2>
                 <Link to="/bookings" className="text-xs font-semibold text-silver-400 hover:text-silver-300 inline-flex items-center gap-1">

@@ -190,6 +190,10 @@ async def test_booking_to_duty_lifecycle():
         assert res.json()["status"] == "DISPATCHED"
         
         # 7. Milestone updates
+        res = await client.post(f"/api/v1/duties/{duty_id}/start", headers=headers)
+        assert res.status_code == 200, res.text
+        assert res.json()["status"] == "STARTED"
+
         res = await client.post(f"/api/v1/duties/{duty_id}/arrived-pickup", headers=headers)
         assert res.status_code == 200, res.text
         assert res.json()["status"] == "ARRIVED_PICKUP"

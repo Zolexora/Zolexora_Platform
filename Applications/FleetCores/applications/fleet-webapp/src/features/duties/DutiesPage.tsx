@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ClipboardList,
@@ -13,19 +14,31 @@ import {
   ShieldCheck,
   Eye,
   Download,
-  ArrowRight,
   UserCog,
   Navigation,
   ExternalLink,
   Pencil,
   Loader2,
+  MapPin,
+  Gauge,
+  FileCheck2,
+  XCircle,
+  Phone,
+  Users,
+  FileText,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import { RowActionsMenu } from '../../components/RowActionsMenu';
+import { RowActionsMenu, type RowActionItem } from '../../components/RowActionsMenu';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
 import { EditDutyModal } from './EditDutyModal';
+import {
+  CompleteTripModal,
+  StartTripModal,
+  getDutySafeDropState,
+  useDutyExecutionActions,
+} from './TripExecutionModals';
 import { getMasterSheet, type MasterSheetColumn } from '../booking-field-schemas/api';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
 import { listCentralMembers, type CentralMember } from '../../lib/authServiceApi';
@@ -170,6 +183,8 @@ function dutyStatusClass(status: DutyLifecycleStatus): string {
     case 'ACCEPTED':
     case 'DISPATCHED':
       return 'bg-navy-800/40 text-silver-300 border border-navy-600/30';
+    case 'STARTED':
+      return 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30';
     case 'ARRIVED_PICKUP':
     case 'IN_TRANSIT':
     case 'ARRIVED_DROP':
@@ -188,6 +203,7 @@ const STATUS_FILTERS: { label: string; value: string }[] = [
   { label: 'Unassigned', value: 'UNASSIGNED' },
   { label: 'Assigned', value: 'ASSIGNED' },
   { label: 'Dispatched', value: 'DISPATCHED' },
+  { label: 'Started', value: 'STARTED' },
   { label: 'In Transit', value: 'IN_TRANSIT' },
   { label: 'Completed', value: 'DUTY_COMPLETED' },
   { label: 'Cancelled', value: 'CANCELLED' },
@@ -215,12 +231,15 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     invalidateKeys: [['duties'], ['trip-events']],
   });
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [statusFilter, setStatusFilter] = useState<string>(() => searchParams.get('status') || 'ALL');
   const [selectedDuty, setSelectedDuty] = useState<Duty | null>(null);
   const [selectedDutyIds, setSelectedDutyIds] = useState<string[]>([]);
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
   const [editingDuty, setEditingDuty] = useState<Duty | null>(null);
+  const [startTripDuty, setStartTripDuty] = useState<Duty | null>(null);
+  const [completeTripDuty, setCompleteTripDuty] = useState<Duty | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [formError, setFormError] = useState('');
   const [actionError, setActionError] = useState('');
@@ -239,6 +258,22 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     queryKey: ['duties'],
     queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
   });
+
+  const requestedDutyId = searchParams.get('dutyId');
+  useEffect(() => {
+    if (!requestedDutyId || !duties?.length) return;
+    const matched = duties.find((d) => d.id === requestedDutyId);
+    if (matched) setViewDuty(matched);
+  }, [requestedDutyId, duties]);
+
+  const closeDetailModal = () => {
+    setViewDuty(null);
+    if (searchParams.has('dutyId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('dutyId');
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   // Fetch Drivers only when assigning or viewing details
   const { data: drivers } = useQuery({
@@ -351,17 +386,132 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     onError: (err: Error) => setActionError(`Bulk dispatch failed: ${err.message}`),
   });
 
-  // Driver Accept Mutation
-  const acceptMutation = useMutation({
-    mutationFn: (dutyId: string) =>
-      apiClient<Duty>(`/api/v1/duties/${dutyId}/accept`, { method: 'POST' }),
-    onSuccess: (updated) => {
-      setActionError('');
-      queryClient.invalidateQueries({ queryKey: ['duties'] });
-      if (viewDuty?.id === updated.id) setViewDuty(updated);
-    },
-    onError: (err: Error) => setActionError(`Error accepting duty: ${err.message}`),
-  });
+  const {
+    acceptMutation,
+    rejectMutation,
+    arrivePickupMutation,
+    startTransitMutation,
+    arriveDropMutation,
+    completeDutyMutation,
+    confirmSafeDropMutation,
+    updateStopMutation,
+    startTripMutation,
+    completeTripMutation,
+  } = useDutyExecutionActions();
+
+  const handleRejectDuty = (duty: Duty) => {
+    const reason = window.prompt(`Reject duty ${duty.duty_number}? Optional reason:`);
+    if (reason === null) return;
+    rejectMutation.mutate({ dutyId: duty.id, reason });
+  };
+
+  const getExecutionActions = (duty: Duty): RowActionItem[] => {
+    if (clientPortal) return [];
+    const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
+    const items: RowActionItem[] = [];
+
+    if (duty.status === 'ASSIGNED' || duty.status === 'DRIVER_ACCEPTANCE_PENDING') {
+      items.push({
+        key: 'accept',
+        label: 'Accept',
+        icon: <CheckCircle2 className="h-3.5 w-3.5" />,
+        tone: 'emerald',
+        disabled: acceptMutation.isPending,
+        onClick: () => acceptMutation.mutate(duty.id),
+      });
+    }
+    if (
+      duty.status === 'ASSIGNED' ||
+      duty.status === 'DRIVER_ACCEPTANCE_PENDING' ||
+      duty.status === 'DISPATCHED'
+    ) {
+      items.push({
+        key: 'reject',
+        label: 'Reject',
+        icon: <XCircle className="h-3.5 w-3.5" />,
+        tone: 'rose',
+        disabled: rejectMutation.isPending,
+        onClick: () => handleRejectDuty(duty),
+      });
+    }
+    if (duty.status === 'DISPATCHED' || ((duty.status === 'STARTED' || duty.status === 'IN_TRANSIT') && !duty.trip)) {
+      items.push({
+        key: 'start-duty',
+        label: duty.status === 'DISPATCHED' ? 'Start Duty' : 'Start Trip',
+        icon: <Gauge className="h-3.5 w-3.5" />,
+        tone: 'primary',
+        disabled: startTripMutation.isPending,
+        onClick: () => setStartTripDuty(duty),
+      });
+    }
+    if (duty.status === 'STARTED') {
+      items.push({
+        key: 'arrived-pickup',
+        label: 'Arrived at Pickup',
+        icon: <MapPin className="h-3.5 w-3.5" />,
+        tone: 'cyan',
+        disabled: arrivePickupMutation.isPending,
+        onClick: () => arrivePickupMutation.mutate(duty.id),
+      });
+    }
+    if (duty.status === 'ARRIVED_PICKUP') {
+      items.push({
+        key: 'start-transit',
+        label: 'Start Transit',
+        icon: <Navigation className="h-3.5 w-3.5" />,
+        tone: 'primary',
+        disabled: startTransitMutation.isPending,
+        onClick: () => startTransitMutation.mutate(duty.id),
+      });
+    }
+    if (duty.status === 'IN_TRANSIT') {
+      items.push({
+        key: 'arrived-drop',
+        label: 'Arrived at Drop',
+        icon: <Navigation className="h-3.5 w-3.5" />,
+        tone: 'emerald',
+        disabled: arriveDropMutation.isPending,
+        onClick: () => arriveDropMutation.mutate(duty.id),
+      });
+    }
+    if (
+      (duty.status === 'IN_TRANSIT' || duty.status === 'ARRIVED_DROP') &&
+      escortRequired &&
+      !safeDropConfirmed
+    ) {
+      items.push({
+        key: 'safe-drop',
+        label: 'Confirm Safe Drop',
+        icon: <ShieldCheck className="h-3.5 w-3.5" />,
+        tone: 'amber',
+        disabled: confirmSafeDropMutation.isPending,
+        onClick: () => confirmSafeDropMutation.mutate(duty.id),
+      });
+    }
+    if (duty.status === 'ARRIVED_DROP') {
+      if (duty.trip) {
+        items.push({
+          key: 'complete-trip',
+          label: 'Complete Trip & Duty',
+          icon: <FileCheck2 className="h-3.5 w-3.5" />,
+          tone: 'primary',
+          onClick: () => setCompleteTripDuty(duty),
+        });
+      } else {
+        items.push({
+          key: 'complete-duty',
+          label: 'Complete Duty',
+          icon: <FileCheck2 className="h-3.5 w-3.5" />,
+          tone: 'primary',
+          disabled: completeDutyMutation.isPending,
+          onClick: () => completeDutyMutation.mutate(duty.id),
+        });
+      }
+    }
+    return items;
+  };
+
+  const activeViewDuty = viewDuty ? (duties?.find((d) => d.id === viewDuty.id) ?? viewDuty) : null;
 
   const openAssignModal = (d: Duty) => {
     setSelectedDuty(d);
@@ -597,28 +747,34 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               <th className="px-5 py-3.5">Supervisor</th>
               <th className="px-5 py-3.5">Scheduled Window</th>
               <th className="px-5 py-3.5">Status</th>
-              <th className="px-5 py-3.5 text-right">Actions</th>
+              {!clientPortal && (canEditDuty || canDispatchDuty) && (
+                <th className="px-5 py-3.5 text-right">Actions</th>
+              )}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800/60">
             {isDutiesLoading ? (
               <tr>
-                <td colSpan={canDispatchDuty ? 7 : 6} className="px-5 py-8 text-center text-slate-500">
+                <td colSpan={6 + (canDispatchDuty ? 1 : 0) + (!clientPortal && (canEditDuty || canDispatchDuty) ? 1 : 0)} className="px-5 py-8 text-center text-slate-500">
                   Loading transport duties...
                 </td>
               </tr>
             ) : visibleDutiesList.length === 0 ? (
               <tr>
-                <td colSpan={canDispatchDuty ? 7 : 6} className="px-5 py-12 text-center text-slate-500">
+                <td colSpan={6 + (canDispatchDuty ? 1 : 0) + (!clientPortal && (canEditDuty || canDispatchDuty) ? 1 : 0)} className="px-5 py-12 text-center text-slate-500">
                   <ClipboardList className="mx-auto h-8 w-8 text-slate-600 mb-2" />
                   No duty rosters matching filter.
                 </td>
               </tr>
             ) : (
               visibleDutiesList.map((duty) => (
-                <tr key={duty.id} className="hover:bg-slate-800/30 transition">
+                <tr
+                  key={duty.id}
+                  onClick={() => setViewDuty(duty)}
+                  className="hover:bg-slate-800/40 transition cursor-pointer"
+                >
                   {canDispatchDuty && (
-                    <td className="px-4 py-4">
+                    <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         aria-label={`Select duty ${duty.duty_number}`}
@@ -680,57 +836,49 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                       {duty.status}
                     </span>
                   </td>
-                  <td className="px-5 py-4 text-right">
-                    <RowActionsMenu
-                      items={[
-                        {
-                          key: 'view',
-                          label: duty.trip ? 'Track Live' : 'View Details',
-                          icon: duty.trip ? (
-                            <Navigation className="h-3.5 w-3.5 text-cyan-400" />
-                          ) : (
-                            <Eye className="h-3.5 w-3.5 text-silver-300" />
-                          ),
-                          onClick: () => setViewDuty(duty),
-                        },
-                        {
-                          key: 'edit',
-                          label: 'Edit Duty',
-                          icon: <Pencil className="h-3.5 w-3.5" />,
-                          tone: 'amber',
-                          hidden: !canEditDuty || duty.status === 'DUTY_COMPLETED' || duty.status === 'CANCELLED',
-                          onClick: () => setEditingDuty(duty),
-                        },
-                        {
-                          key: 'allocate',
-                          label: duty.driver_id && duty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew',
-                          icon: <UserCog className="h-3.5 w-3.5" />,
-                          hidden: !canDispatchDuty || !ASSIGNABLE_STATUSES.has(duty.status),
-                          onClick: () => openAssignModal(duty),
-                        },
-                        {
-                          key: 'dispatch',
-                          label: 'Dispatch',
-                          icon: <Send className="h-3.5 w-3.5" />,
-                          tone: 'cyan',
-                          hidden: !canDispatchDuty || !isDutyDispatchable(duty),
-                          disabled: dispatchMutation.isPending,
-                          onClick: () => dispatchMutation.mutate(duty.id),
-                        },
-                        {
-                          key: 'accept',
-                          label: 'Accept',
-                          icon: <CheckCircle2 className="h-3.5 w-3.5" />,
-                          tone: 'emerald',
-                          hidden:
-                            clientPortal ||
-                            (duty.status !== 'ASSIGNED' && duty.status !== 'DRIVER_ACCEPTANCE_PENDING'),
-                          disabled: acceptMutation.isPending,
-                          onClick: () => acceptMutation.mutate(duty.id),
-                        },
-                      ]}
-                    />
-                  </td>
+                  {!clientPortal && (canEditDuty || canDispatchDuty) && (
+                    <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
+                      <RowActionsMenu
+                        items={[
+                          {
+                            key: 'view',
+                            label: duty.trip ? 'Track Live' : 'View Details',
+                            icon: duty.trip ? (
+                              <Navigation className="h-3.5 w-3.5 text-cyan-400" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5 text-silver-300" />
+                            ),
+                            onClick: () => setViewDuty(duty),
+                          },
+                          {
+                            key: 'edit',
+                            label: 'Edit Duty',
+                            icon: <Pencil className="h-3.5 w-3.5" />,
+                            tone: 'amber',
+                            hidden: !canEditDuty || duty.status === 'DUTY_COMPLETED' || duty.status === 'CANCELLED',
+                            onClick: () => setEditingDuty(duty),
+                          },
+                          {
+                            key: 'allocate',
+                            label: duty.driver_id && duty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew',
+                            icon: <UserCog className="h-3.5 w-3.5" />,
+                            hidden: !canDispatchDuty || !ASSIGNABLE_STATUSES.has(duty.status),
+                            onClick: () => openAssignModal(duty),
+                          },
+                          {
+                            key: 'dispatch',
+                            label: 'Dispatch',
+                            icon: <Send className="h-3.5 w-3.5" />,
+                            tone: 'cyan',
+                            hidden: !canDispatchDuty || !isDutyDispatchable(duty),
+                            disabled: dispatchMutation.isPending,
+                            onClick: () => dispatchMutation.mutate(duty.id),
+                          },
+                          ...getExecutionActions(duty),
+                        ]}
+                      />
+                    </td>
+                  )}
                 </tr>
               ))
             )}
@@ -738,29 +886,29 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         </table>
       </div>
 
-      {/* ── View Duty Detail & Live GPS Modal ──────────────────────────────── */}
-      {viewDuty && (
+      {/* ── View Duty Detail & Mobile-Style Execution Console ──────────────── */}
+      {activeViewDuty && (
         <FormModal
-          onClose={() => setViewDuty(null)}
-          size={viewDuty.trip ? 'wide' : 'compact'}
+          onClose={closeDetailModal}
+          size="wide"
           title={
             <span className="inline-flex flex-wrap items-center gap-2.5">
-              <span className="font-mono">{viewDuty.duty_number}</span>
-              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${dutyStatusClass(viewDuty.status)}`}>
-                {viewDuty.status}
+              <span className="font-mono">{activeViewDuty.duty_number}</span>
+              <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold ${dutyStatusClass(activeViewDuty.status)}`}>
+                {activeViewDuty.status}
               </span>
             </span>
           }
           subtitle={
-            viewDuty.booking
-              ? `Booking ${viewDuty.booking.booking_number}${viewDuty.booking.customer_name ? ` · ${viewDuty.booking.customer_name}` : ''}`
+            activeViewDuty.booking
+              ? `Booking ${activeViewDuty.booking.booking_number}${activeViewDuty.booking.customer_name ? ` · ${activeViewDuty.booking.customer_name}` : ''}`
               : undefined
           }
           headerActions={
             <>
-              {viewDuty.trip?.share_token && (
+              {activeViewDuty.trip?.share_token && (
                 <a
-                  href={`/t/${viewDuty.trip.share_token}`}
+                  href={`/t/${activeViewDuty.trip.share_token}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
@@ -771,7 +919,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               )}
               <button
                 type="button"
-                onClick={() => downloadDutiesCSV([viewDuty], masterSheet?.columns ?? [], `duty_${viewDuty.duty_number}.csv`)}
+                onClick={() => downloadDutiesCSV([activeViewDuty], masterSheet?.columns ?? [], `duty_${activeViewDuty.duty_number}.csv`)}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
               >
                 <Download className="h-3.5 w-3.5" />
@@ -779,38 +927,109 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               </button>
             </>
           }
-          footer={
-            <>
-              {canEditDuty && viewDuty.status !== 'DUTY_COMPLETED' && viewDuty.status !== 'CANCELLED' && (
+          footer={(() => {
+            const actions = getExecutionActions(activeViewDuty);
+            const btnTone: Record<string, string> = {
+              emerald: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500 hover:text-slate-950',
+              rose: 'border-rose-500/30 bg-rose-500/15 text-rose-200 hover:bg-rose-500 hover:text-white',
+              cyan: 'border-cyan-500/30 bg-cyan-500/15 text-cyan-200 hover:bg-cyan-500 hover:text-slate-950',
+              amber: 'border-amber-500/30 bg-amber-500/15 text-amber-200 hover:bg-amber-500 hover:text-slate-950',
+              primary: 'border-indigo-500/30 bg-indigo-500/20 text-indigo-200 hover:bg-indigo-500 hover:text-white',
+              default: 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700',
+            };
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-2 w-full">
+                <div className="flex flex-wrap items-center gap-2">
+                  {actions.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      disabled={item.disabled}
+                      onClick={item.onClick}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition disabled:opacity-50 ${btnTone[item.tone || 'default']}`}
+                    >
+                      {item.icon}
+                      {item.label}
+                    </button>
+                  ))}
+                  {canEditDuty && activeViewDuty.status !== 'DUTY_COMPLETED' && activeViewDuty.status !== 'CANCELLED' && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingDuty(activeViewDuty)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
+                    >
+                      <Pencil className="h-4 w-4" />
+                      Edit Duty
+                    </button>
+                  )}
+                  {canDispatchDuty && ASSIGNABLE_STATUSES.has(activeViewDuty.status) && (
+                    <button
+                      type="button"
+                      onClick={() => openAssignModal(activeViewDuty)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
+                    >
+                      <ShieldCheck className="h-4 w-4 text-silver-300" />
+                      {activeViewDuty.driver_id && activeViewDuty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew'}
+                    </button>
+                  )}
+                </div>
                 <button
                   type="button"
-                  onClick={() => setEditingDuty(viewDuty)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
+                  onClick={closeDetailModal}
+                  className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition"
                 >
-                  <Pencil className="h-4 w-4" />
-                  Edit Duty
+                  Close
                 </button>
-              )}
-              {canDispatchDuty && ASSIGNABLE_STATUSES.has(viewDuty.status) && (
-                <button
-                  type="button"
-                  onClick={() => openAssignModal(viewDuty)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-sm font-medium text-slate-200 hover:bg-slate-700 transition"
-                >
-                  <ShieldCheck className="h-4 w-4 text-silver-300" />
-                  {viewDuty.driver_id && viewDuty.vehicle_id ? 'Reallocate Crew' : 'Allocate Crew'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setViewDuty(null)}
-                className="rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 transition"
-              >
-                Close
-              </button>
-            </>
-          }
+              </div>
+            );
+          })()}
         >
+            {/* Mobile-style 6-Step Progress Tracker */}
+            {!['UNASSIGNED', 'DRIVER_ACCEPTANCE_PENDING', 'CANCELLED'].includes(activeViewDuty.status) && (() => {
+              const steps: Array<{ key: DutyLifecycleStatus; label: string }> = [
+                { key: 'DISPATCHED', label: 'Dispatched' },
+                { key: 'STARTED', label: 'Started' },
+                { key: 'ARRIVED_PICKUP', label: 'At Pickup' },
+                { key: 'IN_TRANSIT', label: 'In Transit' },
+                { key: 'ARRIVED_DROP', label: 'At Drop' },
+                { key: 'DUTY_COMPLETED', label: 'Completed' },
+              ];
+              const idx = steps.findIndex((s) => s.key === activeViewDuty.status);
+              const activeIdx = activeViewDuty.status === 'ACCEPTED' || activeViewDuty.status === 'ASSIGNED' || activeViewDuty.status === 'ALLOCATED' ? -1 : idx;
+              return (
+                <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4">
+                  <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                    Trip Progress
+                  </div>
+                  <div className="grid grid-cols-6 gap-2">
+                    {steps.map((step, i) => {
+                      const done = activeIdx >= i;
+                      const current = activeIdx === i;
+                      return (
+                        <div key={step.key} className="flex flex-col items-center text-center gap-1.5">
+                          <div
+                            className={`h-2.5 w-full rounded-full transition ${
+                              done
+                                ? current
+                                  ? 'bg-cyan-400'
+                                  : 'bg-emerald-500'
+                                : 'bg-slate-800'
+                            }`}
+                          />
+                          <span
+                            className={`text-[11px] font-medium ${
+                              current ? 'text-cyan-300' : done ? 'text-emerald-300' : 'text-slate-500'
+                            }`}
+                          >
+                            {step.label}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
               {/* Allocation Card */}
@@ -818,64 +1037,158 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Assigned Crew &amp; Fleet</h3>
                 <div>
                   <div className="text-[11px] text-slate-500">Driver</div>
-                  <div className="text-white text-xs font-medium">{getDriverLabel(viewDuty)}</div>
+                  <div className="text-white text-xs font-medium">{getDriverLabel(activeViewDuty)}</div>
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-500">Vehicle</div>
-                  <div className="text-white font-mono text-xs">{getVehicleLabel(viewDuty)}</div>
+                  <div className="text-white font-mono text-xs">{getVehicleLabel(activeViewDuty)}</div>
                 </div>
                 <div>
                   <div className="text-[11px] text-slate-500">Supervisor</div>
-                  {viewDuty.supervisor_name ? (
-                    <div className="text-indigo-300 text-xs font-medium">
-                      {viewDuty.supervisor_name}
-                      {viewDuty.supervisor_phone && <span className="text-slate-400 font-mono"> · {viewDuty.supervisor_phone}</span>}
+                  {activeViewDuty.supervisor_name ? (
+                    <div className="text-indigo-300 text-xs font-medium flex flex-wrap items-center gap-2">
+                      <span>{activeViewDuty.supervisor_name}</span>
+                      {activeViewDuty.supervisor_phone && (
+                        <a href={`tel:${activeViewDuty.supervisor_phone}`} className="inline-flex items-center gap-1 text-cyan-300 hover:underline font-mono">
+                          <Phone className="h-3 w-3" />
+                          {activeViewDuty.supervisor_phone}
+                        </a>
+                      )}
                     </div>
                   ) : (
                     <div className="text-slate-500 text-xs italic">Not assigned</div>
                   )}
                 </div>
+                {activeViewDuty.trip && (
+                  <div className="border-t border-slate-800/80 pt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <div className="text-[11px] text-slate-500">Trip #</div>
+                      <div className="font-mono text-cyan-300">{activeViewDuty.trip.trip_number}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">Start Odometer</div>
+                      <div className="font-mono text-white">{activeViewDuty.trip.start_odometer} KM</div>
+                    </div>
+                    {activeViewDuty.trip.end_odometer != null && (
+                      <div>
+                        <div className="text-[11px] text-slate-500">End Odometer</div>
+                        <div className="font-mono text-white">{activeViewDuty.trip.end_odometer} KM</div>
+                      </div>
+                    )}
+                    {activeViewDuty.trip.total_distance_km != null && (
+                      <div>
+                        <div className="text-[11px] text-slate-500">Distance</div>
+                        <div className="font-mono text-emerald-300">{activeViewDuty.trip.total_distance_km} KM</div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Schedule & Route Card */}
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Schedule &amp; Route</h3>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Trip &amp; Route Details</h3>
+                  {activeViewDuty.booking?.pickup_address && activeViewDuty.booking?.drop_address && (
+                    <a
+                      href={`https://www.google.com/maps/dir/?api=1&origin=${encodeURIComponent(activeViewDuty.booking.pickup_address)}&destination=${encodeURIComponent(activeViewDuty.booking.drop_address)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-medium text-cyan-300 hover:bg-cyan-500/20"
+                    >
+                      <MapPin className="h-3 w-3" />
+                      Navigate
+                    </a>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <div className="text-[11px] text-slate-500">Start</div>
-                    <div className="text-white text-xs">{new Date(viewDuty.scheduled_start_time).toLocaleString('en-IN')}</div>
+                    <div className="text-white text-xs">{new Date(activeViewDuty.scheduled_start_time).toLocaleString('en-IN')}</div>
                   </div>
                   <div>
                     <div className="text-[11px] text-slate-500">End</div>
-                    <div className="text-white text-xs">{new Date(viewDuty.scheduled_end_time).toLocaleString('en-IN')}</div>
+                    <div className="text-white text-xs">{new Date(activeViewDuty.scheduled_end_time).toLocaleString('en-IN')}</div>
                   </div>
                 </div>
-                {viewDuty.booking && (
-                  <div>
-                    <div className="text-[11px] text-slate-500">Route</div>
-                    <div className="flex items-center gap-1.5 text-xs text-slate-200 mt-0.5">
-                      <span>{viewDuty.booking.pickup_address}</span>
-                      <ArrowRight className="h-3 w-3 shrink-0 text-slate-500" />
-                      <span className="text-slate-400">{viewDuty.booking.drop_address}</span>
+                {activeViewDuty.booking && (
+                  <>
+                    <div className="space-y-1.5 text-xs">
+                      <div>
+                        <span className="text-[10px] font-semibold uppercase text-emerald-400">Pickup: </span>
+                        <span className="text-slate-200">{activeViewDuty.booking.pickup_address}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] font-semibold uppercase text-blue-400">Drop: </span>
+                        <span className="text-slate-300">{activeViewDuty.booking.drop_address}</span>
+                      </div>
                     </div>
-                  </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {activeViewDuty.booking.customer_phone && (
+                        <div>
+                          <div className="text-[11px] text-slate-500">Coordinator Phone</div>
+                          <a href={`tel:${activeViewDuty.booking.customer_phone}`} className="inline-flex items-center gap-1 text-cyan-300 font-mono hover:underline">
+                            <Phone className="h-3 w-3" />
+                            {activeViewDuty.booking.customer_phone}
+                          </a>
+                        </div>
+                      )}
+                      {(activeViewDuty.booking.passenger_name || activeViewDuty.booking.passenger_count) && (
+                        <div>
+                          <div className="text-[11px] text-slate-500">Passenger</div>
+                          <div className="text-slate-200">
+                            {activeViewDuty.booking.passenger_name || 'Passenger'}
+                            {activeViewDuty.booking.passenger_count ? ` (${activeViewDuty.booking.passenger_count} pax)` : ''}
+                          </div>
+                        </div>
+                      )}
+                      {activeViewDuty.booking.shift_label && (
+                        <div>
+                          <div className="text-[11px] text-slate-500">Shift / Flight</div>
+                          <div className="text-slate-200">{activeViewDuty.booking.shift_label}</div>
+                        </div>
+                      )}
+                      {activeViewDuty.booking.cargo_description && (
+                        <div>
+                          <div className="text-[11px] text-slate-500">Cargo</div>
+                          <div className="text-slate-200">
+                            {activeViewDuty.booking.cargo_description}
+                            {activeViewDuty.booking.cargo_weight_kg ? ` (${activeViewDuty.booking.cargo_weight_kg} kg)` : ''}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    {activeViewDuty.booking.special_instructions && (
+                      <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                        <span className="font-semibold">Special Instructions: </span>
+                        {activeViewDuty.booking.special_instructions}
+                      </div>
+                    )}
+                    {activeViewDuty.booking.eway_bill_number && (
+                      <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-900/60 px-2.5 py-1.5 text-xs">
+                        <FileText className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+                        <span className="text-slate-400">e-Way Bill:</span>
+                        <span className="font-mono text-white">{activeViewDuty.booking.eway_bill_number}</span>
+                      </div>
+                    )}
+                  </>
                 )}
-                {viewDuty.notes && (
+                {activeViewDuty.notes && (
                   <div>
                     <div className="text-[11px] text-slate-500">Notes</div>
-                    <div className="text-xs text-slate-300">{viewDuty.notes}</div>
+                    <div className="text-xs text-slate-300">{activeViewDuty.notes}</div>
                   </div>
                 )}
-                {viewDuty.booking?.custom_fields && Object.keys(viewDuty.booking.custom_fields).length > 0 && (
+                {activeViewDuty.booking?.custom_fields && Object.keys(activeViewDuty.booking.custom_fields).length > 0 && (
                   <div>
                     <div className="text-[11px] text-slate-500 mb-1">
                       Booking Fields
-                      {viewDuty.booking.schema_name && (
-                        <span className="ml-1.5 font-mono text-[10px] text-indigo-400">[{viewDuty.booking.schema_name}]</span>
+                      {activeViewDuty.booking.schema_name && (
+                        <span className="ml-1.5 font-mono text-[10px] text-indigo-400">[{activeViewDuty.booking.schema_name}]</span>
                       )}
                     </div>
                     <div className="rounded-lg border border-slate-800/70 bg-slate-900/40 p-2 space-y-1">
-                      {Object.entries(viewDuty.booking.custom_fields).map(([k, v]) => (
+                      {Object.entries(activeViewDuty.booking.custom_fields).map(([k, v]) => (
                         <div key={k} className="flex items-center gap-2 text-xs">
                           <span className="text-slate-500 shrink-0">{k}:</span>
                           <span className="text-slate-300 font-mono">{String(v)}</span>
@@ -887,11 +1200,146 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               </div>
             </div>
 
-            {viewDuty.trip && (
+            {/* Night-Shift Escort & Safe Drop Card */}
+            {activeViewDuty.booking?.escort_required && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <div className="text-xs font-semibold text-amber-200 flex items-center gap-1.5">
+                    <ShieldCheck className="h-4 w-4" />
+                    Night-Shift Escort &amp; Safe Drop
+                  </div>
+                  <div className="text-xs text-slate-300">
+                    {activeViewDuty.booking.escort_guard_name
+                      ? `Escort Guard: ${activeViewDuty.booking.escort_guard_name}`
+                      : 'Escort verification required'}
+                    {' · '}
+                    {activeViewDuty.booking.safe_drop_confirmed_at
+                      ? `Safe Drop Confirmed at ${new Date(activeViewDuty.booking.safe_drop_confirmed_at).toLocaleTimeString('en-IN')}`
+                      : 'Safe drop not confirmed yet'}
+                  </div>
+                </div>
+                {!clientPortal &&
+                  !activeViewDuty.booking.safe_drop_confirmed_at &&
+                  (activeViewDuty.status === 'IN_TRANSIT' || activeViewDuty.status === 'ARRIVED_DROP') && (
+                    <button
+                      type="button"
+                      disabled={confirmSafeDropMutation.isPending}
+                      onClick={() => confirmSafeDropMutation.mutate(activeViewDuty.id)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/20 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500 hover:text-slate-950 transition disabled:opacity-50"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5" />
+                      {confirmSafeDropMutation.isPending ? 'Confirming...' : 'Confirm Safe Drop'}
+                    </button>
+                  )}
+              </div>
+            )}
+
+            {/* Multi-Stop Manifest */}
+            {activeViewDuty.booking?.stops && activeViewDuty.booking.stops.length > 0 && (
+              <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-2.5">
+                <div className="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
+                  <Users className="h-3.5 w-3.5 text-cyan-400" />
+                  Boarding &amp; Drop Stops ({activeViewDuty.booking.stops.length})
+                </div>
+                <div className="divide-y divide-slate-800/70">
+                  {[...activeViewDuty.booking.stops]
+                    .sort((a, b) => a.seq - b.seq)
+                    .map((stop) => {
+                      const stopDone =
+                        stop.status === 'BOARDED' ||
+                        stop.status === 'DROPPED' ||
+                        stop.status === 'NO_SHOW' ||
+                        stop.status === 'DELIVERED';
+                      const canActOnStops =
+                        !clientPortal &&
+                        ['DISPATCHED', 'STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP'].includes(activeViewDuty.status) &&
+                        !stopDone;
+                      const completeStatus = stop.stop_type === 'PICKUP' ? 'BOARDED' : 'DROPPED';
+                      return (
+                        <div key={stop.seq} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-medium text-white flex items-center gap-2">
+                              <span>
+                                Stop #{stop.seq} · {stop.stop_type}
+                                {stop.contact_name ? ` · ${stop.contact_name}` : ''}
+                                {stop.employee_id ? ` (${stop.employee_id})` : ''}
+                              </span>
+                              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                                {stop.status || 'PENDING'}
+                              </span>
+                            </div>
+                            <div className="text-slate-400 truncate">{stop.address}</div>
+                          </div>
+                          {canActOnStops && (
+                            <div className="flex items-center gap-1.5">
+                              {stop.status !== 'ARRIVED' && (
+                                <button
+                                  type="button"
+                                  disabled={updateStopMutation.isPending}
+                                  onClick={() =>
+                                    updateStopMutation.mutate({
+                                      dutyId: activeViewDuty.id,
+                                      seq: stop.seq,
+                                      status: 'ARRIVED',
+                                    })
+                                  }
+                                  className="rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-[11px] font-medium text-cyan-200 hover:bg-cyan-500/20"
+                                >
+                                  Arrived
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                disabled={updateStopMutation.isPending}
+                                onClick={() => {
+                                  let pin: string | undefined;
+                                  if (
+                                    completeStatus === 'BOARDED' &&
+                                    (stop.boarding_pin || activeViewDuty.booking?.boarding_pin)
+                                  ) {
+                                    const entered = window.prompt('Enter passenger 4-digit Boarding PIN (optional):');
+                                    if (entered === null) return;
+                                    pin = entered.trim() || undefined;
+                                  }
+                                  updateStopMutation.mutate({
+                                    dutyId: activeViewDuty.id,
+                                    seq: stop.seq,
+                                    status: completeStatus,
+                                    pin,
+                                  });
+                                }}
+                                className="rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                              >
+                                {stop.stop_type === 'PICKUP' ? 'Boarded' : 'Dropped'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updateStopMutation.isPending}
+                                onClick={() =>
+                                  updateStopMutation.mutate({
+                                    dutyId: activeViewDuty.id,
+                                    seq: stop.seq,
+                                    status: 'NO_SHOW',
+                                  })
+                                }
+                                className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-500/20"
+                              >
+                                No-Show
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {activeViewDuty.trip && (
               <div className="border-t border-slate-800 pt-4">
                 <TripLiveMapCard
-                  tripId={viewDuty.trip.id}
-                  tripNumber={viewDuty.trip.trip_number}
+                  tripId={activeViewDuty.trip.id}
+                  tripNumber={activeViewDuty.trip.trip_number}
                   compact
                 />
               </div>
@@ -1086,6 +1534,25 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           onUpdated={(updated) => {
             if (viewDuty?.id === updated.id) setViewDuty(updated);
           }}
+        />
+      )}
+
+      {startTripDuty && (
+        <StartTripModal
+          duty={startTripDuty}
+          onClose={() => setStartTripDuty(null)}
+          startTripMutation={startTripMutation}
+        />
+      )}
+
+      {completeTripDuty?.trip && (
+        <CompleteTripModal
+          duty={completeTripDuty}
+          tripId={completeTripDuty.trip.id}
+          startOdometer={completeTripDuty.trip.start_odometer}
+          onClose={() => setCompleteTripDuty(null)}
+          completeTripMutation={completeTripMutation}
+          confirmSafeDropMutation={confirmSafeDropMutation}
         />
       )}
 

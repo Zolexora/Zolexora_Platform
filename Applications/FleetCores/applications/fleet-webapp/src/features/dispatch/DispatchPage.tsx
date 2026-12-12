@@ -16,18 +16,22 @@ import {
   Inbox,
   Send,
   Share2,
+  ShieldCheck,
   Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
-import { FormModal } from '../../components/FormModal';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
+import {
+  CompleteTripModal,
+  StartTripModal,
+  getDutySafeDropState,
+  useDutyExecutionActions,
+} from '../duties/TripExecutionModals';
 import type {
   DispatchBoardItem,
   DutyLifecycleStatus,
   Trip,
-  TripStartRequest,
-  TripCompleteRequest,
 } from '../../types';
 
 interface StageColumnConfig {
@@ -55,6 +59,14 @@ const STATUS_COLUMNS: StageColumnConfig[] = [
     barClass: 'bg-cyan-400/80',
     badgeClass: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-300',
     headerBgClass: 'bg-cyan-500/[0.04]',
+  },
+  {
+    key: 'STARTED',
+    label: 'Started (En Route)',
+    dotClass: 'bg-sky-400',
+    barClass: 'bg-sky-400/80',
+    badgeClass: 'border-sky-500/30 bg-sky-500/10 text-sky-300',
+    headerBgClass: 'bg-sky-500/[0.04]',
   },
   {
     key: 'ARRIVED_PICKUP',
@@ -151,20 +163,6 @@ export function DispatchPage() {
   const [startTripModalDuty, setStartTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [completeTripModalDuty, setCompleteTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [selectedAllocatedIds, setSelectedAllocatedIds] = useState<string[]>([]);
-  const [formError, setFormError] = useState('');
-
-  // Trip Start State
-  const [startOdo, setStartOdo] = useState('0.00');
-
-  // Trip Complete State
-  const [completeForm, setCompleteForm] = useState({
-    end_odometer: '0.00',
-    toll_amount: '0.00',
-    fuel_amount: '0.00',
-    parking_amount: '0.00',
-    waiting_minutes: 0,
-    notes: '',
-  });
 
   const [wsPollInterval, setWsPollInterval] = useState<number | false>(15000);
 
@@ -249,25 +247,15 @@ export function DispatchPage() {
     onError: (err: Error) => toast.error(`Bulk dispatch failed: ${err.message}`),
   });
 
-  const arrivePickupMutation = useMutation({
-    mutationFn: (dutyId: string) =>
-      apiClient(`/api/v1/duties/${dutyId}/arrived-pickup`, { method: 'POST' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
-      queryClient.invalidateQueries({ queryKey: ['duties'] });
-    },
-    onError: (err: Error) => alert(`Error: ${err.message}`),
-  });
-
-  const arriveDropMutation = useMutation({
-    mutationFn: (dutyId: string) =>
-      apiClient(`/api/v1/duties/${dutyId}/arrived-drop`, { method: 'POST' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
-      queryClient.invalidateQueries({ queryKey: ['duties'] });
-    },
-    onError: (err: Error) => alert(`Error: ${err.message}`),
-  });
+  const {
+    arrivePickupMutation,
+    startTransitMutation,
+    arriveDropMutation,
+    completeDutyMutation,
+    confirmSafeDropMutation,
+    startTripMutation,
+    completeTripMutation,
+  } = useDutyExecutionActions();
 
   const sendPassengerAlert = async (dutyId: string) => {
     try {
@@ -288,83 +276,6 @@ export function DispatchPage() {
     } catch (e: unknown) {
       toast.error(e instanceof Error ? e.message : 'Failed to notify passenger');
     }
-  };
-
-  // Start Trip Mutation
-  const startTripMutation = useMutation({
-    mutationFn: ({ dutyId, req }: { dutyId: string; req: TripStartRequest }) =>
-      apiClient<Trip>(`/api/v1/trips/duties/${dutyId}/start`, {
-        method: 'POST',
-        body: JSON.stringify(req),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
-      queryClient.invalidateQueries({ queryKey: ['duties'] });
-      queryClient.invalidateQueries({ queryKey: ['trips'] });
-      setStartTripModalDuty(null);
-      setFormError('');
-    },
-    onError: (err: Error) => setFormError(err.message),
-  });
-
-  // Complete Trip Mutation
-  const completeTripMutation = useMutation({
-    mutationFn: ({ tripId, req }: { tripId: string; req: TripCompleteRequest }) =>
-      apiClient<Trip>(`/api/v1/trips/${tripId}/complete`, {
-        method: 'POST',
-        body: JSON.stringify(req),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
-      queryClient.invalidateQueries({ queryKey: ['duties'] });
-      queryClient.invalidateQueries({ queryKey: ['trips'] });
-      setCompleteTripModalDuty(null);
-      setFormError('');
-    },
-    onError: (err: Error) => setFormError(err.message),
-  });
-
-  const handleStartTripSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!startTripModalDuty) return;
-    startTripMutation.mutate({
-      dutyId: startTripModalDuty.id,
-      req: {
-        start_odometer: startOdo as any,
-        start_location: { address: startTripModalDuty.pickup_address },
-      },
-    });
-  };
-
-  const handleCompleteTripSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!completeTripModalDuty) return;
-
-    const matchingTrip = trips?.find((t) => t.duty_id === completeTripModalDuty.id);
-    if (!matchingTrip) {
-      setFormError('Active trip record not found for this duty.');
-      return;
-    }
-
-    if (parseFloat(completeForm.end_odometer) < parseFloat(matchingTrip.start_odometer)) {
-      setFormError(
-        `Ending odometer (${completeForm.end_odometer} KM) cannot be less than starting odometer (${matchingTrip.start_odometer} KM)`
-      );
-      return;
-    }
-
-    completeTripMutation.mutate({
-      tripId: matchingTrip.id,
-      req: {
-        end_odometer: completeForm.end_odometer as any,
-        end_location: { address: completeTripModalDuty.drop_address },
-        toll_amount: completeForm.toll_amount as any,
-        fuel_amount: completeForm.fuel_amount as any,
-        parking_amount: completeForm.parking_amount as any,
-        waiting_minutes: Number(completeForm.waiting_minutes),
-        notes: completeForm.notes,
-      },
-    });
   };
 
   const columnItemsMap = useMemo(() => {
@@ -705,9 +616,17 @@ export function DispatchPage() {
                                   🕐 {duty.shift_label}
                                 </span>
                               )}
-                              {duty.escort_required && (
-                                <span className="inline-flex items-center gap-1 rounded-md border border-rose-500/40 bg-rose-500/10 px-2 py-0.5 text-[10px] font-semibold text-rose-300">
-                                  🛡️ Escort
+                              {Boolean(duty.booking?.escort_required ?? duty.escort_required) && (
+                                <span
+                                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                                    duty.booking?.safe_drop_confirmed_at ?? duty.safe_drop_confirmed_at
+                                      ? 'border-teal-500/40 bg-teal-500/10 text-teal-300'
+                                      : 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                                  }`}
+                                >
+                                  {duty.booking?.safe_drop_confirmed_at ?? duty.safe_drop_confirmed_at
+                                    ? '✓ Safe Drop Confirmed'
+                                    : '🛡️ Escort · Safe Drop Pending'}
                                 </span>
                               )}
                             </div>
@@ -791,39 +710,11 @@ export function DispatchPage() {
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => arrivePickupMutation.mutate(duty.id)}
-                                disabled={arrivePickupMutation.isPending}
-                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500 hover:text-slate-950 transition"
-                              >
-                                <MapPin className="h-3.5 w-3.5" />
-                                Arrived Pickup
-                              </button>
-                              {duty.service_type !== 'CARGO' && (
-                                <button
-                                  type="button"
-                                  title="Send Boarding PIN to Passenger"
-                                  onClick={() => sendPassengerAlert(duty.id)}
-                                  className="inline-flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 px-2.5 py-2 text-teal-200 hover:bg-teal-500 hover:text-slate-950 transition"
-                                >
-                                  <Send className="h-3.5 w-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          )}
-
-                          {duty.status === 'ARRIVED_PICKUP' && (
-                            <div className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setStartTripModalDuty(duty);
-                                  setStartOdo('50000.00');
-                                  setFormError('');
-                                }}
+                                onClick={() => setStartTripModalDuty(duty)}
                                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-indigo-500/15 border border-indigo-500/30 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500 hover:text-white transition"
                               >
                                 <Gauge className="h-3.5 w-3.5" />
-                                Start Trip
+                                Start Duty
                               </button>
                               {duty.service_type !== 'CARGO' && (
                                 <button
@@ -838,23 +729,23 @@ export function DispatchPage() {
                             </div>
                           )}
 
-                          {duty.status === 'IN_TRANSIT' && (() => {
+                          {duty.status === 'STARTED' && (() => {
                             const matchingTrip = trips?.find((t) => t.duty_id === duty.id);
                             return (
                               <div className="flex items-center gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => arriveDropMutation.mutate(duty.id)}
-                                  disabled={arriveDropMutation.isPending}
-                                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950 transition"
+                                  onClick={() => arrivePickupMutation.mutate(duty.id)}
+                                  disabled={arrivePickupMutation.isPending}
+                                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500 hover:text-slate-950 transition"
                                 >
-                                  <Navigation className="h-3.5 w-3.5" />
-                                  Arrived Drop
+                                  <MapPin className="h-3.5 w-3.5" />
+                                  Arrived Pickup
                                 </button>
                                 {duty.service_type !== 'CARGO' && (
                                   <button
                                     type="button"
-                                    title="Send Boarding PIN & Tracking Link"
+                                    title="Send Boarding PIN to Passenger"
                                     onClick={() => sendPassengerAlert(duty.id)}
                                     className="inline-flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 px-2.5 py-2 text-teal-200 hover:bg-teal-500 hover:text-slate-950 transition"
                                   >
@@ -887,28 +778,132 @@ export function DispatchPage() {
                             );
                           })()}
 
-                          {duty.status === 'ARRIVED_DROP' && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const matchingTrip = trips?.find((t) => t.duty_id === duty.id);
-                                setCompleteTripModalDuty(duty);
-                                setCompleteForm({
-                                  end_odometer: matchingTrip ? (parseFloat(matchingTrip.start_odometer) + 50).toFixed(2) : '50050.00',
-                                  toll_amount: '0.00',
-                                  fuel_amount: '0.00',
-                                  parking_amount: '0.00',
-                                  waiting_minutes: 0,
-                                  notes: '',
-                                });
-                                setFormError('');
-                              }}
-                              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-500 hover:text-white transition"
-                            >
-                              <FileCheck2 className="h-3.5 w-3.5" />
-                              Complete Trip & Duty
-                            </button>
+                          {duty.status === 'ARRIVED_PICKUP' && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => startTransitMutation.mutate(duty.id)}
+                                disabled={startTransitMutation.isPending}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950 transition"
+                              >
+                                <Navigation className="h-3.5 w-3.5" />
+                                Start Transit
+                              </button>
+                              {duty.service_type !== 'CARGO' && (
+                                <button
+                                  type="button"
+                                  title="Send Boarding PIN to Passenger"
+                                  onClick={() => sendPassengerAlert(duty.id)}
+                                  className="inline-flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 px-2.5 py-2 text-teal-200 hover:bg-teal-500 hover:text-slate-950 transition"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
                           )}
+
+                          {duty.status === 'IN_TRANSIT' && (() => {
+                            const matchingTrip = trips?.find((t) => t.duty_id === duty.id);
+                            const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
+                            return (
+                              <div className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => arriveDropMutation.mutate(duty.id)}
+                                    disabled={arriveDropMutation.isPending}
+                                    className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500 hover:text-slate-950 transition"
+                                  >
+                                    <Navigation className="h-3.5 w-3.5" />
+                                    Arrived Drop
+                                  </button>
+                                  {duty.service_type !== 'CARGO' && (
+                                    <button
+                                      type="button"
+                                      title="Send Boarding PIN & Tracking Link"
+                                      onClick={() => sendPassengerAlert(duty.id)}
+                                      className="inline-flex items-center justify-center rounded-lg border border-teal-500/30 bg-teal-500/15 px-2.5 py-2 text-teal-200 hover:bg-teal-500 hover:text-slate-950 transition"
+                                    >
+                                      <Send className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                  {matchingTrip && (
+                                    <button
+                                      type="button"
+                                      title="Copy Public Live Tracking Link"
+                                      onClick={async () => {
+                                        try {
+                                          const res = await apiClient<{ share_token: string }>(
+                                            `/api/v1/trips/${matchingTrip.id}/share-link`,
+                                            { method: 'POST' },
+                                          );
+                                          const url = `${window.location.origin}/t/${res.share_token}`;
+                                          await navigator.clipboard?.writeText(url);
+                                          toast.success('Live tracking link copied to clipboard');
+                                        } catch (e: unknown) {
+                                          toast.error(e instanceof Error ? e.message : 'Failed to create share link');
+                                        }
+                                      }}
+                                      className="inline-flex items-center justify-center rounded-lg border border-indigo-500/30 bg-indigo-500/15 px-2.5 py-2 text-indigo-200 hover:bg-indigo-500 hover:text-white transition"
+                                    >
+                                      <Share2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                                {escortRequired && !safeDropConfirmed && (
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmSafeDropMutation.mutate(duty.id)}
+                                    disabled={confirmSafeDropMutation.isPending}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-slate-950 transition disabled:opacity-50"
+                                  >
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    {confirmSafeDropMutation.isPending ? 'Confirming...' : 'Confirm Safe Drop'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
+
+                          {duty.status === 'ARRIVED_DROP' && (() => {
+                            const matchingTrip = trips?.find((t) => t.duty_id === duty.id);
+                            const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
+                            return (
+                              <div className="space-y-2">
+                                {escortRequired && !safeDropConfirmed && (
+                                  <button
+                                    type="button"
+                                    onClick={() => confirmSafeDropMutation.mutate(duty.id)}
+                                    disabled={confirmSafeDropMutation.isPending}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 py-1.5 text-xs font-semibold text-amber-200 hover:bg-amber-500 hover:text-slate-950 transition disabled:opacity-50"
+                                  >
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    {confirmSafeDropMutation.isPending ? 'Confirming...' : 'Confirm Safe Drop (Required)'}
+                                  </button>
+                                )}
+                                {matchingTrip ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setCompleteTripModalDuty(duty)}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-500 hover:text-white transition"
+                                  >
+                                    <FileCheck2 className="h-3.5 w-3.5" />
+                                    Complete Trip & Duty
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => completeDutyMutation.mutate(duty.id)}
+                                    disabled={completeDutyMutation.isPending}
+                                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-500 hover:text-white transition disabled:opacity-50"
+                                  >
+                                    <FileCheck2 className="h-3.5 w-3.5" />
+                                    {completeDutyMutation.isPending ? 'Completing...' : 'Complete Duty'}
+                                  </button>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {duty.status === 'DUTY_COMPLETED' && (
                             <div className="flex items-center justify-center gap-1.5 rounded-lg bg-teal-500/10 border border-teal-500/20 py-1.5 text-[11px] font-semibold text-teal-300">
@@ -927,150 +922,28 @@ export function DispatchPage() {
         </div>
       )}
 
-      {/* Modal: Start Trip */}
       {startTripModalDuty && (
-        <FormModal
+        <StartTripModal
+          duty={startTripModalDuty}
           onClose={() => setStartTripModalDuty(null)}
-          size="compact"
-          title="Initiate Trip Execution"
-          subtitle={
-            <>
-              Duty <span className="font-mono text-silver-400 font-semibold">{startTripModalDuty.duty_number}</span>
-            </>
-          }
-          error={formError}
-          onSubmit={handleStartTripSubmit}
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => setStartTripModalDuty(null)}
-                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={startTripMutation.isPending}
-                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition disabled:opacity-50"
-              >
-                {startTripMutation.isPending ? 'Starting...' : 'Confirm Trip Start'}
-              </button>
-            </>
-          }
-        >
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Starting Odometer (KM) *</label>
-            <input
-              type="number"
-              step="0.01"
-              required
-              value={startOdo}
-              onChange={(e) => setStartOdo(e.target.value)}
-              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-            />
-          </div>
-
-          {startTripModalDuty.pickup_address && (
-            <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-3 text-xs text-slate-400">
-              <span className="font-semibold text-slate-300">Starting Location: </span>
-              {startTripModalDuty.pickup_address}
-            </div>
-          )}
-        </FormModal>
+          startTripMutation={startTripMutation}
+        />
       )}
 
-      {/* Modal: Complete Trip */}
-      {completeTripModalDuty && (
-        <FormModal
-          onClose={() => setCompleteTripModalDuty(null)}
-          size="compact"
-          title="Complete Trip & Finalize Duty"
-          subtitle={
-            <>
-              Duty <span className="font-mono text-silver-400 font-semibold">{completeTripModalDuty.duty_number}</span>
-            </>
-          }
-          error={formError}
-          onSubmit={handleCompleteTripSubmit}
-          footer={
-            <>
-              <button
-                type="button"
-                onClick={() => setCompleteTripModalDuty(null)}
-                className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={completeTripMutation.isPending}
-                className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-silver-700 transition disabled:opacity-50"
-              >
-                {completeTripMutation.isPending ? 'Finalizing...' : 'Finalize Trip & Complete Duty'}
-              </button>
-            </>
-          }
-        >
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">
-                  Ending Odometer (KM) * (Must be &ge; Starting Odometer)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  required
-                  value={completeForm.end_odometer}
-                  onChange={(e) => setCompleteForm({ ...completeForm, end_odometer: e.target.value })}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Toll (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={completeForm.toll_amount}
-                    onChange={(e) => setCompleteForm({ ...completeForm, toll_amount: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Fuel (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={completeForm.fuel_amount}
-                    onChange={(e) => setCompleteForm({ ...completeForm, fuel_amount: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Parking (₹)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={completeForm.parking_amount}
-                    onChange={(e) => setCompleteForm({ ...completeForm, parking_amount: e.target.value })}
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Trip Closing Notes</label>
-                <textarea
-                  rows={2}
-                  placeholder="Gate pass number, POD remarks, delivery signature confirmation..."
-                  value={completeForm.notes}
-                  onChange={(e) => setCompleteForm({ ...completeForm, notes: e.target.value })}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
-                />
-              </div>
-        </FormModal>
-      )}
+      {completeTripModalDuty && (() => {
+        const matchingTrip = trips?.find((t) => t.duty_id === completeTripModalDuty.id);
+        if (!matchingTrip) return null;
+        return (
+          <CompleteTripModal
+            duty={completeTripModalDuty}
+            tripId={matchingTrip.id}
+            startOdometer={matchingTrip.start_odometer}
+            onClose={() => setCompleteTripModalDuty(null)}
+            completeTripMutation={completeTripMutation}
+            confirmSafeDropMutation={confirmSafeDropMutation}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -58,8 +58,9 @@ def _compose_message(
     greeting = f"Hi {recipient_name}, " if recipient_name else ""
     stage_label = {
         "DISPATCHED": "your cab is dispatched",
+        "STARTED": "your cab has started and is on the way to pickup",
         "ARRIVED_PICKUP": "your cab has arrived at pickup",
-        "IN_TRANSIT": "your trip has started",
+        "IN_TRANSIT": "your trip is in progress",
     }.get(stage, f"trip update ({stage})")
     parts = [f"{greeting}{stage_label} ({duty_number})."]
     if vehicle_reg or driver_name:

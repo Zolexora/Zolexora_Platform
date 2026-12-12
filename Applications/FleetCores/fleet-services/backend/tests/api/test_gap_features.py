@@ -163,7 +163,7 @@ async def test_gap_features_end_to_end():
         assert chk.status_code == 200, chk.text
         assert chk.json()["expiring_soon_count"] >= 1
 
-        # 4. Create duty -> assign -> dispatch -> arrived-pickup -> start trip
+        # 4. Create duty -> assign -> dispatch -> start trip (STARTED) -> arrived-pickup -> in-transit
         duty_res = await client.post(
             "/api/v1/duties",
             json={
@@ -190,7 +190,6 @@ async def test_gap_features_end_to_end():
         assert searched.status_code == 200 and any(d["id"] == duty_id for d in searched.json())
 
         assert (await client.post(f"/api/v1/duties/{duty_id}/dispatch", headers=headers)).status_code == 200
-        assert (await client.post(f"/api/v1/duties/{duty_id}/arrived-pickup", headers=headers)).status_code == 200
 
         trip_res = await client.post(
             f"/api/v1/trips/duties/{duty_id}/start",
@@ -199,6 +198,9 @@ async def test_gap_features_end_to_end():
         )
         assert trip_res.status_code == 201, trip_res.text
         trip_id = trip_res.json()["id"]
+
+        assert (await client.post(f"/api/v1/duties/{duty_id}/arrived-pickup", headers=headers)).status_code == 200
+        assert (await client.post(f"/api/v1/duties/{duty_id}/in-transit", headers=headers)).status_code == 200
 
         # 5. Post a GPS ping, then test share-link + public unauthenticated tracking
         ping = await client.post(
@@ -320,6 +322,7 @@ async def test_gap_features_end_to_end():
         # Escort guard check + walk through milestones -> DUTY_COMPLETED blocked until safe-drop confirmed
         assert (await client.post(f"/api/v1/duties/{nd_id}/escort-check", json={"escort_guard_name": "Guard Vikram"}, headers=headers)).status_code == 200
         assert (await client.post(f"/api/v1/duties/{nd_id}/dispatch", headers=headers)).status_code == 200
+        assert (await client.post(f"/api/v1/duties/{nd_id}/start", headers=headers)).status_code == 200
         assert (await client.post(f"/api/v1/duties/{nd_id}/arrived-pickup", headers=headers)).status_code == 200
         assert (await client.post(f"/api/v1/duties/{nd_id}/in-transit", headers=headers)).status_code == 200
         assert (await client.post(f"/api/v1/duties/{nd_id}/arrived-drop", headers=headers)).status_code == 200
@@ -353,9 +356,10 @@ async def test_gap_features_end_to_end():
         assert roster_res.json()["escort_required"] is True
         rid = roster_res.json()["id"]
 
-        gen1 = await client.post(f"/api/v1/rosters/{rid}/generate-duties", json={"days_ahead": 3}, headers=headers)
+        roster_start = (now.date() + datetime.timedelta(days=2)).isoformat()
+        gen1 = await client.post(f"/api/v1/rosters/{rid}/generate-duties", json={"days_ahead": 3, "start_date": roster_start}, headers=headers)
         assert gen1.status_code == 200 and gen1.json()["created_count"] == 3
-        gen2 = await client.post(f"/api/v1/rosters/{rid}/generate-duties", json={"days_ahead": 3}, headers=headers)
+        gen2 = await client.post(f"/api/v1/rosters/{rid}/generate-duties", json={"days_ahead": 3, "start_date": roster_start}, headers=headers)
         assert gen2.status_code == 200 and gen2.json()["created_count"] == 0 and gen2.json()["skipped_count"] == 3
 
         # REQUESTED Booking -> Confirm flow inherits PASSENGER boarding_pin + night-shift escort defaults
@@ -400,7 +404,12 @@ async def test_gap_features_end_to_end():
         imp_data = imp_res.json()
         assert imp_data["created_rosters"] == 1 and imp_data["total_stops"] == 3
         csv_roster_id = imp_data["roster_ids"][0]
-        csv_gen = await client.post(f"/api/v1/rosters/{csv_roster_id}/generate-duties", json={"days_ahead": 1}, headers=headers)
+        csv_start = (now.date() + datetime.timedelta(days=6)).isoformat()
+        csv_gen = await client.post(
+            f"/api/v1/rosters/{csv_roster_id}/generate-duties",
+            json={"days_ahead": 1, "start_date": csv_start, "vehicle_id": vehicle_id},
+            headers=headers,
+        )
         assert csv_gen.status_code == 200 and csv_gen.json()["created_count"] == 1
         csv_duty = (await client.get(f"/api/v1/duties/{csv_gen.json()['duty_ids'][0]}", headers=headers)).json()
         assert len(csv_duty["booking"]["stops"]) == 3
@@ -418,13 +427,13 @@ async def test_gap_features_end_to_end():
             )
         ).status_code == 200
         assert (await client.post(f"/api/v1/duties/{csv_duty_id}/dispatch", headers=headers)).status_code == 200
-        assert (await client.post(f"/api/v1/duties/{csv_duty_id}/arrived-pickup", headers=headers)).status_code == 200
         start_csv = await client.post(
             f"/api/v1/trips/duties/{csv_duty_id}/start",
             json={"start_odometer": 1000.0},
             headers=headers,
         )
         assert start_csv.status_code == 201, start_csv.text
+        assert (await client.post(f"/api/v1/duties/{csv_duty_id}/arrived-pickup", headers=headers)).status_code == 200
         notify_res = await client.post(
             f"/api/v1/duties/{csv_duty_id}/notify-passengers",
             json={"public_origin": "https://fleetcores.zolexora.com"},

@@ -43,6 +43,7 @@ function statusPillClass(status: string): string {
     case 'IN_PROGRESS':
     case 'IN_TRANSIT':
       return 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300';
+    case 'STARTED':
     case 'ARRIVED_PICKUP':
     case 'ARRIVED_DROP':
       return 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300';

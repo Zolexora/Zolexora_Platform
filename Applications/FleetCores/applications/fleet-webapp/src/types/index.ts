@@ -396,6 +396,7 @@ export type DutyLifecycleStatus =
   | 'DRIVER_ACCEPTANCE_PENDING'
   | 'ACCEPTED'
   | 'DISPATCHED'
+  | 'STARTED'
   | 'ARRIVED_PICKUP'
   | 'IN_TRANSIT'
   | 'ARRIVED_DROP'
@@ -824,6 +825,7 @@ export interface DispatchBoardItem {
   passenger_count?: number | null;
   shift_label?: string | null;
   escort_required?: boolean | null;
+  safe_drop_confirmed_at?: string | null;
   // Enriched booking summary (from enrich_duties)
   booking?: DutyBookingSummary;
 }

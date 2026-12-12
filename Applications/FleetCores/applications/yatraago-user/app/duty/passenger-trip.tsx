@@ -47,6 +47,7 @@ function PinBadge({ pin }: { pin: string }) {
 
 const MILESTONE_LABELS: Record<string, string> = {
   DISPATCHED: '🚦 Cab Dispatched',
+  STARTED: '🚗 Cab On the Way to Pickup',
   ARRIVED_PICKUP: '📍 Cab Arrived at Pickup',
   IN_TRANSIT: '🚗 Trip in Progress',
   ARRIVED_DROP: '🏁 Arrived at Drop',
