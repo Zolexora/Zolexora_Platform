@@ -20,7 +20,6 @@ async def test_oversized_vehicle_document_returns_413():
             file=file,
             ctx=SimpleNamespace(organisation_id=uuid.uuid4()),
             tenant_ctx=SimpleNamespace(),
-            db=None,
         )
 
     assert exc.value.status_code == 413

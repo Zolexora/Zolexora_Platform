@@ -5,8 +5,9 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
-    "dev": "expo start",
-    "dev:tunnel": "expo start --tunnel",
+    "dev": "EXPO_NO_REDIRECT_PAGE=1 expo start --go",
+    "dev:tunnel": "EXPO_NO_REDIRECT_PAGE=1 expo start --go --tunnel",
+    "dev:client": "expo start --dev-client",
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",

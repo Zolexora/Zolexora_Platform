@@ -3,6 +3,7 @@ import * as SecureStore from 'expo-secure-store';
 import type { BusinessSession, MobilePersona } from '../types/fleetcores';
 
 const BUSINESS_SESSION_KEY = 'zolexora_fleetcores_business_session';
+const ACTIVE_ORG_ID_KEY = 'zolexora_fleetcores_active_org_id';
 const PERSONAL_TOKEN_KEY = 'zolexora_fleetcores_personal_token';
 const ACTIVE_MODE_KEY = 'zolexora_fleetcores_active_mode';
 const LEGACY_TOKEN_KEY = 'zolexora_fleetcores_session_token';
@@ -80,6 +81,14 @@ export const storage = {
     return setItem(PERSONAL_TOKEN_KEY, token);
   },
 
+  getActiveOrgId(): Promise<string | null> {
+    return getItem(ACTIVE_ORG_ID_KEY);
+  },
+
+  setActiveOrgId(orgId: string | null): Promise<void> {
+    return orgId ? setItem(ACTIVE_ORG_ID_KEY, orgId) : deleteItem(ACTIVE_ORG_ID_KEY);
+  },
+
   async getActiveMode(): Promise<MobilePersona | null> {
     return (await getItem(ACTIVE_MODE_KEY)) as MobilePersona | null;
   },
@@ -118,6 +127,7 @@ export const storage = {
   async clearSession(): Promise<void> {
     await Promise.all([
       deleteItem(BUSINESS_SESSION_KEY),
+      deleteItem(ACTIVE_ORG_ID_KEY),
       deleteItem(PERSONAL_TOKEN_KEY),
       deleteItem(ACTIVE_MODE_KEY),
       deleteItem(LEGACY_TOKEN_KEY),

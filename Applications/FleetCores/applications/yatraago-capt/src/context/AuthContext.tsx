@@ -99,8 +99,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (storedSession) {
       const boot = await apiClient<MobileBootstrapResponse>('/api/v1/auth/mobile-bootstrap');
       if (!boot.me.organisation_id || !boot.organisation) {
+        await storage.setActiveOrgId(null);
         throw new Error('No active Fleetcores workspace is linked to this account yet. Create or join one on myaccount.zolexora.com.');
       }
+      await storage.setActiveOrgId(boot.me.organisation_id);
       setPersonalMe(null);
       setBootstrap(boot);
       setSession(storedSession);
@@ -112,6 +114,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setActiveModeState(resolved.primary);
       }
     } else if (personalToken) {
+      await storage.setActiveOrgId(null);
       const prof = await apiClient<{
         id: string;
         full_name?: string | null;
@@ -171,6 +174,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await authApi.unifiedLogin(params);
       if (res.status === 'signed_in') {
+        await storage.setActiveOrgId(null);
         await loadContext();
       }
       return res;
@@ -189,6 +193,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const res = await authApi.verifyMfa(mfaTicket, code);
       if (res.status === 'signed_in') {
+        await storage.setActiveOrgId(null);
         await loadContext();
       }
     } catch (e: any) {

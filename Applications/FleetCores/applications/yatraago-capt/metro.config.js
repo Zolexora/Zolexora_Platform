@@ -25,16 +25,63 @@ const existingBlockList = Array.isArray(config.resolver.blockList)
   : config.resolver.blockList
   ? [config.resolver.blockList]
   : [];
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const monorepoRootPrefix = escapeRegex(monorepoRoot);
+const sep = "[/\\\\]";
+
 config.resolver.blockList = [
   ...existingBlockList,
-  /[/\\]\.venv[/\\]/,
-  /[/\\]Applications[/\\](?!FleetCores[/\\])/,
-  /[/\\](SystemOps|TestRunner|Documents|CmdHelper)[/\\]/,
+  new RegExp(`${sep}\\.venv${sep}`),
+  new RegExp(`^${monorepoRootPrefix}${sep}Applications${sep}(?!FleetCores${sep})`),
+  new RegExp(`^${monorepoRootPrefix}${sep}(SystemOps|TestRunner|Documents|CmdHelper)${sep}`),
 ];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, "node_modules"),
   path.resolve(monorepoRoot, "node_modules"),
 ];
 config.resolver.disableHierarchicalLookup = false;
+
+const sdkExpoNodeModules = path.dirname(
+  fs.realpathSync(path.join(projectRoot, "node_modules/expo"))
+);
+const sdkRnNodeModules = path.dirname(
+  fs.realpathSync(path.join(projectRoot, "node_modules/react-native"))
+);
+
+// Pin Expo SDK 54 & RN 0.81.5 singletons so transitive lookups never resolve older hoisted copies.
+const pinnedOriginBases = {
+  expo: sdkExpoNodeModules,
+  "expo-modules-core": sdkExpoNodeModules,
+  "expo-asset": sdkExpoNodeModules,
+  "expo-constants": sdkExpoNodeModules,
+  "expo-file-system": sdkExpoNodeModules,
+  "expo-font": sdkExpoNodeModules,
+  "expo-keep-awake": sdkExpoNodeModules,
+  react: sdkExpoNodeModules,
+  "react-native": sdkRnNodeModules,
+  "@react-native/assets-registry": sdkRnNodeModules,
+  "@react-native/normalize-colors": sdkRnNodeModules,
+  "@react-native/virtualized-lists": sdkRnNodeModules,
+  "@react-native/js-polyfills": sdkRnNodeModules,
+};
+
+const defaultResolveRequest = config.resolver.resolveRequest;
+config.resolver.resolveRequest = (context, moduleName, platform) => {
+  const pkgRoot = Object.keys(pinnedOriginBases).find(
+    (pkg) => moduleName === pkg || moduleName.startsWith(`${pkg}/`)
+  );
+  if (pkgRoot) {
+    const nextContext = {
+      ...context,
+      originModulePath: path.join(pinnedOriginBases[pkgRoot], "__metro_pinned__.js"),
+    };
+    return defaultResolveRequest
+      ? defaultResolveRequest(nextContext, moduleName, platform)
+      : context.resolveRequest(nextContext, moduleName, platform);
+  }
+  return defaultResolveRequest
+    ? defaultResolveRequest(context, moduleName, platform)
+    : context.resolveRequest(context, moduleName, platform);
+};
 
 module.exports = config;

@@ -25,11 +25,15 @@ const existingBlockList = Array.isArray(config.resolver.blockList)
   : config.resolver.blockList
   ? [config.resolver.blockList]
   : [];
+const escapeRegex = (str) => str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const monorepoRootPrefix = escapeRegex(monorepoRoot);
+const sep = "[/\\\\]";
+
 config.resolver.blockList = [
   ...existingBlockList,
-  /[/\\]\.venv[/\\]/,
-  /[/\\]Applications[/\\](?!FleetCores[/\\])/,
-  /[/\\](SystemOps|TestRunner|Documents|CmdHelper)[/\\]/,
+  new RegExp(`${sep}\\.venv${sep}`),
+  new RegExp(`^${monorepoRootPrefix}${sep}Applications${sep}(?!FleetCores${sep})`),
+  new RegExp(`^${monorepoRootPrefix}${sep}(SystemOps|TestRunner|Documents|CmdHelper)${sep}`),
 ];
 config.resolver.nodeModulesPaths = [
   path.resolve(projectRoot, "node_modules"),

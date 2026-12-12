@@ -4,28 +4,44 @@
  */
 
 import { useEffect, useRef } from 'react';
-import * as Notifications from 'expo-notifications';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import type * as NotificationsTypes from 'expo-notifications';
 import { Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { apiClient } from './api';
 
-/** Configure foreground notification presentation (show banner + sound). */
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: false,
-    shouldShowBanner: true,
-    shouldShowList: true,
-  }),
-});
+function isExpoGo(): boolean {
+  return (
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient ||
+    Constants.appOwnership === 'expo'
+  );
+}
+
+function getNativeNotifications(): typeof NotificationsTypes | null {
+  if (Platform.OS === 'web' || isExpoGo()) return null;
+  return require('expo-notifications') as typeof NotificationsTypes;
+}
+
+const nativeNotifications = getNativeNotifications();
+if (nativeNotifications) {
+  /** Configure foreground notification presentation (show banner + sound). */
+  nativeNotifications.setNotificationHandler({
+    handleNotification: async () => ({
+      shouldShowAlert: true,
+      shouldPlaySound: true,
+      shouldSetBadge: false,
+      shouldShowBanner: true,
+      shouldShowList: true,
+    }),
+  });
+}
 
 export function usePushNotifications(isAuthenticated: boolean) {
   const registered = useRef(false);
   const router = useRouter();
 
   useEffect(() => {
-    if (!isAuthenticated || registered.current) return;
+    if (!isAuthenticated || registered.current || Platform.OS === 'web' || isExpoGo()) return;
 
     (async () => {
       try {
@@ -50,9 +66,10 @@ export function usePushNotifications(isAuthenticated: boolean) {
 
   // Deep-link when the user taps a push notification (warm or cold start)
   useEffect(() => {
-    if (!isAuthenticated) return;
+    const Notifications = getNativeNotifications();
+    if (!isAuthenticated || !Notifications) return;
 
-    const handleResponse = (response: Notifications.NotificationResponse | null) => {
+    const handleResponse = (response: NotificationsTypes.NotificationResponse | null) => {
       const data = response?.notification?.request?.content?.data as
         | { screen?: string; duty_id?: string }
         | undefined;
@@ -71,7 +88,8 @@ export function usePushNotifications(isAuthenticated: boolean) {
 }
 
 async function registerForPushNotificationsAsync(): Promise<string | null> {
-  if (!Notifications.getExpoPushTokenAsync) return null;
+  const Notifications = getNativeNotifications();
+  if (!Notifications || !Notifications.getExpoPushTokenAsync) return null;
 
   const { status: existingStatus } = await Notifications.getPermissionsAsync();
   let finalStatus = existingStatus;

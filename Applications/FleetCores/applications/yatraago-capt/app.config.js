@@ -3,6 +3,10 @@
 module.exports = ({ config }) => {
   const projectId = config.extra?.eas?.projectId;
   const plugins = [...(config.plugins || [])];
+  const isExpoGoDev =
+    process.env.EXPO_NO_REDIRECT_PAGE === '1' ||
+    process.argv.includes('--go') ||
+    (process.argv.includes('start') && !process.argv.includes('--dev-client'));
 
   if (!plugins.includes('expo-secure-store')) {
     plugins.push('expo-secure-store');
@@ -10,14 +14,18 @@ module.exports = ({ config }) => {
 
   return {
     ...config,
-    runtimeVersion: {
-      policy: 'appVersion',
-    },
-    ...(projectId
+    ...(!isExpoGoDev
       ? {
-          updates: {
-            url: `https://u.expo.dev/${projectId}`,
+          runtimeVersion: {
+            policy: 'appVersion',
           },
+          ...(projectId
+            ? {
+                updates: {
+                  url: `https://u.expo.dev/${projectId}`,
+                },
+              }
+            : {}),
         }
       : {}),
     ios: {

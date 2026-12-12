@@ -14,6 +14,8 @@ export function setUnauthorizedHandler(handler: (() => void) | null) {
   onUnauthorized = handler;
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function send(path: string, options: RequestInit, token: string | null): Promise<Response> {
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
@@ -21,9 +23,10 @@ async function send(path: string, options: RequestInit, token: string | null): P
     ...(options.headers as Record<string, string>),
   };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const session = await storage.getBusinessSession();
-  if (session?.org?.zolexora_org_id && !headers['X-Organization-Id']) {
-    headers['X-Organization-Id'] = session.org.zolexora_org_id;
+  // Backend expects the FleetCores organisation UUID (resolved via bootstrap), never a ZX-ORG handle.
+  const activeOrgId = await storage.getActiveOrgId();
+  if (activeOrgId && UUID_REGEX.test(activeOrgId) && !headers['X-Organization-Id']) {
+    headers['X-Organization-Id'] = activeOrgId;
   }
   return fetch(`${config.apiBaseUrl()}${path}`, { ...options, headers });
 }
