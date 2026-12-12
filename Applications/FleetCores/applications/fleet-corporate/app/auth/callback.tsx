@@ -6,6 +6,13 @@ import { Button } from '../../src/components/Button';
 import { Card } from '../../src/components/Card';
 import { theme } from '../../src/lib/theme';
 
+const OAUTH_RETRY_STORAGE_KEY = 'zolexora_fleetcores_oauth_retry_ts';
+const OAUTH_RETRY_WINDOW_MS = 60_000;
+
+function isRecoverableOAuthCallbackError(message: string): boolean {
+  return /OAuth sign-in expired|Missing PKCE session state|Authorization code is invalid or expired/i.test(message);
+}
+
 export default function OAuthCallbackScreen() {
   const params = useLocalSearchParams<{ code?: string; state?: string; error?: string; error_description?: string }>();
   const router = useRouter();
@@ -40,9 +47,33 @@ export default function OAuthCallbackScreen() {
     (async () => {
       try {
         await completeOAuth(code, state);
+        if (Platform.OS === 'web' && typeof sessionStorage !== 'undefined') {
+          try {
+            sessionStorage.removeItem(OAUTH_RETRY_STORAGE_KEY);
+          } catch {
+            // ignore storage errors
+          }
+        }
         router.replace('/(tabs)');
       } catch (err: any) {
-        setError(err?.message || 'Sign-in callback failed.');
+        const message = err?.message || 'Sign-in callback failed.';
+        if (
+          Platform.OS === 'web' &&
+          typeof sessionStorage !== 'undefined' &&
+          isRecoverableOAuthCallbackError(message)
+        ) {
+          try {
+            const lastRetry = Number(sessionStorage.getItem(OAUTH_RETRY_STORAGE_KEY) || '0');
+            if (!lastRetry || Date.now() - lastRetry > OAUTH_RETRY_WINDOW_MS) {
+              sessionStorage.setItem(OAUTH_RETRY_STORAGE_KEY, String(Date.now()));
+              router.replace('/(auth)/login');
+              return;
+            }
+          } catch {
+            // ignore storage errors and fall through to UI error
+          }
+        }
+        setError(message);
       }
     })();
   }, [completeOAuth, params.code, params.error, params.error_description, params.state, router]);
