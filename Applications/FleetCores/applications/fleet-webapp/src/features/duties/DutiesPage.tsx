@@ -18,7 +18,9 @@ import {
   Navigation,
   ExternalLink,
   Pencil,
+  Loader2,
 } from 'lucide-react';
+import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
@@ -210,6 +212,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [selectedDuty, setSelectedDuty] = useState<Duty | null>(null);
+  const [selectedDutyIds, setSelectedDutyIds] = useState<string[]>([]);
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
   const [editingDuty, setEditingDuty] = useState<Duty | null>(null);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
@@ -307,9 +310,39 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     onSuccess: (updated) => {
       setActionError('');
       queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
       if (viewDuty?.id === updated.id) setViewDuty(updated);
     },
     onError: (err: Error) => setActionError(`Failed to dispatch duty: ${err.message}`),
+  });
+
+  // Bulk Dispatch Mutation
+  const bulkDispatchMutation = useMutation({
+    mutationFn: (dutyIds: string[]) =>
+      apiClient<{
+        dispatched_count: number;
+        skipped_count: number;
+        duty_ids: string[];
+        skipped_reasons?: string[];
+      }>('/api/v1/duties/bulk-dispatch', {
+        method: 'POST',
+        body: JSON.stringify({ duty_ids: dutyIds }),
+      }),
+    onSuccess: (res) => {
+      setActionError('');
+      setSelectedDutyIds([]);
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      if (res.skipped_count > 0) {
+        toast.warning(
+          `Dispatched ${res.dispatched_count} dut${res.dispatched_count === 1 ? 'y' : 'ies'}; skipped ${res.skipped_count}.`,
+          { description: res.skipped_reasons?.slice(0, 3).join(' • ') },
+        );
+      } else {
+        toast.success(`Dispatched ${res.dispatched_count} dut${res.dispatched_count === 1 ? 'y' : 'ies'}`);
+      }
+    },
+    onError: (err: Error) => setActionError(`Bulk dispatch failed: ${err.message}`),
   });
 
   // Driver Accept Mutation
@@ -387,6 +420,23 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     );
     return matchStatus && matchSearch;
   });
+
+  const isDutyDispatchable = (d: Duty) =>
+    Boolean(d.driver_id && d.vehicle_id && (d.status === 'ASSIGNED' || d.status === 'ACCEPTED'));
+  const visibleDutiesList = filteredDuties ?? [];
+  const visibleDispatchableDuties = visibleDutiesList.filter(isDutyDispatchable);
+  const selectedIdSet = new Set(selectedDutyIds);
+  const selectedDispatchableIds = visibleDutiesList
+    .filter((d) => selectedIdSet.has(d.id) && isDutyDispatchable(d))
+    .map((d) => d.id);
+  const toggleDutySelection = (id: string) =>
+    setSelectedDutyIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleSelectVisibleDuties = (ids: string[]) => {
+    const allChecked = ids.length > 0 && ids.every((id) => selectedIdSet.has(id));
+    setSelectedDutyIds((prev) =>
+      allChecked ? prev.filter((x) => !ids.includes(x)) : Array.from(new Set([...prev, ...ids])),
+    );
+  };
 
   return (
     <div className="space-y-6">
@@ -475,11 +525,67 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         </div>
       </div>
 
+      {/* Bulk Dispatch Toolbar */}
+      {!clientPortal && visibleDutiesList.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={bulkDispatchMutation.isPending || visibleDispatchableDuties.length === 0}
+              onClick={() => setSelectedDutyIds(visibleDispatchableDuties.map((d) => d.id))}
+              className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+            >
+              Select All Ready to Dispatch ({visibleDispatchableDuties.length})
+            </button>
+            {selectedDutyIds.length > 0 && (
+              <button
+                type="button"
+                disabled={bulkDispatchMutation.isPending}
+                onClick={() => setSelectedDutyIds([])}
+                className="text-slate-400 hover:text-white disabled:opacity-40"
+              >
+                Clear ({selectedDutyIds.length} selected)
+              </button>
+            )}
+          </div>
+          {selectedDispatchableIds.length > 0 && (
+            <button
+              type="button"
+              disabled={bulkDispatchMutation.isPending}
+              onClick={() => bulkDispatchMutation.mutate(selectedDispatchableIds)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+            >
+              {bulkDispatchMutation.isPending ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Send className="h-3.5 w-3.5" />
+              )}
+              Dispatch Selected ({selectedDispatchableIds.length})
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Duties Table */}
       <div className="overflow-x-auto rounded-2xl border border-slate-800 bg-slate-900/40">
         <table className="w-full text-left text-sm text-slate-300">
           <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <tr>
+              {!clientPortal && (
+                <th className="w-10 px-4 py-3.5">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all visible dispatchable duties"
+                    disabled={visibleDispatchableDuties.length === 0}
+                    checked={
+                      visibleDispatchableDuties.length > 0 &&
+                      visibleDispatchableDuties.every((d) => selectedIdSet.has(d.id))
+                    }
+                    onChange={() => toggleSelectVisibleDuties(visibleDispatchableDuties.map((d) => d.id))}
+                    className="h-4 w-4 rounded border-slate-700 bg-slate-900 disabled:opacity-40"
+                  />
+                </th>
+              )}
               <th className="px-5 py-3.5">Duty &amp; Booking</th>
               <th className="px-5 py-3.5">Driver &amp; Vehicle</th>
               <th className="px-5 py-3.5">Supervisor</th>
@@ -491,20 +597,32 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           <tbody className="divide-y divide-slate-800/60">
             {isDutiesLoading ? (
               <tr>
-                <td colSpan={6} className="px-5 py-8 text-center text-slate-500">
+                <td colSpan={clientPortal ? 6 : 7} className="px-5 py-8 text-center text-slate-500">
                   Loading transport duties...
                 </td>
               </tr>
-            ) : filteredDuties?.length === 0 ? (
+            ) : visibleDutiesList.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-5 py-12 text-center text-slate-500">
+                <td colSpan={clientPortal ? 6 : 7} className="px-5 py-12 text-center text-slate-500">
                   <ClipboardList className="mx-auto h-8 w-8 text-slate-600 mb-2" />
                   No duty rosters matching filter.
                 </td>
               </tr>
             ) : (
-              filteredDuties?.map((duty) => (
+              visibleDutiesList.map((duty) => (
                 <tr key={duty.id} className="hover:bg-slate-800/30 transition">
+                  {!clientPortal && (
+                    <td className="px-4 py-4">
+                      <input
+                        type="checkbox"
+                        aria-label={`Select duty ${duty.duty_number}`}
+                        disabled={!isDutyDispatchable(duty)}
+                        checked={selectedIdSet.has(duty.id)}
+                        onChange={() => toggleDutySelection(duty.id)}
+                        className="h-4 w-4 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
+                      />
+                    </td>
+                  )}
                   <td className="px-5 py-4">
                     <div className="font-mono font-semibold text-white">{duty.duty_number}</div>
                     {duty.booking && (

@@ -44,6 +44,8 @@ from app.modules.operations.vehicle_driver_assignments.service import resolve_dr
 from app.modules.operations.duties.schemas import (
     DutyAssignRequest,
     DutyBookingSummary,
+    DutyBulkDispatchRequest,
+    DutyBulkDispatchResponse,
     DutyCreate,
     DutyDriverSummary,
     DutyResponse,
@@ -777,6 +779,94 @@ async def dispatch_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
     ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
     await _get(ctx, duty_id, scope=scope)
     return await _update_duty_status(ctx, duty_id, DutyStatus.DISPATCHED, [DutyStatus.ASSIGNED, DutyStatus.ACCEPTED])
+
+
+async def bulk_dispatch_duties(
+    ctx: OrgContext,
+    req: DutyBulkDispatchRequest,
+) -> DutyBulkDispatchResponse:
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
+
+    unique_ids = list(dict.fromkeys(req.duty_ids))
+    rows = list((await ctx.db.execute(
+        select(Duty).where(
+            Duty.organisation_id == ctx.organisation_id,
+            Duty.id.in_(unique_ids),
+        )
+    )).scalars().all())
+    by_id = {d.id: d for d in rows}
+    missing = [str(did) for did in unique_ids if did not in by_id]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Duty(s) not found: {', '.join(missing[:5])}",
+        )
+
+    ordered = [by_id[did] for did in unique_ids]
+    for duty in ordered:
+        await ensure_duty_access(ctx, ctx.db, duty, scope=scope)
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    dispatched_duties: list[Duty] = []
+    skipped_count = 0
+    skipped_reasons: list[str] = []
+
+    def _add_skip(reason: str) -> None:
+        nonlocal skipped_count
+        skipped_count += 1
+        if len(skipped_reasons) < 20:
+            skipped_reasons.append(reason)
+
+    for duty in ordered:
+        if duty.status not in (DutyStatus.ASSIGNED, DutyStatus.ACCEPTED):
+            _add_skip(f"{duty.duty_number}: status is {duty.status.value} (must be ASSIGNED or ACCEPTED)")
+            continue
+        if not duty.driver_id or not duty.vehicle_id:
+            _add_skip(f"{duty.duty_number}: assign both driver and vehicle before dispatching")
+            continue
+
+        previous = duty.status
+        duty.status = DutyStatus.DISPATCHED
+        duty.dispatched_at = now
+        duty.dispatched_by_user_id = ctx.user_id
+        _audit(ctx, duty, "DUTY_DISPATCHED", previous, {"bulk": True})
+        dispatched_duties.append(duty)
+
+    if dispatched_duties:
+        await ctx.db.commit()
+        await ws_manager.broadcast_to_org(
+            ctx.organisation_id,
+            "duties.bulk_dispatched",
+            {"count": len(dispatched_duties), "duty_ids": [str(d.id) for d in dispatched_duties]},
+        )
+        notified_any = False
+        for duty in dispatched_duties:
+            if duty.driver_id:
+                await _push_to_driver(ctx, duty, "duty.dispatched")
+            try:
+                await notify_passengers_for_duty(
+                    ctx.db,
+                    duty,
+                    stage=DutyStatus.DISPATCHED.value,
+                    actor_user_id=ctx.user_id,
+                    commit_audit=False,
+                )
+                notified_any = True
+            except Exception as exc:  # pragma: no cover
+                import logging
+                logging.getLogger("zolexora.duties").warning(
+                    "Bulk passenger notification failed for duty %s: %s", duty.id, exc
+                )
+        if notified_any:
+            await ctx.db.commit()
+
+    return DutyBulkDispatchResponse(
+        dispatched_count=len(dispatched_duties),
+        skipped_count=skipped_count,
+        duty_ids=[d.id for d in dispatched_duties],
+        skipped_reasons=skipped_reasons,
+    )
 
 
 async def driver_accept_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:

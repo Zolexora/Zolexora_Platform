@@ -16,6 +16,7 @@ import {
   Inbox,
   Send,
   Share2,
+  Loader2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
@@ -149,6 +150,7 @@ export function DispatchPage() {
   const [liveAlert, setLiveAlert] = useState<string | null>(null);
   const [startTripModalDuty, setStartTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [completeTripModalDuty, setCompleteTripModalDuty] = useState<DispatchBoardItem | null>(null);
+  const [selectedAllocatedIds, setSelectedAllocatedIds] = useState<string[]>([]);
   const [formError, setFormError] = useState('');
 
   // Trip Start State
@@ -209,6 +211,44 @@ export function DispatchPage() {
   }, [wsConnected]);
 
   // Milestone Mutations
+  const dispatchDutyMutation = useMutation({
+    mutationFn: (dutyId: string) =>
+      apiClient(`/api/v1/duties/${dutyId}/dispatch`, { method: 'POST' }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      toast.success('Duty dispatched');
+    },
+    onError: (err: Error) => toast.error(`Failed to dispatch: ${err.message}`),
+  });
+
+  const bulkDispatchMutation = useMutation({
+    mutationFn: (dutyIds: string[]) =>
+      apiClient<{
+        dispatched_count: number;
+        skipped_count: number;
+        duty_ids: string[];
+        skipped_reasons?: string[];
+      }>('/api/v1/duties/bulk-dispatch', {
+        method: 'POST',
+        body: JSON.stringify({ duty_ids: dutyIds }),
+      }),
+    onSuccess: (res) => {
+      setSelectedAllocatedIds([]);
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      if (res.skipped_count > 0) {
+        toast.warning(
+          `Dispatched ${res.dispatched_count} dut${res.dispatched_count === 1 ? 'y' : 'ies'}; skipped ${res.skipped_count}.`,
+          { description: res.skipped_reasons?.slice(0, 3).join(' • ') },
+        );
+      } else {
+        toast.success(`Dispatched ${res.dispatched_count} dut${res.dispatched_count === 1 ? 'y' : 'ies'}`);
+      }
+    },
+    onError: (err: Error) => toast.error(`Bulk dispatch failed: ${err.message}`),
+  });
+
   const arrivePickupMutation = useMutation({
     mutationFn: (dutyId: string) =>
       apiClient(`/api/v1/duties/${dutyId}/arrived-pickup`, { method: 'POST' }),
@@ -348,6 +388,16 @@ export function DispatchPage() {
     () => STATUS_COLUMNS.reduce((acc, col) => acc + columnItemsMap[col.key].length, 0),
     [columnItemsMap]
   );
+
+  const isBoardDutyDispatchable = (d: DispatchBoardItem) =>
+    Boolean(d.driver_id && d.vehicle_id && (d.status === 'ASSIGNED' || d.status === 'ACCEPTED'));
+  const readyAllocatedItems = (columnItemsMap.ALLOCATED ?? []).filter(isBoardDutyDispatchable);
+  const selectedAllocatedSet = new Set(selectedAllocatedIds);
+  const selectedReadyAllocatedIds = readyAllocatedItems
+    .filter((d) => selectedAllocatedSet.has(d.id))
+    .map((d) => d.id);
+  const toggleAllocatedSelection = (id: string) =>
+    setSelectedAllocatedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const visibleColumns = STATUS_COLUMNS.filter((col) => {
     if (selectedStage !== 'ALL' && col.key !== selectedStage) return false;
@@ -529,6 +579,54 @@ export function DispatchPage() {
                   </span>
                 </div>
 
+                {col.key === 'ALLOCATED' && readyAllocatedItems.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2 text-[11px]">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={bulkDispatchMutation.isPending}
+                        onClick={() =>
+                          setSelectedAllocatedIds(
+                            readyAllocatedItems.every((d) => selectedAllocatedSet.has(d.id))
+                              ? []
+                              : readyAllocatedItems.map((d) => d.id),
+                          )
+                        }
+                        className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                      >
+                        {readyAllocatedItems.every((d) => selectedAllocatedSet.has(d.id))
+                          ? `Deselect (${readyAllocatedItems.length})`
+                          : `Select Ready (${readyAllocatedItems.length})`}
+                      </button>
+                      {selectedReadyAllocatedIds.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={bulkDispatchMutation.isPending}
+                          onClick={() => setSelectedAllocatedIds([])}
+                          className="text-slate-400 hover:text-white"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    {selectedReadyAllocatedIds.length > 0 && (
+                      <button
+                        type="button"
+                        disabled={bulkDispatchMutation.isPending}
+                        onClick={() => bulkDispatchMutation.mutate(selectedReadyAllocatedIds)}
+                        className="inline-flex items-center gap-1 rounded-md bg-cyan-600 px-2.5 py-1 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
+                      >
+                        {bulkDispatchMutation.isPending ? (
+                          <Loader2 className="h-3 w-3 animate-spin" />
+                        ) : (
+                          <Send className="h-3 w-3" />
+                        )}
+                        Dispatch ({selectedReadyAllocatedIds.length})
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {/* Column Cards */}
                 <div
                   className={
@@ -545,19 +643,35 @@ export function DispatchPage() {
                     itemsInCol.map((duty) => (
                       <article
                         key={duty.id}
-                        className="rounded-xl border border-slate-800/90 bg-slate-950/80 p-3.5 shadow-sm hover:border-slate-600/80 transition space-y-3"
+                        className={`rounded-xl border bg-slate-950/80 p-3.5 shadow-sm hover:border-slate-600/80 transition space-y-3 ${
+                          col.key === 'ALLOCATED' && selectedAllocatedSet.has(duty.id)
+                            ? 'border-cyan-500/60 ring-1 ring-cyan-500/30'
+                            : 'border-slate-800/90'
+                        }`}
                       >
                         {/* Top Row: Duty # & Schedule */}
                         <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <span className="block truncate font-mono text-xs font-bold text-white">
-                              {duty.duty_number}
-                            </span>
-                            {duty.booking_number && (
-                              <span className="text-[11px] font-mono text-slate-400">
-                                {duty.booking_number}
-                              </span>
+                          <div className="flex items-start gap-2 min-w-0">
+                            {col.key === 'ALLOCATED' && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select duty ${duty.duty_number} for dispatch`}
+                                disabled={!isBoardDutyDispatchable(duty)}
+                                checked={selectedAllocatedSet.has(duty.id)}
+                                onChange={() => toggleAllocatedSelection(duty.id)}
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
+                              />
                             )}
+                            <div className="min-w-0">
+                              <span className="block truncate font-mono text-xs font-bold text-white">
+                                {duty.duty_number}
+                              </span>
+                              {duty.booking_number && (
+                                <span className="text-[11px] font-mono text-slate-400">
+                                  {duty.booking_number}
+                                </span>
+                              )}
+                            </div>
                           </div>
                           <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300">
                             <Clock className="h-3 w-3 text-slate-400" />
@@ -656,9 +770,21 @@ export function DispatchPage() {
                         {/* Milestone Advance Controls */}
                         <div className="pt-2 border-t border-slate-800/80">
                           {col.key === 'ALLOCATED' && (
-                            <div className="flex items-center justify-center rounded-lg border border-amber-500/20 bg-amber-500/5 py-1.5 text-[11px] font-medium text-amber-300">
-                              Ready for Dispatch ({duty.status})
-                            </div>
+                            isBoardDutyDispatchable(duty) ? (
+                              <button
+                                type="button"
+                                onClick={() => dispatchDutyMutation.mutate(duty.id)}
+                                disabled={dispatchDutyMutation.isPending || bulkDispatchMutation.isPending}
+                                className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 py-2 text-xs font-semibold text-cyan-200 hover:bg-cyan-500 hover:text-slate-950 transition disabled:opacity-50"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                                Dispatch Duty
+                              </button>
+                            ) : (
+                              <div className="flex items-center justify-center rounded-lg border border-amber-500/20 bg-amber-500/5 py-1.5 text-[11px] font-medium text-amber-300">
+                                Ready for Dispatch ({duty.status})
+                              </div>
+                            )
                           )}
 
                           {duty.status === 'DISPATCHED' && (

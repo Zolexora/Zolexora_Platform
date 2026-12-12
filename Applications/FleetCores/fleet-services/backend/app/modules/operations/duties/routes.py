@@ -6,6 +6,8 @@ from fastapi import APIRouter, Body, Depends, Query, status
 from app.auth.dependencies import OrgContext, get_org_context
 from app.modules.operations.duties.schemas import (
     DutyAssignRequest,
+    DutyBulkDispatchRequest,
+    DutyBulkDispatchResponse,
     DutyCreate,
     DutyResponse,
     DutyStatus,
@@ -66,6 +68,14 @@ async def get_sla_safety_report(
         booking_type=booking_type,
         limit=limit,
     )
+
+
+@router.post("/bulk-dispatch", response_model=DutyBulkDispatchResponse)
+async def bulk_dispatch_duties(
+    req: DutyBulkDispatchRequest,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.bulk_dispatch_duties(ctx, req)
 
 
 @router.get("/{duty_id}", response_model=DutyResponse)

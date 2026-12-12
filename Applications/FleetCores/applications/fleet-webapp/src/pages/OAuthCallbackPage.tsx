@@ -6,6 +6,13 @@ import { saveAuthSession } from '@zolexora/auth-client/business-session';
 import { useAuth } from '../features/auth/useAuth';
 import { getCanonicalAppOrigin } from '../lib/runtime';
 
+const OAUTH_RETRY_STORAGE_KEY = 'zolexora_oauth_retry_ts';
+const OAUTH_RETRY_WINDOW_MS = 60_000;
+
+function isRecoverableOAuthCallbackError(message: string): boolean {
+  return /OAuth sign-in expired|Missing PKCE session state|Authorization code is invalid or expired/i.test(message);
+}
+
 export function OAuthCallbackPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -44,9 +51,28 @@ export function OAuthCallbackPage() {
           saveAuthSession(res);
           await adoptBusinessSession();
         }
+        try {
+          sessionStorage.removeItem(OAUTH_RETRY_STORAGE_KEY);
+        } catch {
+          // ignore storage errors
+        }
         navigate('/dashboard', { replace: true });
       } catch (err: any) {
-        setError(err?.message || 'Sign-in callback failed.');
+        const message = err?.message || 'Sign-in callback failed.';
+        // If PKCE state or the code expired while idle on MyAccount, restart /authentication once cleanly.
+        if (isRecoverableOAuthCallbackError(message)) {
+          try {
+            const lastRetry = Number(sessionStorage.getItem(OAUTH_RETRY_STORAGE_KEY) || '0');
+            if (!lastRetry || Date.now() - lastRetry > OAUTH_RETRY_WINDOW_MS) {
+              sessionStorage.setItem(OAUTH_RETRY_STORAGE_KEY, String(Date.now()));
+              navigate('/authentication', { replace: true });
+              return;
+            }
+          } catch {
+            // ignore storage errors and fall through to UI error
+          }
+        }
+        setError(message);
       }
     })();
   }, [searchParams, completeOAuthSignIn, adoptBusinessSession, canonicalOrigin, navigate]);

@@ -55,6 +55,17 @@ class DutyReassignRequest(BaseModel):
 class DriverActionRequest(BaseModel):
     reason: Optional[str] = None
 
+
+class DutyBulkDispatchRequest(BaseModel):
+    duty_ids: List[uuid.UUID] = Field(..., min_length=1, max_length=1000)
+
+
+class DutyBulkDispatchResponse(BaseModel):
+    dispatched_count: int = 0
+    skipped_count: int = 0
+    duty_ids: List[uuid.UUID] = Field(default_factory=list)
+    skipped_reasons: List[str] = Field(default_factory=list)
+
 class DutyAssignmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

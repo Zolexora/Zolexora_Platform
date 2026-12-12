@@ -20,7 +20,8 @@ interface SessionResponse {
 }
 
 const FLEETCORES_PRODUCT = 'fleetcores';
-const PKCE_PENDING_TTL_MS = 10 * 60 * 1000;
+// Keep pending PKCE state valid up to 24h so an idle MyAccount tab can still complete sign-in.
+const PKCE_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 let refreshPromise: Promise<BusinessSession | null> | null = null;
 
 function toSession(res: SessionResponse): BusinessSession {

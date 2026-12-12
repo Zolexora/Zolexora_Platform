@@ -66,4 +66,42 @@ describe("OAuth2 PKCE helpers", () => {
       }),
     ).rejects.toThrow("state mismatch");
   });
+
+  it("allows PKCE exchange when sign-in finishes after 10+ minutes idle and rejects after 24 hours", async () => {
+    const startMs = 1_700_000_000_000;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(startMs);
+    const built = await buildOAuthAuthorizeUrl({
+      myAccountUrl: "https://myaccount.zolexora.com",
+      product: "fleetcores",
+      redirectUri: "https://tms.zolexora.com/auth/callback",
+    });
+
+    // 2 hours later (would previously fail the 10-minute PKCE window)
+    nowSpy.mockReturnValue(startMs + 2 * 60 * 60 * 1000);
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ success: true, access_token: "es256.jwt", refresh_token: "ref_1" }), { status: 200 }),
+    );
+    const exchanged = await completeOAuthSignIn({
+      authUrl: "https://auth.zolexora.com",
+      code: "code_after_idle",
+      state: built.state,
+    });
+    expect(exchanged.access_token).toBe("es256.jwt");
+
+    // Start a fresh flow and advance past 24 hours
+    nowSpy.mockReturnValue(startMs);
+    const expiredFlow = await buildOAuthAuthorizeUrl({
+      myAccountUrl: "https://myaccount.zolexora.com",
+      product: "fleetcores",
+      redirectUri: "https://tms.zolexora.com/auth/callback",
+    });
+    nowSpy.mockReturnValue(startMs + 25 * 60 * 60 * 1000);
+    await expect(
+      completeOAuthSignIn({
+        authUrl: "https://auth.zolexora.com",
+        code: "code_too_old",
+        state: expiredFlow.state,
+      }),
+    ).rejects.toThrow("OAuth sign-in expired");
+  });
 });

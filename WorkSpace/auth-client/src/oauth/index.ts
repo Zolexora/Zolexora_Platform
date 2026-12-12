@@ -1,5 +1,6 @@
 const PKCE_STORAGE_KEY = "zolexora_oauth_pkce_v2";
-const PKCE_PENDING_TTL_MS = 10 * 60 * 1000;
+// Client-side verifier stays in tab-scoped sessionStorage; allow idle login tabs up to 24h before failing PKCE age.
+const PKCE_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface PKCEPendingState {
   verifier: string;
