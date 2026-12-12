@@ -10,6 +10,7 @@ import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemErro
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
@@ -1162,6 +1163,7 @@ export function VendorsPage({
       <FormModal
         isOpen={canCreateVendor && isBulkOpen}
         onClose={closeBulk}
+        locked={bulkMutation.isPending}
         size="compact"
         title={
           <span className="inline-flex items-center gap-2">
@@ -1324,6 +1326,16 @@ export function VendorsPage({
       </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
+      <CsvImportProgressOverlay
+        active={canCreateVendor && isBulkOpen && bulkMutation.isPending}
+        title={`Importing ${validBulkRows.length} vendor${validBulkRows.length === 1 ? '' : 's'}`}
+        subtitle={`${validBulkRows.length} valid vendor record(s)`}
+        stages={[
+          'Validating vendor details, GSTIN, and PAN...',
+          'Checking uniqueness and bank accounts...',
+          'Saving vendors to database...',
+        ]}
+      />
     </div>
   );
 }

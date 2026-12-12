@@ -87,7 +87,7 @@ async def list_vehicles(
     operating_unit_id: Optional[uuid.UUID] = None,
     search: Optional[str] = Query(None, min_length=1, max_length=100),
     skip: int = Query(0, ge=0),
-    limit: int = Query(50, ge=1, le=200),
+    limit: int = Query(50, ge=1, le=1000),
     ctx: OrgContext = Depends(require_org_any_permission("fleet.vehicles.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "operations.vehicle_driver_assignments.view", "operations.vehicle_driver_assignments.assign", "compliance.view")),
 ):
     return await service.list_vehicles(

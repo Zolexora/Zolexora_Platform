@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Play, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import type { Customer, OrganisationService, Vehicle } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -124,9 +125,11 @@ export function RecurringRostersModal({
   };
 
   return (
+    <>
     <FormModal
       isOpen={isOpen}
       onClose={onClose}
+      locked={csvMutation.isPending}
       size="wide"
       title="Recurring Shift Rosters"
       subtitle="Create rosters from New Booking Request ('Make this a Recurring Roster') or import CSV, then generate daily bookings & duties."
@@ -289,5 +292,16 @@ export function RecurringRostersModal({
         </div>
       )}
     </FormModal>
+    <CsvImportProgressOverlay
+      active={isOpen && csvMutation.isPending}
+      title="Importing Shift Rosters CSV"
+      subtitle="Processing roster routes & employee stops"
+      stages={[
+        'Parsing shift roster CSV rows...',
+        'Validating customer, stops, and schedule...',
+        'Saving recurring rosters to database...',
+      ]}
+    />
+    </>
   );
 }

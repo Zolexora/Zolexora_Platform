@@ -26,6 +26,38 @@ class VehicleDriverEndRequest(BaseModel):
     notes: Optional[str] = Field(None, max_length=500)
 
 
+class VehicleDriverBulkItem(BaseModel):
+    vehicle_id: Optional[uuid.UUID] = None
+    vehicle_registration: Optional[str] = Field(None, max_length=32)
+    driver_id: Optional[uuid.UUID] = None
+    driver_zolexora_id: Optional[str] = Field(None, max_length=64)
+    driver_phone: Optional[str] = Field(None, max_length=32)
+    driver_code: Optional[str] = Field(None, max_length=32)
+    driver_email: Optional[str] = Field(None, max_length=160)
+    driver_identifier: Optional[str] = Field(None, max_length=160)
+    assigned_at: Optional[datetime.datetime | str] = None
+    unassigned_at: Optional[datetime.datetime | str] = None
+    notes: Optional[str] = Field(None, max_length=500)
+
+
+class VehicleDriverBulkRequest(BaseModel):
+    assignments: list[VehicleDriverBulkItem] = Field(..., min_length=1, max_length=5000)
+
+
+class VehicleDriverBulkError(BaseModel):
+    row: int
+    vehicle_registration: Optional[str] = None
+    driver: Optional[str] = None
+    error: str
+
+
+class VehicleDriverBulkResult(BaseModel):
+    total: int
+    succeeded: int
+    failed: int
+    errors: list[VehicleDriverBulkError] = Field(default_factory=list)
+
+
 class VehicleDriverAssignmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

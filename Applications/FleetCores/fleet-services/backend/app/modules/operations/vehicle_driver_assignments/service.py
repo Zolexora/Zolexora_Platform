@@ -1,6 +1,7 @@
 import datetime
+import re
 import uuid
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, or_, select
@@ -18,7 +19,22 @@ from app.modules.operations.vehicle_driver_assignments.schemas import (
     VehicleDriverAssignCreate,
     VehicleDriverAssignUpdate,
     VehicleDriverAssignmentResponse,
+    VehicleDriverBulkError,
+    VehicleDriverBulkItem,
+    VehicleDriverBulkResult,
     VehicleDriverEndRequest,
+)
+
+_BULK_DATETIME_FORMATS = (
+    "%d-%m-%Y %H:%M:%S",
+    "%d-%m-%Y %H:%M",
+    "%d-%m-%Y",
+    "%d/%m/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%d %H:%M",
+    "%Y/%m/%d",
 )
 
 
@@ -28,6 +44,77 @@ def _normalize_ts(ts: Optional[datetime.datetime]) -> Optional[datetime.datetime
     if ts.tzinfo is None:
         return ts.replace(tzinfo=datetime.timezone.utc)
     return ts
+
+
+def _parse_optional_bulk_ts(val: Any, label: str) -> Optional[datetime.datetime]:
+    """Parses optional ISO or DD-MM-YYYY / DD/MM/YYYY datetime strings into UTC."""
+    if val is None:
+        return None
+    if isinstance(val, datetime.datetime):
+        return _normalize_ts(val)
+    raw = str(val).strip()
+    if not raw:
+        return None
+    try:
+        normalized = raw.replace(" ", "T", 1) if len(raw) >= 16 and raw[4] == "-" and raw[10] == " " else raw
+        dt = datetime.datetime.fromisoformat(normalized)
+        return _normalize_ts(dt)
+    except ValueError:
+        pass
+    for fmt in _BULK_DATETIME_FORMATS:
+        try:
+            return _normalize_ts(datetime.datetime.strptime(raw, fmt))
+        except ValueError:
+            continue
+    raise ValueError(f"Unsupported {label} datetime format: {raw}")
+
+
+def _norm_reg(val: Optional[str]) -> str:
+    return re.sub(r"[\s-]+", "", (val or "").strip()).upper()
+
+
+def _digits_only(val: Optional[str]) -> str:
+    return re.sub(r"\D+", "", val or "")
+
+
+def _validate_and_apply_handover(
+    active_conflicts: list[VehicleDriverAssignment],
+    vehicle_id: uuid.UUID,
+    driver_id: uuid.UUID,
+    assigned_at: datetime.datetime,
+    unassigned_at: Optional[datetime.datetime],
+) -> list[VehicleDriverAssignment]:
+    """Validates timestamp order/conflicts and returns existing active rows to close."""
+    if unassigned_at is not None and unassigned_at < assigned_at:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Unassigned timestamp cannot be earlier than Assigned timestamp.",
+        )
+    if unassigned_at is not None:
+        return []
+
+    seen: set[int] = set()
+    to_close: list[VehicleDriverAssignment] = []
+    for existing in active_conflicts:
+        if id(existing) in seen:
+            continue
+        seen.add(id(existing))
+        if existing.vehicle_id == vehicle_id and existing.driver_id == driver_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This driver is already actively assigned to this vehicle.",
+            )
+        existing_start = _normalize_ts(existing.assigned_at)
+        if existing_start and assigned_at < existing_start:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Handover timestamp cannot be earlier than the current active assignment start time.",
+            )
+        to_close.append(existing)
+
+    for existing in to_close:
+        existing.unassigned_at = assigned_at
+    return to_close
 
 
 async def _ensure_vehicle(db: AsyncSession, org_id: uuid.UUID, vehicle_id: uuid.UUID) -> Vehicle:
@@ -217,38 +304,27 @@ async def create_assignment(
 
     assigned_at = _normalize_ts(req.assigned_at) or datetime.datetime.now(datetime.timezone.utc)
     unassigned_at = _normalize_ts(req.unassigned_at)
-    if unassigned_at is not None and unassigned_at < assigned_at:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Unassigned timestamp cannot be earlier than Assigned timestamp.",
-        )
-
+    active_conflicts: list[VehicleDriverAssignment] = []
     if unassigned_at is None:
-        active_conflicts = (
-            await db.execute(
-                select(VehicleDriverAssignment).where(
-                    VehicleDriverAssignment.organisation_id == org_id,
-                    VehicleDriverAssignment.unassigned_at.is_(None),
-                    or_(
-                        VehicleDriverAssignment.vehicle_id == req.vehicle_id,
-                        VehicleDriverAssignment.driver_id == req.driver_id,
-                    ),
+        active_conflicts = list(
+            (
+                await db.execute(
+                    select(VehicleDriverAssignment).where(
+                        VehicleDriverAssignment.organisation_id == org_id,
+                        VehicleDriverAssignment.unassigned_at.is_(None),
+                        or_(
+                            VehicleDriverAssignment.vehicle_id == req.vehicle_id,
+                            VehicleDriverAssignment.driver_id == req.driver_id,
+                        ),
+                    )
                 )
             )
-        ).scalars().all()
-        for existing in active_conflicts:
-            if existing.vehicle_id == req.vehicle_id and existing.driver_id == req.driver_id:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="This driver is already actively assigned to this vehicle.",
-                )
-            existing_start = _normalize_ts(existing.assigned_at)
-            if existing_start and assigned_at < existing_start:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Handover timestamp cannot be earlier than the current active assignment start time.",
-                )
-            existing.unassigned_at = assigned_at
+            .scalars()
+            .all()
+        )
+    closed = _validate_and_apply_handover(active_conflicts, req.vehicle_id, req.driver_id, assigned_at, unassigned_at)
+    if closed:
+        await db.flush()
 
     row = VehicleDriverAssignment(
         organisation_id=org_id,
@@ -414,3 +490,228 @@ async def delete_assignment(
         await ensure_vehicle_access(caller_ctx, db, current_vehicle)
     await db.delete(row)
     await db.commit()
+
+
+def _resolve_bulk_driver(
+    item: VehicleDriverBulkItem,
+    by_id: dict[uuid.UUID, Driver],
+    by_zid: dict[str, Driver],
+    by_code: dict[str, Driver],
+    by_email: dict[str, Driver],
+    by_phone_exact: dict[str, Driver],
+    by_phone_last10: dict[str, list[Driver]],
+) -> Optional[Driver]:
+    if item.driver_id and item.driver_id in by_id:
+        return by_id[item.driver_id]
+    if item.driver_zolexora_id:
+        found = by_zid.get(item.driver_zolexora_id.strip().lower())
+        if found:
+            return found
+    if item.driver_code:
+        found = by_code.get(item.driver_code.strip().lower())
+        if found:
+            return found
+    if item.driver_email:
+        found = by_email.get(item.driver_email.strip().lower())
+        if found:
+            return found
+
+    def _match_phone(raw_phone: Optional[str]) -> Optional[Driver]:
+        if not raw_phone or not raw_phone.strip():
+            return None
+        cleaned = re.sub(r"[\s()-]+", "", raw_phone.strip())
+        if cleaned in by_phone_exact:
+            return by_phone_exact[cleaned]
+        digits = _digits_only(cleaned)
+        if digits in by_phone_exact:
+            return by_phone_exact[digits]
+        if len(digits) >= 10:
+            matches = by_phone_last10.get(digits[-10:], [])
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
+    found = _match_phone(item.driver_phone)
+    if found:
+        return found
+
+    ident = (item.driver_identifier or "").strip()
+    if not ident:
+        return None
+    try:
+        uid = uuid.UUID(ident)
+        if uid in by_id:
+            return by_id[uid]
+    except ValueError:
+        pass
+    low = ident.lower()
+    return by_zid.get(low) or by_code.get(low) or by_email.get(low) or _match_phone(ident)
+
+
+async def bulk_create_assignments(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    actor_id: Optional[uuid.UUID],
+    items: list[VehicleDriverBulkItem],
+    *,
+    caller_ctx: Optional[object] = None,
+) -> VehicleDriverBulkResult:
+    """Bulk-assigns vehicles to drivers using the same handover, conflict, and OU rules as single entry."""
+    scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
+    all_vehicles = list(
+        (await db.execute(select(Vehicle).where(Vehicle.organisation_id == org_id))).scalars().all()
+    )
+    all_drivers = list(
+        (await db.execute(select(Driver).where(Driver.organisation_id == org_id))).scalars().all()
+    )
+    active_rows = list(
+        (
+            await db.execute(
+                select(VehicleDriverAssignment).where(
+                    VehicleDriverAssignment.organisation_id == org_id,
+                    VehicleDriverAssignment.unassigned_at.is_(None),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    veh_by_id = {v.id: v for v in all_vehicles}
+    veh_by_reg: dict[str, Vehicle] = {}
+    for v in all_vehicles:
+        norm = _norm_reg(v.registration_number)
+        if norm:
+            veh_by_reg[norm] = v
+
+    drv_by_id = {d.id: d for d in all_drivers}
+    drv_by_zid: dict[str, Driver] = {}
+    drv_by_code: dict[str, Driver] = {}
+    drv_by_email: dict[str, Driver] = {}
+    drv_by_phone_exact: dict[str, Driver] = {}
+    drv_by_phone_last10: dict[str, list[Driver]] = {}
+    for d in all_drivers:
+        if getattr(d, "zolexora_id", None):
+            drv_by_zid[d.zolexora_id.strip().lower()] = d
+        if getattr(d, "driver_code", None):
+            drv_by_code[d.driver_code.strip().lower()] = d
+        if getattr(d, "email", None):
+            drv_by_email[d.email.strip().lower()] = d
+        if getattr(d, "phone", None):
+            cleaned_p = re.sub(r"[\s()-]+", "", d.phone.strip())
+            digits_p = _digits_only(cleaned_p)
+            drv_by_phone_exact[cleaned_p] = d
+            if digits_p:
+                drv_by_phone_exact[digits_p] = d
+            if len(digits_p) >= 10:
+                drv_by_phone_last10.setdefault(digits_p[-10:], []).append(d)
+
+    active_by_vehicle: dict[uuid.UUID, VehicleDriverAssignment] = {r.vehicle_id: r for r in active_rows}
+    active_by_driver: dict[uuid.UUID, VehicleDriverAssignment] = {r.driver_id: r for r in active_rows}
+
+    succeeded = 0
+    errors: list[VehicleDriverBulkError] = []
+    default_now = datetime.datetime.now(datetime.timezone.utc)
+
+    for idx, item in enumerate(items, start=1):
+        reg_label = (item.vehicle_registration or (str(item.vehicle_id) if item.vehicle_id else None) or "").strip() or None
+        drv_label = (
+            item.driver_zolexora_id
+            or item.driver_phone
+            or item.driver_code
+            or item.driver_email
+            or item.driver_identifier
+            or (str(item.driver_id) if item.driver_id else None)
+        )
+        try:
+            vehicle = veh_by_id.get(item.vehicle_id) if item.vehicle_id else None
+            if not vehicle and item.vehicle_registration:
+                vehicle = veh_by_reg.get(_norm_reg(item.vehicle_registration))
+            if not vehicle:
+                raise ValueError(
+                    f"Vehicle not found ({reg_label})" if reg_label else "Vehicle registration or ID is required."
+                )
+
+            if scope is not None and scope.is_ou_restricted:
+                if not scope.allows_operating_unit(getattr(vehicle, "operating_unit_id", None)):
+                    raise ValueError("You do not have access to this vehicle's operating unit.")
+
+            driver = _resolve_bulk_driver(
+                item,
+                drv_by_id,
+                drv_by_zid,
+                drv_by_code,
+                drv_by_email,
+                drv_by_phone_exact,
+                drv_by_phone_last10,
+            )
+            if not driver:
+                raise ValueError(
+                    f"Driver not found ({drv_label})"
+                    if drv_label
+                    else "Driver Zolexora ID, phone, email, code, or ID is required."
+                )
+
+            assigned_at = _parse_optional_bulk_ts(item.assigned_at, "assigned_at") or default_now
+            unassigned_at = _parse_optional_bulk_ts(item.unassigned_at, "unassigned_at")
+
+            conflicts: list[VehicleDriverAssignment] = []
+            if unassigned_at is None:
+                if vehicle.id in active_by_vehicle:
+                    conflicts.append(active_by_vehicle[vehicle.id])
+                if driver.id in active_by_driver:
+                    conflicts.append(active_by_driver[driver.id])
+
+            closed = _validate_and_apply_handover(conflicts, vehicle.id, driver.id, assigned_at, unassigned_at)
+            if closed:
+                for old in closed:
+                    if active_by_vehicle.get(old.vehicle_id) is old:
+                        active_by_vehicle.pop(old.vehicle_id, None)
+                    if active_by_driver.get(old.driver_id) is old:
+                        active_by_driver.pop(old.driver_id, None)
+                await db.flush()
+
+            row = VehicleDriverAssignment(
+                organisation_id=org_id,
+                vehicle_id=vehicle.id,
+                driver_id=driver.id,
+                assigned_at=assigned_at,
+                unassigned_at=unassigned_at,
+                assigned_by_user_id=actor_id,
+                notes=item.notes.strip() if item.notes else None,
+            )
+            db.add(row)
+            await db.flush()
+
+            if unassigned_at is None:
+                active_by_vehicle[vehicle.id] = row
+                active_by_driver[driver.id] = row
+            succeeded += 1
+        except HTTPException as exc:
+            errors.append(
+                VehicleDriverBulkError(
+                    row=idx,
+                    vehicle_registration=reg_label,
+                    driver=drv_label,
+                    error=str(exc.detail),
+                )
+            )
+        except Exception as exc:
+            errors.append(
+                VehicleDriverBulkError(
+                    row=idx,
+                    vehicle_registration=reg_label,
+                    driver=drv_label,
+                    error=str(exc),
+                )
+            )
+
+    if succeeded > 0:
+        await db.commit()
+
+    return VehicleDriverBulkResult(
+        total=len(items),
+        succeeded=succeeded,
+        failed=len(errors),
+        errors=errors,
+    )

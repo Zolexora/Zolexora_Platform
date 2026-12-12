@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useCallback } from "react";
+import { useState, useRef, useCallback, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { productsApi } from "@/lib/api";
 import {
@@ -80,6 +80,34 @@ export default function BulkUploadPage() {
   const [busy,     setBusy]     = useState(false);
   const [done,     setDone]     = useState(false);
   const [imported, setImported] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const [elapsed,  setElapsed]  = useState(0);
+
+  useEffect(() => {
+    if (!busy) {
+      setProgress(0);
+      setElapsed(0);
+      return;
+    }
+    setProgress(8);
+    setElapsed(0);
+    const pTimer = window.setInterval(() => {
+      setProgress((prev) => Math.min(94, prev + Math.max(0.5, (94 - prev) * 0.08)));
+    }, 250);
+    const eTimer = window.setInterval(() => {
+      setElapsed((prev) => prev + 1);
+    }, 1000);
+    const onUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.clearInterval(pTimer);
+      window.clearInterval(eTimer);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [busy]);
 
   const processFile = (file: File) => {
     const reader = new FileReader();
@@ -282,8 +310,52 @@ export default function BulkUploadPage() {
           </p>
           <button onClick={handleUpload} disabled={busy || validRows.length === 0}
             className="h-12 px-8 bg-gold hover:bg-amber-400 rounded-xl font-bold text-sm text-ink transition-all disabled:opacity-50 flex items-center gap-2">
-            {busy ? <><Loader2 size={16} className="animate-spin"/> Uploading...</> : <><Upload size={16}/> Upload {validRows.length} Products</>}
+            {busy ? <><Loader2 size={16} className="animate-spin"/> Uploading ({Math.round(progress)}%)...</> : <><Upload size={16}/> Upload {validRows.length} Products</>}
           </button>
+        </div>
+      )}
+
+      {busy && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Uploading products"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm cursor-wait"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+                <Loader2 size={20} className="animate-spin" />
+              </div>
+              <div>
+                <h4 className="text-sm font-bold text-ink">
+                  Uploading {validRows.length} product{validRows.length === 1 ? "" : "s"}
+                </h4>
+                <p className="text-xs text-gray-500">{elapsed}s elapsed</p>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-gray-600">
+                  {progress < 35
+                    ? "Validating product rows..."
+                    : progress < 70
+                      ? "Checking pricing and catalog data..."
+                      : "Saving products to catalog..."}
+                </span>
+                <span className="font-mono font-semibold text-ink">{Math.round(progress)}%</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-gray-100">
+                <div
+                  className="h-full rounded-full bg-gold transition-all duration-300"
+                  style={{ width: `${Math.round(progress)}%` }}
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-gray-500">
+              All controls are locked until the upload finishes. Do not close or refresh this tab.
+            </p>
+          </div>
         </div>
       )}
     </div>

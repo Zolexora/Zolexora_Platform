@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, IndianRupee, Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
@@ -218,6 +219,16 @@ export function PaymentsPage() {
           </SearchableSelect>
         </div>
       </FormModal>
+      <CsvImportProgressOverlay
+        active={reconcileMutation.isPending}
+        title="Reconciling Bank Statement CSV"
+        subtitle="Matching transactions against open invoices"
+        stages={[
+          'Uploading bank statement CSV...',
+          'Matching UTR and reference numbers...',
+          'Updating payment allocations...',
+        ]}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ import { resolveServiceConfig } from '../../lib/serviceConfig';
 import type { Vehicle, VehicleBodyType, VehicleCreate, Vendor } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { OperatingUnitSelectFields } from '../../components/OperatingUnitSelectFields';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -63,47 +64,57 @@ const TEMPLATE_HEADERS = [
 
 const HEADER_ALIASES: Record<string, string> = {
   'registration number': 'registration_number',
-  'registration_number': 'registration_number',
+  'registration no': 'registration_number',
+  'reg no': 'registration_number',
+  'reg number': 'registration_number',
+  'vehicle number': 'registration_number',
+  'vehicle no': 'registration_number',
   'vehicle type': 'vehicle_type',
-  'vehicle_type': 'vehicle_type',
   'custom type': 'custom_vehicle_type',
-  'custom_type': 'custom_vehicle_type',
   'custom vehicle type': 'custom_vehicle_type',
-  'custom_vehicle_type': 'custom_vehicle_type',
   'operating unit': 'operating_unit_code',
   'operating unit code': 'operating_unit_code',
-  'operating_unit': 'operating_unit_code',
-  'operating_unit_code': 'operating_unit_code',
+  'operating unit name': 'operating_unit_code',
+  'unit': 'operating_unit_code',
+  'unit code': 'operating_unit_code',
+  'unit name': 'operating_unit_code',
+  'ou': 'operating_unit_code',
+  'ou code': 'operating_unit_code',
   'sub operating unit': 'sub_operating_unit_code',
   'sub operating unit code': 'sub_operating_unit_code',
+  'sub operating unit name': 'sub_operating_unit_code',
   'operating sub unit': 'sub_operating_unit_code',
+  'operating sub unit code': 'sub_operating_unit_code',
+  'operating sub unit name': 'sub_operating_unit_code',
   'sub unit': 'sub_operating_unit_code',
-  'sub_operating_unit': 'sub_operating_unit_code',
-  'sub_operating_unit_code': 'sub_operating_unit_code',
+  'sub unit code': 'sub_operating_unit_code',
+  'sub unit name': 'sub_operating_unit_code',
+  'sub ou': 'sub_operating_unit_code',
+  'sub ou code': 'sub_operating_unit_code',
   'ownership': 'ownership_type',
   'ownership type': 'ownership_type',
-  'ownership_type': 'ownership_type',
   'status': 'status',
   'rc number': 'rc_number',
-  'rc_number': 'rc_number',
   'vendor code': 'vendor_code',
-  'vendor_code': 'vendor_code',
   'vendor zolexora id': 'vendor_zolexora_id',
-  'vendor_zolexora_id': 'vendor_zolexora_id',
   'make': 'make',
   'model': 'model',
   'year': 'year',
   'fuel type': 'fuel_type',
-  'fuel_type': 'fuel_type',
   'capacity': 'payload_capacity_kg',
-  'payload_capacity_kg': 'payload_capacity_kg',
+  'payload capacity kg': 'payload_capacity_kg',
   'odometer (km)': 'odometer_km',
-  'odometer_km': 'odometer_km',
+  'odometer km': 'odometer_km',
+  'odometer': 'odometer_km',
   'fastag id': 'fastag_id',
-  'fastag_id': 'fastag_id',
   'gps device id': 'gps_device_id',
-  'gps_device_id': 'gps_device_id',
 };
+
+const IGNORED_EXPORT_HEADERS = new Set(['vendor name', 'vendor pan', 'created at', 'id']);
+
+function normalizeCsvHeader(raw: string): string {
+  return raw.toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
 
 type BulkRow = Record<string, string>;
 interface BulkResult {
@@ -136,22 +147,29 @@ function splitCsvLine(line: string): string[] {
   return cols;
 }
 
-function parseVehicleCSV(text: string): BulkRow[] {
+function parseVehicleCSV(text: string): { rows: BulkRow[]; unknownHeaders: string[]; hasUpdatableColumn: boolean } {
   const cleaned = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = cleaned.split('\n').filter(Boolean);
-  if (lines.length < 2) return [];
-  const cols = splitCsvLine(lines[0]).map((c) => {
-    const norm = c.toLowerCase();
-    return HEADER_ALIASES[norm] ?? norm;
+  if (lines.length < 2) return { rows: [], unknownHeaders: [], hasUpdatableColumn: false };
+  const rawCols = splitCsvLine(lines[0]);
+  const unknownHeaders: string[] = [];
+  const cols = rawCols.map((c) => {
+    const norm = normalizeCsvHeader(c);
+    if (HEADER_ALIASES[norm]) return HEADER_ALIASES[norm];
+    if (IGNORED_EXPORT_HEADERS.has(norm) || !norm) return '';
+    unknownHeaders.push(c);
+    return norm;
   });
-  return lines.slice(1).map((row) => {
+  const hasUpdatableColumn = cols.some((col) => Boolean(col) && col !== 'registration_number' && !unknownHeaders.includes(col));
+  const rows = lines.slice(1).map((row) => {
     const vals = splitCsvLine(row);
     const obj: BulkRow = {};
     cols.forEach((col, i) => {
-      if (vals[i] !== undefined && vals[i] !== '') obj[col] = vals[i];
+      if (col && vals[i] !== undefined && vals[i] !== '') obj[col] = vals[i];
     });
     return obj;
   });
+  return { rows, unknownHeaders, hasUpdatableColumn };
 }
 
 function downloadCSVTemplate(sampleVendorId?: string, sampleOuCode?: string) {
@@ -172,7 +190,7 @@ function downloadCSVTemplate(sampleVendorId?: string, sampleOuCode?: string) {
 
 const EXPORT_HEADERS = [
   'Registration Number', 'Vehicle Type', 'Custom Type', 'Ownership', 'Status',
-  'Operating Unit', 'Vendor Zolexora ID', 'Vendor Name', 'Vendor PAN',
+  'Operating Unit Code', 'Sub Operating Unit Code', 'Vendor Zolexora ID', 'Vendor Name', 'Vendor PAN',
   'Make', 'Model', 'Year', 'Fuel Type', 'Capacity', 'Odometer (KM)',
   'FASTag ID', 'GPS Device ID', 'Created At',
 ];
@@ -183,13 +201,29 @@ function escapeCsvField(val: string | number | undefined): string {
   return s;
 }
 
-function downloadVehicleCSV(rows: Vehicle[], filename = 'vehicles_export.csv') {
+function downloadVehicleCSV(
+  rows: Vehicle[],
+  filename = 'vehicles_export.csv',
+  unitMap?: Map<string, OperatingUnitOption>,
+) {
   const lines = [EXPORT_HEADERS.join(',')];
   for (const v of rows) {
-    const ouLabel = v.operating_unit_name ? `${v.operating_unit_name}${v.operating_unit_code ? ` (${v.operating_unit_code})` : ''}` : '';
+    let parentOuCode = v.operating_unit_code || v.operating_unit_name || '';
+    let subOuCode = '';
+    if (v.operating_unit_id && unitMap) {
+      const assignedOu = unitMap.get(v.operating_unit_id);
+      if (assignedOu?.parent_operating_unit_id) {
+        const rootOuId = getRootOperatingUnitId(unitMap, assignedOu.id);
+        const rootOu = unitMap.get(rootOuId);
+        parentOuCode = rootOu?.code || rootOu?.name || parentOuCode;
+        subOuCode = assignedOu.code || assignedOu.name || '';
+      } else if (assignedOu) {
+        parentOuCode = assignedOu.code || assignedOu.name || parentOuCode;
+      }
+    }
     lines.push([
       v.registration_number, v.vehicle_type, v.custom_vehicle_type, v.ownership_type, v.status,
-      ouLabel, v.vendor_zolexora_id || v.vendor_code, v.vendor_name, v.vendor_pan,
+      parentOuCode, subOuCode, v.vendor_zolexora_id || v.vendor_code, v.vendor_name, v.vendor_pan,
       v.make, v.model, v.year, v.fuel_type, v.payload_capacity_kg, v.odometer_km,
       v.fastag_id, v.gps_device_id,
       new Date(v.created_at).toLocaleDateString('en-IN'),
@@ -347,7 +381,7 @@ export function VehiclesPage() {
   const { data: vehicles, isLoading } = useQuery({
     queryKey: ['vehicles', debouncedSearch],
     queryFn: () => {
-      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
+      const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}&limit=1000` : '?limit=1000';
       return apiClient<Vehicle[]>(`/api/v1/vehicles${q}`);
     },
   });
@@ -361,9 +395,17 @@ export function VehiclesPage() {
     const reader = new FileReader();
     reader.onload = (ev) => {
       try {
-        const rows = parseVehicleCSV(ev.target?.result as string);
+        const { rows, unknownHeaders, hasUpdatableColumn } = parseVehicleCSV(ev.target?.result as string);
         if (rows.length === 0) { setBulkError('No data rows found in CSV.'); return; }
         if (rows.length > 5000) { setBulkError('Max 5000 rows per import.'); return; }
+        if (unknownHeaders.length > 0 && !hasUpdatableColumn) {
+          setBulkRows([]);
+          setBulkError(`Unrecognized CSV column(s): ${unknownHeaders.join(', ')}. Use template headers such as Operating Unit Code and Sub Operating Unit Code.`);
+          return;
+        }
+        if (unknownHeaders.length > 0) {
+          setBulkError(`Note: ignored unrecognized column(s): ${unknownHeaders.join(', ')}`);
+        }
         setBulkRows(rows);
       } catch {
         setBulkError('Failed to parse CSV. Ensure it matches the template format.');
@@ -388,7 +430,11 @@ export function VehiclesPage() {
           }),
     onSuccess: (res) => {
       setBulkResult(res);
-      if (res.succeeded > 0) queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      if (res.succeeded > 0) {
+        setBulkError('');
+        queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+        queryClient.invalidateQueries({ queryKey: ['vehicles-all'] });
+      }
     },
     onError: (err: any) => setBulkError(err.message || (bulkMode === 'edit' ? 'Bulk edit failed' : 'Bulk import failed')),
   });
@@ -411,6 +457,7 @@ export function VehiclesPage() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles-all'] });
       setIsModalOpen(false);
       setFormData(EMPTY_FORM);
       setSelectedCreateParentOuId('');
@@ -429,6 +476,7 @@ export function VehiclesPage() {
       }),
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['vehicles'] });
+      queryClient.invalidateQueries({ queryKey: ['vehicles-all'] });
       setProfileVehicle(updated);
       setIsEditingVehicle(false);
       setSelectedEditParentOuId('');
@@ -512,7 +560,7 @@ export function VehiclesPage() {
               setDownloadTarget({
                 title: 'All Vehicles',
                 entityType: 'VEHICLE',
-                onDownloadDetails: () => downloadVehicleCSV(vehicles),
+                onDownloadDetails: () => downloadVehicleCSV(vehicles, 'vehicles_export.csv', operatingUnitMap),
                 fallbackZipName: 'vehicle_all_docs.zip',
               })
             }
@@ -677,6 +725,7 @@ export function VehiclesPage() {
       <FormModal
         isOpen={isBulkOpen}
         onClose={closeBulkModal}
+        locked={bulkMutation.isPending}
         size="compact"
         title={
           <span className="inline-flex items-center gap-2">
@@ -1046,7 +1095,7 @@ export function VehiclesPage() {
                     operatingUnitId={editFormData.operating_unit_id || ''}
                     onParentChange={setSelectedEditParentOuId}
                     onOperatingUnitChange={(nextOuId) =>
-                      setEditFormData({ ...editFormData, operating_unit_id: nextOuId || undefined })
+                      setEditFormData((prev) => ({ ...prev, operating_unit_id: nextOuId || undefined }))
                     }
                     required={!isCommander && rootOperatingUnits.length > 0}
                     selectClassName="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -1213,7 +1262,7 @@ export function VehiclesPage() {
                           entityType: 'VEHICLE',
                           entityId: profileVehicle.id,
                           onDownloadDetails: () =>
-                            downloadVehicleCSV([profileVehicle], `vehicle_${profileVehicle.registration_number}.csv`),
+                            downloadVehicleCSV([profileVehicle], `vehicle_${profileVehicle.registration_number}.csv`, operatingUnitMap),
                           fallbackZipName: `${profileVehicle.registration_number}_docs.zip`,
                         })
                       }
@@ -1390,7 +1439,7 @@ export function VehiclesPage() {
                 operatingUnitId={formData.operating_unit_id || ''}
                 onParentChange={setSelectedCreateParentOuId}
                 onOperatingUnitChange={(nextOuId) =>
-                  setFormData({ ...formData, operating_unit_id: nextOuId || undefined })
+                  setFormData((prev) => ({ ...prev, operating_unit_id: nextOuId || undefined }))
                 }
                 required={!isCommander && rootOperatingUnits.length > 0}
                 selectClassName="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
@@ -1509,6 +1558,16 @@ export function VehiclesPage() {
       </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
+      <CsvImportProgressOverlay
+        active={isBulkOpen && bulkMutation.isPending}
+        title={`${bulkMode === 'edit' ? 'Updating' : 'Importing'} ${bulkRows.length} vehicle${bulkRows.length === 1 ? '' : 's'}`}
+        subtitle={`${bulkRows.length} CSV row(s)`}
+        stages={[
+          'Validating vehicle registrations and body types...',
+          'Resolving operating units and vendors...',
+          bulkMode === 'edit' ? 'Applying bulk vehicle updates to database...' : 'Saving vehicles to database...',
+        ]}
+      />
     </div>
   );
 }

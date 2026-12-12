@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { AlertCircle, CheckCircle2, Download } from 'lucide-react';
 import { toast } from 'sonner';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import {
   bulkCreateEmployeesDirect,
@@ -260,9 +261,11 @@ export function BulkCreateMembersModal({
   };
 
   return (
+    <>
     <FormModal
       isOpen={isOpen}
       onClose={handleClose}
+      locked={bulkMutation.isPending}
       size="compact"
       title="Bulk Create Members"
       bodyClassName="space-y-4"
@@ -387,5 +390,16 @@ export function BulkCreateMembersModal({
         </div>
       )}
     </FormModal>
+    <CsvImportProgressOverlay
+      active={isOpen && bulkMutation.isPending}
+      title={`Creating ${validRows.length} member${validRows.length === 1 ? '' : 's'}`}
+      subtitle={`${validRows.length} member record(s)`}
+      stages={[
+        'Validating member roles, credentials, and phones...',
+        'Provisioning Zolexora identities in AuthGuard...',
+        'Syncing Fleetcores member profiles...',
+      ]}
+    />
+    </>
   );
 }

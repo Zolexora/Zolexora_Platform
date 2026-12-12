@@ -11,6 +11,7 @@ from app.modules.operations.vehicle_driver_assignments.models import VehicleDriv
 from app.modules.operations.vehicle_driver_assignments.schemas import (
     VehicleDriverAssignCreate,
     VehicleDriverAssignUpdate,
+    VehicleDriverBulkItem,
     VehicleDriverEndRequest,
 )
 
@@ -225,3 +226,117 @@ async def test_assign_duty_auto_resolves_driver_from_vehicle_pairing(monkeypatch
     with pytest.raises(HTTPException) as exc:
         await duty_service.assign_duty(ctx, duty_id, DutyAssignRequest(vehicle_id=uuid.uuid4()))
     assert exc.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_bulk_vehicle_driver_assignments_resolution_handover_and_errors():
+    org_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    veh1_id = uuid.uuid4()
+    veh2_id = uuid.uuid4()
+    drv1_id = uuid.uuid4()
+    drv2_id = uuid.uuid4()
+
+    vehicles = [
+        SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="KA01AB1234", operating_unit_id=None),
+        SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="DL01CD5678", operating_unit_id=None),
+    ]
+    drivers = [
+        SimpleNamespace(
+            id=drv1_id,
+            organisation_id=org_id,
+            full_name="Ravi Kumar",
+            phone="+919900001111",
+            zolexora_id="drv-1@zolexora.com",
+            driver_code="DRV-01",
+            email="ravi@example.com",
+        ),
+        SimpleNamespace(
+            id=drv2_id,
+            organisation_id=org_id,
+            full_name="Suresh Nair",
+            phone="+919900002222",
+            zolexora_id="drv-2@zolexora.com",
+            driver_code="DRV-02",
+            email="suresh@example.com",
+        ),
+    ]
+    assignments: list[VehicleDriverAssignment] = []
+
+    class _FakeBulkDb:
+        async def execute(self, stmt):
+            sql = str(stmt)
+            if "FROM vehicles" in sql:
+                return _ScalarResult(vehicles)
+            if "FROM drivers" in sql:
+                return _ScalarResult(drivers)
+            if "FROM vehicle_driver_assignments" in sql:
+                return _ScalarResult([a for a in assignments if a.unassigned_at is None])
+            return _ScalarResult([])
+
+        def add(self, obj):
+            if getattr(obj, "id", None) is None:
+                obj.id = uuid.uuid4()
+            assignments.append(obj)
+
+        async def flush(self):
+            pass
+
+        async def commit(self):
+            pass
+
+    db = _FakeBulkDb()
+    res = await vda_service.bulk_create_assignments(
+        db,
+        org_id,
+        actor_id,
+        [
+            # Row 1: match by normalized reg + zolexora_id with DD-MM-YYYY HH:MM
+            VehicleDriverBulkItem(
+                vehicle_registration="ka01-ab 1234",
+                driver_zolexora_id="DRV-1@zolexora.com",
+                assigned_at="12-12-2026 08:00",
+                notes="Morning shift",
+            ),
+            # Row 2: duplicate active same pair -> fails
+            VehicleDriverBulkItem(
+                vehicle_registration="KA01AB1234",
+                driver_phone="9900001111",
+                assigned_at="12-12-2026 09:00",
+            ),
+            # Row 3: handover veh1 to drv2 at 10:00 -> closes row 1 at 10:00
+            VehicleDriverBulkItem(
+                vehicle_registration="KA01AB1234",
+                driver_phone="9900002222",
+                assigned_at="12-12-2026 10:00",
+                notes="Afternoon handover",
+            ),
+            # Row 4: drv1 now free -> pair with veh2 by driver_code
+            VehicleDriverBulkItem(
+                vehicle_registration="DL01CD5678",
+                driver_code="drv-01",
+                assigned_at="2026-12-12T10:30:00Z",
+            ),
+            # Row 5: unknown vehicle -> fails
+            VehicleDriverBulkItem(
+                vehicle_registration="XX00ZZ9999",
+                driver_zolexora_id="drv-2@zolexora.com",
+            ),
+            # Row 6: unassigned < assigned -> fails
+            VehicleDriverBulkItem(
+                vehicle_registration="DL01CD5678",
+                driver_email="suresh@example.com",
+                assigned_at="12-12-2026 12:00",
+                unassigned_at="12-12-2026 11:00",
+            ),
+        ],
+    )
+
+    assert res.total == 6
+    assert res.succeeded == 3
+    assert res.failed == 3
+    assert [e.row for e in res.errors] == [2, 5, 6]
+    assert len(assignments) == 3
+    assert assignments[0].unassigned_at == datetime.datetime(2026, 12, 12, 10, 0, tzinfo=datetime.timezone.utc)
+    assert assignments[1].unassigned_at is None and assignments[1].driver_id == drv2_id
+    assert assignments[2].unassigned_at is None and assignments[2].vehicle_id == veh2_id and assignments[2].driver_id == drv1_id

@@ -10,6 +10,7 @@ import type { Customer, CustomerCreate, CustomerBulkCreateResponse, CustomerBulk
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
@@ -1113,6 +1114,7 @@ export function CustomersPage({
       <FormModal
         isOpen={canCreateClient && isBulkOpen}
         onClose={closeBulk}
+        locked={bulkMutation.isPending}
         size="compact"
         title="Bulk Import Customers"
         footer={
@@ -1252,6 +1254,16 @@ export function CustomersPage({
       </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
+      <CsvImportProgressOverlay
+        active={canCreateClient && isBulkOpen && bulkMutation.isPending}
+        title={`Importing ${bulkRows.length} customer${bulkRows.length === 1 ? '' : 's'}`}
+        subtitle={`${bulkRows.length} customer record(s)`}
+        stages={[
+          'Validating customer names, GSTIN, and PAN...',
+          'Checking uniqueness and Zolexora IDs...',
+          'Saving customers to database...',
+        ]}
+      />
     </div>
   );
 }

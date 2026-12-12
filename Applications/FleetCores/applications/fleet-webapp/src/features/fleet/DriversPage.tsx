@@ -10,6 +10,7 @@ import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemErro
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -1038,6 +1039,7 @@ export function DriversPage({
       <FormModal
         isOpen={canCreateDriver && isBulkOpen}
         onClose={closeBulk}
+        locked={bulkMutation.isPending}
         size="compact"
         title="Bulk Import Drivers"
         footer={
@@ -1174,6 +1176,16 @@ export function DriversPage({
       </FormModal>
 
       <DownloadChoiceModal target={downloadTarget} onClose={() => setDownloadTarget(null)} />
+      <CsvImportProgressOverlay
+        active={canCreateDriver && isBulkOpen && bulkMutation.isPending}
+        title={`Importing ${bulkRows.length} driver${bulkRows.length === 1 ? '' : 's'}`}
+        subtitle={`${bulkRows.length} driver record(s)`}
+        stages={[
+          'Validating driver details, phones, and license numbers...',
+          'Checking duplicate identifiers and Zolexora IDs...',
+          'Saving drivers to database...',
+        ]}
+      />
     </div>
   );
 }

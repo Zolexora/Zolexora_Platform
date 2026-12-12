@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileUp, Link2 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
+import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { resolveBookingFieldSchema, type CustomFieldDefinition } from '../booking-field-schemas/api';
 import { outputFieldKeys, type RateRuleDraft } from './RateRulesEditor';
@@ -225,8 +226,10 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
   };
 
   return (
+    <>
     <FormModal
       onClose={onClose}
+      locked={upload.isPending}
       size="compact"
       zIndexClass="z-[60]"
       title={mode === 'CLIENT' ? 'Import client rate card CSV' : 'Import vendor rate card CSV'}
@@ -400,5 +403,16 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
         </label>
       )}
     </FormModal>
+    <CsvImportProgressOverlay
+      active={upload.isPending}
+      title={mode === 'CLIENT' ? 'Importing Client Rate Card CSV' : 'Importing Vendor Rate Card CSV'}
+      subtitle={mode === 'CLIENT' ? clientFile?.name : vendorFile?.name}
+      stages={[
+        'Uploading and validating rate card CSV...',
+        'Checking rate rules, tiers, and linked entities...',
+        'Publishing rate card rules to database...',
+      ]}
+    />
+    </>
   );
 }

@@ -9,6 +9,8 @@ from app.modules.operations.vehicle_driver_assignments.schemas import (
     VehicleDriverAssignCreate,
     VehicleDriverAssignUpdate,
     VehicleDriverAssignmentResponse,
+    VehicleDriverBulkRequest,
+    VehicleDriverBulkResult,
     VehicleDriverEndRequest,
 )
 
@@ -64,6 +66,33 @@ async def create_vehicle_driver_assignment(
     ),
 ):
     return await service.create_assignment(ctx.db, ctx.organisation_id, ctx.user_id, req, caller_ctx=ctx)
+
+
+@router.post(
+    "/bulk",
+    response_model=VehicleDriverBulkResult,
+    status_code=status.HTTP_201_CREATED,
+)
+async def bulk_create_vehicle_driver_assignments(
+    req: VehicleDriverBulkRequest,
+    ctx: OrgContext = Depends(
+        require_org_any_permission(
+            "operations.vehicle_driver_assignments.assign",
+            "operations.dispatch.assign",
+            "operations.duties.assign",
+            "operations.duties.edit",
+            "fleet.vehicles.edit",
+            "fleet.drivers.edit",
+        )
+    ),
+):
+    return await service.bulk_create_assignments(
+        ctx.db,
+        ctx.organisation_id,
+        ctx.user_id,
+        req.assignments,
+        caller_ctx=ctx,
+    )
 
 
 @router.patch("/{assignment_id}", response_model=VehicleDriverAssignmentResponse)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
+import { CsvImportProgressOverlay, useCsvImportProgress } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { RequestCaptainModal, YatraaGoIntakePanel } from './RideMarketSection';
 import { RecurringRostersModal } from './RecurringRostersModal';
@@ -297,8 +298,6 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [bulkRows, setBulkRows] = useState<BookingBulkRow[]>([]);
   const [bulkParseError, setBulkParseError] = useState('');
   const [bulkResult, setBulkResult] = useState<BookingBulkCreateResponse | null>(null);
-  const [bulkProgress, setBulkProgress] = useState(0);
-  const [bulkElapsedSeconds, setBulkElapsedSeconds] = useState(0);
 
   // Booking form state
   const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType, initialStatus));
@@ -815,38 +814,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         }),
       }),
     onSuccess: (res) => {
-      setBulkProgress(100);
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       setBulkParseError('');
       setBulkResult(res);
     },
     onError: (err: Error) => {
-      setBulkProgress(0);
       setBulkParseError(err.message);
     },
   });
 
-  useEffect(() => {
-    if (!bulkMutation.isPending) return;
-    setBulkProgress(8);
-    setBulkElapsedSeconds(0);
-    const progressTimer = window.setInterval(() => {
-      setBulkProgress((prev) => Math.min(94, prev + Math.max(0.5, (94 - prev) * 0.08)));
-    }, 250);
-    const elapsedTimer = window.setInterval(() => {
-      setBulkElapsedSeconds((prev) => prev + 1);
-    }, 1000);
-    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      e.preventDefault();
-      e.returnValue = '';
-    };
-    window.addEventListener('beforeunload', handleBeforeUnload);
-    return () => {
-      window.clearInterval(progressTimer);
-      window.clearInterval(elapsedTimer);
-      window.removeEventListener('beforeunload', handleBeforeUnload);
-    };
-  }, [bulkMutation.isPending]);
+  const { progress: bulkProgress, elapsedSeconds: bulkElapsedSeconds } = useCsvImportProgress(bulkMutation.isPending);
 
   const handleBulkFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -3758,53 +3735,18 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             </fieldset>
       </FormModal>
 
-      {isBulkOpen && bulkMutation.isPending && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Importing bookings"
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md cursor-wait"
-        >
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-cyan-500/30 bg-slate-900 p-6 shadow-2xl">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-cyan-500/30 bg-cyan-500/10 text-cyan-300">
-                <Loader2 className="h-5 w-5 animate-spin" />
-              </div>
-              <div>
-                <h4 className="text-sm font-semibold text-white">
-                  Importing {bulkRows.length} booking{bulkRows.length === 1 ? '' : 's'}
-                </h4>
-                <p className="text-xs text-slate-400">
-                  {bulkRows.reduce((sum, r) => sum + Number(r._employeeCount ?? 1), 0)} employee record(s) · {bulkElapsedSeconds}s elapsed
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="text-cyan-200">
-                  {bulkProgress < 35
-                    ? 'Validating CSV rows and required fields...'
-                    : bulkProgress < 70
-                      ? 'Checking Master Sheet rules and formulas...'
-                      : 'Saving bookings atomically to database...'}
-                </span>
-                <span className="font-mono font-semibold text-white">{Math.round(bulkProgress)}%</span>
-              </div>
-              <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
-                <div
-                  className="h-full rounded-full bg-gradient-to-r from-cyan-500 to-emerald-400 transition-all duration-300"
-                  style={{ width: `${Math.round(bulkProgress)}%` }}
-                />
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-400">
-              All controls are locked until the import finishes or is rejected. Do not close or refresh this tab.
-            </p>
-          </div>
-        </div>
-      )}
+      <CsvImportProgressOverlay
+        active={isBulkOpen && bulkMutation.isPending}
+        title={`Importing ${bulkRows.length} booking${bulkRows.length === 1 ? '' : 's'}`}
+        subtitle={`${bulkRows.reduce((sum, r) => sum + Number(r._employeeCount ?? 1), 0)} employee record(s)`}
+        progress={bulkProgress}
+        elapsedSeconds={bulkElapsedSeconds}
+        stages={[
+          'Validating CSV rows and required fields...',
+          'Checking Master Sheet rules and formulas...',
+          'Saving bookings atomically to database...',
+        ]}
+      />
     </div>
   );
 }

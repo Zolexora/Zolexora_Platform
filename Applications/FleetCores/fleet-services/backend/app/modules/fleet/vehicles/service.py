@@ -847,6 +847,36 @@ async def bulk_update_vehicles(
                     )
                     continue
 
+            has_updates = any(
+                [
+                    ou_spec,
+                    v_spec,
+                    parsed_ownership is not None,
+                    parsed_status is not None,
+                    parsed_fuel is not None,
+                    bool(item.vehicle_type and item.vehicle_type.strip()),
+                    bool(item.custom_vehicle_type and item.custom_vehicle_type.strip()),
+                    bool(item.make and item.make.strip()),
+                    bool(item.model and item.model.strip()),
+                    item.year is not None,
+                    item.payload_capacity_kg is not None,
+                    item.volume_cft is not None,
+                    item.odometer_km is not None,
+                    bool(fastag_clean),
+                    bool(gps_clean),
+                    bool(item.rc_number and item.rc_number.strip()),
+                ]
+            )
+            if not has_updates:
+                errors.append(
+                    {
+                        "row": row_num,
+                        "registration_number": reg_clean,
+                        "error": "No updatable fields provided (check CSV column headers such as Operating Unit Code / Sub Operating Unit Code)",
+                    }
+                )
+                continue
+
             if ou_spec:
                 existing.operating_unit_id = resolved_ou_id
             if v_spec:
