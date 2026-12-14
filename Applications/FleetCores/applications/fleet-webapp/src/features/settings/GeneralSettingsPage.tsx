@@ -119,7 +119,7 @@ export function GeneralSettingsPage() {
   const ActiveIcon = activeSection.icon;
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6">
+    <div className="w-full space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
@@ -145,8 +145,8 @@ export function GeneralSettingsPage() {
         </a>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
-        <aside className="rounded-2xl border border-slate-800 bg-slate-900/50 p-3 lg:sticky lg:top-24">
+      <div className="grid w-full gap-4 xl:grid-cols-[260px_minmax(0,1fr)] xl:items-start">
+        <aside className="rounded-xl border border-slate-800 bg-slate-900/50 p-3 xl:sticky xl:top-24">
           <div className="border-b border-slate-800 px-3 pb-3">
             <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">Current account</p>
             <p className="mt-1 truncate text-sm font-semibold text-white">
@@ -171,7 +171,7 @@ export function GeneralSettingsPage() {
                       key={section.key}
                       type="button"
                       onClick={() => chooseSection(section.key)}
-                      className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                      className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
                         active
                           ? 'bg-cyan-600/15 text-cyan-200 ring-1 ring-cyan-500/30'
                           : 'text-slate-300 hover:bg-slate-800/70 hover:text-white'
@@ -192,7 +192,7 @@ export function GeneralSettingsPage() {
         </aside>
 
         <section className="min-w-0">
-          <div className="mb-5 flex items-center gap-3 rounded-2xl border border-slate-800 bg-slate-900/40 px-5 py-4">
+          <div className="mb-4 flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/40 px-5 py-4">
             <ActiveIcon className="h-5 w-5 text-cyan-400" />
             <div>
               <h2 className="text-base font-semibold text-white">{activeSection.label}</h2>

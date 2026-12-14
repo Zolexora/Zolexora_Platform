@@ -146,7 +146,7 @@ export function WorkspaceSettingsPage() {
   const verificationEntries = Object.entries(authMe?.verification || {});
 
   return (
-    <div className="space-y-8 max-w-5xl">
+    <div className="w-full space-y-8">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-white">Organisation Profile &amp; Security</h1>
