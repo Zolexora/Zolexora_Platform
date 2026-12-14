@@ -7,6 +7,7 @@ import { FormModal } from '../../components/FormModal';
 import { PayablesPage } from './PayablesPage';
 import type { Driver, Vendor } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
+import { useAuth } from '../auth/useAuth';
 
 interface SettlementStatementRow {
   id: string;
@@ -25,6 +26,8 @@ interface SettlementStatementRow {
 
 export function VendorSettlementsPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canGenerateStatement = isCommander || hasPermission('finance', 'vendor_payments', 'generate_statement');
   const [modalOpen, setModalOpen] = useState(false);
   const [payeeType, setPayeeType] = useState<'vendor' | 'driver'>('vendor');
   const [payeeId, setPayeeId] = useState('');
@@ -76,14 +79,14 @@ export function VendorSettlementsPage() {
             <h1 className="text-2xl font-bold text-white">Vendor Settlement Statements</h1>
             <p className="text-sm text-slate-400">Consolidate approved and settled payables into periodic vendor/DCO statements.</p>
           </div>
-          <button
+          {canGenerateStatement && <button
             type="button"
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-navy-500 transition self-start"
           >
             <Plus className="h-4 w-4" />
             Generate Statement
-          </button>
+          </button>}
         </div>
 
         {isLoading ? (
@@ -126,7 +129,7 @@ export function VendorSettlementsPage() {
       <PayablesPage />
 
       <FormModal
-        isOpen={modalOpen}
+        isOpen={canGenerateStatement && modalOpen}
         onClose={() => setModalOpen(false)}
         size="compact"
         title="Generate Settlement Statement"

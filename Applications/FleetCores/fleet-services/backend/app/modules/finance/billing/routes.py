@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field, ValidationError, field_validator, model_v
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.auth.dependencies import OrgContext, require_org_any_permission
+from app.auth.dependencies import OrgContext, require_org_any_permission, require_org_permission
 from app.core.audit import record_audit
 from app.core.time_engine import normalize_utc, resolve_window
 from app.modules.crm.clients.models import Client
@@ -648,7 +648,7 @@ async def _attach_vendor_schedules_to_rate_card(
 async def create_vendor_rate_card(
     rate_card_id: uuid.UUID,
     payload: VendorRateCardCreate,
-    ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.create", "finance.billing.generate")),
+    ctx: OrgContext = Depends(require_org_permission("finance.rate_cards.create")),
 ):
     card = (await ctx.db.execute(
         select(RateCard).where(RateCard.id == rate_card_id, RateCard.organisation_id == ctx.organisation_id)
@@ -665,7 +665,7 @@ async def create_vendor_rate_card(
 
 
 @router.post("/rate-cards", status_code=status.HTTP_201_CREATED)
-async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.create", "finance.billing.generate"))):
+async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(require_org_permission("finance.rate_cards.create"))):
     if payload.side == "VENDOR":
         _validate_paired_rate_card_payload(payload)
         card = (await ctx.db.execute(
@@ -827,7 +827,7 @@ async def import_rate_card_csv(
     rate_card_id: Optional[uuid.UUID] = Form(None),
     selected_client_id: Optional[uuid.UUID] = Form(None),
     selected_service_id: Optional[uuid.UUID] = Form(None),
-    ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.create", "finance.billing.generate")),
+    ctx: OrgContext = Depends(require_org_permission("finance.rate_cards.create")),
 ):
     """Import a client CSV (new rate card) or a vendor CSV linked to an existing rate_card_id."""
     if rate_card_id is not None:
@@ -1074,7 +1074,7 @@ class RateCardRulesUpdate(BaseModel):
 async def update_rate_card_rules(
     rate_card_id: uuid.UUID,
     payload: RateCardRulesUpdate,
-    ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.edit", "finance.billing.generate")),
+    ctx: OrgContext = Depends(require_org_permission("finance.rate_cards.edit")),
 ):
     res = await ctx.db.execute(
         select(RateCard).where(RateCard.id == rate_card_id, RateCard.organisation_id == ctx.organisation_id)
@@ -1195,7 +1195,7 @@ async def list_billing_records(
     customer_id: Optional[uuid.UUID] = Query(None),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
-    ctx: OrgContext = Depends(require_org_any_permission("finance.billing.view", "finance.billing.generate", "reports.finance.view")),
+    ctx: OrgContext = Depends(require_org_any_permission("finance.billing.view", "reports.finance.view")),
 ):
     """List billing records (pending and invoiced) with customer/duty labels and financial snapshots."""
     scope = await resolve_operational_scope(ctx, ctx.db)

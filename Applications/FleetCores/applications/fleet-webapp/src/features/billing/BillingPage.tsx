@@ -3,9 +3,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
+import { useAuth } from '../auth/useAuth';
 
 export function BillingPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canGenerateInvoices = isCommander || hasPermission('finance', 'billing', 'generate');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [dueDate, setDueDate] = useState<string>(
     new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
@@ -68,7 +71,7 @@ export function BillingPage() {
           <p className="text-sm text-slate-400">Select pending financial snapshots to generate customer invoices.</p>
         </div>
         
-        <div className="flex items-center gap-4">
+          {canGenerateInvoices && <div className="flex items-center gap-4">
           <div className="flex flex-col gap-1">
             <label className="text-xs text-slate-400">Due Date</label>
             <input 
@@ -85,7 +88,7 @@ export function BillingPage() {
           >
             {generateMutation.isPending ? 'Generating...' : `Generate Invoice (${selectedIds.length})`}
           </button>
-        </div>
+          </div>}
       </div>
 
       {selectedCustomerIds.length > 1 && (

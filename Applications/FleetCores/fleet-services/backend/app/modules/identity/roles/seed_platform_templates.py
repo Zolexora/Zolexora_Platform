@@ -56,7 +56,20 @@ PLATFORM_TEMPLATES = [
         "description": "Full access to finance modules: billing, vendor payments, invoices, P&L.",
         "permissions": [
             ("finance", "billing", "view"), ("finance", "billing", "generate"),
-            ("finance", "vendor_payments", "view"), ("finance", "vendor_payments", "process"),
+            ("finance", "billing", "finalize"), ("finance", "billing", "cancel"),
+            ("finance", "billing", "adjust"),
+            ("finance", "vendor_payments", "view"),
+            ("finance", "vendor_payments", "record_payment"),
+            ("finance", "vendor_payments", "reconcile_statement"),
+            ("finance", "vendor_payments", "create_payable"),
+            ("finance", "vendor_payments", "approve_payable"),
+            ("finance", "vendor_payments", "settle_payable"),
+            ("finance", "vendor_payments", "generate_statement"),
+            ("finance", "rate_cards", "view"), ("finance", "rate_cards", "create"),
+            ("finance", "rate_cards", "edit"),
+            ("finance", "expenses", "view"), ("finance", "expenses", "create"),
+            ("finance", "expenses", "approve"),
+            ("finance", "toll_statements", "view"), ("finance", "toll_statements", "upload"),
             ("reports", "finance", "view"), ("reports", "finance", "export"),
             # Read-only CRM for context
             ("crm", "clients", "view"), ("crm", "vendors", "view"),
@@ -97,10 +110,14 @@ async def seed():
             )
             existing = (await db.execute(stmt)).scalar_one_or_none()
             if existing:
+                desired_permissions = set(tpl_data["permissions"])
                 existing_permissions = {
-                    (permission.module_code, permission.page_code, permission.action_code)
+                    (permission.module_code, permission.page_code, permission.action_code): permission
                     for permission in existing.permissions
                 }
+                for key, permission in existing_permissions.items():
+                    if key not in desired_permissions:
+                        await db.delete(permission)
                 for mod, page, action in tpl_data["permissions"]:
                     if (mod, page, action) not in existing_permissions:
                         db.add(PlatformRoleTemplatePermission(

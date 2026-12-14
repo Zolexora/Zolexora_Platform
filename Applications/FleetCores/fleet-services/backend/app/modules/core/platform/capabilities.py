@@ -195,6 +195,9 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     actions=[
                         ActionDef(code="view", name="View Billing"),
                         ActionDef(code="generate", name="Generate Invoice"),
+                        ActionDef(code="finalize", name="Finalize Invoice"),
+                        ActionDef(code="cancel", name="Cancel Invoice"),
+                        ActionDef(code="adjust", name="Issue Invoice Adjustment"),
                     ]
                 ),
                 PageDef(
@@ -202,7 +205,12 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     name="Vendor Payments",
                     actions=[
                         ActionDef(code="view", name="View Vendor Payments"),
-                        ActionDef(code="process", name="Process Payment"),
+                        ActionDef(code="record_payment", name="Record Customer Payment"),
+                        ActionDef(code="reconcile_statement", name="Reconcile Bank Statement"),
+                        ActionDef(code="create_payable", name="Create Vendor Payable"),
+                        ActionDef(code="approve_payable", name="Approve Vendor Payable"),
+                        ActionDef(code="settle_payable", name="Record Vendor Payment"),
+                        ActionDef(code="generate_statement", name="Generate Vendor Settlement Statement"),
                     ]
                 ),
                 PageDef(

@@ -27,7 +27,7 @@ from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreate
 router = APIRouter(prefix="/adjustments", tags=["Adjustments"])
 
 _ADJUSTMENT_VIEW_DEP = require_any_permission("finance.billing.view", "reports.finance.view")
-_ADJUSTMENT_WRITE_DEP = require_permission("finance.billing.generate")
+_ADJUSTMENT_WRITE_DEP = require_permission("finance.billing.adjust")
 
 def _generate_note_number(note_type: NoteType) -> str:
     prefix = "CN" if note_type == NoteType.CREDIT else "DN"

@@ -7,6 +7,7 @@ import { VendorRateCardForm } from './VendorRateCardForm';
 import { EditRatesModal } from './EditRatesModal';
 import { RateCardCsvImport } from './RateCardCsvImport';
 import type { RateRuleDraft } from './RateRulesEditor';
+import { useAuth } from '../auth/useAuth';
 
 interface RateCardVendorSchedule {
   vendor_id: string;
@@ -30,6 +31,9 @@ interface RateCardRow {
 }
 
 export function RateCardsPage() {
+  const { isCommander, hasPermission } = useAuth();
+  const canCreateRateCards = isCommander || hasPermission('finance', 'rate_cards', 'create');
+  const canEditRateCards = isCommander || hasPermission('finance', 'rate_cards', 'edit');
   const [searchTerm, setSearchTerm] = useState('');
   const [isClientFormOpen, setIsClientFormOpen] = useState(false);
   const [vendorModalRateCardId, setVendorModalRateCardId] = useState<string | null>(null);
@@ -56,9 +60,11 @@ export function RateCardsPage() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => setIsImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"><Upload className="h-4 w-4" /> Import CSV</button>
-          <button onClick={() => setIsClientFormOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"><Plus className="h-4 w-4" /> Create Client Rate Card</button>
-          <button onClick={() => setVendorModalRateCardId('')} disabled={!rateCards.length} title={!rateCards.length ? 'Create a client rate card first' : undefined} className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 transition"><Link2 className="h-4 w-4" /> Create Vendor Rate Card</button>
+          {canCreateRateCards && <>
+            <button onClick={() => setIsImportOpen(true)} className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"><Upload className="h-4 w-4" /> Import CSV</button>
+            <button onClick={() => setIsClientFormOpen(true)} className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"><Plus className="h-4 w-4" /> Create Client Rate Card</button>
+            <button onClick={() => setVendorModalRateCardId('')} disabled={!rateCards.length} title={!rateCards.length ? 'Create a client rate card first' : undefined} className="inline-flex items-center gap-2 rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-4 py-2.5 text-sm font-semibold text-cyan-200 hover:bg-cyan-500/20 disabled:opacity-40 transition"><Link2 className="h-4 w-4" /> Create Vendor Rate Card</button>
+          </>}
         </div>
       </div>
 
@@ -123,30 +129,30 @@ export function RateCardsPage() {
                 </div>
               </div>
               <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-800/80 pt-4">
-                <button
+                {canCreateRateCards && <button
                   onClick={() => setVendorModalRateCardId(card.id)}
                   className="inline-flex items-center gap-1 text-xs font-medium text-cyan-400 hover:text-cyan-300"
                 >
                   <Link2 className="h-3.5 w-3.5" /> Link vendor rate card
-                </button>
-                <button onClick={() => setEditingCard(card)} className="inline-flex items-center gap-1 text-xs font-medium text-silver-400 hover:text-silver-300">
+                </button>}
+                {canEditRateCards && <button onClick={() => setEditingCard(card)} className="inline-flex items-center gap-1 text-xs font-medium text-silver-400 hover:text-silver-300">
                   <Edit2 className="h-3.5 w-3.5" /> Edit rates
-                </button>
+                </button>}
               </div>
             </div>
           ))}
         </div>
       )}
 
-      {isClientFormOpen && <RateCardForm onClose={() => setIsClientFormOpen(false)} />}
-      {vendorModalRateCardId !== null && (
+      {canCreateRateCards && isClientFormOpen && <RateCardForm onClose={() => setIsClientFormOpen(false)} />}
+      {canCreateRateCards && vendorModalRateCardId !== null && (
         <VendorRateCardForm
           initialRateCardId={vendorModalRateCardId}
           onClose={() => setVendorModalRateCardId(null)}
         />
       )}
-      {isImportOpen && <RateCardCsvImport onClose={() => setIsImportOpen(false)} />}
-      {editingCard && <EditRatesModal card={editingCard} onClose={() => setEditingCard(null)} />}
+      {canCreateRateCards && isImportOpen && <RateCardCsvImport onClose={() => setIsImportOpen(false)} />}
+      {canEditRateCards && editingCard && <EditRatesModal card={editingCard} onClose={() => setEditingCard(null)} />}
     </div>
   );
 }

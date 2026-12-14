@@ -30,14 +30,15 @@ router = APIRouter(prefix="/payments", tags=["Payments"])
 
 MAX_BANK_STATEMENT_BYTES = 5 * 1024 * 1024
 MAX_BANK_STATEMENT_ROWS = 10_000
-_PAYMENT_VIEW_DEP = require_any_permission("finance.vendor_payments.view", "reports.finance.view")
-_PAYMENT_WRITE_DEP = require_permission("finance.vendor_payments.process")
+_PAYMENT_VIEW_DEP = require_any_permission("finance.vendor_payments.view", "finance.billing.view", "reports.finance.view")
+_PAYMENT_RECORD_DEP = require_permission("finance.vendor_payments.record_payment")
+_PAYMENT_RECONCILE_DEP = require_permission("finance.vendor_payments.reconcile_statement")
 
 @router.post("", response_model=PaymentResponse, status_code=status.HTTP_201_CREATED)
 async def create_payment(
     request: PaymentCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_PAYMENT_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_RECORD_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
@@ -182,7 +183,7 @@ async def get_payment(
 async def reconcile_bank_statement(
     file: UploadFile = File(...),
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_PAYMENT_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_RECONCILE_DEP),
 ):
     """
     Upload a CSV bank statement to automatically reconcile payments.

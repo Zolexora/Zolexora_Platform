@@ -6,6 +6,7 @@ import { apiClient } from '../../lib/api';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { SearchableSelect } from '../../components/SearchableSelect';
+import { useAuth } from '../auth/useAuth';
 
 interface ReconcileResponse {
   status: string;
@@ -17,6 +18,9 @@ interface ReconcileResponse {
 
 export function PaymentsPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canRecordPayment = isCommander || hasPermission('finance', 'vendor_payments', 'record_payment');
+  const canReconcileStatement = isCommander || hasPermission('finance', 'vendor_payments', 'reconcile_statement');
   const csvInputRef = useRef<HTMLInputElement>(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [reconcileResult, setReconcileResult] = useState<ReconcileResponse | null>(null);
@@ -99,21 +103,21 @@ export function PaymentsPage() {
           <p className="text-sm text-slate-400">Record payments received, allocate to invoices, and reconcile bank CSV statements.</p>
         </div>
         <div className="flex gap-3">
-          <input
+          {canReconcileStatement && <input
             ref={csvInputRef}
             type="file"
             accept=".csv,text/csv"
             onChange={handleReconcileFileChange}
             className="hidden"
-          />
-          <button
+          />}
+          {canRecordPayment && <button
             onClick={() => setModalOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-navy-600 transition"
           >
             <Plus className="h-4 w-4" />
             Record Payment
-          </button>
-          <button
+          </button>}
+          {canReconcileStatement && <button
             onClick={() => csvInputRef.current?.click()}
             disabled={reconcileMutation.isPending}
             title="Upload CSV with columns: date, amount, reference_number"
@@ -121,7 +125,7 @@ export function PaymentsPage() {
           >
             <Upload className="h-4 w-4" />
             {reconcileMutation.isPending ? 'Reconciling...' : 'Reconcile CSV'}
-          </button>
+          </button>}
         </div>
       </div>
 

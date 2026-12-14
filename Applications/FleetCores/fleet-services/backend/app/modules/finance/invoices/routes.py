@@ -38,7 +38,9 @@ from app.modules.operations.access_scope import (
 router = APIRouter(prefix="/invoices", tags=["Invoices"])
 
 _BILLING_VIEW_DEP = require_any_permission("finance.billing.view", "reports.finance.view")
-_BILLING_WRITE_DEP = require_permission("finance.billing.generate")
+_INVOICE_CREATE_DEP = require_permission("finance.billing.generate")
+_INVOICE_FINALIZE_DEP = require_permission("finance.billing.finalize")
+_INVOICE_CANCEL_DEP = require_permission("finance.billing.cancel")
 
 def _generate_invoice_number(db) -> str:
     # In a real app, use a sequence or robust generator. Using UUID prefix for simplicity.
@@ -307,7 +309,7 @@ async def auto_generate_trip_invoice(
 async def create_invoice(
     request: InvoiceCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_BILLING_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_INVOICE_CREATE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
@@ -416,7 +418,7 @@ async def get_invoice(
 async def finalize_invoice(
     invoice_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_BILLING_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_INVOICE_FINALIZE_DEP),
 ):
     query = await db.execute(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
@@ -518,7 +520,7 @@ async def cancel_invoice(
     invoice_id: uuid.UUID,
     reason: str,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_BILLING_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_INVOICE_CANCEL_DEP),
 ):
     query = await db.execute(
         select(Invoice).where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)

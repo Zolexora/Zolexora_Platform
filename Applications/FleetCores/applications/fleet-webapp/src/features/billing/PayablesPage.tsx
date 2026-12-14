@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
+import { useAuth } from '../auth/useAuth';
 
 interface PayableRow {
   id: string;
@@ -34,6 +35,9 @@ interface SettlementRow {
 
 export function PayablesPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canApprovePayable = isCommander || hasPermission('finance', 'vendor_payments', 'approve_payable');
+  const canSettlePayable = isCommander || hasPermission('finance', 'vendor_payments', 'settle_payable');
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [historyPayable, setHistoryPayable] = useState<PayableRow | null>(null);
   const [selectedPayableId, setSelectedPayableId] = useState<string | null>(null);
@@ -163,7 +167,7 @@ export function PayablesPage() {
                           label: 'Approve Payable',
                           icon: <CheckCircle className="h-3.5 w-3.5" />,
                           tone: 'emerald',
-                          hidden: payable.status !== 'DRAFT',
+                          hidden: !canApprovePayable || payable.status !== 'DRAFT',
                           disabled: approveMutation.isPending,
                           onClick: () => approveMutation.mutate(payable.id),
                         },
@@ -172,7 +176,7 @@ export function PayablesPage() {
                           label: 'Record Settlement Payment',
                           icon: <CreditCard className="h-3.5 w-3.5" />,
                           tone: 'cyan',
-                          hidden: payable.status !== 'APPROVED',
+                          hidden: !canSettlePayable || payable.status !== 'APPROVED',
                           onClick: () => openSettleModal(payable),
                         },
                         {

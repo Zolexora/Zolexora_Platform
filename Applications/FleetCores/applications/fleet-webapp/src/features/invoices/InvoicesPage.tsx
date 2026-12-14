@@ -5,9 +5,14 @@ import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
+import { useAuth } from '../auth/useAuth';
 
 export function InvoicesPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canFinalize = isCommander || hasPermission('finance', 'billing', 'finalize');
+  const canCancel = isCommander || hasPermission('finance', 'billing', 'cancel');
+  const canAdjust = isCommander || hasPermission('finance', 'billing', 'adjust');
   const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
@@ -165,7 +170,7 @@ export function InvoicesPage() {
                           label: 'Finalize Invoice',
                           icon: <FileText className="h-3.5 w-3.5" />,
                           tone: 'emerald',
-                          hidden: invoice.status !== 'DRAFT',
+                          hidden: !canFinalize || invoice.status !== 'DRAFT',
                           disabled: issueMutation.isPending,
                           onClick: () => issueMutation.mutate(invoice.id),
                         },
@@ -174,7 +179,7 @@ export function InvoicesPage() {
                           label: 'Generate / View PDF',
                           icon: <Download className="h-3.5 w-3.5" />,
                           tone: 'cyan',
-                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          hidden: !canAdjust || !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
                           disabled: pdfMutation.isPending,
                           onClick: () => pdfMutation.mutate(invoice.id),
                         },
@@ -182,7 +187,7 @@ export function InvoicesPage() {
                           key: 'credit',
                           label: 'Credit Note',
                           icon: <MinusCircle className="h-3.5 w-3.5" />,
-                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          hidden: !canAdjust || !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
                           onClick: () => openAdj(invoice, 'CREDIT'),
                         },
                         {
@@ -197,7 +202,7 @@ export function InvoicesPage() {
                           label: 'Cancel Invoice',
                           icon: <XCircle className="h-3.5 w-3.5" />,
                           tone: 'rose',
-                          hidden: invoice.status !== 'FINALIZED',
+                          hidden: !canCancel || invoice.status !== 'FINALIZED',
                           onClick: () => openCancel(invoice),
                         },
                       ]}

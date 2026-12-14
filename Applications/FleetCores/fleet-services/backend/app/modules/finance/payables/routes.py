@@ -51,14 +51,17 @@ from app.modules.operations.duties.models import Duty
 router = APIRouter(prefix="/payables", tags=["Payables"])
 
 _PAYABLE_VIEW_DEP = require_any_permission("finance.vendor_payments.view", "reports.finance.view")
-_PAYABLE_WRITE_DEP = require_permission("finance.vendor_payments.process")
+_PAYABLE_CREATE_DEP = require_permission("finance.vendor_payments.create_payable")
+_PAYABLE_APPROVE_DEP = require_permission("finance.vendor_payments.approve_payable")
+_PAYABLE_SETTLE_DEP = require_permission("finance.vendor_payments.settle_payable")
+_SETTLEMENT_STATEMENT_CREATE_DEP = require_permission("finance.vendor_payments.generate_statement")
 
 
 @router.post("", response_model=PayableResponse, status_code=status.HTTP_201_CREATED)
 async def create_payable(
     request: PayableCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_CREATE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """
@@ -298,7 +301,7 @@ async def list_settlement_statements(
 async def create_settlement_statement(
     request: VendorSettlementStatementCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_SETTLEMENT_STATEMENT_CREATE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """Aggregate APPROVED/SETTLED payables for a vendor or driver into a VendorSettlementStatement."""
@@ -433,7 +436,7 @@ async def get_payable(
 async def approve_payable(
     payable_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_APPROVE_DEP),
 ):
     query = await db.execute(
         select(Payable).where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
@@ -466,7 +469,7 @@ async def create_settlement(
     payable_id: uuid.UUID,
     request: SettlementCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(_PAYABLE_WRITE_DEP),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_SETTLE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
     """

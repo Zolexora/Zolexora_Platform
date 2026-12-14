@@ -133,7 +133,7 @@ class PeriodCreateSchema(BaseModel):
 async def create_financial_period(
     req: PeriodCreateSchema,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.billing.generate", "reports.finance.export")),
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.export")),
 ):
     period = FinancialPeriod(
         organisation_id=current_org_user.organisation_id,
@@ -151,7 +151,7 @@ async def create_financial_period(
 async def close_financial_period(
     period_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
-    current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.billing.generate", "reports.finance.export")),
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.export")),
 ):
     from fastapi import HTTPException
     query = await db.execute(select(FinancialPeriod).where(FinancialPeriod.id == period_id, FinancialPeriod.organisation_id == current_org_user.organisation_id))
