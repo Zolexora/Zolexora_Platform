@@ -93,6 +93,7 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     code="rosters",
                     name="Shift Rosters",
                     actions=[
+                        ActionDef(code="access", name="Open Recurring Schedules"),
                         ActionDef(code="view", name="View Shift Rosters"),
                         ActionDef(code="create", name="Create Shift Rosters"),
                         ActionDef(code="edit", name="Edit Shift Rosters"),
@@ -267,6 +268,14 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     actions=[
                         ActionDef(code="view", name="View Reports"),
                         ActionDef(code="export", name="Export Reports"),
+                    ]
+                ),
+                PageDef(
+                    code="sla_safety",
+                    name="Corporate SLA & Night-Shift Safety Audit",
+                    actions=[
+                        ActionDef(code="view", name="View SLA & Safety Audit"),
+                        ActionDef(code="export", name="Export SLA & Safety Audit"),
                     ]
                 ),
                 PageDef(

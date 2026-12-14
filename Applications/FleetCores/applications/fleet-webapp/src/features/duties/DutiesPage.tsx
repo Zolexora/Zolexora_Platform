@@ -295,7 +295,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     queryKey: ['vehicle-driver-assignments-active'],
     queryFn: () =>
       apiClient<VehicleDriverAssignment[]>(
-        '/api/v1/operations/vehicle-driver-assignments?active_only=true&limit=500',
+        '/api/v1/operations/vehicle-driver-assignments/active-for-duty-assignment?limit=500',
       ),
     enabled: canDispatchDuty && isAssignModalOpen,
   });

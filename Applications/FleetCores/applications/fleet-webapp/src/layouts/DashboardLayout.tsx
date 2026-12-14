@@ -85,8 +85,6 @@ const navigation: NavGroup[] = [
           hasAnyPermission(a, [
             ['operations', 'vehicle_driver_assignments', 'view'],
             ['operations', 'vehicle_driver_assignments', 'assign'],
-            ['operations', 'dispatch', 'view'],
-            ['operations', 'dispatch', 'assign'],
           ]),
       },
       {
@@ -94,7 +92,7 @@ const navigation: NavGroup[] = [
         href: '/reports/sla-safety',
         icon: Shield,
         visible: (c) => c.service_provider && c.passenger,
-        allow: (a) => hasAnyPermission(a, [['reports', 'operations', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'duties', 'edit']]),
+        allow: (a) => hasAnyPermission(a, [['reports', 'sla_safety', 'view']]),
       },
     ],
   },

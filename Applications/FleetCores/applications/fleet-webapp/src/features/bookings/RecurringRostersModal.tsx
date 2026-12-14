@@ -32,10 +32,16 @@ export function RecurringRostersModal({
   isOpen,
   onClose,
   customers,
+  canCreateRosters,
+  canEditRosters,
+  canGenerateBookings,
 }: {
   isOpen: boolean;
   onClose: () => void;
   customers: Customer[];
+  canCreateRosters: boolean;
+  canEditRosters: boolean;
+  canGenerateBookings: boolean;
 }) {
   const queryClient = useQueryClient();
   const [daysAhead, setDaysAhead] = useState(7);
@@ -133,7 +139,7 @@ export function RecurringRostersModal({
       size="wide"
       title="Recurring Shift Rosters"
       subtitle="Create rosters from New Booking Request ('Make this a Recurring Roster') or import CSV, then generate daily bookings & duties."
-      headerActions={
+      headerActions={canCreateRosters ? (
         <button
           type="button"
           onClick={() => setShowCsvImport((v) => !v)}
@@ -142,7 +148,7 @@ export function RecurringRostersModal({
           <Upload className="h-3.5 w-3.5" />
           {showCsvImport ? 'Hide CSV Import' : 'Import Roster CSV'}
         </button>
-      }
+      ) : undefined}
       footer={
         <button
           type="button"
@@ -153,7 +159,7 @@ export function RecurringRostersModal({
         </button>
       }
     >
-      {showCsvImport && (
+      {showCsvImport && canCreateRosters && (
         <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
             <div>
@@ -265,7 +271,7 @@ export function RecurringRostersModal({
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <button
+                {canEditRosters && <button
                   type="button"
                   onClick={() => toggleMutation.mutate({ id: r.id, active: !r.active })}
                   className={`rounded-lg border px-2.5 py-1 font-semibold ${
@@ -275,8 +281,8 @@ export function RecurringRostersModal({
                   }`}
                 >
                   {r.active ? 'Active' : 'Paused'}
-                </button>
-                <button
+                </button>}
+                {canGenerateBookings && <button
                   type="button"
                   disabled={!r.active || generateMutation.isPending || (!r.default_vehicle_id && !overrideVehicleId)}
                   title={!r.default_vehicle_id && !overrideVehicleId ? 'Select a vehicle above to generate duties' : undefined}
@@ -285,7 +291,7 @@ export function RecurringRostersModal({
                 >
                   <Play className="h-3 w-3" />
                   Generate Duties
-                </button>
+                </button>}
               </div>
             </div>
           ))}

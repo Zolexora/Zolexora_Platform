@@ -3,7 +3,7 @@ import uuid
 from typing import Optional
 from fastapi import APIRouter, Body, Depends, Query, status
 
-from app.auth.dependencies import OrgContext, get_org_context
+from app.auth.dependencies import OrgContext, get_org_context, require_org_permission
 from app.modules.operations.duties.schemas import (
     DutyAssignRequest,
     DutyBulkDispatchRequest,
@@ -67,7 +67,7 @@ async def get_sla_safety_report(
     customer_id: Optional[uuid.UUID] = None,
     booking_type: Optional[str] = Query(None, max_length=32),
     limit: int = Query(200, ge=1, le=500),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("reports.sla_safety.view")),
 ):
     return await service.get_sla_safety_report(
         ctx,

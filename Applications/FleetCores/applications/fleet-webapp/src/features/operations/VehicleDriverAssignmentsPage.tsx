@@ -19,6 +19,7 @@ import { apiClient } from '../../lib/api';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
+import { useAuth } from '../auth/useAuth';
 import type { Driver, Vehicle, VehicleDriverAssignment } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
@@ -264,6 +265,8 @@ function formatDisplayDateTime(iso?: string | null): string {
 
 export function VehicleDriverAssignmentsPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canAssignPairings = isCommander || hasPermission('operations', 'vehicle_driver_assignments', 'assign');
   const [tab, setTab] = useState<TabMode>('active');
   const [search, setSearch] = useState('');
   const [modalMode, setModalMode] = useState<ModalMode>('create');
@@ -676,22 +679,22 @@ export function VehicleDriverAssignmentsPage() {
             <Download className="h-4 w-4" />
             Export CSV
           </button>
-          <button
+          {canAssignPairings && <button
             type="button"
             onClick={() => setIsBulkOpen(true)}
             className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900/70 px-3.5 py-2 text-sm font-medium text-slate-200 transition hover:bg-slate-800"
           >
             <Upload className="h-4 w-4" />
             Bulk Pair (CSV)
-          </button>
-          <button
+          </button>}
+          {canAssignPairings && <button
             type="button"
             onClick={openCreateModal}
             className="inline-flex items-center gap-2 rounded-lg bg-navy-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-navy-500"
           >
             <Plus className="h-4 w-4" />
             Assign Vehicle &amp; Driver
-          </button>
+          </button>}
         </div>
       </div>
 
@@ -748,7 +751,7 @@ export function VehicleDriverAssignmentsPage() {
                   <th className="px-4 py-3 text-left font-semibold">Assigned At</th>
                   <th className="px-4 py-3 text-left font-semibold">Unassigned At</th>
                   <th className="px-4 py-3 text-left font-semibold">Notes</th>
-                  <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                  {canAssignPairings && <th className="px-4 py-3 text-right font-semibold">Actions</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/80">
@@ -800,7 +803,7 @@ export function VehicleDriverAssignmentsPage() {
                     <td className="px-4 py-3 text-xs text-slate-400 max-w-xs truncate">
                       {row.notes || '—'}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    {canAssignPairings && <td className="px-4 py-3 text-right whitespace-nowrap">
                       <RowActionsMenu
                         items={[
                           {
@@ -830,7 +833,7 @@ export function VehicleDriverAssignmentsPage() {
                           },
                         ]}
                       />
-                    </td>
+                    </td>}
                   </tr>
                 ))}
               </tbody>

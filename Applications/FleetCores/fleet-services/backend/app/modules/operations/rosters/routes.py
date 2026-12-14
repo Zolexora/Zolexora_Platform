@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.auth.dependencies import OrgContext, get_org_context
+from app.auth.dependencies import OrgContext, get_org_context, require_org_permission
 from app.core.audit import record_audit
 from app.core.time_engine import IST, TimeWindow, assert_no_duty_conflicts, resolve_window
 from app.modules.fleet.drivers.models import Driver
@@ -243,7 +243,7 @@ def _route_info_payload(
 @router.post("", response_model=ShiftRosterResponse, status_code=status.HTTP_201_CREATED)
 async def create_roster(
     req: ShiftRosterCreate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.rosters.create")),
 ):
     scope = await resolve_operational_scope(ctx, ctx.db)
     if scope.client_id and req.customer_id != scope.client_id:
@@ -340,7 +340,7 @@ async def create_roster(
 @router.get("", response_model=List[ShiftRosterResponse])
 async def list_rosters(
     active_only: bool = Query(True),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.rosters.view")),
 ):
     stmt = select(Booking).where(
         Booking.service_provider_id == ctx.organisation_id,
@@ -360,7 +360,7 @@ async def list_rosters(
 async def update_roster(
     roster_id: uuid.UUID,
     req: ShiftRosterUpdate,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.rosters.edit")),
 ):
     roster = (
         await ctx.db.execute(
@@ -423,7 +423,7 @@ async def update_roster(
 async def generate_duties_from_roster(
     roster_id: uuid.UUID,
     req: GenerateDutiesRequest = GenerateDutiesRequest(),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.create")),
 ):
     scope = await resolve_operational_scope(ctx, ctx.db)
     ensure_staff_duty_permission(
@@ -621,7 +621,7 @@ async def generate_duties_from_roster(
 @router.post("/import-csv", response_model=RosterCsvImportResponse, status_code=status.HTTP_200_OK)
 async def import_rosters_csv(
     req: RosterCsvImportRequest,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(require_org_permission("operations.rosters.create")),
 ):
     """Import or update roster templates (bookings.is_template=True) + ordered employee stops from CSV grouped by route_code."""
     scope = await resolve_operational_scope(ctx, ctx.db)

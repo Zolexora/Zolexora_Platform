@@ -20,6 +20,26 @@ router = APIRouter(
 )
 
 
+@router.get("/active-for-duty-assignment", response_model=list[VehicleDriverAssignmentResponse])
+async def list_active_pairings_for_duty_assignment(
+    limit: int = Query(200, ge=1, le=1000),
+    ctx: OrgContext = Depends(
+        require_org_any_permission(
+            "operations.dispatch.assign",
+            "operations.duties.edit",
+        )
+    ),
+):
+    """Returns active vehicle-driver links needed by staff assigning duties."""
+    return await service.list_assignments(
+        ctx.db,
+        ctx.organisation_id,
+        active_only=True,
+        limit=limit,
+        caller_ctx=ctx,
+    )
+
+
 @router.get("", response_model=list[VehicleDriverAssignmentResponse])
 async def list_vehicle_driver_assignments(
     active_only: Optional[bool] = None,
@@ -29,10 +49,7 @@ async def list_vehicle_driver_assignments(
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "operations.vehicle_driver_assignments.view",
-            "operations.dispatch.view",
-            "operations.duties.view",
-            "fleet.vehicles.view",
-            "fleet.drivers.view",
+            "operations.vehicle_driver_assignments.assign",
         )
     ),
 ):
@@ -57,11 +74,6 @@ async def create_vehicle_driver_assignment(
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "operations.vehicle_driver_assignments.assign",
-            "operations.dispatch.assign",
-            "operations.duties.assign",
-            "operations.duties.edit",
-            "fleet.vehicles.edit",
-            "fleet.drivers.edit",
         )
     ),
 ):
@@ -78,11 +90,6 @@ async def bulk_create_vehicle_driver_assignments(
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "operations.vehicle_driver_assignments.assign",
-            "operations.dispatch.assign",
-            "operations.duties.assign",
-            "operations.duties.edit",
-            "fleet.vehicles.edit",
-            "fleet.drivers.edit",
         )
     ),
 ):
@@ -102,11 +109,6 @@ async def update_vehicle_driver_assignment(
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "operations.vehicle_driver_assignments.assign",
-            "operations.dispatch.assign",
-            "operations.duties.assign",
-            "operations.duties.edit",
-            "fleet.vehicles.edit",
-            "fleet.drivers.edit",
         )
     ),
 ):
@@ -127,11 +129,6 @@ async def end_vehicle_driver_assignment(
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "operations.vehicle_driver_assignments.assign",
-            "operations.dispatch.assign",
-            "operations.duties.assign",
-            "operations.duties.edit",
-            "fleet.vehicles.edit",
-            "fleet.drivers.edit",
         )
     ),
 ):
@@ -144,11 +141,6 @@ async def delete_vehicle_driver_assignment(
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "operations.vehicle_driver_assignments.assign",
-            "operations.dispatch.assign",
-            "operations.duties.assign",
-            "operations.duties.edit",
-            "fleet.vehicles.edit",
-            "fleet.drivers.edit",
         )
     ),
 ):

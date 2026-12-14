@@ -4,6 +4,7 @@ import { CheckCircle2, Clock, Download, ShieldAlert, ShieldCheck, Users } from '
 import { apiClient } from '../../lib/api';
 import type { Customer } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
+import { useAuth } from '../auth/useAuth';
 
 interface SlaSafetyAuditRow {
   duty_id: string;
@@ -45,6 +46,8 @@ interface SlaSafetyReportResponse {
 }
 
 export function SlaSafetyReportPage() {
+  const { isCommander, hasPermission } = useAuth();
+  const canExport = isCommander || hasPermission('reports', 'sla_safety', 'export');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [customerId, setCustomerId] = useState('');
@@ -112,7 +115,7 @@ export function SlaSafetyReportPage() {
             Track on-time cab starts (15m SLA), passenger boarding/no-shows, escort check-ins, and safe-drop confirmations.
           </p>
         </div>
-        <button
+        {canExport && <button
           type="button"
           onClick={exportCsv}
           disabled={!report?.rows.length}
@@ -120,7 +123,7 @@ export function SlaSafetyReportPage() {
         >
           <Download className="h-4 w-4 text-emerald-400" />
           Export Audit CSV
-        </button>
+        </button>}
       </div>
 
       {/* Filters */}

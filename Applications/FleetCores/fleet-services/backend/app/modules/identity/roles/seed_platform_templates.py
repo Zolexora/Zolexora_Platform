@@ -29,6 +29,8 @@ PLATFORM_TEMPLATES = [
             ("operations", "bookings", "cancel"),
             ("operations", "dispatch", "view"), ("operations", "dispatch", "assign"),
             ("operations", "duties", "view"), ("operations", "duties", "edit"),
+            ("operations", "rosters", "access"), ("operations", "rosters", "view"),
+            ("operations", "rosters", "create"), ("operations", "rosters", "edit"),
             # Fleet
             ("fleet", "vehicles", "view"), ("fleet", "vehicles", "create"), ("fleet", "vehicles", "edit"),
             ("fleet", "drivers", "view"), ("fleet", "drivers", "create"), ("fleet", "drivers", "edit"),
@@ -36,6 +38,7 @@ PLATFORM_TEMPLATES = [
             ("crm", "clients", "view"), ("crm", "vendors", "view"), ("crm", "operating_units", "view"),
             # Reports
             ("reports", "operations", "view"), ("reports", "operations", "export"),
+            ("reports", "sla_safety", "view"), ("reports", "sla_safety", "export"),
         ],
     },
     {
@@ -92,6 +95,7 @@ PLATFORM_TEMPLATES = [
         "permissions": [
             ("reports", "operations", "view"), ("reports", "operations", "export"),
             ("reports", "finance", "view"), ("reports", "finance", "export"),
+            ("reports", "sla_safety", "view"), ("reports", "sla_safety", "export"),
             ("operations", "bookings", "view"),
         ],
     },

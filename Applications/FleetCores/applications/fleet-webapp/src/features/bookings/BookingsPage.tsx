@@ -259,7 +259,15 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const { authMe, isCommander, hasPermission } = useAuth();
+  const canCreateBookings = isCommander || hasPermission('operations', 'bookings', 'create');
+  const canAccessRosters = isCommander || hasPermission('operations', 'rosters', 'access');
+  const canCreateRosters = isCommander || hasPermission('operations', 'rosters', 'create');
+  const canEditRosters = isCommander || hasPermission('operations', 'rosters', 'edit');
   const canEditBookings = isCommander || hasPermission('operations', 'bookings', 'edit');
+  const canGenerateRosterBookings = canCreateBookings && (
+    isCommander || hasPermission('operations', 'duties', 'create') ||
+    hasPermission('operations', 'dispatch', 'assign') || canEditBookings
+  );
   const canConfirmBookings = isCommander || hasPermission('operations', 'bookings', 'confirm');
   const runtime = useApplicationRuntime();
   const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
@@ -1031,14 +1039,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           <p className="text-sm text-slate-400">Manage trip bookings, booking requests, and generate duty rosters.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button
+          {canAccessRosters && <button
             type="button"
             onClick={() => setIsRostersOpen(true)}
             className="inline-flex items-center gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2.5 text-sm font-semibold text-indigo-200 hover:bg-indigo-500/20 transition"
           >
             <CalendarClock className="h-4 w-4" />
             Recurring Schedules
-          </button>
+          </button>}
           <button
             onClick={() => {
               if (!bookings || bookings.length === 0) return;
@@ -1054,7 +1062,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             <Download className="h-4 w-4" />
             Export CSV
           </button>
-          <div className="relative">
+          {canCreateBookings && <div className="relative">
             <button
               onClick={() => beginCreation('bulk')}
               className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
@@ -1074,8 +1082,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 </div>
               </div>
             )}
-          </div>
-          <div className="relative">
+          </div>}
+          {canCreateBookings && <div className="relative">
             <button
               onClick={() => beginCreation('request')}
               className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
@@ -1095,7 +1103,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 </div>
               </div>
             )}
-          </div>
+          </div>}
         </div>
       </div>
 
@@ -1556,6 +1564,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         isOpen={isRostersOpen}
         onClose={() => setIsRostersOpen(false)}
         customers={customers || []}
+        canCreateRosters={canCreateRosters}
+        canEditRosters={canEditRosters}
+        canGenerateBookings={canGenerateRosterBookings}
       />
 
       {/* ── Booking Detail Modal ───────────────────────────────────────────── */}
@@ -2511,7 +2522,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               {/* Make this a Recurring Roster toggle + Schedule */}
               {(isStandardFieldVisible('duty_start_time') || isStandardFieldVisible('duty_end_time') || hasVisibleRouteSection) && (
               <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
-                {hasVisibleRouteSection && (
+                {canCreateRosters && hasVisibleRouteSection && (
                 <label className="flex items-center gap-2 text-xs font-semibold text-indigo-300 cursor-pointer">
                   <input
                     type="checkbox"

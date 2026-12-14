@@ -179,7 +179,7 @@ export function App() {
                     <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm']])}><BookingsPage /></PermissionRoute>} />
                     <Route path="/duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign']])}><DutiesPage /></PermissionRoute>} />
                     <Route path="/dispatch" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><DispatchPage /></PermissionRoute>} />
-                    <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'vehicle_driver_assignments', 'view'], ['operations', 'vehicle_driver_assignments', 'assign'], ['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />
+                    <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'vehicle_driver_assignments', 'view'], ['operations', 'vehicle_driver_assignments', 'assign']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />
                     <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
                     <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view']])}><LiveTrackingPage /></PermissionRoute>} />
                     <Route path="/tracking/devices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage']])}><GpsDevicesPage /></PermissionRoute>} />
@@ -219,7 +219,7 @@ export function App() {
                     <Route path="/expenses" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create'], ['finance', 'billing', 'view']])}><ExpensesPage /></PermissionRoute>} />
                     <Route path="/toll-statements" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'toll_statements', 'view'], ['finance', 'toll_statements', 'upload']])}><TollStatementsPage /></PermissionRoute>} />
                     <Route path="/reports/pnl" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']])}><PnLReportsPage /></PermissionRoute>} />
-                    <Route path="/reports/sla-safety" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'operations', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'duties', 'edit']])}><SlaSafetyReportPage /></PermissionRoute>} />
+                    <Route path="/reports/sla-safety" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'sla_safety', 'view']])}><SlaSafetyReportPage /></PermissionRoute>} />
 
                     {/* Personal User Profile */}
                     <Route path="/userprofile" element={<UserProfilePage />} />
