@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   RefreshCw,
+  ChevronDown,
   Truck,
   User,
   MapPin,
@@ -161,12 +162,14 @@ export function DispatchPage() {
   const canCompleteDuties = isCommander || hasPermission('operations', 'duties', 'complete');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStage, setSelectedStage] = useState<DutyLifecycleStatus | 'ALL'>('ALL');
+  const [expandedStages, setExpandedStages] = useState<Set<DutyLifecycleStatus>>(() => new Set());
   const [hideEmptyColumns, setHideEmptyColumns] = useState(false);
   const [liveAlert, setLiveAlert] = useState<string | null>(null);
   const [startTripModalDuty, setStartTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [completeTripModalDuty, setCompleteTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [selectedAllocatedIds, setSelectedAllocatedIds] = useState<string[]>([]);
   const [selectedCompletionIds, setSelectedCompletionIds] = useState<string[]>([]);
+  const [isCompletionSectionOpen, setIsCompletionSectionOpen] = useState(false);
 
   const [wsPollInterval, setWsPollInterval] = useState<number | false>(15000);
 
@@ -337,7 +340,11 @@ export function DispatchPage() {
   const selectedReadyAllocatedIds = readyAllocatedItems
     .filter((d) => selectedAllocatedSet.has(d.id))
     .map((d) => d.id);
-  const readyCompletionItems = !isTripsLoading ? (columnItemsMap.ARRIVED_DROP ?? []).filter((duty) => {
+  const completionCandidates = [
+    ...(columnItemsMap.DISPATCHED ?? []),
+    ...(columnItemsMap.ARRIVED_DROP ?? []),
+  ];
+  const readyCompletionItems = !isTripsLoading ? completionCandidates.filter((duty) => {
     const hasTrip = trips?.some((trip) => trip.duty_id === duty.id);
     const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
     return !hasTrip && (!escortRequired || safeDropConfirmed);
@@ -350,53 +357,61 @@ export function DispatchPage() {
     setSelectedCompletionIds((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]));
   const toggleAllocatedSelection = (id: string) =>
     setSelectedAllocatedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const toggleStage = (stage: DutyLifecycleStatus) =>
+    setExpandedStages((prev) => {
+      const next = new Set(prev);
+      if (next.has(stage)) next.delete(stage);
+      else next.add(stage);
+      return next;
+    });
 
   const visibleColumns = STATUS_COLUMNS.filter((col) => {
     if (selectedStage !== 'ALL' && col.key !== selectedStage) return false;
     if (hideEmptyColumns && columnItemsMap[col.key].length === 0) return false;
     return true;
   });
+  const inProgressCount = [
+    'STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP',
+  ].reduce((total, stage) => total + columnItemsMap[stage as DutyLifecycleStatus].length, 0);
+  const completedCount = columnItemsMap.DUTY_COMPLETED.length;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6 pb-4">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">Live Dispatch Tower</h1>
-          <p className="text-sm text-slate-400">
-            Real-time stage orchestration, driver telemetry, and trip milestone control.
+      <div className="flex flex-col gap-5 border-b border-[var(--border)] pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <p className="mb-2 text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--accent)]">Operations / Dispatch</p>
+          <h1 className="text-3xl font-semibold tracking-tight text-[var(--ink)]">Dispatch control center</h1>
+          <p className="mt-1.5 text-sm text-[var(--muted)]">
+            Monitor duty progress and move work through each trip milestone.
           </p>
         </div>
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2">
+          <div
+            className={`inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium ${
+              wsConnected
+                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                : 'border-[var(--border)] bg-[var(--surface)] text-[var(--muted)]'
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'}`} />
+            {wsConnected ? 'Live updates' : 'Refreshes every 15 sec'}
+          </div>
           <button
             type="button"
             onClick={() => refetch()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-2 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-white transition"
+            className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--ink)] transition hover:bg-[var(--surface-soft)]"
             title="Refresh Board"
           >
-            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin text-cyan-400' : ''}`} />
-            Refresh
+            <RefreshCw className={`h-3.5 w-3.5 ${isFetching ? 'animate-spin text-[var(--accent)]' : ''}`} />
+            {isFetching ? 'Updating' : 'Refresh'}
           </button>
-          <div
-            className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold ${
-              wsConnected
-                ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
-                : 'border-slate-700/70 bg-slate-900/60 text-slate-400'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
-              }`}
-            />
-            {wsConnected ? 'WebSocket Live' : 'REST Polling (15s)'}
-          </div>
         </div>
       </div>
 
       {/* Live Exception / SOS Banner */}
       {liveAlert && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/15 px-4 py-3 text-xs font-semibold text-rose-200">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm font-semibold text-rose-200 shadow-sm">
           <div className="flex items-center gap-2">
             <AlertCircle className="h-4 w-4 text-rose-400 shrink-0" />
             <span>{liveAlert}</span>
@@ -407,24 +422,133 @@ export function DispatchPage() {
         </div>
       )}
 
+      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {[
+          { label: 'Duties on board', value: totalDutiesCount, detail: 'Across all stages', tone: 'text-[var(--ink)]', dot: 'bg-[var(--accent)]' },
+          { label: 'Ready to dispatch', value: readyAllocatedItems.length, detail: 'Driver and vehicle assigned', tone: 'text-amber-300', dot: 'bg-amber-400' },
+          { label: 'In progress', value: inProgressCount, detail: 'Trip currently underway', tone: 'text-cyan-300', dot: 'bg-cyan-400' },
+          { label: 'Completed', value: completedCount, detail: 'Ready for billing review', tone: 'text-emerald-300', dot: 'bg-emerald-400' },
+        ].map((metric) => (
+          <div key={metric.label} className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-[var(--muted)]">{metric.label}</span>
+              <span className={`h-2 w-2 rounded-full ${metric.dot}`} />
+            </div>
+            <div className={`mt-2 text-2xl font-semibold tabular-nums ${metric.tone}`}>{metric.value}</div>
+            <p className="mt-0.5 text-[11px] text-[var(--muted)]">{metric.detail}</p>
+          </div>
+        ))}
+      </div>
+
+      {canCompleteDuties && (
+        <section className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)]">
+          <button
+            type="button"
+            onClick={() => setIsCompletionSectionOpen((open) => !open)}
+            aria-expanded={isCompletionSectionOpen}
+            className="flex w-full items-center justify-between gap-4 px-4 py-4 text-left transition hover:bg-[var(--surface-soft)]"
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold text-[var(--ink)]">Bulk duty completion</span>
+              <span className="mt-1 block text-xs text-[var(--muted)]">
+                Complete dispatched duties for drivers without mobile status updates.
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-3">
+              <span className="rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-blue-300">
+                {isTripsLoading ? 'Checking…' : `${readyCompletionItems.length} ready`}
+              </span>
+              <ChevronDown className={`h-4 w-4 text-[var(--muted)] transition-transform ${isCompletionSectionOpen ? 'rotate-180' : ''}`} />
+            </span>
+          </button>
+          {isCompletionSectionOpen && (
+            <div className="border-t border-[var(--border)]">
+              <div className="flex flex-wrap items-center justify-between gap-3 bg-[var(--page-bg)] px-4 py-3">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    disabled={readyCompletionItems.length === 0 || bulkCompleteMutation.isPending}
+                    onClick={() => setSelectedCompletionIds(
+                      readyCompletionItems.every((duty) => selectedCompletionSet.has(duty.id))
+                        ? []
+                        : readyCompletionItems.map((duty) => duty.id),
+                    )}
+                    className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold text-[var(--ink)] transition hover:bg-[var(--surface-soft)] disabled:opacity-50"
+                  >
+                    {readyCompletionItems.length > 0 && readyCompletionItems.every((duty) => selectedCompletionSet.has(duty.id))
+                      ? `Deselect all (${readyCompletionItems.length})`
+                      : `Select ready (${readyCompletionItems.length})`}
+                  </button>
+                  {selectedReadyCompletionIds.length > 0 && (
+                    <button type="button" onClick={() => setSelectedCompletionIds([])} className="text-xs font-medium text-[var(--muted)] hover:text-[var(--ink)]">
+                      Clear selection
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  disabled={selectedReadyCompletionIds.length === 0 || bulkCompleteMutation.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Mark ${selectedReadyCompletionIds.length} duties complete directly from Dispatch?`)) {
+                      bulkCompleteMutation.mutate(selectedReadyCompletionIds);
+                    }
+                  }}
+                  className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-blue-500 disabled:opacity-50"
+                >
+                  {bulkCompleteMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                  Complete selected ({selectedReadyCompletionIds.length})
+                </button>
+              </div>
+              {isTripsLoading ? (
+                <div className="px-4 py-8 text-center text-sm text-[var(--muted)]">Checking trip and safety requirements…</div>
+              ) : readyCompletionItems.length === 0 ? (
+                <div className="px-4 py-8 text-center text-sm text-[var(--muted)]">No duties are ready for direct completion.</div>
+              ) : (
+                <div className="divide-y divide-[var(--border)]">
+                  {readyCompletionItems.map((duty) => (
+                    <label key={duty.id} className="grid cursor-pointer grid-cols-[auto_minmax(0,1fr)] items-center gap-3 px-4 py-3 transition hover:bg-[var(--surface-soft)] md:grid-cols-[auto_minmax(160px,1fr)_minmax(130px,1fr)_minmax(130px,1fr)_minmax(150px,1fr)_auto]">
+                      <input
+                        type="checkbox"
+                        checked={selectedCompletionSet.has(duty.id)}
+                        onChange={() => toggleCompletionSelection(duty.id)}
+                        className="h-4 w-4 rounded border-slate-600 bg-slate-900"
+                        aria-label={`Select ${duty.duty_number} for completion`}
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate font-mono text-xs font-semibold text-[var(--ink)]">{duty.duty_number}</span>
+                        <span className="block truncate text-[11px] text-[var(--muted)]">{duty.booking_number || duty.customer_name || 'Duty'}</span>
+                      </span>
+                      <span className="hidden truncate text-xs text-[var(--ink)] md:block">{duty.customer_name || '—'}</span>
+                      <span className="hidden truncate text-xs text-[var(--muted)] md:block">{duty.driver_name || 'Driver not assigned'}</span>
+                      <span className="hidden truncate text-xs text-[var(--muted)] md:block">{duty.vehicle_registration || 'Vehicle not assigned'}</span>
+                      <span className="hidden whitespace-nowrap text-xs text-[var(--muted)] md:block">{formatShortSchedule(duty.scheduled_start_time)}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Pipeline Summary & Controls Toolbar */}
-      <div className="rounded-2xl border border-slate-800/90 bg-slate-900/50 p-3 space-y-3">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           {/* Search */}
-          <div className="relative flex-1 max-w-sm">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
+          <div className="relative w-full lg:max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Filter by duty #, driver, vehicle, route..."
-              className="w-full rounded-xl border border-slate-800 bg-slate-950/80 py-2 pl-9 pr-8 text-xs text-white placeholder-slate-500 focus:border-cyan-500/50 focus:outline-none"
+              placeholder="Search duty, booking, customer, driver or vehicle"
+              className="w-full rounded-lg border border-[var(--border)] bg-[var(--page-bg)] py-2.5 pl-9 pr-8 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)]"
                 aria-label="Clear filter"
               >
                 <X className="h-3.5 w-3.5" />
@@ -435,10 +559,10 @@ export function DispatchPage() {
           <button
             type="button"
             onClick={() => setHideEmptyColumns((v) => !v)}
-            className={`self-start lg:self-auto rounded-xl border px-3 py-2 text-xs font-medium transition ${
+            className={`self-start lg:self-auto rounded-lg border px-3 py-2.5 text-xs font-semibold transition ${
               hideEmptyColumns
                 ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300'
-                : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:text-slate-200'
+                : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             {hideEmptyColumns ? 'Showing Active Stages Only' : 'Hide Empty Stages'}
@@ -446,18 +570,18 @@ export function DispatchPage() {
         </div>
 
         {/* Stage Pills */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-2 overflow-x-auto border-t border-[var(--border)] pt-3 pb-0.5">
           <button
             type="button"
             onClick={() => setSelectedStage('ALL')}
             className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               selectedStage === 'ALL'
-                ? 'border-slate-600 bg-slate-800 text-white'
-                : 'border-slate-800/80 bg-slate-950/50 text-slate-400 hover:text-slate-200'
+              ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]'
+              : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--muted)] hover:text-[var(--ink)]'
             }`}
           >
             <span>All Stages</span>
-            <span className="rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
+            <span className="rounded-md bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted)]">
               {totalDutiesCount}
             </span>
           </button>
@@ -473,12 +597,12 @@ export function DispatchPage() {
                 className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                   active
                     ? col.badgeClass
-                    : 'border-slate-800/80 bg-slate-950/50 text-slate-400 hover:border-slate-700 hover:text-slate-200'
+                    : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--muted)] hover:text-[var(--ink)]'
                 }`}
               >
                 <span className={`h-2 w-2 rounded-full ${col.dotClass}`} />
                 <span>{col.label}</span>
-                <span className="rounded-md bg-slate-900/90 px-1.5 py-0.5 font-mono text-[11px] text-slate-300">
+                <span className="rounded-md bg-[var(--surface)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--muted)]">
                   {count}
                 </span>
               </button>
@@ -487,52 +611,52 @@ export function DispatchPage() {
         </div>
       </div>
 
-      {/* Kanban Stages Horizontal Track */}
+      {/* Each duty stage occupies a full-width row. */}
       {visibleColumns.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-800 bg-slate-900/30 py-16 text-center">
+        <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] py-16 text-center">
           <Inbox className="h-9 w-9 text-slate-600 mb-3" />
-          <p className="text-sm font-semibold text-slate-300">No active duties match your filter</p>
-          <p className="mt-1 text-xs text-slate-500">
+          <p className="text-sm font-semibold text-[var(--ink)]">No duties match these filters</p>
+          <p className="mt-1 text-xs text-[var(--muted)]">
             Try clearing the search query or showing empty stages.
           </p>
         </div>
       ) : (
-        <div
-          className={
-            selectedStage !== 'ALL'
-              ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4'
-              : 'flex gap-4 overflow-x-auto pb-4 items-start'
-          }
-        >
+        <div className="space-y-4">
           {visibleColumns.map((col) => {
             const itemsInCol = columnItemsMap[col.key];
+            const isExpanded = expandedStages.has(col.key);
             return (
               <section
                 key={col.key}
-                className={`flex flex-col overflow-hidden rounded-2xl border border-slate-800/90 bg-slate-900/45 shadow-lg ${
-                  selectedStage !== 'ALL'
-                    ? 'col-span-full'
-                    : 'w-[292px] min-w-[292px] 2xl:flex-1 2xl:min-w-[260px] shrink-0 max-h-[calc(100vh-300px)] min-h-[340px]'
-                }`}
+                className="flex w-full flex-col overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-sm"
               >
                 {/* Accent Strip */}
                 <div className={`h-1 w-full ${col.barClass}`} />
 
-                {/* Column Header */}
-                <div className={`flex items-center justify-between gap-2 px-4 py-3 border-b border-slate-800/80 ${col.headerBgClass}`}>
+                {/* Collapsed stage row; duties are shown inside the expanded section. */}
+                <button
+                  type="button"
+                  onClick={() => toggleStage(col.key)}
+                  aria-expanded={isExpanded}
+                  className={`flex w-full items-center justify-between gap-3 px-4 py-4 text-left transition hover:bg-[var(--surface-soft)] ${isExpanded ? 'border-b border-[var(--border)]' : ''} ${col.headerBgClass}`}
+                >
                   <div className="flex items-center gap-2 min-w-0">
                     <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${col.dotClass}`} />
-                    <h2 className="truncate text-xs font-bold uppercase tracking-wider text-slate-100">
+                    <span className="truncate text-sm font-semibold text-[var(--ink)]">
                       {col.label}
-                    </h2>
+                    </span>
                   </div>
-                  <span className={`shrink-0 rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold ${col.badgeClass}`}>
-                    {itemsInCol.length}
+                  <span className="flex shrink-0 items-center gap-3">
+                    <span className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold ${col.badgeClass}`}>
+                      {itemsInCol.length}
+                    </span>
+                    <ChevronDown className={`h-4 w-4 text-[var(--muted)] transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                   </span>
-                </div>
+                </button>
 
+                {isExpanded && <>
                 {col.key === 'ALLOCATED' && readyAllocatedItems.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2 text-[11px]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--page-bg)] px-3 py-2.5 text-[11px]">
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
@@ -579,69 +703,24 @@ export function DispatchPage() {
                   </div>
                 )}
 
-                {col.key === 'ARRIVED_DROP' && canCompleteDuties && readyCompletionItems.length > 0 && (
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2 text-[11px]">
-                    <button
-                      type="button"
-                      disabled={bulkCompleteMutation.isPending}
-                      onClick={() => setSelectedCompletionIds(
-                        readyCompletionItems.every((duty) => selectedCompletionSet.has(duty.id))
-                          ? []
-                          : readyCompletionItems.map((duty) => duty.id),
-                      )}
-                      className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-                    >
-                      {readyCompletionItems.every((duty) => selectedCompletionSet.has(duty.id))
-                        ? `Deselect (${readyCompletionItems.length})`
-                        : `Select Ready (${readyCompletionItems.length})`}
-                    </button>
-                    {selectedReadyCompletionIds.length > 0 && (
-                      <div className="flex items-center gap-2">
-                        <button type="button" onClick={() => setSelectedCompletionIds([])} className="text-slate-400 hover:text-white">Clear</button>
-                        <button
-                          type="button"
-                          disabled={bulkCompleteMutation.isPending}
-                          onClick={() => {
-                            if (window.confirm(`Mark ${selectedReadyCompletionIds.length} duties complete without trip closeout details?`)) {
-                              bulkCompleteMutation.mutate(selectedReadyCompletionIds);
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
-                        >
-                          {bulkCompleteMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
-                          Complete ({selectedReadyCompletionIds.length})
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Column Cards */}
-                <div
-                  className={
-                    selectedStage !== 'ALL'
-                      ? 'grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 p-3.5'
-                      : 'flex-1 overflow-y-auto p-3 space-y-3'
-                  }
-                >
+                {/* Landscape duty cards within this stage row */}
+                <div className="grid grid-cols-1 gap-3 p-3.5 xl:grid-cols-2 2xl:grid-cols-3">
                   {itemsInCol.length === 0 ? (
-                    <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-800/80 bg-slate-950/30 py-10 px-4 text-center">
-                      <span className="text-xs font-medium text-slate-500">No duties in {col.label}</span>
+                    <div className="col-span-full flex flex-col items-center justify-center rounded-lg border border-dashed border-[var(--border)] bg-[var(--page-bg)] py-10 px-4 text-center">
+                      <span className="text-xs font-medium text-[var(--muted)]">No duties in {col.label}</span>
                     </div>
                   ) : (
                     itemsInCol.map((duty) => (
                       <article
                         key={duty.id}
-                        className={`rounded-xl border bg-slate-950/80 p-3.5 shadow-sm hover:border-slate-600/80 transition space-y-3 ${
+                        className={`grid grid-cols-1 gap-x-5 gap-y-3 rounded-lg border bg-[var(--page-bg)] p-4 shadow-sm transition hover:border-slate-500/70 md:grid-cols-[minmax(0,1.15fr)_minmax(220px,0.85fr)] ${
                           col.key === 'ALLOCATED' && selectedAllocatedSet.has(duty.id)
                             ? 'border-cyan-500/60 ring-1 ring-cyan-500/30'
-                            : col.key === 'ARRIVED_DROP' && selectedCompletionSet.has(duty.id)
-                              ? 'border-blue-500/60 ring-1 ring-blue-500/30'
                             : 'border-slate-800/90'
                         }`}
                       >
                         {/* Top Row: Duty # & Schedule */}
-                        <div className="flex items-start justify-between gap-2">
+                        <div className="col-span-full flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
                           <div className="flex items-start gap-2 min-w-0">
                             {col.key === 'ALLOCATED' && (
                               <input
@@ -650,16 +729,6 @@ export function DispatchPage() {
                                 disabled={!isBoardDutyDispatchable(duty)}
                                 checked={selectedAllocatedSet.has(duty.id)}
                                 onChange={() => toggleAllocatedSelection(duty.id)}
-                                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
-                              />
-                            )}
-                            {canCompleteDuties && col.key === 'ARRIVED_DROP' && (
-                              <input
-                                type="checkbox"
-                                aria-label={`Select duty ${duty.duty_number} for completion`}
-                                disabled={!readyCompletionItems.some((item) => item.id === duty.id)}
-                                checked={selectedCompletionSet.has(duty.id)}
-                                onChange={() => toggleCompletionSelection(duty.id)}
                                 className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
                               />
                             )}
@@ -681,8 +750,11 @@ export function DispatchPage() {
                         </div>
 
                         {duty.customer_name && (
-                          <div className="truncate text-xs font-semibold text-slate-200">
+                          <div className="min-w-0 md:col-start-1">
+                            <p className="mb-1 text-[10px] font-medium uppercase tracking-wide text-[var(--muted)]">Customer</p>
+                            <div className="truncate text-sm font-semibold text-[var(--ink)]">
                             {duty.customer_name}
+                            </div>
                           </div>
                         )}
 
@@ -690,7 +762,7 @@ export function DispatchPage() {
                         {(duty.booking_type || duty.passenger_count || duty.shift_label || duty.escort_required) && (() => {
                           const badge = bookingTypeBadge(duty.booking_type);
                           return (
-                            <div className="flex flex-wrap items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5 md:col-start-2">
                               {badge && (
                                 <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${badge.cls}`}>
                                   {badge.emoji} {badge.label}
@@ -724,7 +796,7 @@ export function DispatchPage() {
                         })()}
 
                         {/* Driver & Vehicle */}
-                        <div className="grid grid-cols-1 gap-1.5 text-xs">
+                        <div className="grid grid-cols-1 gap-1.5 text-xs md:col-start-1 md:row-start-3">
                           <div className="flex items-center gap-2 rounded-lg bg-slate-900/70 px-2.5 py-1.5">
                             <User className={`h-3.5 w-3.5 shrink-0 ${duty.driver_name || duty.driver_id ? 'text-cyan-400' : 'text-slate-500'}`} />
                             <span className="truncate text-slate-300">
@@ -741,7 +813,7 @@ export function DispatchPage() {
 
                         {/* Route or Notes */}
                         {(duty.pickup_address || duty.drop_address) ? (
-                          <div className="rounded-lg border border-slate-800/70 bg-slate-900/40 p-2.5 text-[11px] space-y-1.5">
+                          <div className="rounded-lg border border-slate-800/70 bg-slate-900/40 p-2.5 text-[11px] space-y-1.5 md:col-start-2 md:row-start-3">
                             {duty.pickup_address && (
                               <div className="flex items-start gap-1.5 text-slate-300">
                                 <MapPin className="h-3.5 w-3.5 text-emerald-400 shrink-0 mt-0.5" />
@@ -756,28 +828,31 @@ export function DispatchPage() {
                             )}
                           </div>
                         ) : duty.notes ? (
-                          <p className="rounded-lg border border-slate-800/70 bg-slate-900/40 px-2.5 py-2 text-[11px] text-slate-400 line-clamp-2">
+                          <p className="rounded-lg border border-slate-800/70 bg-slate-900/40 px-2.5 py-2 text-[11px] text-slate-400 line-clamp-2 md:col-start-2 md:row-start-3">
                             {duty.notes}
                           </p>
                         ) : null}
 
                         {/* Booking custom fields (read-only) */}
                         {duty.booking?.custom_fields && Object.keys(duty.booking.custom_fields).length > 0 && (
-                          <div className="rounded-lg border border-slate-800/70 bg-slate-900/40 px-2.5 py-2 space-y-0.5">
-                            {duty.booking.schema_name && (
-                              <div className="text-[10px] font-mono text-indigo-400 mb-1">[{duty.booking.schema_name}]</div>
-                            )}
-                            {Object.entries(duty.booking.custom_fields).map(([k, v]) => (
-                              <div key={k} className="flex items-center gap-1.5 text-[11px]">
-                                <span className="text-slate-500 shrink-0">{k}:</span>
-                                <span className="text-slate-300 font-mono truncate">{String(v)}</span>
-                              </div>
-                            ))}
-                          </div>
+                          <details className="col-span-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+                            <summary className="cursor-pointer select-none text-[11px] font-semibold text-[var(--muted)] hover:text-[var(--ink)]">
+                              Trip details · {Object.keys(duty.booking.custom_fields).length} fields
+                              {duty.booking.schema_name && <span className="ml-2 font-normal text-indigo-400">{duty.booking.schema_name}</span>}
+                            </summary>
+                            <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-[var(--border)] pt-2 sm:grid-cols-3 lg:grid-cols-4">
+                              {Object.entries(duty.booking.custom_fields).map(([k, v]) => (
+                                <div key={k} className="min-w-0">
+                                  <div className="truncate text-[10px] text-[var(--muted)]">{k}</div>
+                                  <div className="truncate text-xs font-medium text-[var(--ink)]" title={String(v)}>{String(v)}</div>
+                                </div>
+                              ))}
+                            </div>
+                          </details>
                         )}
 
                         {/* Milestone Advance Controls */}
-                        <div className="pt-2 border-t border-slate-800/80">
+                        <div className="col-span-full border-t border-slate-800/80 pt-3">
                           {col.key === 'ALLOCATED' && (
                             isBoardDutyDispatchable(duty) ? (
                               <button
@@ -817,6 +892,22 @@ export function DispatchPage() {
                                 </button>
                               )}
                             </div>
+                          )}
+
+                          {duty.status === 'DISPATCHED' && canCompleteDuties && !isTripsLoading && readyCompletionItems.some((item) => item.id === duty.id) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (window.confirm(`Mark ${duty.duty_number} complete directly from Dispatch?`)) {
+                                  completeDutyMutation.mutate(duty.id);
+                                }
+                              }}
+                              disabled={completeDutyMutation.isPending}
+                              className="mt-2 w-full inline-flex items-center justify-center gap-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 py-2 text-xs font-semibold text-blue-200 transition hover:bg-blue-500/20 disabled:opacity-50"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                              Mark Duty Complete
+                            </button>
                           )}
 
                           {duty.status === 'STARTED' && (() => {
@@ -1010,6 +1101,7 @@ export function DispatchPage() {
                     ))
                   )}
                 </div>
+                </>}
               </section>
             );
           })}

@@ -99,10 +99,28 @@ class BookingUpdate(BaseModel):
     operational_instructions: Optional[str] = None
     eway_bill_number: Optional[str] = Field(None, max_length=32)
     eway_bill_valid_until: Optional[datetime.datetime] = None
-    stops: Optional[List[BookingStop]] = None
+    stops: Optional[List[Dict[str, Any]]] = None
     status: Optional[BookingStatus] = None
     escort_required: Optional[bool] = None
     escort_guard_name: Optional[str] = Field(None, max_length=128)
+    boarding_pin: Optional[str] = Field(None, max_length=8)
+    custom_fields: Optional[Dict[str, Any]] = None
+
+
+class BookingBulkUpdateItem(BaseModel):
+    booking_id: uuid.UUID
+    updates: BookingUpdate
+
+
+class BookingBulkUpdateRequest(BaseModel):
+    items: list[BookingBulkUpdateItem] = Field(..., min_length=1, max_length=500)
+
+
+class BookingBulkUpdateResponse(BaseModel):
+    updated_count: int = 0
+    skipped_count: int = 0
+    booking_ids: list[uuid.UUID] = Field(default_factory=list)
+    skipped_reasons: list[str] = Field(default_factory=list)
 
 
 class BookingResponse(BaseModel):

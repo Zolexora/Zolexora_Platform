@@ -48,6 +48,8 @@ from app.modules.operations.duties.schemas import DutyStatus
 from app.modules.operations.vehicle_driver_assignments.service import resolve_driver_for_vehicle
 from app.modules.operations.bookings.schemas import (
     BookingBulkActionRequest,
+    BookingBulkUpdateRequest,
+    BookingBulkUpdateResponse,
     BookingBulkActionResponse,
     BookingBulkCreateResponse,
     BookingBulkItemError,
@@ -783,6 +785,23 @@ async def create_amendment(ctx: OrgContext, booking_id: uuid.UUID, req: BookingC
     )
 
 
+def _merge_booking_edit_patch(existing: Any, patch: Any) -> Any:
+    if isinstance(existing, dict) and isinstance(patch, dict):
+        merged = dict(existing)
+        for key, value in patch.items():
+            merged[key] = _merge_booking_edit_patch(existing.get(key), value) if key in existing else value
+        return merged
+    if isinstance(existing, list) and isinstance(patch, list):
+        merged = list(existing)
+        for index, value in enumerate(patch):
+            if index < len(merged):
+                merged[index] = _merge_booking_edit_patch(merged[index], value)
+            else:
+                merged.append(value)
+        return merged
+    return patch
+
+
 async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpdate) -> BookingResponse:
     booking = await _get(ctx, booking_id)
     data = req.model_dump(exclude_unset=True)
@@ -797,7 +816,26 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
             detail="Confirmed booking pricing inputs are locked. Create an amendment instead of editing this booking.",
         )
     if "route_info" in data and data["route_info"] is not None:
-        data["route_info"] = _normalize_route_info(booking.service_type.value, data["route_info"])
+        merged_route = _merge_booking_edit_patch(
+            booking.route_info if isinstance(booking.route_info, dict) else {}, data["route_info"]
+        )
+        data["route_info"] = _normalize_route_info(booking.service_type.value, merged_route)
+    for json_key in ("vehicle_requirements", "driver_requirements"):
+        if json_key in data and data[json_key] is not None:
+            current = getattr(booking, json_key, None)
+            data[json_key] = _merge_booking_edit_patch(current if isinstance(current, dict) else {}, data[json_key])
+    if "stops" in data and data["stops"] is not None:
+        merged_stops = _merge_booking_edit_patch(booking.stops if isinstance(booking.stops, list) else [], data["stops"])
+        data["stops"] = [BookingStop.model_validate(stop).model_dump(mode="json") for stop in merged_stops]
+    if "custom_fields" in data and data["custom_fields"] is not None:
+        merged_custom = _merge_booking_edit_patch(
+            booking.custom_fields if isinstance(booking.custom_fields, dict) else {}, data["custom_fields"]
+        )
+        booking_type = booking.booking_type.value if hasattr(booking.booking_type, "value") else str(booking.booking_type)
+        resolved_schema = await resolve_effective_schema(
+            ctx.db, ctx.organisation_id, customer_id=booking.customer_id, service_code=booking_type
+        )
+        data["custom_fields"] = validate_booking_custom_fields(resolved_schema, merged_custom)
     for ts_key in ("duty_start_time", "duty_end_time", "eway_bill_valid_until"):
         if ts_key in data:
             data[ts_key] = normalize_utc(data[ts_key])
@@ -843,6 +881,32 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     await ctx.db.commit()
     await ctx.db.refresh(booking)
     return BookingResponse.model_validate(booking)
+
+
+async def bulk_update_bookings(ctx: OrgContext, req: BookingBulkUpdateRequest) -> BookingBulkUpdateResponse:
+    updated_ids: list[uuid.UUID] = []
+    skipped_reasons: list[str] = []
+    seen: set[uuid.UUID] = set()
+    for item in req.items:
+        booking_id = item.booking_id
+        if booking_id in seen:
+            skipped_reasons.append(f"{booking_id}: duplicate booking row")
+            continue
+        seen.add(booking_id)
+        if not item.updates.model_dump(exclude_unset=True):
+            skipped_reasons.append(f"{booking_id}: no editable values supplied")
+            continue
+        try:
+            await update_booking(ctx, booking_id, item.updates)
+            updated_ids.append(booking_id)
+        except HTTPException as exc:
+            skipped_reasons.append(f"{booking_id}: {exc.detail}")
+    return BookingBulkUpdateResponse(
+        updated_count=len(updated_ids),
+        skipped_count=len(skipped_reasons),
+        booking_ids=updated_ids,
+        skipped_reasons=skipped_reasons,
+    )
 
 
 def _parse_bulk_datetime(val: Any) -> datetime.datetime:

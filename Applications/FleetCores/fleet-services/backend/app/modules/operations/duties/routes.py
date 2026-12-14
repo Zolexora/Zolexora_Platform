@@ -9,6 +9,8 @@ from app.modules.operations.duties.schemas import (
     DutyBulkDispatchRequest,
     DutyBulkDispatchResponse,
     DutyBulkCompleteResponse,
+    DutyBulkUpdateRequest,
+    DutyBulkUpdateResponse,
     DutyCreate,
     DutyResponse,
     DutyStatus,
@@ -31,6 +33,14 @@ async def bulk_complete_duties(
     ctx: OrgContext = Depends(get_org_context),
 ):
     return await service.bulk_complete_duties(ctx, req.duty_ids)
+
+
+@router.patch("/bulk-update", response_model=DutyBulkUpdateResponse)
+async def bulk_update_duties(
+    req: DutyBulkUpdateRequest,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.bulk_update_duties(ctx, req)
 
 
 @router.post("", response_model=DutyResponse, status_code=status.HTTP_201_CREATED)

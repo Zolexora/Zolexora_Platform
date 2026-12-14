@@ -10,6 +10,8 @@ from app.auth.dependencies import (
 from app.modules.operations.bookings.schemas import (
     BookingBulkActionRequest,
     BookingBulkActionResponse,
+    BookingBulkUpdateRequest,
+    BookingBulkUpdateResponse,
     BookingBulkCreateRequest,
     BookingBulkCreateResponse,
     BookingCreate,
@@ -38,6 +40,14 @@ async def bulk_create_bookings(
     ctx: OrgContext = Depends(require_org_permission("operations.bookings.create")),
 ):
     return await service.bulk_create_bookings(ctx, req.bookings)
+
+
+@router.patch("/bulk-update", response_model=BookingBulkUpdateResponse)
+async def bulk_update_bookings(
+    req: BookingBulkUpdateRequest,
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
+):
+    return await service.bulk_update_bookings(ctx, req)
 
 
 @router.post("/bulk-confirm", response_model=BookingBulkActionResponse)

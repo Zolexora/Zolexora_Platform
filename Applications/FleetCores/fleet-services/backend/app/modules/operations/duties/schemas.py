@@ -149,6 +149,22 @@ class DutyUpdateRequest(BaseModel):
     custom_fields: Optional[Dict[str, Any]] = None
 
 
+class DutyBulkUpdateItem(BaseModel):
+    duty_id: uuid.UUID
+    updates: DutyUpdateRequest
+
+
+class DutyBulkUpdateRequest(BaseModel):
+    items: List[DutyBulkUpdateItem] = Field(..., min_length=1, max_length=500)
+
+
+class DutyBulkUpdateResponse(BaseModel):
+    updated_count: int = 0
+    skipped_count: int = 0
+    duty_ids: List[uuid.UUID] = Field(default_factory=list)
+    skipped_reasons: List[str] = Field(default_factory=list)
+
+
 class DutyStopUpdateRequest(BaseModel):
     status: str = Field(..., pattern="^(ARRIVED|BOARDED|DROPPED|NO_SHOW|DELIVERED)$")
     pin: Optional[str] = Field(None, max_length=8)

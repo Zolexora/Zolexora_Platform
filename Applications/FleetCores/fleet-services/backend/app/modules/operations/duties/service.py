@@ -47,6 +47,8 @@ from app.modules.operations.duties.schemas import (
     DutyBulkDispatchRequest,
     DutyBulkDispatchResponse,
     DutyBulkCompleteResponse,
+    DutyBulkUpdateRequest,
+    DutyBulkUpdateResponse,
     DutyCreate,
     DutyDriverSummary,
     DutyResponse,
@@ -668,6 +670,32 @@ async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateReques
     return (await enrich_duties(ctx.db, [duty]))[0]
 
 
+async def bulk_update_duties(ctx: OrgContext, req: DutyBulkUpdateRequest) -> DutyBulkUpdateResponse:
+    updated_ids: list[uuid.UUID] = []
+    skipped_reasons: list[str] = []
+    seen: set[uuid.UUID] = set()
+    for item in req.items:
+        duty_id = item.duty_id
+        if duty_id in seen:
+            skipped_reasons.append(f"{duty_id}: duplicate duty row")
+            continue
+        seen.add(duty_id)
+        if not item.updates.model_dump(exclude_unset=True):
+            skipped_reasons.append(f"{duty_id}: no editable values supplied")
+            continue
+        try:
+            await update_duty(ctx, duty_id, item.updates)
+            updated_ids.append(duty_id)
+        except HTTPException as exc:
+            skipped_reasons.append(f"{duty_id}: {exc.detail}")
+    return DutyBulkUpdateResponse(
+        updated_count=len(updated_ids),
+        skipped_count=len(skipped_reasons),
+        duty_ids=updated_ids,
+        skipped_reasons=skipped_reasons,
+    )
+
+
 async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignRequest) -> DutyResponse:
     scope = await resolve_operational_scope(ctx, ctx.db)
     ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
@@ -828,7 +856,13 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
         await sync_booking_status_for_duty(
             ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
         )
-    _audit(ctx, duty, f"DUTY_{target.value}", previous)
+    _audit(
+        ctx,
+        duty,
+        f"DUTY_{target.value}",
+        previous,
+        {"direct_from_dispatch": True} if target == DutyStatus.DUTY_COMPLETED and previous == DutyStatus.DISPATCHED else None,
+    )
     resp = await _commit_and_broadcast(ctx, duty, f"duty.{target.value.lower()}")
     if target == DutyStatus.DUTY_COMPLETED:
         from app.modules.finance.invoices.routes import auto_generate_trip_invoice
@@ -950,7 +984,7 @@ MILESTONE_PREVIOUS = {
     DutyStatus.ARRIVED_PICKUP: [DutyStatus.STARTED],
     DutyStatus.IN_TRANSIT: [DutyStatus.ARRIVED_PICKUP],
     DutyStatus.ARRIVED_DROP: [DutyStatus.IN_TRANSIT],
-    DutyStatus.DUTY_COMPLETED: [DutyStatus.ARRIVED_DROP],
+    DutyStatus.DUTY_COMPLETED: [DutyStatus.ARRIVED_DROP, DutyStatus.DISPATCHED],
 }
 
 
@@ -975,8 +1009,8 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
     for duty_id in unique_ids:
         duty = by_id[duty_id]
         await ensure_duty_access(ctx, ctx.db, duty, scope=scope)
-        if duty.status != DutyStatus.ARRIVED_DROP:
-            skipped_reasons.append(f"{duty.duty_number}: duty must be at ARRIVED_DROP")
+        if duty.status not in (DutyStatus.DISPATCHED, DutyStatus.ARRIVED_DROP):
+            skipped_reasons.append(f"{duty.duty_number}: duty must be DISPATCHED or ARRIVED_DROP")
             continue
         trip = (await ctx.db.execute(select(Trip.id).where(Trip.duty_id == duty.id))).scalar_one_or_none()
         if trip:
@@ -993,7 +1027,13 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         await sync_booking_status_for_duty(
             ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
         )
-        _audit(ctx, duty, "DUTY_DUTY_COMPLETED", previous, {"bulk": True})
+        _audit(
+            ctx,
+            duty,
+            "DUTY_DUTY_COMPLETED",
+            previous,
+            {"bulk": True, "direct_from_dispatch": previous == DutyStatus.DISPATCHED},
+        )
         completed.append(duty)
 
     if completed:

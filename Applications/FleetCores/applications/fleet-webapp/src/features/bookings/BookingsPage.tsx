@@ -36,7 +36,9 @@ import {
   resolveBookingFieldSchema,
   validateCustomFieldValues,
 } from '../booking-field-schemas/api';
+import type { MasterSheetColumn, MasterSheetJsonField, MasterSheetResponse } from '../booking-field-schemas/api';
 import { downloadBookingsCSV } from './exportBookingsCsv';
+import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
 import {
   downloadDynamicBookingTemplate,
   formatBulkRowRejectionLines,
@@ -253,6 +255,145 @@ const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
   { label: 'Cancelled', value: 'CANCELLED' },
 ];
 
+type BookingEditCsvField = {
+  path: string;
+  label: string;
+  fieldType: MasterSheetColumn['field_type'] | MasterSheetJsonField['field_type'];
+  categories: Set<'PASSENGER' | 'CARGO'>;
+};
+
+const BOOKING_EDIT_DIRECT_FIELDS = new Set([
+  'operating_unit_id', 'duty_start_time', 'duty_end_time', 'operational_instructions',
+  'eway_bill_number', 'eway_bill_valid_until', 'escort_required', 'escort_guard_name', 'boarding_pin',
+]);
+const BOOKING_EDIT_JSON_ROOTS = new Set(['route_info', 'vehicle_requirements', 'driver_requirements', 'stops', 'custom_fields']);
+
+function isEditableMasterField(field: {
+  system_managed: boolean;
+  rate_card_role?: string;
+  field_mode?: string;
+}): boolean {
+  return !field.system_managed && field.field_mode !== 'CALCULATED' &&
+    field.rate_card_role !== 'VALUE_STORING' && field.rate_card_role !== 'CALCULATE_VALUE';
+}
+
+function getBookingEditCsvFields(
+  sheets: { PASSENGER?: MasterSheetResponse; CARGO?: MasterSheetResponse },
+  rows: Booking[],
+): BookingEditCsvField[] {
+  const found = new Map<string, BookingEditCsvField>();
+  for (const category of ['PASSENGER', 'CARGO'] as const) {
+    if (!rows.some((booking) => booking.service_type === category)) continue;
+    const sheet = sheets[category];
+    for (const column of sheet?.columns ?? []) {
+      if (column.json_fields?.length) {
+        for (const field of column.json_fields) {
+          if (!isEditableMasterField(field)) continue;
+          const root = field.path.split('.')[0].split('[')[0];
+          if (!BOOKING_EDIT_JSON_ROOTS.has(root)) continue;
+          const existing = found.get(field.path);
+          if (existing) existing.categories.add(category);
+          else found.set(field.path, { path: field.path, label: field.label, fieldType: field.field_type, categories: new Set([category]) });
+        }
+      } else if (column.source === 'CUSTOM' && isEditableMasterField(column)) {
+        const path = `custom_fields.${column.key}`;
+        const existing = found.get(path);
+        if (existing) existing.categories.add(category);
+        else found.set(path, { path, label: column.label, fieldType: column.field_type, categories: new Set([category]) });
+      } else if (BOOKING_EDIT_DIRECT_FIELDS.has(column.key) && isEditableMasterField(column)) {
+        const existing = found.get(column.key);
+        if (existing) existing.categories.add(category);
+        else found.set(column.key, { path: column.key, label: column.label, fieldType: column.field_type, categories: new Set([category]) });
+      }
+    }
+  }
+  return [...found.values()];
+}
+
+function readBookingPath(record: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((value, key) =>
+    value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, record);
+}
+
+function formatBookingEditCell(booking: Booking, field: BookingEditCsvField): string {
+  const arrayAt = field.path.indexOf('[].');
+  let value: unknown;
+  if (arrayAt >= 0) {
+    const items = readBookingPath(booking, field.path.slice(0, arrayAt));
+    const itemPath = field.path.slice(arrayAt + 3);
+    value = Array.isArray(items) ? items.map((item) => readBookingPath(item, itemPath)) : [];
+  } else {
+    value = readBookingPath(booking, field.path);
+  }
+  const format = (item: unknown) => {
+    if (item === undefined || item === null) return '';
+    if (typeof item === 'boolean') return item ? 'true' : 'false';
+    if (typeof item === 'object') return JSON.stringify(item);
+    return String(item);
+  };
+  return Array.isArray(value) ? value.map(format).join(' | ') : format(value);
+}
+
+function normalizeEditValue(value: unknown, type: BookingEditCsvField['fieldType']): unknown {
+  if (value === undefined || value === null || value === '') return null;
+  if (type === 'boolean') return value === true || ['true', 'yes', '1'].includes(String(value).toLowerCase());
+  if (type === 'number') {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : value;
+  }
+  if (type === 'date') {
+    const date = new Date(String(value));
+    return Number.isNaN(date.getTime()) ? value : date.toISOString();
+  }
+  return value;
+}
+
+function getCurrentComparableEditValue(booking: Booking, field: BookingEditCsvField): unknown {
+  const raw = formatBookingEditCell(booking, field);
+  const arrayField = field.path.includes('[].');
+  if (!raw && !arrayField) return null;
+  const normalizePart = (part: string) => part === '' && arrayField ? null : normalizeEditValue(part, field.fieldType);
+  return arrayField ? raw.split(/\s*\|\s*/).map(normalizePart) : normalizePart(raw);
+}
+
+function setBookingUpdatePath(target: Record<string, unknown>, path: string, value: unknown) {
+  const arrayAt = path.indexOf('[].');
+  if (arrayAt >= 0) {
+    const prefix = path.slice(0, arrayAt);
+    const itemPath = path.slice(arrayAt + 3);
+    const values = Array.isArray(value) ? value : [];
+    const patch = values.map((item) => {
+      const row: Record<string, unknown> = {};
+      setBookingUpdatePath(row, itemPath, item);
+      return row;
+    });
+    const existing = readBookingPath(target, prefix);
+    const merged = patch.map((item, index) => {
+      const current = Array.isArray(existing) ? existing[index] : undefined;
+      return current && typeof current === 'object'
+        ? { ...(current as Record<string, unknown>), ...(item as Record<string, unknown>) }
+        : item;
+    });
+    setBookingUpdatePath(target, prefix, merged);
+    return;
+  }
+  if (path.startsWith('custom_fields.')) {
+    const key = path.slice('custom_fields.'.length);
+    const custom = (target.custom_fields as Record<string, unknown> | undefined) ?? {};
+    custom[key] = value;
+    target.custom_fields = custom;
+    return;
+  }
+  const parts = path.split('.');
+  let cursor = target;
+  for (const part of parts.slice(0, -1)) {
+    const next = cursor[part];
+    if (!next || typeof next !== 'object' || Array.isArray(next)) cursor[part] = {};
+    cursor = cursor[part] as Record<string, unknown>;
+  }
+  cursor[parts[parts.length - 1]] = value;
+}
+
 // ── Main Component ───────────────────────────────────────────────────────────
 
 export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRAFT' | 'REQUESTED' }) {
@@ -301,6 +442,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [isRostersOpen, setIsRostersOpen] = useState(false);
+  const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
+  const [bulkEditCsvRows, setBulkEditCsvRows] = useState<BulkEditCsvRow[]>([]);
+  const [bulkEditCsvError, setBulkEditCsvError] = useState('');
+  const [bulkEditNoChangeCount, setBulkEditNoChangeCount] = useState(0);
+  const bulkEditFileRef = useRef<HTMLInputElement>(null);
 
   // Bulk import state
   const [isBulkOpen, setIsBulkOpen] = useState(false);
@@ -803,6 +949,32 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const bulkEditMutation = useMutation({
+    mutationFn: (payload: { items: Array<{ booking_id: string; updates: Record<string, unknown> }> }) =>
+      apiClient<{ updated_count: number; skipped_count: number; skipped_reasons: string[] }>(
+        '/api/v1/bookings/bulk-update',
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      ),
+    onSuccess: (res) => {
+      setSelectedBookingIds([]);
+      setIsBulkEditOpen(false);
+      setBulkEditCsvRows([]);
+      setBulkEditCsvError('');
+      setBulkEditNoChangeCount(0);
+      if (bulkEditFileRef.current) bulkEditFileRef.current.value = '';
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['booking-requests'] });
+      if (res.skipped_count) {
+        toast.warning(`Updated ${res.updated_count}; skipped ${res.skipped_count}.`, {
+          description: res.skipped_reasons?.slice(0, 3).join(' • '),
+        });
+      } else {
+        toast.success(`Updated ${res.updated_count} bookings`);
+      }
+    },
+    onError: (err: Error) => toast.error(`Bulk booking edit failed: ${err.message}`),
+  });
+
   const bulkMasterSheet = selectedBulkService?.service_category === 'CARGO' ? cargoMasterSheet : passengerMasterSheet;
   const bulkRequiredSpecs = getRequiredBulkFields(resolvedBulkSchema, bulkMasterSheet);
 
@@ -1021,6 +1193,78 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const selectedDraftOrReqIds = selectedBookingsObjs
     .filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED')
     .map((b) => b.id);
+  const selectedEditableBookingIds = selectedBookingsObjs
+    .filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED' || b.status === 'CONFIRMED')
+    .map((b) => b.id);
+  const selectedEditableBookings = selectedBookingsObjs.filter(
+    (b) => b.status === 'DRAFT' || b.status === 'REQUESTED' || b.status === 'CONFIRMED',
+  );
+  const bookingEditCsvFields = getBookingEditCsvFields(
+    { PASSENGER: passengerMasterSheet, CARGO: cargoMasterSheet },
+    selectedEditableBookings,
+  );
+  const bookingEditCsvHeaders = ['booking_id', 'booking_number', 'status', ...bookingEditCsvFields.map((field) => field.path)];
+  const exportSelectedBookingsForEdit = () => {
+    downloadCsv(
+      bookingEditCsvHeaders,
+      selectedEditableBookings.map((b) => [
+        b.id, b.booking_number, b.status,
+        ...bookingEditCsvFields.map((field) => field.categories.has(b.service_type) ? formatBookingEditCell(b, field) : ''),
+      ]),
+      'selected_bookings_for_edit.csv',
+    );
+  };
+  const readBookingEditCsv = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = parseBulkEditCsv(String(reader.result ?? ''), {
+          idColumn: 'booking_id',
+          editableFields: bookingEditCsvFields.map((field) => field.path),
+          readonlyFields: ['booking_number', 'status'],
+          booleanFields: bookingEditCsvFields.filter((field) => field.fieldType === 'boolean').map((field) => field.path),
+          numberFields: bookingEditCsvFields.filter((field) => field.fieldType === 'number').map((field) => field.path),
+          dateFields: bookingEditCsvFields.filter((field) => field.fieldType === 'date').map((field) => field.path),
+          arrayFields: bookingEditCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
+          clearableFields: bookingEditCsvFields.filter((field) => field.fieldType === 'text').map((field) => field.path),
+        });
+        const selectedStatuses = new Map(selectedEditableBookings.map((booking) => [booking.id, booking.status]));
+        const selectedBookingsById = new Map(selectedEditableBookings.map((booking) => [booking.id, booking]));
+        const changedRows: BulkEditCsvRow[] = [];
+        let unchangedCount = 0;
+        for (const row of parsed) {
+          const status = selectedStatuses.get(row.record_id);
+          if (!status) throw new Error(`Booking ${row.record_id} is not in the current editable selection.`);
+          const booking = selectedBookingsById.get(row.record_id)!;
+          const updates: Record<string, unknown> = {};
+          for (const [path, value] of Object.entries(row.updates)) {
+            const field = bookingEditCsvFields.find((column) => column.path === path);
+            if (!field || !field.categories.has(booking.service_type)) {
+              throw new Error(`Column ${path} is not editable for booking ${row.record_id}.`);
+            }
+            const current = getCurrentComparableEditValue(booking, field);
+            if (JSON.stringify(current) === JSON.stringify(value)) continue;
+            if (status === 'CONFIRMED' && path !== 'escort_guard_name') {
+              throw new Error(`Confirmed booking ${row.record_id} only allows escort guard name edits. Other changes require an amendment.`);
+            }
+            setBookingUpdatePath(updates, path, value);
+          }
+          if (Object.keys(updates).length) changedRows.push({ record_id: row.record_id, updates });
+          else unchangedCount += 1;
+        }
+        setBulkEditCsvRows(changedRows);
+        setBulkEditNoChangeCount(unchangedCount);
+        setBulkEditCsvError(changedRows.length ? '' : 'No changes detected in the uploaded CSV.');
+      } catch (error) {
+        setBulkEditCsvRows([]);
+        setBulkEditNoChangeCount(0);
+        setBulkEditCsvError(error instanceof Error ? error.message : 'Could not read this CSV file.');
+      }
+    };
+    reader.readAsText(file);
+    if (bulkEditFileRef.current) bulkEditFileRef.current.value = '';
+  };
   const selectedConfirmedIds = selectedBookingsObjs
     .filter((b) => b.status === 'CONFIRMED')
     .map((b) => b.id);
@@ -1050,6 +1294,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           <button
             onClick={() => {
               if (!bookings || bookings.length === 0) return;
+              if (canEditBookings && selectedEditableBookings.length > 0) {
+                exportSelectedBookingsForEdit();
+                return;
+              }
               downloadBookingsCSV(filteredBookings || bookings, customerMap, {
                 PASSENGER: passengerMasterSheet,
                 CARGO: cargoMasterSheet,
@@ -1057,11 +1305,23 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             }}
             disabled={!bookings || bookings.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
-            title="Export visible bookings as CSV"
+            title={selectedEditableBookings.length > 0 ? 'Export selected bookings as an editable CSV' : 'Export visible bookings as CSV'}
           >
             <Download className="h-4 w-4" />
-            Export CSV
+            {canEditBookings && selectedEditableBookings.length > 0 ? 'Export Selected for Edit' : 'Export Current View'}
           </button>
+          {canEditBookings && (
+            <button
+              type="button"
+              disabled={selectedEditableBookingIds.length === 0}
+              onClick={() => { setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); setIsBulkEditOpen(true); }}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-500/20 transition disabled:cursor-not-allowed disabled:opacity-40"
+              title={selectedEditableBookingIds.length > 0 ? 'Import an edited CSV for selected bookings' : 'Select editable bookings first'}
+            >
+              <Upload className="h-4 w-4" />
+              Import Edited CSV
+            </button>
+          )}
           {canCreateBookings && <div className="relative">
             <button
               onClick={() => beginCreation('bulk')}
@@ -1179,8 +1439,10 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       {activeTab === 'bookings' && (
         <div className="space-y-3">
           {visibleBookingsList.length > 0 && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-slate-400">Select bookings</span>
                 <button
                   type="button"
                   disabled={bulkActionPending}
@@ -1191,7 +1453,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   }
                   className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                 >
-                  Select All Drafts ({visibleBookingsList.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED').length})
+                  Draft / Requested ({visibleBookingsList.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED').length})
                 </button>
                 <button
                   type="button"
@@ -1201,32 +1463,42 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   }
                   className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
                 >
-                  Select All Confirmed ({visibleBookingsList.filter((b) => b.status === 'CONFIRMED').length})
+                  Confirmed ({visibleBookingsList.filter((b) => b.status === 'CONFIRMED').length})
                 </button>
                 {selectedBookingIds.length > 0 && (
                   <button
                     type="button"
                     disabled={bulkActionPending}
                     onClick={() => setSelectedBookingIds([])}
-                    className="text-slate-400 hover:text-white disabled:opacity-40"
+                    className="text-xs text-slate-400 hover:text-white disabled:opacity-40"
                   >
-                    Clear ({selectedBookingIds.length} selected)
+                    Clear selection
                   </button>
                 )}
+                </div>
+                <span className="text-xs font-medium text-slate-300">{selectedBookingIds.length} selected</span>
               </div>
-              {canConfirmBookings && selectedBookingIds.length > 0 && selectedDraftOrReqIds.length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
+              {selectedBookingIds.length > 0 && (
+                <div className="mt-4 grid gap-3 border-t border-slate-800 pt-4 lg:grid-cols-2">
+                  {canConfirmBookings && selectedDraftOrReqIds.length > 0 && (
+                    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-cyan-500/20 bg-cyan-500/5 p-3">
+                      <div>
+                        <h2 className="text-xs font-semibold text-cyan-200">Confirm bookings</h2>
+                        <p className="mt-1 text-xs text-slate-400">{selectedDraftOrReqIds.length} selected Draft / Requested bookings are ready for confirmation.</p>
+                      </div>
                   <button
                     type="button"
                     disabled={bulkActionPending}
                     onClick={() =>
                       bulkConfirmMutation.mutate({ bookingIds: [...selectedDraftOrReqIds, ...selectedConfirmedIds], createDuties: true })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
                   >
                     {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                     Confirm Selected ({selectedDraftOrReqIds.length})
                   </button>
+                    </section>
+                  )}
                 </div>
               )}
             </div>
@@ -3490,6 +3762,41 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             )}
             </fieldset>
       </FormModal>
+
+      {isBulkEditOpen && (
+        <FormModal onClose={() => { setIsBulkEditOpen(false); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} title="Bulk Edit Bookings" size="compact">
+          <div className="space-y-4">
+            <p className="text-xs text-slate-400">
+              The CSV contains editable booking fields from the master sheet. System-managed, calculated, and rate-card value fields are excluded. Blank cells keep existing values; use __CLEAR__ to clear optional text fields. For list fields, separate values with |. Confirmed bookings allow escort guard name changes only; other changes require an amendment.
+            </p>
+            <input
+              ref={bulkEditFileRef}
+              type="file"
+              accept=".csv,text/csv"
+              className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:font-semibold file:text-slate-200"
+              onChange={(event) => readBookingEditCsv(event.target.files?.[0])}
+            />
+            {bulkEditCsvError && <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-300">{bulkEditCsvError}</p>}
+            {bulkEditCsvRows.length > 0 && (
+              <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
+                Ready to import {bulkEditCsvRows.length} booking rows and {bulkEditCsvRows.reduce((n, row) => n + Object.keys(row.updates).length, 0)} field changes.{bulkEditNoChangeCount > 0 ? ` ${bulkEditNoChangeCount} unchanged rows will be skipped.` : ''}
+              </div>
+            )}
+            <div className="flex justify-end gap-2 border-t border-slate-800 pt-3">
+              <button type="button" onClick={() => { setIsBulkEditOpen(false); setBulkEditCsvRows([]); setBulkEditCsvError(''); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
+              <button
+                type="button"
+                disabled={bulkEditMutation.isPending || bulkEditCsvRows.length === 0}
+                onClick={() => bulkEditMutation.mutate({ items: bulkEditCsvRows.map((row) => ({ booking_id: row.record_id, updates: row.updates })) })}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                {bulkEditMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Import {bulkEditCsvRows.length} Booking Edits
+              </button>
+            </div>
+          </div>
+        </FormModal>
+      )}
 
       <CsvImportProgressOverlay
         active={isBulkOpen && bulkMutation.isPending}

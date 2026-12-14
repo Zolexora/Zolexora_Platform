@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Eye,
   Download,
+  Upload,
   UserCog,
   Navigation,
   ExternalLink,
@@ -33,6 +34,7 @@ import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu, type RowActionItem } from '../../components/RowActionsMenu';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
 import { EditDutyModal } from './EditDutyModal';
+import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
 import {
   CompleteTripModal,
   StartTripModal,
@@ -237,6 +239,10 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const [statusFilter, setStatusFilter] = useState<string>(() => searchParams.get('status') || 'ALL');
   const [selectedDuty, setSelectedDuty] = useState<Duty | null>(null);
   const [selectedDutyIds, setSelectedDutyIds] = useState<string[]>([]);
+  const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
+  const [bulkEditCsvRows, setBulkEditCsvRows] = useState<BulkEditCsvRow[]>([]);
+  const [bulkEditCsvError, setBulkEditCsvError] = useState('');
+  const bulkEditFileRef = useRef<HTMLInputElement>(null);
   const [viewDuty, setViewDuty] = useState<Duty | null>(null);
   const [editingDuty, setEditingDuty] = useState<Duty | null>(null);
   const [startTripDuty, setStartTripDuty] = useState<Duty | null>(null);
@@ -358,33 +364,57 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     onError: (err: Error) => setActionError(`Failed to dispatch duty: ${err.message}`),
   });
 
-  // Bulk Dispatch Mutation
-  const bulkDispatchMutation = useMutation({
+  const bulkCompleteMutation = useMutation({
     mutationFn: (dutyIds: string[]) =>
       apiClient<{
-        dispatched_count: number;
+        completed_count: number;
         skipped_count: number;
         duty_ids: string[];
         skipped_reasons?: string[];
-      }>('/api/v1/duties/bulk-dispatch', {
+      }>('/api/v1/duties/bulk-complete', {
         method: 'POST',
         body: JSON.stringify({ duty_ids: dutyIds }),
       }),
     onSuccess: (res) => {
-      setActionError('');
       setSelectedDutyIds([]);
+      setActionError('');
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
       if (res.skipped_count > 0) {
-        toast.warning(
-          `Dispatched ${res.dispatched_count} dut${res.dispatched_count === 1 ? 'y' : 'ies'}; skipped ${res.skipped_count}.`,
-          { description: res.skipped_reasons?.slice(0, 3).join(' • ') },
-        );
+        toast.warning(`Completed ${res.completed_count}; skipped ${res.skipped_count}.`, {
+          description: res.skipped_reasons?.slice(0, 3).join(' • '),
+        });
       } else {
-        toast.success(`Dispatched ${res.dispatched_count} dut${res.dispatched_count === 1 ? 'y' : 'ies'}`);
+        toast.success(`Completed ${res.completed_count} duties`);
       }
     },
-    onError: (err: Error) => setActionError(`Bulk dispatch failed: ${err.message}`),
+    onError: (err: Error) => setActionError(`Bulk completion failed: ${err.message}`),
+  });
+
+  const bulkEditMutation = useMutation({
+    mutationFn: (payload: { items: Array<{ duty_id: string; updates: Record<string, unknown> }> }) =>
+      apiClient<{ updated_count: number; skipped_count: number; skipped_reasons: string[] }>(
+        '/api/v1/duties/bulk-update',
+        { method: 'PATCH', body: JSON.stringify(payload) },
+      ),
+    onSuccess: (res) => {
+      setSelectedDutyIds([]);
+      setIsBulkEditOpen(false);
+      setBulkEditCsvRows([]);
+      setBulkEditCsvError('');
+      if (bulkEditFileRef.current) bulkEditFileRef.current.value = '';
+      setActionError('');
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      if (res.skipped_count) {
+        toast.warning(`Updated ${res.updated_count}; skipped ${res.skipped_count}.`, {
+          description: res.skipped_reasons?.slice(0, 3).join(' • '),
+        });
+      } else {
+        toast.success(`Updated ${res.updated_count} duties`);
+      }
+    },
+    onError: (err: Error) => setActionError(`Bulk duty edit failed: ${err.message}`),
   });
 
   const {
@@ -580,18 +610,71 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
 
   const isDutyDispatchable = (d: Duty) =>
     Boolean(d.driver_id && d.vehicle_id && (d.status === 'ASSIGNED' || d.status === 'ACCEPTED'));
+  const isDutyDirectlyCompletable = (d: Duty) => {
+    if (!canCompleteDuty || d.trip || !['DISPATCHED', 'ARRIVED_DROP'].includes(d.status)) return false;
+    const { escortRequired, safeDropConfirmed } = getDutySafeDropState(d);
+    return !escortRequired || safeDropConfirmed;
+  };
   const visibleDutiesList = filteredDuties ?? [];
-  const visibleDispatchableDuties = visibleDutiesList.filter(isDutyDispatchable);
+  const isDutyBulkEditable = (d: Duty) =>
+    canEditDuty && d.status !== 'DUTY_COMPLETED' && d.status !== 'CANCELLED';
+  const visibleSelectableDuties = visibleDutiesList.filter(
+    (d) => isDutyBulkEditable(d) || isDutyDirectlyCompletable(d),
+  );
   const selectedIdSet = new Set(selectedDutyIds);
-  const selectedDispatchableIds = visibleDutiesList
-    .filter((d) => selectedIdSet.has(d.id) && isDutyDispatchable(d))
+  const selectedEditableIds = visibleDutiesList
+    .filter((d) => selectedIdSet.has(d.id) && isDutyBulkEditable(d))
+    .map((d) => d.id);
+  const selectedEditableDuties = visibleDutiesList.filter((d) => selectedIdSet.has(d.id) && isDutyBulkEditable(d));
+  const dutyEditCsvHeaders = [
+    'duty_id', 'duty_number', 'status', 'scheduled_start_time', 'scheduled_end_time',
+    'supervisor_name', 'supervisor_phone', 'notes',
+  ];
+  const exportSelectedDutiesForEdit = () => {
+    downloadCsv(
+      dutyEditCsvHeaders,
+      selectedEditableDuties.map((d) => [
+        d.id, d.duty_number, d.status, d.scheduled_start_time, d.scheduled_end_time,
+        d.supervisor_name, d.supervisor_phone, d.notes,
+      ]),
+      'selected_duties_for_edit.csv',
+    );
+  };
+  const readDutyEditCsv = (file?: File) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = parseBulkEditCsv(String(reader.result ?? ''), {
+          idColumn: 'duty_id',
+          editableFields: ['scheduled_start_time', 'scheduled_end_time', 'supervisor_name', 'supervisor_phone', 'notes'],
+          readonlyFields: ['duty_number', 'status'],
+          dateFields: ['scheduled_start_time', 'scheduled_end_time'],
+          clearableFields: ['supervisor_name', 'supervisor_phone', 'notes'],
+        });
+        const selected = new Set(selectedEditableIds);
+        const outsideSelection = parsed.find((row) => !selected.has(row.record_id));
+        if (outsideSelection) throw new Error(`Duty ${outsideSelection.record_id} is not in the current editable selection.`);
+        setBulkEditCsvRows(parsed);
+        setBulkEditCsvError('');
+      } catch (error) {
+        setBulkEditCsvRows([]);
+        setBulkEditCsvError(error instanceof Error ? error.message : 'Could not read this CSV file.');
+      }
+    };
+    reader.readAsText(file);
+    if (bulkEditFileRef.current) bulkEditFileRef.current.value = '';
+  };
+  const selectedCompletableIds = visibleDutiesList
+    .filter((d) => selectedIdSet.has(d.id) && isDutyDirectlyCompletable(d))
     .map((d) => d.id);
   const toggleDutySelection = (id: string) =>
     setSelectedDutyIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  const toggleSelectVisibleDuties = (ids: string[]) => {
+  const toggleSelectVisibleEligible = () => {
+    const ids = visibleSelectableDuties.map((d) => d.id);
     const allChecked = ids.length > 0 && ids.every((id) => selectedIdSet.has(id));
     setSelectedDutyIds((prev) =>
-      allChecked ? prev.filter((x) => !ids.includes(x)) : Array.from(new Set([...prev, ...ids])),
+      allChecked ? prev.filter((id) => !ids.includes(id)) : Array.from(new Set([...prev, ...ids])),
     );
   };
 
@@ -629,7 +712,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Download className="h-4 w-4" />
-            Export CSV
+            Export Current View
           </button>
         </div>
       </div>
@@ -682,43 +765,75 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         </div>
       </div>
 
-      {/* Bulk Dispatch Toolbar */}
-      {canDispatchDuty && visibleDutiesList.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={bulkDispatchMutation.isPending || visibleDispatchableDuties.length === 0}
-              onClick={() => setSelectedDutyIds(visibleDispatchableDuties.map((d) => d.id))}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
-            >
-              Select All Ready to Dispatch ({visibleDispatchableDuties.length})
-            </button>
-            {selectedDutyIds.length > 0 && (
+      {/* Duty selection and bulk actions */}
+      {(canCompleteDuty || canEditDuty) && visibleDutiesList.length > 0 && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Select duties</span>
               <button
                 type="button"
-                disabled={bulkDispatchMutation.isPending}
-                onClick={() => setSelectedDutyIds([])}
-                className="text-slate-400 hover:text-white disabled:opacity-40"
+                disabled={bulkCompleteMutation.isPending || bulkEditMutation.isPending || visibleSelectableDuties.length === 0}
+                onClick={() => setSelectedDutyIds(visibleSelectableDuties.map((d) => d.id))}
+                className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
               >
-                Clear ({selectedDutyIds.length} selected)
+                Select Visible Eligible ({visibleSelectableDuties.length})
               </button>
-            )}
-          </div>
-          {selectedDispatchableIds.length > 0 && (
-            <button
-              type="button"
-              disabled={bulkDispatchMutation.isPending}
-              onClick={() => bulkDispatchMutation.mutate(selectedDispatchableIds)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-600 px-3 py-1.5 font-semibold text-white hover:bg-cyan-500 disabled:opacity-50"
-            >
-              {bulkDispatchMutation.isPending ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Send className="h-3.5 w-3.5" />
+              {selectedDutyIds.length > 0 && (
+              <button
+                type="button"
+                disabled={bulkCompleteMutation.isPending || bulkEditMutation.isPending}
+                onClick={() => setSelectedDutyIds([])}
+                className="text-xs text-slate-400 hover:text-white disabled:opacity-40"
+              >
+                Clear selection
+              </button>
               )}
-              Dispatch Selected ({selectedDispatchableIds.length})
-            </button>
+            </div>
+            <span className="text-xs font-medium text-slate-300">
+              {selectedDutyIds.length} selected
+            </span>
+          </div>
+          {selectedDutyIds.length > 0 && (
+            <div className="mt-4 grid gap-3 border-t border-slate-800 pt-4 lg:grid-cols-2">
+              {canEditDuty && selectedEditableIds.length > 0 && (
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
+                  <div>
+                    <h2 className="text-xs font-semibold text-amber-200">Bulk edit with CSV</h2>
+                    <p className="mt-1 text-xs text-slate-400">{selectedEditableIds.length} selected duties can be exported, edited by row, and imported.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={exportSelectedDutiesForEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-slate-900 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-slate-800">
+                      <Download className="h-3.5 w-3.5" /> Download Edit CSV
+                    </button>
+                    <button type="button" onClick={() => { setBulkEditCsvRows([]); setBulkEditCsvError(''); setIsBulkEditOpen(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500">
+                      <Upload className="h-3.5 w-3.5" /> Import Edited CSV
+                    </button>
+                  </div>
+                </section>
+              )}
+              {selectedCompletableIds.length > 0 && (
+                <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+                  <div>
+                    <h2 className="text-xs font-semibold text-emerald-200">Mark duties complete</h2>
+                    <p className="mt-1 text-xs text-slate-400">{selectedCompletableIds.length} of {selectedDutyIds.length} selected duties are ready to complete.</p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={bulkCompleteMutation.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Mark ${selectedCompletableIds.length} selected duties complete directly from Duties?`)) {
+                        bulkCompleteMutation.mutate(selectedCompletableIds);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    {bulkCompleteMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck2 className="h-3.5 w-3.5" />}
+                    Complete {selectedCompletableIds.length}
+                  </button>
+                </section>
+              )}
+            </div>
           )}
         </div>
       )}
@@ -728,17 +843,17 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         <table className="w-full text-left text-sm text-slate-300">
           <thead className="border-b border-slate-800 bg-slate-950/80 text-xs font-semibold uppercase tracking-wider text-slate-400">
             <tr>
-              {canDispatchDuty && (
-                <th className="w-10 px-4 py-3.5">
+              {(canCompleteDuty || canEditDuty) && (
+                    <th className="w-10 px-4 py-3.5">
                   <input
                     type="checkbox"
-                    aria-label="Select all visible dispatchable duties"
-                    disabled={visibleDispatchableDuties.length === 0}
+                    aria-label="Select all visible duties eligible for bulk actions"
+                    disabled={visibleSelectableDuties.length === 0}
                     checked={
-                      visibleDispatchableDuties.length > 0 &&
-                      visibleDispatchableDuties.every((d) => selectedIdSet.has(d.id))
+                      visibleSelectableDuties.length > 0 &&
+                      visibleSelectableDuties.every((d) => selectedIdSet.has(d.id))
                     }
-                    onChange={() => toggleSelectVisibleDuties(visibleDispatchableDuties.map((d) => d.id))}
+                    onChange={toggleSelectVisibleEligible}
                     className="h-4 w-4 rounded border-slate-700 bg-slate-900 disabled:opacity-40"
                   />
                 </th>
@@ -748,7 +863,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
               <th className="px-5 py-3.5">Supervisor</th>
               <th className="px-5 py-3.5">Scheduled Window</th>
               <th className="px-5 py-3.5">Status</th>
-              {!clientPortal && (canEditDuty || canDispatchDuty) && (
+              {!clientPortal && (canEditDuty || canDispatchDuty || canCompleteDuty) && (
                 <th className="px-5 py-3.5 text-right">Actions</th>
               )}
             </tr>
@@ -756,13 +871,13 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           <tbody className="divide-y divide-slate-800/60">
             {isDutiesLoading ? (
               <tr>
-                <td colSpan={6 + (canDispatchDuty ? 1 : 0) + (!clientPortal && (canEditDuty || canDispatchDuty) ? 1 : 0)} className="px-5 py-8 text-center text-slate-500">
+                <td colSpan={6 + (canCompleteDuty || canEditDuty ? 1 : 0) + (!clientPortal && (canEditDuty || canDispatchDuty || canCompleteDuty) ? 1 : 0)} className="px-5 py-8 text-center text-slate-500">
                   Loading transport duties...
                 </td>
               </tr>
             ) : visibleDutiesList.length === 0 ? (
               <tr>
-                <td colSpan={6 + (canDispatchDuty ? 1 : 0) + (!clientPortal && (canEditDuty || canDispatchDuty) ? 1 : 0)} className="px-5 py-12 text-center text-slate-500">
+                <td colSpan={6 + (canCompleteDuty || canEditDuty ? 1 : 0) + (!clientPortal && (canEditDuty || canDispatchDuty || canCompleteDuty) ? 1 : 0)} className="px-5 py-12 text-center text-slate-500">
                   <ClipboardList className="mx-auto h-8 w-8 text-slate-600 mb-2" />
                   No duty rosters matching filter.
                 </td>
@@ -774,12 +889,12 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                   onClick={() => setViewDuty(duty)}
                   className="hover:bg-slate-800/40 transition cursor-pointer"
                 >
-                  {canDispatchDuty && (
+              {(canCompleteDuty || canEditDuty) && (
                     <td className="px-4 py-4" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         aria-label={`Select duty ${duty.duty_number}`}
-                        disabled={!isDutyDispatchable(duty)}
+                        disabled={!isDutyBulkEditable(duty) && !isDutyDirectlyCompletable(duty)}
                         checked={selectedIdSet.has(duty.id)}
                         onChange={() => toggleDutySelection(duty.id)}
                         className="h-4 w-4 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
@@ -837,7 +952,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                       {duty.status}
                     </span>
                   </td>
-                  {!clientPortal && (canEditDuty || canDispatchDuty) && (
+                  {!clientPortal && (canEditDuty || canDispatchDuty || canCompleteDuty) && (
                     <td className="px-5 py-4 text-right" onClick={(e) => e.stopPropagation()}>
                       <RowActionsMenu
                         items={[
@@ -1524,6 +1639,31 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                 </div>
                 Checks driver commercial license validity and rejects overlapping duty assignments for drivers and vehicles.
               </div>
+        </FormModal>
+      )}
+
+      {isBulkEditOpen && (
+        <FormModal onClose={() => { setIsBulkEditOpen(false); setBulkEditCsvRows([]); setBulkEditCsvError(''); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} title="Bulk Edit Duties" size="compact">
+          <div className="space-y-4">
+            <p className="text-xs text-slate-400">
+              Edit the exported CSV and upload it here. Blank cells keep existing values; use __CLEAR__ to clear optional text fields. Completed and cancelled duties cannot be edited.
+            </p>
+            <input ref={bulkEditFileRef} type="file" accept=".csv,text/csv" className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:font-semibold file:text-slate-200" onChange={(event) => readDutyEditCsv(event.target.files?.[0])} />
+            {bulkEditCsvError && <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-300">{bulkEditCsvError}</p>}
+            {bulkEditCsvRows.length > 0 && <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">Ready to import {bulkEditCsvRows.length} duty rows and {bulkEditCsvRows.reduce((n, row) => n + Object.keys(row.updates).length, 0)} field changes.</div>}
+            <div className="flex justify-end gap-2 border-t border-slate-800 pt-3">
+              <button type="button" onClick={() => { setIsBulkEditOpen(false); setBulkEditCsvRows([]); setBulkEditCsvError(''); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
+              <button
+                type="button"
+                disabled={bulkEditMutation.isPending || bulkEditCsvRows.length === 0}
+                onClick={() => bulkEditMutation.mutate({ items: bulkEditCsvRows.map((row) => ({ duty_id: row.record_id, updates: row.updates })) })}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                {bulkEditMutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Import {bulkEditCsvRows.length} Duty Edits
+              </button>
+            </div>
+          </div>
         </FormModal>
       )}
 
