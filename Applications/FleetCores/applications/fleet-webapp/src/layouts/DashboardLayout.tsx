@@ -60,7 +60,7 @@ const navigation: NavGroup[] = [
         href: '/bookings',
         icon: CalendarCheck,
         visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit']]),
+        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm']]),
       },
       {
         name: 'Duties',

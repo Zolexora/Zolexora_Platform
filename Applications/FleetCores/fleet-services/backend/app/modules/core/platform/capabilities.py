@@ -46,7 +46,8 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                     actions=[
                         ActionDef(code="view", name="View Bookings"),
                         ActionDef(code="create", name="Create & Import Bookings"),
-                        ActionDef(code="edit", name="Edit & Confirm Bookings"),
+                        ActionDef(code="edit", name="Edit Bookings"),
+                        ActionDef(code="confirm", name="Confirm Bookings"),
                         ActionDef(code="cancel", name="Cancel Bookings"),
                     ]
                 ),

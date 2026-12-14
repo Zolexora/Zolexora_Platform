@@ -176,7 +176,7 @@ export function App() {
                 <Route element={<ProtectedRoute />}>
                   <Route element={<ApplicationRuntimeProvider><DashboardLayout /></ApplicationRuntimeProvider>}>
                     <Route path="/dashboard" element={<DashboardPage />} />
-                    <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit']])}><BookingsPage /></PermissionRoute>} />
+                    <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm']])}><BookingsPage /></PermissionRoute>} />
                     <Route path="/duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign']])}><DutiesPage /></PermissionRoute>} />
                     <Route path="/dispatch" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><DispatchPage /></PermissionRoute>} />
                     <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'vehicle_driver_assignments', 'view'], ['operations', 'vehicle_driver_assignments', 'assign'], ['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />

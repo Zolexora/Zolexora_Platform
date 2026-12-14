@@ -43,7 +43,7 @@ async def bulk_create_bookings(
 @router.post("/bulk-confirm", response_model=BookingBulkActionResponse)
 async def bulk_confirm_bookings(
     req: BookingBulkActionRequest,
-    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.confirm")),
 ):
     return await service.bulk_confirm_bookings(ctx, req)
 
@@ -112,7 +112,7 @@ async def submit_booking(
 @router.post("/{booking_id}/confirm", response_model=BookingResponse)
 async def confirm_booking(
     booking_id: uuid.UUID,
-    ctx: OrgContext = Depends(require_org_permission("operations.bookings.edit")),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.confirm")),
 ):
     return await service.confirm_booking(ctx, booking_id)
 

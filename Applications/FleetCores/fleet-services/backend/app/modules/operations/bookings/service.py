@@ -1714,6 +1714,7 @@ async def _validate_bulk_duty_inputs(
         "operations.duties.create",
         "operations.dispatch.assign",
         "operations.bookings.edit",
+        "operations.bookings.confirm",
     )
     missing_client = [b.booking_number for b in bookings if not b.customer_id]
     if missing_client:
@@ -1933,6 +1934,7 @@ async def bulk_confirm_bookings(
                 "operations.duties.create",
                 "operations.dispatch.assign",
                 "operations.bookings.edit",
+                "operations.bookings.confirm",
             )
             vehicles_by_id, vehicles_by_reg = await _load_org_vehicles_maps(ctx)
             eligible: list[Booking] = []

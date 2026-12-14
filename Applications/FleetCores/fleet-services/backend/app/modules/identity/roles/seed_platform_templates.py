@@ -6,6 +6,7 @@ Run: uv run python -m app.modules.identity.roles.seed_platform_templates
 import asyncio
 import logging
 import uuid
+from sqlalchemy.orm import selectinload
 from app.db.session import AsyncSessionLocal
 from app.modules.identity.roles.models import PlatformRoleTemplate, PlatformRoleTemplatePermission
 
@@ -24,7 +25,8 @@ PLATFORM_TEMPLATES = [
             ("operations", "routes", "view"), ("operations", "routes", "create"),
             ("operations", "routes", "edit"), ("operations", "routes", "cancel"),
             ("operations", "bookings", "view"), ("operations", "bookings", "create"),
-            ("operations", "bookings", "edit"), ("operations", "bookings", "cancel"),
+            ("operations", "bookings", "edit"), ("operations", "bookings", "confirm"),
+            ("operations", "bookings", "cancel"),
             ("operations", "dispatch", "view"), ("operations", "dispatch", "assign"),
             ("operations", "duties", "view"), ("operations", "duties", "edit"),
             # Fleet
@@ -88,9 +90,26 @@ async def seed():
         for tpl_data in PLATFORM_TEMPLATES:
             # Check if already exists
             from sqlalchemy import select
-            stmt = select(PlatformRoleTemplate).where(PlatformRoleTemplate.code == tpl_data["code"])
+            stmt = (
+                select(PlatformRoleTemplate)
+                .options(selectinload(PlatformRoleTemplate.permissions))
+                .where(PlatformRoleTemplate.code == tpl_data["code"])
+            )
             existing = (await db.execute(stmt)).scalar_one_or_none()
             if existing:
+                existing_permissions = {
+                    (permission.module_code, permission.page_code, permission.action_code)
+                    for permission in existing.permissions
+                }
+                for mod, page, action in tpl_data["permissions"]:
+                    if (mod, page, action) not in existing_permissions:
+                        db.add(PlatformRoleTemplatePermission(
+                            id=uuid.uuid4(),
+                            template_id=existing.id,
+                            module_code=mod,
+                            page_code=page,
+                            action_code=action,
+                        ))
                 logger.info("Skipping '%s' (already exists)", tpl_data["code"])
                 continue
 

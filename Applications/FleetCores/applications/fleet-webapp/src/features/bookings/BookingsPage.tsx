@@ -258,7 +258,9 @@ const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
 export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRAFT' | 'REQUESTED' }) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const { authMe } = useAuth();
+  const { authMe, isCommander, hasPermission } = useAuth();
+  const canEditBookings = isCommander || hasPermission('operations', 'bookings', 'edit');
+  const canConfirmBookings = isCommander || hasPermission('operations', 'bookings', 'confirm');
   const runtime = useApplicationRuntime();
   const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
   const defaultServiceType: BookingServiceType = serviceConfig.passenger ? 'PASSENGER' : 'CARGO';
@@ -1204,7 +1206,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   </button>
                 )}
               </div>
-              {selectedBookingIds.length > 0 && selectedDraftOrReqIds.length > 0 && (
+              {canConfirmBookings && selectedBookingIds.length > 0 && selectedDraftOrReqIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1358,7 +1360,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               label: 'Amend Booking',
                               icon: <FileCheck className="h-3.5 w-3.5" />,
                               tone: 'amber',
-                              hidden: booking.status !== 'CONFIRMED',
+                              hidden: !canEditBookings || booking.status !== 'CONFIRMED',
                               onClick: () => openAmendment(booking),
                             },
                             {
@@ -1410,7 +1412,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                   <span className="text-slate-400">{selectedRequestIds.length} selected</span>
                 )}
               </div>
-              {selectedRequestIds.length > 0 && (
+              {canConfirmBookings && selectedRequestIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -1531,7 +1533,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                               label: 'Confirm & Create Duty',
                               icon: <CheckCircle2 className="h-3.5 w-3.5" />,
                               tone: 'emerald',
-                              hidden: req.status !== 'DRAFT' && req.status !== 'REQUESTED',
+                              hidden: !canConfirmBookings || (req.status !== 'DRAFT' && req.status !== 'REQUESTED'),
                               disabled: confirmRequestMutation.isPending,
                               onClick: () => confirmRequestMutation.mutate(req.id),
                             },
@@ -1680,7 +1682,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                           </div>
                         </div>
                         {/* Ops editable escort guard name */}
-                        <div>
+                        {canEditBookings && <div>
                           <label className="block text-[11px] text-slate-500 mb-1">Escort Guard Name (Ops)</label>
                           <div className="flex gap-1.5">
                             <input
@@ -1701,7 +1703,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                             </button>
                           </div>
                           {guardSaveMsg && <div className="mt-0.5 text-[10px] text-emerald-400">{guardSaveMsg}</div>}
-                        </div>
+                        </div>}
                         {/* Read-only Safe Drop confirmed by driver */}
                         <div>
                           <div className="text-[11px] text-slate-500">Safe Drop Confirmation (Driver App)</div>
@@ -2007,13 +2009,13 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                 <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
                   {selectedBooking.status === 'CONFIRMED' && (
                     <>
-                      <button
+                      {canEditBookings && <button
                         onClick={() => openAmendment(selectedBooking)}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
                       >
                         <FileCheck className="h-4 w-4" />
                         Amend
-                      </button>
+                      </button>}
                       <button
                         onClick={() => { setCancelConfirm(selectedBooking); setSelectedBooking(null); }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-400 hover:bg-rose-500/20 transition"
