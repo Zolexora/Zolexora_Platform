@@ -221,6 +221,14 @@ FLEETCORES_CAPABILITY_REGISTRY = AppDef(
                         ActionDef(code="create", name="Create Expense"),
                         ActionDef(code="approve", name="Approve Expense"),
                     ]
+                ),
+                PageDef(
+                    code="toll_statements",
+                    name="Toll Statements",
+                    actions=[
+                        ActionDef(code="view", name="View Toll Statements"),
+                        ActionDef(code="upload", name="Upload Toll Statements"),
+                    ]
                 )
             ]
         ),

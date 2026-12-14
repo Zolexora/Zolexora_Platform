@@ -10,6 +10,12 @@ All web (`fleet-webapp`) and mobile (`fleet-corporate`, `yatraago-capt`, `yatraa
 4. **Arrived at Drop** (`IN_TRANSIT` → `ARRIVED_DROP`): stops live GPS background tracking and marks drop arrival.
 5. **Complete Trip & POD** (`ARRIVED_DROP` → `DUTY_COMPLETED`): enforces `NIGHT_SHIFT_SAFE_DROP_REQUIRED` (`400`) when `escort_required=True`, completes the `Trip` (`end_odometer >= start_odometer`), marks the parent `Booking` `COMPLETED` once all non-cancelled duties finish, and auto-generates the `BillingRecord` + `DRAFT` invoice.
 
+### Dispatch force-completion
+
+- Members with the dedicated `operations.duties.complete` permission can force-complete a duty from Dispatch, individually or in bulk. It only applies at `ARRIVED_DROP`, requires safe-drop confirmation when applicable, and skips duties with a Trip so trip closeout still records odometer, POD, and expenses.
+
+Toll statements are managed separately in the Finance **Toll Statements** board. Uploaded documents remain unlinked with `PENDING` status; toll matching and trip amount calculations are reserved for a later reconciliation engine.
+
 ---
 
 ## 2. Complete Duty, Trip & Booking State Machine

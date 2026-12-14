@@ -67,6 +67,13 @@ class DutyBulkDispatchResponse(BaseModel):
     duty_ids: List[uuid.UUID] = Field(default_factory=list)
     skipped_reasons: List[str] = Field(default_factory=list)
 
+
+class DutyBulkCompleteResponse(BaseModel):
+    completed_count: int = 0
+    skipped_count: int = 0
+    duty_ids: List[uuid.UUID] = Field(default_factory=list)
+    skipped_reasons: List[str] = Field(default_factory=list)
+
 class DutyAssignmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

@@ -224,6 +224,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const canEditDuty =
     !clientPortal &&
     (isCommander || hasPermission('operations', 'duties', 'edit') || hasPermission('operations', 'dispatch', 'assign'));
+  const canCompleteDuty = !clientPortal && (isCommander || hasPermission('operations', 'duties', 'complete'));
   const canDispatchDuty =
     !clientPortal &&
     (isCommander || hasPermission('operations', 'dispatch', 'assign') || hasPermission('operations', 'duties', 'edit'));
@@ -497,7 +498,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           tone: 'primary',
           onClick: () => setCompleteTripDuty(duty),
         });
-      } else {
+      } else if (canCompleteDuty) {
         items.push({
           key: 'complete-duty',
           label: 'Complete Duty',

@@ -61,6 +61,7 @@ import type {
   BookingServiceType,
   Customer,
   Driver,
+  Duty,
   OrganisationService,
   Vehicle,
 } from '../../types';
@@ -79,6 +80,14 @@ function getRouteAddresses(b: Booking): { pickup: string; drop: string } {
     pickup: String(first?.pickup_address || ''),
     drop: String(first?.drop_address || ''),
   };
+}
+
+function toLocalDateTimeInput(value?: string): string {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
 }
 
 function isIstNightShift(dtStr?: string): boolean {
@@ -268,6 +277,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
+  const [addDutyForm, setAddDutyForm] = useState({ driver_id: '', vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
+  const [showAddDutyForm, setShowAddDutyForm] = useState(false);
   const [guardNameInput, setGuardNameInput] = useState('');
   const [guardSaveMsg, setGuardSaveMsg] = useState('');
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -419,6 +430,44 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     queryKey: ['bookings'],
     queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=1000'),
     enabled: true,
+  });
+
+  const { data: bookingDuties = [], isLoading: isBookingDutiesLoading } = useQuery({
+    queryKey: ['duties', 'booking', selectedBooking?.id],
+    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
+    enabled: Boolean(selectedBooking),
+    select: (duties) => duties.filter((duty) => duty.booking_id === selectedBooking?.id),
+  });
+
+  const { data: dutyDrivers = [] } = useQuery({
+    queryKey: ['drivers'],
+    queryFn: () => apiClient<Driver[]>('/api/v1/drivers?limit=1000'),
+    enabled: Boolean(selectedBooking?.status === 'CONFIRMED'),
+  });
+
+  const { data: dutyVehicles = [] } = useQuery({
+    queryKey: ['vehicles', 'bookings-limit-1000'],
+    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=1000'),
+    enabled: Boolean(selectedBooking?.status === 'CONFIRMED'),
+  });
+
+  const addDutyMutation = useMutation({
+    mutationFn: ({ booking, form }: { booking: Booking; form: typeof addDutyForm }) =>
+      apiClient<Duty>(`/api/v1/bookings/${booking.id}/create-duty`, {
+        method: 'POST',
+        body: JSON.stringify({
+          ...form,
+          scheduled_start_time: new Date(form.scheduled_start_time).toISOString(),
+          scheduled_end_time: new Date(form.scheduled_end_time).toISOString(),
+        }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      toast.success('Additional duty created');
+      setAddDutyForm({ driver_id: '', vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
+      setShowAddDutyForm(false);
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const { data: passengerMasterSheet } = useQuery({
@@ -1775,6 +1824,96 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                     )}
                   </div>
                 )}
+
+                <section className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Assigned Duties</h3>
+                      <p className="mt-1 text-[11px] text-slate-500">Each duty can have its own driver, vehicle, and schedule.</p>
+                    </div>
+                    {selectedBooking.status === 'CONFIRMED' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddDutyForm({
+                            driver_id: '',
+                            vehicle_id: '',
+                            scheduled_start_time: toLocalDateTimeInput(selectedBooking.duty_start_time),
+                            scheduled_end_time: toLocalDateTimeInput(selectedBooking.duty_end_time),
+                          });
+                          setShowAddDutyForm((current) => !current);
+                        }}
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-3 py-1.5 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20"
+                      >
+                        <Plus className="h-3.5 w-3.5" /> Add Duty
+                      </button>
+                    )}
+                  </div>
+
+                  {isBookingDutiesLoading ? (
+                    <p className="text-xs text-slate-500">Loading duties…</p>
+                  ) : bookingDuties.length ? (
+                    <div className="space-y-2">
+                      {bookingDuties.map((duty) => (
+                        <div key={duty.id} className="grid grid-cols-1 gap-2 rounded-lg border border-slate-800/80 bg-slate-900/70 p-3 sm:grid-cols-4 sm:items-center">
+                          <div>
+                            <div className="font-mono text-xs text-white">{duty.duty_number}</div>
+                            <div className="text-[10px] text-slate-500">{duty.status.replace(/_/g, ' ')}</div>
+                          </div>
+                          <div className="text-xs text-slate-300">{duty.driver?.full_name || 'Driver not assigned'}</div>
+                          <div className="text-xs text-slate-300">{duty.vehicle?.registration_number || 'Vehicle not assigned'}</div>
+                          <div className="text-[11px] text-slate-400">
+                            {new Date(duty.scheduled_start_time).toLocaleString('en-IN')} – {new Date(duty.scheduled_end_time).toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500">No duties are linked to this booking yet.</p>
+                  )}
+
+                  {showAddDutyForm && selectedBooking.status === 'CONFIRMED' && (
+                    <form
+                      className="grid grid-cols-1 gap-3 border-t border-slate-800 pt-3 sm:grid-cols-2"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        addDutyMutation.mutate({ booking: selectedBooking, form: addDutyForm });
+                      }}
+                    >
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        Driver
+                        <select required value={addDutyForm.driver_id} onChange={(event) => setAddDutyForm({ ...addDutyForm, driver_id: event.target.value })} className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white">
+                          <option value="">Select driver</option>
+                          {dutyDrivers.filter((driver) => driver.status !== 'INACTIVE').map((driver) => <option key={driver.id} value={driver.id}>{driver.full_name}{driver.phone ? ` · ${driver.phone}` : ''}</option>)}
+                        </select>
+                      </label>
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        Vehicle
+                        <select required value={addDutyForm.vehicle_id} onChange={(event) => setAddDutyForm({ ...addDutyForm, vehicle_id: event.target.value })} className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white">
+                          <option value="">Select vehicle</option>
+                          {dutyVehicles.filter((vehicle) => vehicle.status !== 'DECOMMISSIONED').map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.registration_number} · {vehicle.make || vehicle.vehicle_type}</option>)}
+                        </select>
+                      </label>
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        Scheduled start
+                        <input required type="datetime-local" value={addDutyForm.scheduled_start_time} onChange={(event) => setAddDutyForm({ ...addDutyForm, scheduled_start_time: event.target.value })} className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white" />
+                      </label>
+                      <label className="space-y-1 text-[11px] text-slate-400">
+                        Scheduled end
+                        <input required type="datetime-local" min={addDutyForm.scheduled_start_time || undefined} value={addDutyForm.scheduled_end_time} onChange={(event) => setAddDutyForm({ ...addDutyForm, scheduled_end_time: event.target.value })} className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white" />
+                      </label>
+                      <div className="flex justify-end gap-2 sm:col-span-2">
+                        <button type="button" onClick={() => setShowAddDutyForm(false)} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
+                        <button type="submit" disabled={addDutyMutation.isPending} className="rounded-lg bg-cyan-700 px-3 py-2 text-xs font-semibold text-white hover:bg-cyan-600 disabled:opacity-50">
+                          {addDutyMutation.isPending ? 'Creating…' : 'Create Duty'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                  {selectedBooking.status !== 'CONFIRMED' && (
+                    <p className="text-[11px] text-slate-500">Additional duties can be added while the booking is confirmed and before it moves into progress.</p>
+                  )}
+                </section>
 
                 {/* Vehicle & Driver Requirements */}
                 {(Object.keys(selectedBooking.vehicle_requirements || {}).length > 0 ||

@@ -44,6 +44,7 @@ const InvoicesPage = lazyNamed(() => import('./features/invoices/InvoicesPage'),
 const PaymentsPage = lazyNamed(() => import('./features/billing/PaymentsPage'), 'PaymentsPage');
 const PayablesPage = lazyNamed(() => import('./features/billing/PayablesPage'), 'PayablesPage');
 const ExpensesPage = lazyNamed(() => import('./features/expenses/ExpensesPage'), 'ExpensesPage');
+const TollStatementsPage = lazyNamed(() => import('./features/finance/TollStatementsPage'), 'TollStatementsPage');
 const ReceivablesAgeingPage = lazyNamed(() => import('./features/billing/ReceivablesAgeingPage'), 'ReceivablesAgeingPage');
 const VendorPaymentHistoryPage = lazyNamed(() => import('./features/billing/VendorPaymentHistoryPage'), 'VendorPaymentHistoryPage');
 const VendorSettlementsPage = lazyNamed(() => import('./features/billing/VendorSettlementsPage'), 'VendorSettlementsPage');
@@ -216,6 +217,7 @@ export function App() {
                     <Route path="/receivables" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><ReceivablesAgeingPage /></PermissionRoute>} />
                     <Route path="/financial-periods" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']])}><FinancialPeriodsPage /></PermissionRoute>} />
                     <Route path="/expenses" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create'], ['finance', 'billing', 'view']])}><ExpensesPage /></PermissionRoute>} />
+                    <Route path="/toll-statements" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['finance', 'toll_statements', 'view'], ['finance', 'toll_statements', 'upload']])}><TollStatementsPage /></PermissionRoute>} />
                     <Route path="/reports/pnl" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']])}><PnLReportsPage /></PermissionRoute>} />
                     <Route path="/reports/sla-safety" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['reports', 'operations', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'duties', 'edit']])}><SlaSafetyReportPage /></PermissionRoute>} />
 

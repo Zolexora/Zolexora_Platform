@@ -22,6 +22,7 @@ import {
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { useOpsWebSocket } from '../../hooks/useOpsWebSocket';
+import { useAuth } from '../auth/useAuth';
 import {
   CompleteTripModal,
   StartTripModal,
@@ -156,6 +157,8 @@ interface DispatchBoardResponse {
 
 export function DispatchPage() {
   const queryClient = useQueryClient();
+  const { isCommander, hasPermission } = useAuth();
+  const canCompleteDuties = isCommander || hasPermission('operations', 'duties', 'complete');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStage, setSelectedStage] = useState<DutyLifecycleStatus | 'ALL'>('ALL');
   const [hideEmptyColumns, setHideEmptyColumns] = useState(false);
@@ -163,6 +166,7 @@ export function DispatchPage() {
   const [startTripModalDuty, setStartTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [completeTripModalDuty, setCompleteTripModalDuty] = useState<DispatchBoardItem | null>(null);
   const [selectedAllocatedIds, setSelectedAllocatedIds] = useState<string[]>([]);
+  const [selectedCompletionIds, setSelectedCompletionIds] = useState<string[]>([]);
 
   const [wsPollInterval, setWsPollInterval] = useState<number | false>(15000);
 
@@ -174,9 +178,9 @@ export function DispatchPage() {
   });
 
   // Query current trips to find trip for complete modal
-  const { data: trips } = useQuery({
+  const { data: trips, isLoading: isTripsLoading } = useQuery({
     queryKey: ['trips'],
-    queryFn: () => apiClient<Trip[]>('/api/v1/trips'),
+    queryFn: () => apiClient<Trip[]>('/api/v1/trips?limit=1000'),
   });
 
   // Real-time WebSocket connection to /ws/ops/{org_id}
@@ -247,6 +251,32 @@ export function DispatchPage() {
     onError: (err: Error) => toast.error(`Bulk dispatch failed: ${err.message}`),
   });
 
+  const bulkCompleteMutation = useMutation({
+    mutationFn: (dutyIds: string[]) =>
+      apiClient<{
+        completed_count: number;
+        skipped_count: number;
+        duty_ids: string[];
+        skipped_reasons: string[];
+      }>('/api/v1/duties/bulk-complete', {
+        method: 'POST',
+        body: JSON.stringify({ duty_ids: dutyIds }),
+      }),
+    onSuccess: (res) => {
+      setSelectedCompletionIds([]);
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      if (res.skipped_count) {
+        toast.warning(`Completed ${res.completed_count}; skipped ${res.skipped_count}.`, {
+          description: res.skipped_reasons?.slice(0, 3).join(' • '),
+        });
+      } else {
+        toast.success(`Completed ${res.completed_count} duties`);
+      }
+    },
+    onError: (err: Error) => toast.error(`Bulk completion failed: ${err.message}`),
+  });
+
   const {
     arrivePickupMutation,
     startTransitMutation,
@@ -307,6 +337,17 @@ export function DispatchPage() {
   const selectedReadyAllocatedIds = readyAllocatedItems
     .filter((d) => selectedAllocatedSet.has(d.id))
     .map((d) => d.id);
+  const readyCompletionItems = !isTripsLoading ? (columnItemsMap.ARRIVED_DROP ?? []).filter((duty) => {
+    const hasTrip = trips?.some((trip) => trip.duty_id === duty.id);
+    const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
+    return !hasTrip && (!escortRequired || safeDropConfirmed);
+  }) : [];
+  const selectedCompletionSet = new Set(selectedCompletionIds);
+  const selectedReadyCompletionIds = readyCompletionItems
+    .filter((duty) => selectedCompletionSet.has(duty.id))
+    .map((duty) => duty.id);
+  const toggleCompletionSelection = (id: string) =>
+    setSelectedCompletionIds((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]));
   const toggleAllocatedSelection = (id: string) =>
     setSelectedAllocatedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
@@ -538,6 +579,43 @@ export function DispatchPage() {
                   </div>
                 )}
 
+                {col.key === 'ARRIVED_DROP' && canCompleteDuties && readyCompletionItems.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-slate-950/60 px-3 py-2 text-[11px]">
+                    <button
+                      type="button"
+                      disabled={bulkCompleteMutation.isPending}
+                      onClick={() => setSelectedCompletionIds(
+                        readyCompletionItems.every((duty) => selectedCompletionSet.has(duty.id))
+                          ? []
+                          : readyCompletionItems.map((duty) => duty.id),
+                      )}
+                      className="rounded-md border border-slate-700 bg-slate-800/80 px-2 py-1 font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+                    >
+                      {readyCompletionItems.every((duty) => selectedCompletionSet.has(duty.id))
+                        ? `Deselect (${readyCompletionItems.length})`
+                        : `Select Ready (${readyCompletionItems.length})`}
+                    </button>
+                    {selectedReadyCompletionIds.length > 0 && (
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setSelectedCompletionIds([])} className="text-slate-400 hover:text-white">Clear</button>
+                        <button
+                          type="button"
+                          disabled={bulkCompleteMutation.isPending}
+                          onClick={() => {
+                            if (window.confirm(`Mark ${selectedReadyCompletionIds.length} duties complete without trip closeout details?`)) {
+                              bulkCompleteMutation.mutate(selectedReadyCompletionIds);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-md bg-blue-600 px-2.5 py-1 font-semibold text-white hover:bg-blue-500 disabled:opacity-50"
+                        >
+                          {bulkCompleteMutation.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle2 className="h-3 w-3" />}
+                          Complete ({selectedReadyCompletionIds.length})
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Column Cards */}
                 <div
                   className={
@@ -557,6 +635,8 @@ export function DispatchPage() {
                         className={`rounded-xl border bg-slate-950/80 p-3.5 shadow-sm hover:border-slate-600/80 transition space-y-3 ${
                           col.key === 'ALLOCATED' && selectedAllocatedSet.has(duty.id)
                             ? 'border-cyan-500/60 ring-1 ring-cyan-500/30'
+                            : col.key === 'ARRIVED_DROP' && selectedCompletionSet.has(duty.id)
+                              ? 'border-blue-500/60 ring-1 ring-blue-500/30'
                             : 'border-slate-800/90'
                         }`}
                       >
@@ -570,6 +650,16 @@ export function DispatchPage() {
                                 disabled={!isBoardDutyDispatchable(duty)}
                                 checked={selectedAllocatedSet.has(duty.id)}
                                 onChange={() => toggleAllocatedSelection(duty.id)}
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
+                              />
+                            )}
+                            {canCompleteDuties && col.key === 'ARRIVED_DROP' && (
+                              <input
+                                type="checkbox"
+                                aria-label={`Select duty ${duty.duty_number} for completion`}
+                                disabled={!readyCompletionItems.some((item) => item.id === duty.id)}
+                                checked={selectedCompletionSet.has(duty.id)}
+                                onChange={() => toggleCompletionSelection(duty.id)}
                                 className="mt-0.5 h-3.5 w-3.5 shrink-0 rounded border-slate-700 bg-slate-900 disabled:opacity-30"
                               />
                             )}
@@ -890,10 +980,14 @@ export function DispatchPage() {
                                     <FileCheck2 className="h-3.5 w-3.5" />
                                     Complete Trip & Duty
                                   </button>
-                                ) : (
+                                ) : canCompleteDuties && !isTripsLoading && (
                                   <button
                                     type="button"
-                                    onClick={() => completeDutyMutation.mutate(duty.id)}
+                                    onClick={() => {
+                                      if (window.confirm(`Mark ${duty.duty_number} complete without trip closeout details?`)) {
+                                        completeDutyMutation.mutate(duty.id);
+                                      }
+                                    }}
                                     disabled={completeDutyMutation.isPending}
                                     className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-500 hover:text-white transition disabled:opacity-50"
                                   >

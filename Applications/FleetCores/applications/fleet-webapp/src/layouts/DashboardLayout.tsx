@@ -145,6 +145,7 @@ const navigation: NavGroup[] = [
       { name: 'Vendor Settlements', href: '/vendor-settlements', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'vendor_payments', 'view') },
       { name: 'Payment History', href: '/vendor-payments', icon: CreditCard, visible: (c) => c.service_provider, allow: (a) => a.hasPermission('finance', 'vendor_payments', 'view') },
       { name: 'Expenses', href: '/expenses', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['finance', 'expenses', 'view'], ['finance', 'expenses', 'create'], ['finance', 'billing', 'view']]) },
+      { name: 'Toll Statements', href: '/toll-statements', icon: Receipt, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['finance', 'toll_statements', 'view'], ['finance', 'toll_statements', 'upload']]) },
       { name: 'Profit & Loss', href: '/reports/pnl', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']]) },
       { name: 'Financial Periods', href: '/financial-periods', icon: FileText, visible: (c) => c.service_provider, allow: (a) => hasAnyPermission(a, [['reports', 'finance', 'view'], ['finance', 'billing', 'view']]) },
       { name: 'Client Invoices', href: '/client-invoices', icon: Receipt, visible: (c) => c.client, allow: (a) => a.hasPermission('finance', 'billing', 'view') },
@@ -191,6 +192,9 @@ export function DashboardLayout() {
       }
       if (group.section === 'Finance' && item.href === '/billing') {
         if (financeModule?.enabled === false || financeModule?.pages?.['billing']?.enabled === false) return false;
+      }
+      if (group.section === 'Finance' && item.href === '/toll-statements') {
+        if (financeModule?.enabled === false || financeModule?.pages?.['toll_statements']?.enabled === false) return false;
       }
       return true;
     });

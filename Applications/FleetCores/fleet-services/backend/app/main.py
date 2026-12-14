@@ -27,6 +27,7 @@ from app.modules.finance.invoices.routes import router as invoices_router
 from app.modules.finance.payables.routes import router as payables_router
 from app.modules.finance.payments.routes import router as payments_router
 from app.modules.finance.pl.routes import router as pl_router
+from app.modules.finance.toll_statements.routes import router as toll_statements_router
 from app.modules.fleet.drivers.routes import router as drivers_router
 from app.modules.fleet.vehicles.routes import router as vehicles_router
 from app.modules.identity.organisations.routes import router as organisations_router
@@ -178,6 +179,7 @@ app.include_router(compliance_router)
 # Finance routers declare short prefixes (/invoices, /payments, ...)
 for finance_router in (invoices_router, adjustments_router, payments_router, payables_router, expenses_router, pl_router):
     app.include_router(finance_router, prefix="/api/v1")
+app.include_router(toll_statements_router)
 app.include_router(devices_router)
 app.include_router(fastag_router)
 app.include_router(rosters_router)

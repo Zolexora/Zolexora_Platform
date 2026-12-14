@@ -8,6 +8,7 @@ from app.modules.operations.duties.schemas import (
     DutyAssignRequest,
     DutyBulkDispatchRequest,
     DutyBulkDispatchResponse,
+    DutyBulkCompleteResponse,
     DutyCreate,
     DutyResponse,
     DutyStatus,
@@ -22,6 +23,14 @@ from app.modules.operations.duties.schemas import (
 from app.modules.operations.duties import service
 
 router = APIRouter(prefix="/api/v1/duties", tags=["Duties"])
+
+
+@router.post("/bulk-complete", response_model=DutyBulkCompleteResponse)
+async def bulk_complete_duties(
+    req: DutyBulkDispatchRequest,
+    ctx: OrgContext = Depends(get_org_context),
+):
+    return await service.bulk_complete_duties(ctx, req.duty_ids)
 
 
 @router.post("", response_model=DutyResponse, status_code=status.HTTP_201_CREATED)

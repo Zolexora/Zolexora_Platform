@@ -46,6 +46,7 @@ from app.modules.operations.duties.schemas import (
     DutyBookingSummary,
     DutyBulkDispatchRequest,
     DutyBulkDispatchResponse,
+    DutyBulkCompleteResponse,
     DutyCreate,
     DutyDriverSummary,
     DutyResponse,
@@ -793,7 +794,10 @@ async def sync_booking_status_for_duty(
 
 
 async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyStatus, allowed: list[DutyStatus]) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if target == DutyStatus.DUTY_COMPLETED:
+        ensure_staff_duty_permission(ctx, scope, "operations.duties.complete")
+    duty = await _get(ctx, duty_id, scope=scope)
     if duty.status not in allowed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -802,6 +806,12 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
     previous = duty.status
     now = datetime.datetime.now(datetime.timezone.utc)
     if target == DutyStatus.DUTY_COMPLETED:
+        trip_id = (await ctx.db.execute(select(Trip.id).where(Trip.duty_id == duty.id))).scalar_one_or_none()
+        if trip_id:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This duty has a trip. Complete the trip closeout so its odometer and expenses are recorded.",
+            )
         await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
     duty.status = target
     if target == DutyStatus.DISPATCHED:
@@ -946,6 +956,63 @@ MILESTONE_PREVIOUS = {
 
 async def update_duty_milestone(ctx: OrgContext, duty_id: uuid.UUID, target: DutyStatus) -> DutyResponse:
     return await _update_duty_status(ctx, duty_id, target, MILESTONE_PREVIOUS.get(target, []))
+
+
+async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> DutyBulkCompleteResponse:
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    ensure_staff_duty_permission(ctx, scope, "operations.duties.complete")
+    unique_ids = list(dict.fromkeys(duty_ids))
+    rows = list((await ctx.db.execute(
+        select(Duty).where(Duty.organisation_id == ctx.organisation_id, Duty.id.in_(unique_ids))
+    )).scalars().all())
+    by_id = {duty.id: duty for duty in rows}
+    missing = [str(duty_id) for duty_id in unique_ids if duty_id not in by_id]
+    if missing:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Duty(s) not found: {', '.join(missing[:5])}")
+
+    completed: list[Duty] = []
+    skipped_reasons: list[str] = []
+    for duty_id in unique_ids:
+        duty = by_id[duty_id]
+        await ensure_duty_access(ctx, ctx.db, duty, scope=scope)
+        if duty.status != DutyStatus.ARRIVED_DROP:
+            skipped_reasons.append(f"{duty.duty_number}: duty must be at ARRIVED_DROP")
+            continue
+        trip = (await ctx.db.execute(select(Trip.id).where(Trip.duty_id == duty.id))).scalar_one_or_none()
+        if trip:
+            skipped_reasons.append(f"{duty.duty_number}: complete the trip closeout instead")
+            continue
+        try:
+            await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
+        except HTTPException as exc:
+            skipped_reasons.append(f"{duty.duty_number}: {exc.detail}")
+            continue
+        previous = duty.status
+        duty.status = DutyStatus.DUTY_COMPLETED
+        duty.actual_end_time = datetime.datetime.now(datetime.timezone.utc)
+        await sync_booking_status_for_duty(
+            ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
+        )
+        _audit(ctx, duty, "DUTY_DUTY_COMPLETED", previous, {"bulk": True})
+        completed.append(duty)
+
+    if completed:
+        await ctx.db.commit()
+        await ws_manager.broadcast_to_org(
+            ctx.organisation_id,
+            "duties.bulk_completed",
+            {"count": len(completed), "duty_ids": [str(duty.id) for duty in completed]},
+        )
+        from app.modules.finance.invoices.routes import auto_generate_trip_invoice
+        for duty in completed:
+            await auto_generate_trip_invoice(ctx.db, ctx.organisation_id, duty, None, ctx.user_id)
+
+    return DutyBulkCompleteResponse(
+        completed_count=len(completed),
+        skipped_count=len(skipped_reasons),
+        duty_ids=[duty.id for duty in completed],
+        skipped_reasons=skipped_reasons[:20],
+    )
 
 
 async def driver_reject_duty(ctx: OrgContext, duty_id: uuid.UUID, reason: Optional[str]) -> DutyResponse:

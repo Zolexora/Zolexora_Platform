@@ -78,6 +78,7 @@ from app.modules.finance.invoices.models import (
 from app.modules.finance.payables.models import Payable, PayableLine, Settlement, VendorSettlementStatement
 from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentEvent
 from app.modules.finance.pl.models import FinancialAuditLog, FinancialPeriod
+from app.modules.finance.toll_statements.models import TollStatement
 from app.modules.operations.bookings.models import Booking, BookingSequence
 from app.modules.operations.duties.models import Duty, DutyAssignment
 from app.modules.operations.ride_requests.models import RideRequest
@@ -154,5 +155,6 @@ __all__.extend([
     "FinancialAdjustmentNote", "FinancialAdjustmentNoteLine", "FinancialAdjustmentNoteTaxLine",
     "Payable", "PayableLine", "Settlement", "VendorSettlementStatement",
     "Payment", "PaymentAllocation", "PaymentEvent", "FinancialPeriod", "FinancialAuditLog",
+    "TollStatement",
     "ComplianceRequirement", "ComplianceRecord", "ComplianceVerification",
 ])
