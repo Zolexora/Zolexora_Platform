@@ -178,7 +178,7 @@ export function App() {
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm']])}><BookingsPage /></PermissionRoute>} />
                     <Route path="/duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign']])}><DutiesPage /></PermissionRoute>} />
-                    <Route path="/dispatch" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><DispatchPage /></PermissionRoute>} />
+                    <Route path="/dispatch" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view']])}><DispatchPage /></PermissionRoute>} />
                     <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'vehicle_driver_assignments', 'view'], ['operations', 'vehicle_driver_assignments', 'assign']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />
                     <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
                     <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view']])}><LiveTrackingPage /></PermissionRoute>} />

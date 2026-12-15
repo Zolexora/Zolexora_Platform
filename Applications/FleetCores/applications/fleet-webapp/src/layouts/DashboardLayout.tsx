@@ -74,7 +74,7 @@ const navigation: NavGroup[] = [
         href: '/dispatch',
         icon: Radio,
         visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']]),
+        allow: (a) => hasAnyPermission(a, [['operations', 'dispatch', 'view']]),
       },
       {
         name: 'Driver-Vehicle Pairing',

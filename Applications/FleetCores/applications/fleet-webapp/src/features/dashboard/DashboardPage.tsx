@@ -133,7 +133,7 @@ export function DashboardPage() {
   const canBookings = hasAnyPermission(auth, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create']]);
   const canCreateBooking = hasAnyPermission(auth, [['operations', 'bookings', 'create']]);
   const canDuties = hasAnyPermission(auth, [['operations', 'duties', 'view'], ['operations', 'dispatch', 'view']]);
-  const canDispatch = hasAnyPermission(auth, [['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']]);
+  const canDispatch = hasAnyPermission(auth, [['operations', 'dispatch', 'view']]);
   const canVehicles = hasAnyPermission(auth, [['fleet', 'vehicles', 'view'], ['operations', 'dispatch', 'view']]);
   const canDrivers = hasAnyPermission(auth, [['fleet', 'drivers', 'view'], ['operations', 'dispatch', 'view']]);
   const canClients = auth.hasPermission('crm', 'clients', 'view');

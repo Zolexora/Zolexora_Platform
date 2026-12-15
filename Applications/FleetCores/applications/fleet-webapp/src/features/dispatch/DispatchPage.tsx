@@ -159,6 +159,7 @@ interface DispatchBoardResponse {
 export function DispatchPage() {
   const queryClient = useQueryClient();
   const { isCommander, hasPermission } = useAuth();
+  const canAssignDuties = isCommander || hasPermission('operations', 'dispatch', 'assign');
   const canCompleteDuties = isCommander || hasPermission('operations', 'duties', 'complete');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStage, setSelectedStage] = useState<DutyLifecycleStatus | 'ALL'>('ALL');
@@ -655,7 +656,7 @@ export function DispatchPage() {
                 </button>
 
                 {isExpanded && <>
-                {col.key === 'ALLOCATED' && readyAllocatedItems.length > 0 && (
+                {col.key === 'ALLOCATED' && canAssignDuties && readyAllocatedItems.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--page-bg)] px-3 py-2.5 text-[11px]">
                     <div className="flex items-center gap-2">
                       <button
@@ -853,7 +854,7 @@ export function DispatchPage() {
 
                         {/* Milestone Advance Controls */}
                         <div className="col-span-full border-t border-slate-800/80 pt-3">
-                          {col.key === 'ALLOCATED' && (
+                          {col.key === 'ALLOCATED' && canAssignDuties && (
                             isBoardDutyDispatchable(duty) ? (
                               <button
                                 type="button"

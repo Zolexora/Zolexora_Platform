@@ -706,14 +706,31 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           <button
             onClick={() => {
               if (!duties || duties.length === 0) return;
+              if (canEditDuty && selectedEditableDuties.length > 0) {
+                exportSelectedDutiesForEdit();
+                return;
+              }
               downloadDutiesCSV(filteredDuties || duties, masterSheet?.columns ?? []);
             }}
             disabled={!duties || duties.length === 0}
             className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:cursor-not-allowed disabled:opacity-40"
+            title={selectedEditableDuties.length > 0 ? 'Export selected duties as an editable CSV' : 'Export visible duties as CSV'}
           >
             <Download className="h-4 w-4" />
-            Export Current View
+            {canEditDuty && selectedEditableDuties.length > 0 ? 'Export Selected for Edit' : 'Export Current View'}
           </button>
+          {canEditDuty && (
+            <button
+              type="button"
+              disabled={selectedEditableIds.length === 0}
+              onClick={() => { setBulkEditCsvRows([]); setBulkEditCsvError(''); setIsBulkEditOpen(true); }}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-500/20 transition disabled:cursor-not-allowed disabled:opacity-40"
+              title={selectedEditableIds.length > 0 ? 'Import an edited CSV for selected duties' : 'Select editable duties first'}
+            >
+              <Upload className="h-4 w-4" />
+              Import Edited CSV
+            </button>
+          )}
         </div>
       </div>
 
@@ -768,7 +785,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       {/* Duty selection and bulk actions */}
       {(canCompleteDuty || canEditDuty) && visibleDutiesList.length > 0 && (
         <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
             <div className="flex flex-wrap items-center gap-3">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-400">Select duties</span>
               <button
@@ -793,48 +810,28 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             <span className="text-xs font-medium text-slate-300">
               {selectedDutyIds.length} selected
             </span>
+            {selectedDutyIds.length > 0 && selectedCompletableIds.length > 0 && (
+              <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-l border-slate-700 pl-4">
+                <span className="text-xs font-semibold text-emerald-200">Mark duties complete</span>
+                <span className="text-xs text-slate-400">
+                  {selectedCompletableIds.length} of {selectedDutyIds.length} selected are ready
+                </span>
+                <button
+                  type="button"
+                  disabled={bulkCompleteMutation.isPending}
+                  onClick={() => {
+                    if (window.confirm(`Mark ${selectedCompletableIds.length} selected duties complete directly from Duties?`)) {
+                      bulkCompleteMutation.mutate(selectedCompletableIds);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  {bulkCompleteMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck2 className="h-3.5 w-3.5" />}
+                  Complete {selectedCompletableIds.length}
+                </button>
+              </div>
+            )}
           </div>
-          {selectedDutyIds.length > 0 && (
-            <div className="mt-4 grid gap-3 border-t border-slate-800 pt-4 lg:grid-cols-2">
-              {canEditDuty && selectedEditableIds.length > 0 && (
-                <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3">
-                  <div>
-                    <h2 className="text-xs font-semibold text-amber-200">Bulk edit with CSV</h2>
-                    <p className="mt-1 text-xs text-slate-400">{selectedEditableIds.length} selected duties can be exported, edited by row, and imported.</p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button type="button" onClick={exportSelectedDutiesForEdit} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-slate-900 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-slate-800">
-                      <Download className="h-3.5 w-3.5" /> Download Edit CSV
-                    </button>
-                    <button type="button" onClick={() => { setBulkEditCsvRows([]); setBulkEditCsvError(''); setIsBulkEditOpen(true); }} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500">
-                      <Upload className="h-3.5 w-3.5" /> Import Edited CSV
-                    </button>
-                  </div>
-                </section>
-              )}
-              {selectedCompletableIds.length > 0 && (
-                <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
-                  <div>
-                    <h2 className="text-xs font-semibold text-emerald-200">Mark duties complete</h2>
-                    <p className="mt-1 text-xs text-slate-400">{selectedCompletableIds.length} of {selectedDutyIds.length} selected duties are ready to complete.</p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={bulkCompleteMutation.isPending}
-                    onClick={() => {
-                      if (window.confirm(`Mark ${selectedCompletableIds.length} selected duties complete directly from Duties?`)) {
-                        bulkCompleteMutation.mutate(selectedCompletableIds);
-                      }
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                  >
-                    {bulkCompleteMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileCheck2 className="h-3.5 w-3.5" />}
-                    Complete {selectedCompletableIds.length}
-                  </button>
-                </section>
-              )}
-            </div>
-          )}
         </div>
       )}
 
