@@ -48,7 +48,7 @@ export function VendorRateCardForm({
 
   const { data: rateCards = [] } = useQuery({
     queryKey: ['rate-cards'],
-    queryFn: () => fetchAllPages<LinkedRateCard>('/api/v1/rate-cards'),
+    queryFn: () => fetchAllPages<LinkedRateCard>('/api/v1/rate-cards', 200, 100),
   });
   const { data: vendors = [] } = useQuery({
     queryKey: ['rate-card-vendors'],

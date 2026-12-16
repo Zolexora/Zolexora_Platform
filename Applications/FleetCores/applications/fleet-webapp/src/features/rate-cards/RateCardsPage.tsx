@@ -42,7 +42,7 @@ export function RateCardsPage() {
 
   const { data: rateCards = [], isLoading } = useQuery({
     queryKey: ['rate-cards'],
-    queryFn: () => fetchAllPages<RateCardRow>('/api/v1/rate-cards'),
+    queryFn: () => fetchAllPages<RateCardRow>('/api/v1/rate-cards', 200, 100),
   });
 
   const filteredCards = rateCards.filter((card) =>

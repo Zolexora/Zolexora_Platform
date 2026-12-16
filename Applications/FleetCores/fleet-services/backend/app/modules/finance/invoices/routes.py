@@ -47,6 +47,94 @@ def _generate_invoice_number(db) -> str:
     return f"INV-{uuid.uuid4().hex[:8].upper()}"
 
 
+async def preload_trip_invoice_context(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    duties: list,
+    bookings: dict[uuid.UUID, Booking],
+) -> dict:
+    """Batch-loads finance lookup data shared by bulk duty completion."""
+    duty_ids = {duty.id for duty in duties}
+    vehicle_ids = {duty.vehicle_id for duty in duties if duty.vehicle_id}
+    driver_ids = {duty.driver_id for duty in duties if duty.driver_id}
+    version_ids = {
+        booking.rate_card_version_id
+        for duty in duties
+        if (booking := bookings.get(duty.booking_id)) is not None and booking.rate_card_version_id
+    }
+
+    billing_records = {}
+    payables_by_duty_vendor = {}
+    if duty_ids:
+        records = (await db.execute(
+            select(BillingRecord).where(
+                BillingRecord.organisation_id == org_id,
+                BillingRecord.duty_id.in_(duty_ids),
+            )
+        )).scalars().all()
+        billing_records = {record.duty_id: record for record in records}
+        payables = (await db.execute(
+            select(Payable).where(
+                Payable.organisation_id == org_id,
+                Payable.duty_id.in_(duty_ids),
+            )
+        )).scalars().all()
+        payables_by_duty_vendor = {
+            (payable.duty_id, payable.vendor_id): payable.id
+            for payable in payables
+            if payable.vendor_id
+        }
+
+    vehicle_data = {}
+    if vehicle_ids:
+        rows = (await db.execute(
+            select(Vehicle.id, Vehicle.vendor_id, Vehicle.vehicle_type, Vehicle.custom_vehicle_type).where(
+                Vehicle.organisation_id == org_id,
+                Vehicle.id.in_(vehicle_ids),
+            )
+        )).all()
+        vehicle_data = {vehicle_id: (vendor_id, vehicle_type, custom_type)
+                        for vehicle_id, vendor_id, vehicle_type, custom_type in rows}
+
+    driver_vendors = {}
+    if driver_ids:
+        rows = (await db.execute(
+            select(Driver.id, Driver.vendor_id).where(
+                Driver.organisation_id == org_id,
+                Driver.id.in_(driver_ids),
+            )
+        )).all()
+        driver_vendors = dict(rows)
+
+    rate_cards_by_version = {}
+    if version_ids:
+        rows = (await db.execute(
+            select(RateCard, RateCardVersion)
+            .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
+            .options(selectinload(RateCardVersion.rules))
+            .where(RateCardVersion.id.in_(version_ids), RateCard.organisation_id == org_id)
+        )).all()
+        expected_customers_by_version: dict[uuid.UUID, set[uuid.UUID]] = {}
+        for booking in bookings.values():
+            if booking.rate_card_version_id:
+                expected_customers_by_version.setdefault(booking.rate_card_version_id, set()).add(booking.customer_id)
+        rate_cards_by_version = {
+            version.id: (card, version)
+            for card, version in rows
+            if card.customer_id in expected_customers_by_version.get(version.id, set())
+        }
+
+    return {
+        "billing_records": billing_records,
+        "bookings": bookings,
+        "payables_by_duty_vendor": payables_by_duty_vendor,
+        "vehicle_data": vehicle_data,
+        "driver_vendors": driver_vendors,
+        "rate_cards_by_version": rate_cards_by_version,
+        "master_sheet_cache": {},
+    }
+
+
 async def build_invoice_from_records(
     db: AsyncSession,
     *,
@@ -138,13 +226,14 @@ async def auto_generate_trip_invoice(
     *,
     strict: bool = False,
     commit: bool = True,
+    preloaded: dict | None = None,
 ) -> None:
     """Create finance drafts for a completed duty; optionally require success before completion."""
     import logging
     log = logging.getLogger("zolexora.invoices")
     target_id = str(trip.id if trip else duty.id)
     try:
-        existing = (
+        existing = preloaded["billing_records"].get(duty.id) if preloaded is not None else (
             await db.execute(
                 select(BillingRecord).where(
                     BillingRecord.duty_id == duty.id,
@@ -158,7 +247,7 @@ async def auto_generate_trip_invoice(
                     raise HTTPException(status_code=422, detail="The duty has a billing record without an invoice.")
                 vehicle_vendor_id = None
                 if duty.vehicle_id:
-                    vehicle_vendor_id = (await db.execute(
+                    vehicle_vendor_id = preloaded["vehicle_data"].get(duty.vehicle_id, (None, None, None))[0] if preloaded is not None else (await db.execute(
                         select(Vehicle.vendor_id).where(
                             Vehicle.id == duty.vehicle_id,
                             Vehicle.organisation_id == org_id,
@@ -166,7 +255,7 @@ async def auto_generate_trip_invoice(
                     )).scalar_one_or_none()
                 driver_vendor_id = None
                 if duty.driver_id:
-                    driver_vendor_id = (await db.execute(
+                    driver_vendor_id = preloaded["driver_vendors"].get(duty.driver_id) if preloaded is not None else (await db.execute(
                         select(Driver.vendor_id).where(
                             Driver.id == duty.driver_id,
                             Driver.organisation_id == org_id,
@@ -174,7 +263,7 @@ async def auto_generate_trip_invoice(
                     )).scalar_one_or_none()
                 vendor_id = vehicle_vendor_id or driver_vendor_id
                 if vendor_id:
-                    payable = (await db.execute(
+                    payable = preloaded["payables_by_duty_vendor"].get((duty.id, vendor_id)) if preloaded is not None else (await db.execute(
                         select(Payable.id).where(
                             Payable.duty_id == duty.id,
                             Payable.organisation_id == org_id,
@@ -185,7 +274,7 @@ async def auto_generate_trip_invoice(
                         raise HTTPException(status_code=422, detail="A vendor payable is required before completing this vendor duty.")
             return
 
-        booking = (
+        booking = preloaded["bookings"].get(duty.booking_id) if preloaded is not None else (
             await db.execute(select(Booking).where(Booking.id == duty.booking_id))
         ).scalars().first()
         if not booking or not booking.customer_id:
@@ -195,17 +284,20 @@ async def auto_generate_trip_invoice(
 
         rate_card = None
         rate_version = None
-        pinned = await db.execute(
-            select(RateCard, RateCardVersion)
-            .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
-            .options(selectinload(RateCardVersion.rules))
-            .where(
-                RateCardVersion.id == booking.rate_card_version_id,
-                RateCard.organisation_id == org_id,
-                RateCard.customer_id == booking.customer_id,
+        if preloaded is not None:
+            pinned_pair = preloaded["rate_cards_by_version"].get(booking.rate_card_version_id)
+        else:
+            pinned = await db.execute(
+                select(RateCard, RateCardVersion)
+                .join(RateCardVersion, RateCardVersion.rate_card_id == RateCard.id)
+                .options(selectinload(RateCardVersion.rules))
+                .where(
+                    RateCardVersion.id == booking.rate_card_version_id,
+                    RateCard.organisation_id == org_id,
+                    RateCard.customer_id == booking.customer_id,
+                )
             )
-        )
-        pinned_pair = pinned.first()
+            pinned_pair = pinned.first()
         if pinned_pair:
             rate_card, rate_version = pinned_pair
 
@@ -217,7 +309,12 @@ async def auto_generate_trip_invoice(
 
         vehicle_vendor_id = None
         vehicle_type = None
-        if duty.vehicle_id:
+        if duty.vehicle_id and preloaded is not None:
+            vehicle_data = preloaded["vehicle_data"].get(duty.vehicle_id)
+            if vehicle_data:
+                vehicle_vendor_id, vehicle_enum, custom_type = vehicle_data
+                vehicle_type = custom_type or str(getattr(vehicle_enum, "value", vehicle_enum))
+        elif duty.vehicle_id:
             vehicle_row = await db.execute(
                 select(Vehicle.vendor_id, Vehicle.vehicle_type, Vehicle.custom_vehicle_type)
                 .where(Vehicle.id == duty.vehicle_id, Vehicle.organisation_id == org_id)
@@ -229,7 +326,9 @@ async def auto_generate_trip_invoice(
                     getattr(vehicle_data.vehicle_type, "value", vehicle_data.vehicle_type)
                 )
         driver_vendor_id = None
-        if duty.driver_id:
+        if duty.driver_id and preloaded is not None:
+            driver_vendor_id = preloaded["driver_vendors"].get(duty.driver_id)
+        elif duty.driver_id:
             driver_vendor_id = (await db.execute(
                 select(Driver.vendor_id).where(Driver.id == duty.driver_id, Driver.organisation_id == org_id)
             )).scalar_one_or_none()
@@ -247,6 +346,7 @@ async def auto_generate_trip_invoice(
             currency=rate_card.currency,
             vehicle_type=vehicle_type,
             pricing_run_id=pricing_run_id,
+            master_sheet_cache=preloaded["master_sheet_cache"] if preloaded is not None else None,
         )
 
         record = BillingRecord(
@@ -275,6 +375,7 @@ async def auto_generate_trip_invoice(
                     currency=rate_card.currency,
                     vehicle_type=vehicle_type,
                     pricing_run_id=pricing_run_id,
+                    master_sheet_cache=preloaded["master_sheet_cache"] if preloaded is not None else None,
                 )
             except HTTPException as exc:
                 if exc.status_code != status.HTTP_422_UNPROCESSABLE_CONTENT:
@@ -286,43 +387,39 @@ async def auto_generate_trip_invoice(
                     ) from exc
                 log.warning("No vendor rate schedule for vendor %s on rate card %s", vendor_id, rate_card.id)
             else:
-                existing_payable = await db.execute(
-                    select(Payable.id).where(Payable.financial_snapshot_id == vendor_snapshot.id)
-                )
-                if existing_payable.scalar_one_or_none() is None:
-                    payable_lines = [
-                        PayableLine(
-                            description=line.description,
-                            amount=abs(line.amount),
-                            is_deduction=line.rule_type == "PERCENTAGE_DISCOUNT",
-                        )
-                        for line in vendor_snapshot.lines
-                    ]
-                    gross_margin = customer_snapshot.grand_total - vendor_snapshot.grand_total
-                    margin_percent = (
-                        (gross_margin / customer_snapshot.grand_total * Decimal("100"))
-                        if customer_snapshot.grand_total else Decimal("0")
+                payable_lines = [
+                    PayableLine(
+                        description=line.description,
+                        amount=abs(line.amount),
+                        is_deduction=line.rule_type == "PERCENTAGE_DISCOUNT",
                     )
-                    db.add(Payable(
-                        organisation_id=org_id,
-                        vendor_id=vendor_id,
-                        duty_id=duty.id,
-                        financial_snapshot_id=vendor_snapshot.id,
-                        reference_number=f"PAY-{duty.duty_number}",
-                        subtotal=vendor_snapshot.subtotal + vendor_snapshot.surcharge_amount,
-                        deductions=vendor_snapshot.discount_amount,
-                        advances=Decimal("0"),
-                        grand_total=vendor_snapshot.grand_total,
-                        currency=vendor_snapshot.currency,
-                        status=PayableStatus.DRAFT,
-                        notes=(
-                            f"Generated from rate card {rate_card.id}, version {rate_version.version_number}; "
-                            f"pricing run {pricing_run_id}; gross margin {gross_margin} {rate_card.currency} "
-                            f"({margin_percent.quantize(Decimal('0.01'))}%)"
-                        ),
-                        created_by_user_id=actor_id,
-                        lines=payable_lines,
-                    ))
+                    for line in vendor_snapshot.lines
+                ]
+                gross_margin = customer_snapshot.grand_total - vendor_snapshot.grand_total
+                margin_percent = (
+                    (gross_margin / customer_snapshot.grand_total * Decimal("100"))
+                    if customer_snapshot.grand_total else Decimal("0")
+                )
+                db.add(Payable(
+                    organisation_id=org_id,
+                    vendor_id=vendor_id,
+                    duty_id=duty.id,
+                    financial_snapshot_id=vendor_snapshot.id,
+                    reference_number=f"PAY-{duty.duty_number}",
+                    subtotal=vendor_snapshot.subtotal + vendor_snapshot.surcharge_amount,
+                    deductions=vendor_snapshot.discount_amount,
+                    advances=Decimal("0"),
+                    grand_total=vendor_snapshot.grand_total,
+                    currency=vendor_snapshot.currency,
+                    status=PayableStatus.DRAFT,
+                    notes=(
+                        f"Generated from rate card {rate_card.id}, version {rate_version.version_number}; "
+                        f"pricing run {pricing_run_id}; gross margin {gross_margin} {rate_card.currency} "
+                        f"({margin_percent.quantize(Decimal('0.01'))}%)"
+                    ),
+                    created_by_user_id=actor_id,
+                    lines=payable_lines,
+                ))
 
         now = datetime.datetime.now(datetime.timezone.utc)
         custom_summary = ""

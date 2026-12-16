@@ -1122,6 +1122,9 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         )).scalars().all()
     } if booking_ids else {}
     schema_cache: dict[tuple[Optional[uuid.UUID], str], object] = {}
+    from app.modules.finance.invoices.routes import preload_trip_invoice_context
+
+    finance_context = await preload_trip_invoice_context(ctx.db, ctx.organisation_id, rows, bookings)
 
     completed: list[Duty] = []
     skipped_reasons: list[str] = []
@@ -1167,6 +1170,7 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
                     ctx.user_id,
                     strict=True,
                     commit=False,
+                    preloaded=finance_context,
                 )
             completed.append(duty)
         except HTTPException as exc:

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Calendar, Lock, Unlock, Plus } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
 
@@ -13,7 +13,7 @@ export function FinancialPeriodsPage() {
 
   const { data: periods, isLoading } = useQuery({
     queryKey: ['financial-periods'],
-    queryFn: () => apiClient<any[]>('/api/v1/pl/periods')
+    queryFn: () => fetchAllPages<any>('/api/v1/pl/periods', 200, 100)
   });
 
   const createMutation = useMutation({

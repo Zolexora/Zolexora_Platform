@@ -168,8 +168,16 @@ async def close_financial_period(
 
 @router.get("/periods")
 async def list_financial_periods(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.view", "finance.billing.view")),
 ):
-    query = await db.execute(select(FinancialPeriod).where(FinancialPeriod.organisation_id == current_org_user.organisation_id).order_by(FinancialPeriod.start_date.desc()))
+    query = await db.execute(
+        select(FinancialPeriod)
+        .where(FinancialPeriod.organisation_id == current_org_user.organisation_id)
+        .order_by(FinancialPeriod.start_date.desc())
+        .offset(skip)
+        .limit(limit)
+    )
     return query.scalars().all()

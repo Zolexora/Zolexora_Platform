@@ -468,6 +468,7 @@ class FinancialEngine:
         *, side: str = "CUSTOMER", vendor_id: uuid.UUID | None = None,
         booking: Booking | None = None, currency: str = "INR", vehicle_type: str | None = None,
         pricing_run_id: uuid.UUID | None = None,
+        master_sheet_cache: Dict[tuple[uuid.UUID, str], Any] | None = None,
     ) -> FinancialSnapshot:
         """
         Evaluate a duty against a rate card version to produce a deterministic FinancialSnapshot.
@@ -517,7 +518,10 @@ class FinancialEngine:
                     **(booking.custom_fields if isinstance(booking.custom_fields, dict) else {}),
                     **{field_key: float(amount) for field_key, amount in calculated_fields.items()},
                 }
-            from app.modules.operations.booking_field_schemas.master_sheet import apply_master_sheet_calculations
+            from app.modules.operations.booking_field_schemas.master_sheet import (
+                apply_master_sheet_calculations_from_sheet,
+                get_master_sheet,
+            )
             calc_payload = {
                 "duty_start_time": booking.duty_start_time,
                 "duty_end_time": booking.duty_end_time,
@@ -527,9 +531,13 @@ class FinancialEngine:
                 "custom_fields": booking.custom_fields if isinstance(booking.custom_fields, dict) else {},
             }
             service_cat = booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type or "PASSENGER")
-            booking.custom_fields = await apply_master_sheet_calculations(
-                db, duty.organisation_id, service_cat, calc_payload
-            )
+            cache_key = (duty.organisation_id, service_cat)
+            master_sheet = master_sheet_cache.get(cache_key) if master_sheet_cache is not None else None
+            if master_sheet is None:
+                master_sheet = await get_master_sheet(db, duty.organisation_id, category=service_cat)
+                if master_sheet_cache is not None:
+                    master_sheet_cache[cache_key] = master_sheet
+            booking.custom_fields = apply_master_sheet_calculations_from_sheet(master_sheet, calc_payload)
         
         db.add(snapshot)
         await db.flush()

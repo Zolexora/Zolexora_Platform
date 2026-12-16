@@ -381,6 +381,7 @@ async def assert_no_pairing_overlaps(
     window: TimeWindow,
     exclude_assignment_ids: Iterable[uuid.UUID] = (),
     in_memory_assignments: Iterable[Any] = (),
+    existing_assignments: Optional[Iterable[Any]] = None,
 ) -> None:
     """Prevents overlapping [assigned_at, unassigned_at) intervals for a vehicle or driver."""
     excluded = {aid for aid in exclude_assignment_ids if aid is not None}
@@ -436,7 +437,11 @@ async def assert_no_pairing_overlaps(
     if excluded:
         stmt = stmt.where(VehicleDriverAssignment.id.not_in(list(excluded)))
 
-    db_rows = list((await db.execute(stmt)).scalars().all())
+    db_rows = (
+        list(existing_assignments)
+        if existing_assignments is not None
+        else list((await db.execute(stmt)).scalars().all())
+    )
     for row in db_rows:
         _check_row(row)
 

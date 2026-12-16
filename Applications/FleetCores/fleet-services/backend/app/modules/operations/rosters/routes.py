@@ -340,6 +340,8 @@ async def create_roster(
 @router.get("", response_model=List[ShiftRosterResponse])
 async def list_rosters(
     active_only: bool = Query(True),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
     ctx: OrgContext = Depends(require_org_permission("operations.rosters.view")),
 ):
     stmt = select(Booking).where(
@@ -352,7 +354,9 @@ async def list_rosters(
         stmt = stmt.where(scope_clause)
     if active_only:
         stmt = stmt.where(Booking.active.is_(True))
-    rows = (await ctx.db.execute(stmt.order_by(Booking.shift_time.asc()))).scalars().all()
+    rows = (await ctx.db.execute(
+        stmt.order_by(Booking.shift_time.asc()).offset(skip).limit(limit)
+    )).scalars().all()
     return [_to_response(r) for r in rows]
 
 

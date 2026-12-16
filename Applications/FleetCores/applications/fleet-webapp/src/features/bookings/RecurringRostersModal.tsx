@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, Play, Upload } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import type { Customer, OrganisationService, Vehicle } from '../../types';
@@ -58,7 +58,7 @@ export function RecurringRostersModal({
 
   const { data: rosters = [], isLoading } = useQuery({
     queryKey: ['rosters'],
-    queryFn: () => apiClient<ShiftRosterItem[]>('/api/v1/rosters?active_only=false'),
+    queryFn: () => fetchAllPages<ShiftRosterItem>('/api/v1/rosters?active_only=false', 200, 100),
     enabled: isOpen,
   });
 

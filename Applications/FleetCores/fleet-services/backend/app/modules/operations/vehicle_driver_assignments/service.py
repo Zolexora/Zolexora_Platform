@@ -10,11 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.audit import record_audit
 from app.core.time_engine import (
     DEFAULT_DUTY_DURATION,
+    TimeWindow,
     assert_no_duty_conflicts,
     assert_no_pairing_overlaps,
     normalize_utc,
     parse_datetime,
     resolve_window,
+    sql_interval_overlaps,
 )
 from app.core.websocket import ws_manager
 from app.modules.fleet.drivers.models import Driver
@@ -750,6 +752,48 @@ async def bulk_create_assignments(
     succeeded = 0
     errors: list[VehicleDriverBulkError] = []
     default_now = datetime.datetime.now(datetime.timezone.utc)
+    windows: list[TimeWindow] = []
+    for item in items:
+        try:
+            window_start = _parse_optional_bulk_ts(item.assigned_at, "assigned_at") or default_now
+            window_end = _parse_optional_bulk_ts(item.unassigned_at, "unassigned_at")
+            windows.append(resolve_window(
+                window_start,
+                window_end,
+                allow_open_end=True,
+                allow_zero_length=True,
+                label="vehicle-driver pairing",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            ))
+        except (HTTPException, TypeError, ValueError):
+            continue
+
+    preloaded_by_vehicle: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
+    preloaded_by_driver: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
+    batch_by_vehicle: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
+    batch_by_driver: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
+    if assignment_filters and windows:
+        range_start = min(window.start for window in windows)
+        range_end = None if any(window.end is None for window in windows) else max(
+            window.end for window in windows if window.end is not None
+        )
+        overlap_filters = [
+            VehicleDriverAssignment.organisation_id == org_id,
+            or_(*assignment_filters),
+            sql_interval_overlaps(
+                VehicleDriverAssignment.assigned_at,
+                VehicleDriverAssignment.unassigned_at,
+                range_start,
+                range_end,
+            ),
+        ]
+        historical_rows = list((await db.execute(
+            select(VehicleDriverAssignment).where(*overlap_filters)
+        )).scalars().all())
+        for row in historical_rows:
+            preloaded_by_vehicle.setdefault(row.vehicle_id, []).append(row)
+            preloaded_by_driver.setdefault(row.driver_id, []).append(row)
+
     touched_active_vehicles: dict[uuid.UUID, uuid.UUID] = {}
     batch_rows: list[VehicleDriverAssignment] = []
 
@@ -829,6 +873,14 @@ async def bulk_create_assignments(
                             detail="Handover timestamp cannot be earlier than the current active assignment start time.",
                         )
 
+            existing_candidates: dict[object, VehicleDriverAssignment] = {}
+            for candidate in (
+                *preloaded_by_vehicle.get(vehicle.id, ()),
+                *preloaded_by_driver.get(driver.id, ()),
+                *batch_by_vehicle.get(vehicle.id, ()),
+                *batch_by_driver.get(driver.id, ()),
+            ):
+                existing_candidates[getattr(candidate, "id", None) or id(candidate)] = candidate
             await assert_no_pairing_overlaps(
                 db,
                 org_id,
@@ -836,7 +888,7 @@ async def bulk_create_assignments(
                 driver_id=driver.id,
                 window=pair_win,
                 exclude_assignment_ids=preview_closed_ids,
-                in_memory_assignments=[r for r in batch_rows if r not in conflicts],
+                existing_assignments=existing_candidates.values(),
             )
 
             closed = _validate_and_apply_handover(conflicts, vehicle.id, driver.id, assigned_at, unassigned_at)
@@ -860,6 +912,8 @@ async def bulk_create_assignments(
             db.add(row)
             await db.flush()
             batch_rows.append(row)
+            batch_by_vehicle.setdefault(vehicle.id, []).append(row)
+            batch_by_driver.setdefault(driver.id, []).append(row)
 
             if unassigned_at is None:
                 active_by_vehicle[vehicle.id] = row
