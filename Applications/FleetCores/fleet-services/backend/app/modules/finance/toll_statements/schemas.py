@@ -15,3 +15,14 @@ class TollStatementResponse(BaseModel):
     reconciliation_status: str
     uploaded_by_user_id: uuid.UUID
     uploaded_at: datetime.datetime
+
+
+class TollStatementReconcileResponse(BaseModel):
+    statement_id: uuid.UUID
+    reconciliation_status: str
+    total_rows: int
+    matched_rows: int
+    synced_rows: int
+    unmatched_rows: int
+    duplicate_rows: int
+    errors: list[str] = []

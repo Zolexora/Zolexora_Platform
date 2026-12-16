@@ -10,7 +10,7 @@ from app.auth.dependencies import AuthenticatedUser, require_any_permission, req
 from app.core.storage import MAX_UPLOAD_BYTES, upload_document_to_r2
 from app.modules.finance.expenses.schemas import ExpenseCreateRequest, ExpenseResponse
 from app.modules.finance.expenses.models import Expense, ExpenseCategory
-from app.modules.finance.pl.guards import ensure_open_financial_period
+from app.modules.finance.pl.guards import ensure_open_financial_period, record_financial_audit
 from app.modules.operations.access_scope import (
     caller_has_any_permission,
     ensure_driver_access,
@@ -130,6 +130,7 @@ async def create_expense(
         resolved_driver_id = scope.driver_id
 
     expense = Expense(
+        id=uuid.uuid4(),
         organisation_id=current_org_user.organisation_id,
         duty_id=request.duty_id,
         trip_id=request.trip_id,
@@ -145,6 +146,15 @@ async def create_expense(
     )
     
     db.add(expense)
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="expense",
+        entity_id=expense.id,
+        action="CREATED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        new_values={"category": category_enum.value, "amount": request.amount, "duty_id": request.duty_id},
+    )
     await db.commit()
     await db.refresh(expense)
     

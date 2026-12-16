@@ -16,10 +16,15 @@ from app.auth.dependencies import (
     require_any_permission,
     require_permission,
 )
-from app.modules.finance.payments.schemas import PaymentCreateRequest, PaymentResponse
+from app.modules.finance.payments.schemas import (
+    PaymentAllocateRequest,
+    PaymentAllocationCreate,
+    PaymentCreateRequest,
+    PaymentResponse,
+)
 from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentStatus
 from app.modules.finance.invoices.models import Invoice, InvoiceStatus
-from app.modules.finance.pl.guards import ensure_open_financial_period
+from app.modules.finance.pl.guards import ensure_open_financial_period, record_financial_audit
 from app.modules.operations.access_scope import (
     ensure_client_access,
     ensure_scoped_entity,
@@ -35,6 +40,64 @@ MAX_BANK_STATEMENT_ROWS = 10_000
 _PAYMENT_VIEW_DEP = require_any_permission("finance.vendor_payments.view", "finance.billing.view", "reports.finance.view")
 _PAYMENT_RECORD_DEP = require_permission("finance.vendor_payments.record_payment")
 _PAYMENT_RECONCILE_DEP = require_permission("finance.vendor_payments.reconcile_statement")
+
+async def _apply_payment_allocations(
+    db: AsyncSession,
+    current_org_user: AuthenticatedUser,
+    scope,
+    payment: Payment,
+    allocations: List[PaymentAllocationCreate],
+) -> None:
+    invoice_ids = [alloc.invoice_id for alloc in allocations]
+    if not invoice_ids:
+        return
+    invoice_query = await db.execute(
+        select(Invoice)
+        .where(
+            Invoice.id.in_(invoice_ids),
+            Invoice.organisation_id == current_org_user.organisation_id,
+        )
+        .order_by(Invoice.id)
+        .with_for_update()
+    )
+    invoice_by_id = {invoice.id: invoice for invoice in invoice_query.scalars().all()}
+    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+
+    for alloc in allocations:
+        invoice = invoice_by_id.get(alloc.invoice_id)
+        if not invoice:
+            raise HTTPException(status_code=404, detail=f"Invoice {alloc.invoice_id} not found")
+        if inv_clause is not None:
+            await ensure_scoped_entity(
+                current_org_user, db, Invoice, invoice.id, inv_clause, "invoice", scope=scope
+            )
+        if payment.customer_id is None:
+            payment.customer_id = invoice.customer_id
+        elif invoice.customer_id != payment.customer_id:
+            raise HTTPException(status_code=400, detail=f"Invoice {invoice.id} belongs to a different customer")
+
+        if invoice.status not in [InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE]:
+            raise HTTPException(status_code=400, detail=f"Cannot allocate payment to invoice {invoice.id} because it is {invoice.status}")
+        if invoice.currency != payment.currency:
+            raise HTTPException(status_code=400, detail=f"Payment currency ({payment.currency}) does not match invoice currency ({invoice.currency})")
+        if alloc.amount_allocated > invoice.amount_due:
+            raise HTTPException(status_code=400, detail=f"Allocation ({alloc.amount_allocated}) exceeds amount due ({invoice.amount_due}) for invoice {invoice.id}")
+
+        db.add(
+            PaymentAllocation(
+                payment_id=payment.id,
+                invoice_id=invoice.id,
+                amount_allocated=alloc.amount_allocated,
+            )
+        )
+        invoice.amount_paid += alloc.amount_allocated
+        invoice.amount_due -= alloc.amount_allocated
+        invoice.pdf_url = None
+        if invoice.amount_due == 0:
+            invoice.status = InvoiceStatus.PAID
+        elif invoice.amount_paid > 0:
+            invoice.status = InvoiceStatus.PARTIALLY_PAID
+
 
 @router.post("", response_model=PaymentResponse, status_code=status.HTTP_201_CREATED)
 async def create_payment(
@@ -83,60 +146,23 @@ async def create_payment(
     )
     db.add(payment)
     await db.flush() # Get payment.id
-    
-    invoice_by_id = {}
-    if invoice_ids:
-        invoice_query = await db.execute(
-            select(Invoice)
-            .where(
-                Invoice.id.in_(invoice_ids),
-                Invoice.organisation_id == current_org_user.organisation_id,
-            )
-            .order_by(Invoice.id)
-            .with_for_update()
-        )
-        invoice_by_id = {invoice.id: invoice for invoice in invoice_query.scalars().all()}
 
-    # Process allocations and update invoices without one query per allocation.
-    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
-    for alloc in request.allocations:
-        invoice = invoice_by_id.get(alloc.invoice_id)
-        if not invoice:
-            raise HTTPException(status_code=404, detail=f"Invoice {alloc.invoice_id} not found")
-        if inv_clause is not None:
-            await ensure_scoped_entity(
-                current_org_user, db, Invoice, invoice.id, inv_clause, "invoice", scope=scope
-            )
-            
-        if payment.customer_id is None:
-            payment.customer_id = invoice.customer_id
-        elif invoice.customer_id != payment.customer_id:
-            raise HTTPException(status_code=400, detail=f"Invoice {invoice.id} belongs to a different customer")
+    await _apply_payment_allocations(db, current_org_user, scope, payment, request.allocations)
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="payment",
+        entity_id=payment.id,
+        action="CREATED",
+        actor_id=current_user.id,
+        new_values={
+            "amount": payment.amount,
+            "unallocated_amount": payment.unallocated_amount,
+            "customer_id": payment.customer_id,
+            "allocations": len(request.allocations),
+        },
+    )
 
-        if invoice.status not in [InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE]:
-            raise HTTPException(status_code=400, detail=f"Cannot allocate payment to invoice {invoice.id} because it is {invoice.status}")
-        if invoice.currency != payment.currency:
-            raise HTTPException(status_code=400, detail=f"Payment currency ({payment.currency}) does not match invoice currency ({invoice.currency})")
-            
-        if alloc.amount_allocated > invoice.amount_due:
-            raise HTTPException(status_code=400, detail=f"Allocation ({alloc.amount_allocated}) exceeds amount due ({invoice.amount_due}) for invoice {invoice.id}")
-            
-        pa = PaymentAllocation(
-            payment_id=payment.id,
-            invoice_id=invoice.id,
-            amount_allocated=alloc.amount_allocated
-        )
-        db.add(pa)
-        
-        invoice.amount_paid += alloc.amount_allocated
-        invoice.amount_due -= alloc.amount_allocated
-        invoice.pdf_url = None
-        
-        if invoice.amount_due == 0:
-            invoice.status = InvoiceStatus.PAID
-        elif invoice.amount_paid > 0:
-            invoice.status = InvoiceStatus.PARTIALLY_PAID
-            
     await db.commit()
     await db.refresh(payment)
     await db.refresh(payment, ["allocations"])
@@ -189,6 +215,75 @@ async def get_payment(
         scope=scope,
     )
     return payment
+
+
+@router.post("/{payment_id}/allocate", response_model=PaymentResponse)
+async def allocate_payment(
+    payment_id: uuid.UUID,
+    request: PaymentAllocateRequest,
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_PAYMENT_RECORD_DEP),
+):
+    """Allocate a previously recorded payment's unallocated balance to one or more invoices."""
+    invoice_ids = [alloc.invoice_id for alloc in request.allocations]
+    if len(invoice_ids) != len(set(invoice_ids)):
+        raise HTTPException(status_code=400, detail="Each invoice may appear only once in an allocation")
+
+    payment = (
+        await db.execute(
+            select(Payment)
+            .where(Payment.id == payment_id, Payment.organisation_id == current_org_user.organisation_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment not found")
+
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payment,
+        payment.id,
+        payment_scope_clause(scope, current_org_user.organisation_id),
+        "payment",
+        scope=scope,
+    )
+    if payment.status != PaymentStatus.SUCCESS:
+        raise HTTPException(status_code=400, detail=f"Cannot allocate payment in status {payment.status}")
+
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, payment.payment_date, action="allocate a payment"
+    )
+    total_allocated = sum((alloc.amount_allocated for alloc in request.allocations), Decimal("0.00"))
+    if total_allocated > payment.unallocated_amount:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Allocation total ({total_allocated}) exceeds unallocated balance ({payment.unallocated_amount})",
+        )
+
+    prev_unallocated = payment.unallocated_amount
+    await _apply_payment_allocations(db, current_org_user, scope, payment, request.allocations)
+    payment.unallocated_amount -= total_allocated
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="payment",
+        entity_id=payment.id,
+        action="ALLOCATED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        old_values={"unallocated_amount": prev_unallocated},
+        new_values={
+            "unallocated_amount": payment.unallocated_amount,
+            "allocated_amount": total_allocated,
+            "invoice_ids": invoice_ids,
+        },
+    )
+    await db.commit()
+    await db.refresh(payment)
+    await db.refresh(payment, ["allocations"])
+    return payment
+
 
 @router.post("/reconcile-statement")
 async def reconcile_bank_statement(
@@ -271,6 +366,15 @@ async def reconcile_bank_statement(
         if match_idx is not None:
             payment = candidates.pop(match_idx)
             payment.reconciled_at = datetime.datetime.now(datetime.timezone.utc)
+            record_financial_audit(
+                db,
+                current_org_user.organisation_id,
+                entity_type="payment",
+                entity_id=payment.id,
+                action="RECONCILED",
+                actor_id=getattr(current_org_user, "user_id", None),
+                new_values={"reconciled_at": payment.reconciled_at, "reference_number": ref_num},
+            )
             matched_count += 1
         else:
             unmatched_count += 1

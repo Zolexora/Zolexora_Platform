@@ -1,6 +1,6 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileUp, ExternalLink, FileText, RefreshCw, Download } from 'lucide-react';
+import { FileUp, ExternalLink, FileText, RefreshCw, Download, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { apiClient, fetchAllPages } from '../../lib/api';
@@ -14,6 +14,17 @@ interface TollStatement {
   file_size_bytes: number;
   reconciliation_status: 'PENDING' | 'LINKED' | 'REVIEW_REQUIRED';
   uploaded_at: string;
+}
+
+interface TollReconcileResult {
+  statement_id: string;
+  reconciliation_status: string;
+  total_rows: number;
+  matched_rows: number;
+  synced_rows: number;
+  unmatched_rows: number;
+  duplicate_rows: number;
+  errors: string[];
 }
 
 function formatBytes(bytes: number): string {
@@ -39,6 +50,7 @@ export function TollStatementsPage() {
   const fileInput = useRef<HTMLInputElement>(null);
   const { isCommander, hasPermission } = useAuth();
   const canUpload = isCommander || hasPermission('finance', 'toll_statements', 'upload');
+  const [reconcileSummary, setReconcileSummary] = useState<TollReconcileResult | null>(null);
 
   const { data: statements = [], isLoading, isError, error: loadError, refetch, isFetching } = useQuery({
     queryKey: ['toll-statements'],
@@ -62,6 +74,19 @@ export function TollStatementsPage() {
       toast.success('Toll statement uploaded');
     },
     onError: (error: Error) => toast.error(`Upload failed: ${error.message}`),
+  });
+
+  const reconcileMutation = useMutation({
+    mutationFn: (statementId: string) =>
+      apiClient<TollReconcileResult>(`/api/v1/finance/toll-statements/${statementId}/reconcile`, {
+        method: 'POST',
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['toll-statements'] });
+      setReconcileSummary(res);
+      toast.success(`Reconciled: ${res.matched_rows}/${res.total_rows} matched (${res.reconciliation_status})`);
+    },
+    onError: (error: Error) => toast.error(`Reconciliation failed: ${error.message}`),
   });
 
   return (
@@ -120,6 +145,22 @@ export function TollStatementsPage() {
         </div>
       </section>
 
+      {reconcileSummary && (
+        <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs space-y-1.5">
+          <div className="flex items-center justify-between">
+            <span className="font-semibold text-white">
+              Reconciliation ({reconcileSummary.reconciliation_status}): {reconcileSummary.matched_rows}/{reconcileSummary.total_rows} matched · {reconcileSummary.synced_rows} newly synced · {reconcileSummary.duplicate_rows} duplicates · {reconcileSummary.unmatched_rows} unmatched
+            </span>
+            <button type="button" onClick={() => setReconcileSummary(null)} className="text-slate-400 hover:text-white">Dismiss</button>
+          </div>
+          {reconcileSummary.errors.length > 0 && (
+            <ul className="list-disc pl-5 text-amber-300 space-y-0.5">
+              {reconcileSummary.errors.map((err, i) => <li key={i}>{err}</li>)}
+            </ul>
+          )}
+        </section>
+      )}
+
       <section className="w-full overflow-hidden rounded-lg border border-slate-800 bg-slate-900/50">
         {isLoading ? (
           <p className="p-4 text-sm text-slate-400">Loading statements…</p>
@@ -167,9 +208,21 @@ export function TollStatementsPage() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right">
-                      <a href={statement.file_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200">
-                        Open <ExternalLink className="h-3.5 w-3.5" />
-                      </a>
+                      <div className="inline-flex items-center gap-2">
+                        {canUpload && statement.file_name.toLowerCase().endsWith('.csv') && (
+                          <button
+                            type="button"
+                            disabled={reconcileMutation.isPending}
+                            onClick={() => reconcileMutation.mutate(statement.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1.5 text-xs font-medium text-emerald-300 hover:border-emerald-500/40 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" /> Reconcile
+                          </button>
+                        )}
+                        <a href={statement.file_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-300 hover:border-cyan-500/40 hover:text-cyan-200">
+                          Open <ExternalLink className="h-3.5 w-3.5" />
+                        </a>
+                      </div>
                     </td>
                   </tr>
                 ))}

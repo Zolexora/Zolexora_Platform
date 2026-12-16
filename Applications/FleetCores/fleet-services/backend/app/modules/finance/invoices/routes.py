@@ -24,7 +24,7 @@ from app.modules.finance.invoices.models import (
 )
 from app.modules.finance.payments.models import PaymentAllocation
 from app.modules.finance.billing.models import BillingRecord, BillingStatus, FinancialSnapshot
-from app.modules.finance.pl.guards import ensure_open_financial_period
+from app.modules.finance.pl.guards import ensure_open_financial_period, record_financial_audit
 from app.modules.operations.duties.models import Duty
 import datetime
 
@@ -533,6 +533,15 @@ async def create_invoice(
         notes=request.notes,
         terms=request.terms,
     )
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="invoice",
+        entity_id=invoice.id,
+        action="CREATED",
+        actor_id=current_user.id,
+        new_values={"invoice_number": invoice.invoice_number, "grand_total": invoice.grand_total, "status": invoice.status},
+    )
 
     await db.commit()
     await db.refresh(invoice)
@@ -633,9 +642,59 @@ async def finalize_invoice(
     for br in br_query.scalars().all():
         if br.snapshot:
             br.snapshot.is_finalized = True
-                
+
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="invoice",
+        entity_id=invoice.id,
+        action="FINALIZED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        old_values={"status": InvoiceStatus.DRAFT.value},
+        new_values={"status": InvoiceStatus.FINALIZED.value, "grand_total": invoice.grand_total},
+    )
     await db.commit()
     return {"message": "Invoice finalized successfully"}
+
+
+@router.post("/mark-overdue")
+async def mark_overdue_invoices(
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_INVOICE_FINALIZE_DEP),
+):
+    """Transition finalized or partially paid invoices past due_date to OVERDUE."""
+    today_start = datetime.datetime.combine(datetime.date.today(), datetime.time.min, tzinfo=datetime.timezone.utc)
+    scope = await resolve_operational_scope(current_org_user, db)
+    clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+    filters = [
+        Invoice.organisation_id == current_org_user.organisation_id,
+        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID]),
+        Invoice.amount_due > 0,
+        Invoice.due_date < today_start,
+    ]
+    if clause is not None:
+        filters.append(clause)
+
+    due_invoices = list((await db.execute(select(Invoice).where(*filters).order_by(Invoice.id).with_for_update())).scalars().all())
+    marked_ids: list[str] = []
+    for inv in due_invoices:
+        prev_status = inv.status.value
+        inv.status = InvoiceStatus.OVERDUE
+        inv.pdf_url = None
+        marked_ids.append(str(inv.id))
+        record_financial_audit(
+            db,
+            current_org_user.organisation_id,
+            entity_type="invoice",
+            entity_id=inv.id,
+            action="MARKED_OVERDUE",
+            actor_id=getattr(current_org_user, "user_id", None),
+            old_values={"status": prev_status},
+            new_values={"status": InvoiceStatus.OVERDUE.value, "amount_due": inv.amount_due},
+        )
+    if due_invoices:
+        await db.commit()
+    return {"marked_overdue_count": len(marked_ids), "invoice_ids": marked_ids}
 
 
 @router.post("/{invoice_id}/pdf")
@@ -676,8 +735,19 @@ async def generate_invoice_pdf(
     
     cust_query = await db.execute(select(Customer).where(Customer.id == invoice.customer_id))
     customer = cust_query.scalar_one_or_none()
-    
-    pdf_bytes = generate_invoice_pdf_bytes(invoice, org, customer)
+
+    adj_query = await db.execute(
+        select(FinancialAdjustmentNote)
+        .where(
+            FinancialAdjustmentNote.invoice_id == invoice.id,
+            FinancialAdjustmentNote.organisation_id == current_org_user.organisation_id,
+            FinancialAdjustmentNote.status == NoteStatus.FINALIZED,
+        )
+        .order_by(FinancialAdjustmentNote.note_date.asc(), FinancialAdjustmentNote.id.asc())
+    )
+    adjustments = list(adj_query.scalars().all())
+
+    pdf_bytes = generate_invoice_pdf_bytes(invoice, org, customer, adjustments=adjustments)
     
     filename = f"{invoice.invoice_number}.pdf"
     folder = f"zolexora/{current_org_user.organisation_id}/invoices"
@@ -751,6 +821,7 @@ async def cancel_invoice(
     await ensure_open_financial_period(
         db, current_org_user.organisation_id, invoice.invoice_date, action="cancel an invoice"
     )
+    prev_status = invoice.status.value
     invoice.status = InvoiceStatus.CANCELLED
     invoice.cancellation_reason = reason[:512]
     invoice.pdf_url = None
@@ -769,7 +840,17 @@ async def cancel_invoice(
         # Optional: unlink the billing record or set its status back to PENDING?
         br.status = BillingStatus.PENDING
         br.invoice_id = None
-        
+
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="invoice",
+        entity_id=invoice.id,
+        action="CANCELLED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        old_values={"status": prev_status},
+        new_values={"status": InvoiceStatus.CANCELLED.value, "reason": invoice.cancellation_reason},
+    )
     await db.commit()
     return {"message": "Invoice cancelled successfully"}
 

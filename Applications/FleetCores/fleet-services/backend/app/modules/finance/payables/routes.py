@@ -16,6 +16,7 @@ from app.auth.dependencies import (
     require_permission,
 )
 from app.modules.finance.payables.schemas import (
+    PayableCancelRequest,
     PayableCreateRequest,
     PayableResponse,
     SettlementCreateRequest,
@@ -32,8 +33,11 @@ from app.modules.finance.payables.models import (
     VendorSettlementStatement,
 )
 
-from app.modules.finance.invoices.pdf_service import generate_vendor_payable_pdf_bytes
-from app.modules.finance.pl.guards import ensure_open_financial_period
+from app.modules.finance.invoices.pdf_service import (
+    generate_settlement_statement_pdf_bytes,
+    generate_vendor_payable_pdf_bytes,
+)
+from app.modules.finance.pl.guards import ensure_open_financial_period, record_financial_audit
 from app.core.storage import upload_document_to_r2
 from app.core.time_engine import assert_no_settlement_period_overlap, resolve_window
 from app.modules.identity.organisations.models import Organisation
@@ -137,6 +141,7 @@ async def create_payable(
                 raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Driver is outside your assigned Operating Unit scope.")
         
     payable = Payable(
+        id=uuid.uuid4(),
         organisation_id=current_org_user.organisation_id,
         vendor_id=request.vendor_id,
         driver_id=request.driver_id,
@@ -173,6 +178,20 @@ async def create_payable(
     
     payable.lines = db_lines
     db.add(payable)
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="payable",
+        entity_id=payable.id,
+        action="CREATED",
+        actor_id=current_user.id,
+        new_values={
+            "reference_number": payable.reference_number,
+            "vendor_id": payable.vendor_id,
+            "driver_id": payable.driver_id,
+            "grand_total": payable.grand_total,
+        },
+    )
     await db.commit()
     await db.refresh(payable)
     await db.refresh(payable, ["lines"])
@@ -413,6 +432,7 @@ async def create_settlement_statement(
     stmt_date_dt = datetime.datetime.combine(request.statement_date, datetime.time.min, tzinfo=datetime.timezone.utc)
 
     statement = VendorSettlementStatement(
+        id=uuid.uuid4(),
         organisation_id=current_org_user.organisation_id,
         vendor_id=request.vendor_id,
         driver_id=request.driver_id,
@@ -428,6 +448,19 @@ async def create_settlement_statement(
         created_by_user_id=current_user.id,
     )
     db.add(statement)
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="settlement_statement",
+        entity_id=statement.id,
+        action="CREATED",
+        actor_id=current_user.id,
+        new_values={
+            "statement_number": statement.statement_number,
+            "net_payable": statement.net_payable,
+            "payables_count": len(payables),
+        },
+    )
     await db.commit()
     await db.refresh(statement)
 
@@ -435,6 +468,73 @@ async def create_settlement_statement(
     resp.vendor_name = vendor_name
     resp.driver_name = driver_name
     return resp
+
+
+@router.post("/statements/{statement_id}/pdf")
+async def generate_settlement_statement_pdf(
+    statement_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
+):
+    statement = (
+        await db.execute(
+            select(VendorSettlementStatement).where(
+                VendorSettlementStatement.id == statement_id,
+                VendorSettlementStatement.organisation_id == current_org_user.organisation_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not statement:
+        raise HTTPException(status_code=404, detail="Settlement statement not found")
+
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        VendorSettlementStatement,
+        statement.id,
+        settlement_statement_scope_clause(scope, current_org_user.organisation_id),
+        "settlement statement",
+        scope=scope,
+    )
+    if statement.pdf_url:
+        return {"pdf_url": statement.pdf_url}
+
+    org = (await db.execute(select(Organisation).where(Organisation.id == current_org_user.organisation_id))).scalar_one_or_none()
+    payee_name = "Unknown"
+    if statement.vendor_id:
+        payee_name = (
+            await db.scalar(select(Vendor.name).where(Vendor.id == statement.vendor_id, Vendor.organisation_id == current_org_user.organisation_id))
+        ) or payee_name
+    elif statement.driver_id:
+        payee_name = (
+            await db.scalar(select(Driver.full_name).where(Driver.id == statement.driver_id, Driver.organisation_id == current_org_user.organisation_id))
+        ) or payee_name
+
+    p_stmt = select(Payable).where(
+        Payable.organisation_id == current_org_user.organisation_id,
+        Payable.status.in_([PayableStatus.APPROVED, PayableStatus.SETTLED]),
+    )
+    if statement.vendor_id:
+        p_stmt = p_stmt.where(Payable.vendor_id == statement.vendor_id)
+    elif statement.driver_id:
+        p_stmt = p_stmt.where(Payable.driver_id == statement.driver_id)
+    if statement.period_start:
+        p_stmt = p_stmt.where(Payable.created_at >= statement.period_start)
+    if statement.period_end:
+        p_stmt = p_stmt.where(Payable.created_at <= statement.period_end)
+    payables = list((await db.execute(p_stmt.order_by(Payable.created_at.asc()))).scalars().all())
+
+    pdf_bytes = generate_settlement_statement_pdf_bytes(statement, org, payee_name, payables=payables)
+    pdf_url = await upload_document_to_r2(
+        file_bytes=pdf_bytes,
+        file_name=f"{statement.statement_number}.pdf",
+        content_type="application/pdf",
+        folder=f"zolexora/{current_org_user.organisation_id}/settlement-statements",
+    )
+    statement.pdf_url = pdf_url
+    await db.commit()
+    return {"pdf_url": pdf_url}
 
 
 @router.get("/{payable_id}", response_model=PayableResponse)
@@ -500,8 +600,84 @@ async def approve_payable(
         action="approve a payable",
     )
     payable.status = PayableStatus.APPROVED
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="payable",
+        entity_id=payable.id,
+        action="APPROVED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        old_values={"status": PayableStatus.DRAFT.value},
+        new_values={"status": PayableStatus.APPROVED.value},
+    )
     await db.commit()
     return {"message": "Payable approved successfully"}
+
+
+@router.post("/{payable_id}/cancel")
+async def cancel_payable(
+    payable_id: uuid.UUID,
+    req: PayableCancelRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(_PAYABLE_APPROVE_DEP),
+):
+    """Cancel an unsettled DRAFT or APPROVED payable."""
+    payable = (
+        await db.execute(
+            select(Payable)
+            .where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if not payable:
+        raise HTTPException(status_code=404, detail="Payable not found")
+
+    scope = await resolve_operational_scope(current_org_user, db)
+    await ensure_scoped_entity(
+        current_org_user,
+        db,
+        Payable,
+        payable.id,
+        payable_scope_clause(scope, current_org_user.organisation_id),
+        "payable",
+        scope=scope,
+    )
+    if payable.status in (PayableStatus.SETTLED, PayableStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot cancel a payable in status {payable.status.value}",
+        )
+    has_settlement = (
+        await db.execute(select(Settlement.id).where(Settlement.payable_id == payable.id).limit(1))
+    ).scalar_one_or_none()
+    if has_settlement is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot cancel a payable that already has recorded settlements",
+        )
+
+    await ensure_open_financial_period(
+        db,
+        current_org_user.organisation_id,
+        payable.created_at,
+        action="cancel a payable",
+    )
+    prev_status = payable.status.value
+    payable.status = PayableStatus.CANCELLED
+    if req and req.reason:
+        payable.notes = f"{payable.notes} | Cancelled: {req.reason}" if payable.notes else f"Cancelled: {req.reason}"
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="payable",
+        entity_id=payable.id,
+        action="CANCELLED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        old_values={"status": prev_status},
+        new_values={"status": PayableStatus.CANCELLED.value, "reason": req.reason if req else None},
+    )
+    await db.commit()
+    return {"message": "Payable cancelled successfully"}
 
 
 @router.post("/{payable_id}/settlements", response_model=SettlementResponse, status_code=status.HTTP_201_CREATED)
@@ -560,6 +736,7 @@ async def create_settlement(
         )
 
     settlement = Settlement(
+        id=uuid.uuid4(),
         payable_id=payable.id,
         amount=request.amount,
         settlement_date=request.settlement_date,
@@ -572,7 +749,20 @@ async def create_settlement(
     
     if settled_total + request.amount >= payable.grand_total:
         payable.status = PayableStatus.SETTLED
-        
+
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="settlement",
+        entity_id=settlement.id,
+        action="CREATED",
+        actor_id=current_user.id,
+        new_values={
+            "payable_id": payable.id,
+            "amount": request.amount,
+            "payable_status": payable.status.value,
+        },
+    )
     await db.commit()
     await db.refresh(settlement)
     

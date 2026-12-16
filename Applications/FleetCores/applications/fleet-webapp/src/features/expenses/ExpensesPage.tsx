@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Receipt, Plus, IndianRupee } from 'lucide-react';
+import { Receipt, Plus, IndianRupee, ExternalLink } from 'lucide-react';
 import { fetchAllPages } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { ExpenseForm } from './ExpenseForm';
@@ -34,7 +34,11 @@ export function ExpensesPage() {
         )}
       </div>
 
-      {isLoading ? (
+      {!canViewExpenses ? (
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/50 p-6 text-sm text-slate-300">
+          You have access to submit expenses, while viewing the full expense ledger requires the <code className="font-mono text-xs text-slate-200">finance.expenses.view</code> permission.
+        </div>
+      ) : isLoading ? (
         <div className="flex justify-center p-12">
           <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-t-2 border-navy-500"></div>
         </div>
@@ -57,6 +61,7 @@ export function ExpensesPage() {
                 <th className="p-4 font-medium">Category</th>
                 <th className="p-4 font-medium">Description</th>
                 <th className="p-4 font-medium">Duty ID</th>
+                <th className="p-4 font-medium">Receipt</th>
                 <th className="p-4 font-medium text-right">Amount</th>
               </tr>
             </thead>
@@ -71,6 +76,15 @@ export function ExpensesPage() {
                   </td>
                   <td className="p-4 text-slate-400">{exp.notes || '—'}</td>
                   <td className="p-4 text-slate-400 font-mono text-xs">{exp.duty_id ? exp.duty_id.split('-')[0] : '-'}</td>
+                  <td className="p-4 text-xs">
+                    {exp.attachment_url ? (
+                      <a href={exp.attachment_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-cyan-300 hover:text-cyan-200">
+                        Receipt <ExternalLink className="h-3 w-3" />
+                      </a>
+                    ) : (
+                      <span className="text-slate-600">—</span>
+                    )}
+                  </td>
                   <td className="p-4 text-white font-semibold text-right">
                     <IndianRupee className="inline h-3 w-3 text-slate-500"/> {exp.amount}
                   </td>

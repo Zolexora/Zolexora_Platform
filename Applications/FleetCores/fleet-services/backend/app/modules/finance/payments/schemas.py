@@ -22,6 +22,10 @@ class PaymentCreateRequest(BaseModel):
     allocations: List[PaymentAllocationCreate] = Field(default_factory=list)
 
 
+class PaymentAllocateRequest(BaseModel):
+    allocations: List[PaymentAllocationCreate] = Field(min_length=1)
+
+
 class PaymentAllocationResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -45,4 +49,5 @@ class PaymentResponse(BaseModel):
     payment_date: datetime.datetime
     status: str
     notes: Optional[str]
+    reconciled_at: Optional[datetime.datetime] = None
     allocations: List[PaymentAllocationResponse] = Field(default_factory=list)

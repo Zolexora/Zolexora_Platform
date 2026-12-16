@@ -62,6 +62,10 @@ class SettlementCreateRequest(BaseModel):
     notes: Optional[str] = None
 
 
+class PayableCancelRequest(BaseModel):
+    reason: Optional[str] = Field(None, max_length=512)
+
+
 class SettlementResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

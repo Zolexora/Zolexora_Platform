@@ -15,7 +15,8 @@ from app.modules.finance.invoices.enums import NoteStatus, NoteType
 from app.modules.finance.invoices.models import FinancialAdjustmentNote, Invoice, InvoiceStatus
 from app.modules.finance.payables.models import Payable, PayableStatus
 from app.modules.finance.expenses.models import Expense
-from app.modules.finance.pl.models import FinancialPeriod, PeriodStatus
+from app.modules.finance.pl.guards import record_financial_audit
+from app.modules.finance.pl.models import FinancialAuditLog, FinancialPeriod, PeriodStatus
 from app.modules.operations.access_scope import (
     expense_scope_clause,
     invoice_scope_clause,
@@ -214,6 +215,7 @@ async def create_financial_period(
         )
 
     period = FinancialPeriod(
+        id=uuid.uuid4(),
         organisation_id=current_org_user.organisation_id,
         period_name=period_name,
         start_date=start_dt,
@@ -222,6 +224,15 @@ async def create_financial_period(
         opened_at=datetime.datetime.now(datetime.timezone.utc),
     )
     db.add(period)
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="financial_period",
+        entity_id=period.id,
+        action="CREATED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        new_values={"period_name": period_name, "start_date": req.start_date, "end_date": req.end_date, "status": "OPEN"},
+    )
     await db.commit()
     await db.refresh(period)
     return period
@@ -242,7 +253,17 @@ async def close_financial_period(
     period.status = PeriodStatus.CLOSED
     period.closed_at = datetime.datetime.now(datetime.timezone.utc)
     period.closed_by_user_id = current_org_user.user_id
-    
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="financial_period",
+        entity_id=period.id,
+        action="CLOSED",
+        actor_id=getattr(current_org_user, "user_id", None),
+        old_values={"status": PeriodStatus.OPEN.value},
+        new_values={"status": PeriodStatus.CLOSED.value, "period_name": period.period_name},
+    )
+
     await db.commit()
     return {"message": "Period closed"}
 
@@ -261,3 +282,29 @@ async def list_financial_periods(
         .limit(limit)
     )
     return query.scalars().all()
+
+
+@router.get("/audit-logs")
+async def list_financial_audit_logs(
+    entity_type: Optional[str] = Query(None),
+    entity_id: Optional[str] = Query(None),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    db: AsyncSession = Depends(get_db),
+    current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.view", "finance.billing.view")),
+):
+    filters = [FinancialAuditLog.organisation_id == current_org_user.organisation_id]
+    if entity_type:
+        filters.append(FinancialAuditLog.entity_type == entity_type)
+    if entity_id:
+        filters.append(FinancialAuditLog.entity_id == entity_id)
+    rows = (
+        await db.execute(
+            select(FinancialAuditLog)
+            .where(*filters)
+            .order_by(FinancialAuditLog.timestamp.desc(), FinancialAuditLog.id.desc())
+            .offset(skip)
+            .limit(limit)
+        )
+    ).scalars().all()
+    return rows

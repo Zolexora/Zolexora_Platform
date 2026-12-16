@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FileText, IndianRupee, Plus } from 'lucide-react';
+import { FileText, IndianRupee, Plus, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
@@ -49,6 +49,16 @@ export function VendorSettlementsPage() {
     queryKey: ['drivers'],
     queryFn: () => fetchAllPages<Driver>('/api/v1/drivers', 200, 100),
     enabled: modalOpen && payeeType === 'driver',
+  });
+
+  const pdfMutation = useMutation({
+    mutationFn: (statementId: string) =>
+      apiClient<{ pdf_url: string }>(`/api/v1/payables/statements/${statementId}/pdf`, { method: 'POST' }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['settlement-statements'] });
+      window.open(res.pdf_url, '_blank');
+    },
+    onError: (err: Error) => toast.error(err.message),
   });
 
   const createMutation = useMutation({
@@ -107,6 +117,7 @@ export function VendorSettlementsPage() {
                   <th className="p-4 font-medium text-right">Gross</th>
                   <th className="p-4 font-medium text-right">Deductions</th>
                   <th className="p-4 font-medium text-right">Net Payable</th>
+                  <th className="p-4 font-medium text-right">PDF</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
@@ -118,6 +129,16 @@ export function VendorSettlementsPage() {
                     <td className="p-4 text-right text-slate-300"><IndianRupee className="inline h-3 w-3 text-slate-500" /> {st.gross_payable}</td>
                     <td className="p-4 text-right text-rose-400"><IndianRupee className="inline h-3 w-3 text-slate-500" /> {st.total_deductions}</td>
                     <td className="p-4 text-right font-semibold text-white"><IndianRupee className="inline h-3 w-3 text-slate-500" /> {st.net_payable}</td>
+                    <td className="p-4 text-right">
+                      <button
+                        type="button"
+                        disabled={pdfMutation.isPending}
+                        onClick={() => pdfMutation.mutate(st.id)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-700 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-cyan-500/40 hover:text-cyan-200 disabled:opacity-50"
+                      >
+                        <Download className="h-3.5 w-3.5" /> PDF
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -23,7 +23,7 @@ from app.modules.finance.invoices.models import (
     NoteType,
 )
 from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreateRequest, AdjustmentNoteResponse
-from app.modules.finance.pl.guards import ensure_open_financial_period
+from app.modules.finance.pl.guards import ensure_open_financial_period, record_financial_audit
 from app.modules.operations.access_scope import invoice_scope_clause, resolve_operational_scope
 
 router = APIRouter(prefix="/adjustments", tags=["Adjustments"])
@@ -70,6 +70,7 @@ async def create_adjustment_note(
         db, current_org_user.organisation_id, request.note_date, action="issue an adjustment note"
     )
     note = FinancialAdjustmentNote(
+        id=uuid.uuid4(),
         organisation_id=current_org_user.organisation_id,
         customer_id=request.customer_id,
         invoice_id=request.invoice_id,
@@ -117,6 +118,21 @@ async def create_adjustment_note(
     invoice.pdf_url = None
 
     db.add(note)
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="adjustment_note",
+        entity_id=note.id,
+        action="CREATED",
+        actor_id=current_user.id,
+        new_values={
+            "note_number": note.note_number,
+            "note_type": note.note_type.value,
+            "invoice_id": invoice.id,
+            "grand_total": note.grand_total,
+            "invoice_amount_due": invoice.amount_due,
+        },
+    )
     await db.commit()
     await db.refresh(note)
     return note
@@ -124,6 +140,7 @@ async def create_adjustment_note(
 @router.get("", response_model=List[AdjustmentNoteResponse])
 async def list_adjustment_notes(
     note_type: Optional[NoteType] = None,
+    invoice_id: Optional[uuid.UUID] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
@@ -140,6 +157,8 @@ async def list_adjustment_notes(
         stmt = stmt.where(FinancialAdjustmentNote.invoice_id.in_(scoped_invoices))
     if note_type:
         stmt = stmt.where(FinancialAdjustmentNote.note_type == note_type)
+    if invoice_id:
+        stmt = stmt.where(FinancialAdjustmentNote.invoice_id == invoice_id)
         
     query = await db.execute(
         stmt.order_by(FinancialAdjustmentNote.created_at.desc(), FinancialAdjustmentNote.id.desc())
