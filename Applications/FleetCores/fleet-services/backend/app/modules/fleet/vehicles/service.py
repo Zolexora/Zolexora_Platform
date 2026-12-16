@@ -3,7 +3,7 @@ from decimal import Decimal
 import uuid
 from typing import Optional
 from fastapi import HTTPException, status
-from sqlalchemy import desc, or_, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.storage import upload_document_to_r2
@@ -351,38 +351,85 @@ def _is_descendant_or_same_ou(
     return False
 
 
-async def _load_bulk_vehicle_context(org_id: uuid.UUID, db: AsyncSession) -> dict:
-    existing_vehicles = list(
-        (await db.execute(select(Vehicle).where(Vehicle.organisation_id == org_id))).scalars().all()
-    )
-    existing_by_reg = {v.registration_number.upper(): v for v in existing_vehicles}
-
-    fastag_owner: dict[str, uuid.UUID] = {
-        tag: vid
-        for tag, vid in (
-            await db.execute(
-                select(Vehicle.fastag_id, Vehicle.id).where(Vehicle.fastag_id.is_not(None))
-            )
-        ).all()
-        if tag
-    }
-    gps_owner: dict[str, uuid.UUID] = {
-        gps: vid
-        for gps, vid in (
-            await db.execute(
-                select(Vehicle.gps_device_id, Vehicle.id).where(Vehicle.gps_device_id.is_not(None))
-            )
-        ).all()
-        if gps
+async def _load_bulk_vehicle_context(
+    org_id: uuid.UUID,
+    db: AsyncSession,
+    items: list[VehicleBulkCreateItem | VehicleBulkEditItem],
+) -> dict:
+    registrations = {item.registration_number.strip().upper().replace(" ", "") for item in items}
+    fastags = {item.fastag_id.strip().upper() for item in items if item.fastag_id and item.fastag_id.strip()}
+    gps_ids = {item.gps_device_id.strip().upper() for item in items if item.gps_device_id and item.gps_device_id.strip()}
+    vendor_codes = {item.vendor_code.strip().upper() for item in items if item.vendor_code and item.vendor_code.strip()}
+    vendor_public_ids = {
+        item.vendor_zolexora_id.strip().lower() if "@" in item.vendor_zolexora_id else item.vendor_zolexora_id.strip().upper()
+        for item in items
+        if item.vendor_zolexora_id and item.vendor_zolexora_id.strip()
     }
 
-    vendor_rows = (
-        await db.execute(
-            select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
-                Vendor.organisation_id == org_id,
+    existing_by_reg: dict[str, Vehicle] = {}
+    if registrations:
+        existing_vehicles = (
+            await db.execute(
+                select(Vehicle).where(
+                    Vehicle.organisation_id == org_id,
+                    func.replace(func.upper(Vehicle.registration_number), " ", "").in_(registrations),
+                )
             )
-        )
-    ).all()
+        ).scalars().all()
+        existing_by_reg = {
+            vehicle.registration_number.upper().replace(" ", ""): vehicle
+            for vehicle in existing_vehicles
+        }
+
+    fastag_owner: dict[str, uuid.UUID] = {}
+    if fastags:
+        fastag_owner = {
+            tag: vid
+            for tag, vid in (
+                await db.execute(
+                    select(func.upper(Vehicle.fastag_id), Vehicle.id).where(
+                        Vehicle.fastag_id.is_not(None),
+                        func.upper(Vehicle.fastag_id).in_(fastags),
+                    )
+                )
+            ).all()
+            if tag
+        }
+
+    gps_owner: dict[str, uuid.UUID] = {}
+    if gps_ids:
+        gps_owner = {
+            gps: vid
+            for gps, vid in (
+                await db.execute(
+                    select(func.upper(Vehicle.gps_device_id), Vehicle.id).where(
+                        Vehicle.gps_device_id.is_not(None),
+                        func.upper(Vehicle.gps_device_id).in_(gps_ids),
+                    )
+                )
+            ).all()
+            if gps
+        }
+
+    vendor_filters = []
+    if vendor_codes:
+        vendor_filters.append(func.upper(Vendor.vendor_code).in_(vendor_codes))
+    public_email_ids = {value for value in vendor_public_ids if "@" in value}
+    public_other_ids = vendor_public_ids - public_email_ids
+    if public_email_ids:
+        vendor_filters.append(func.lower(Vendor.zolexora_id).in_(public_email_ids))
+    if public_other_ids:
+        vendor_filters.append(func.upper(Vendor.zolexora_id).in_(public_other_ids))
+    vendor_rows = []
+    if vendor_filters:
+        vendor_rows = (
+            await db.execute(
+                select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
+                    Vendor.organisation_id == org_id,
+                    or_(*vendor_filters),
+                )
+            )
+        ).all()
     vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_rows if code}
     vendor_by_zolexora_id = {
         (zxid.strip().lower() if "@" in zxid else zxid.strip().upper()): vid
@@ -526,7 +573,7 @@ async def bulk_create_vehicles(
             detail="You must be assigned to an Operating Unit before registering vehicles.",
         )
 
-    lookup = await _load_bulk_vehicle_context(org_id, db)
+    lookup = await _load_bulk_vehicle_context(org_id, db, items)
     existing_regs = set(lookup["existing_by_reg"].keys())
     fastag_owner: dict[str, uuid.UUID] = lookup["fastag_owner"]
     gps_owner: dict[str, uuid.UUID] = lookup["gps_owner"]
@@ -672,7 +719,7 @@ async def bulk_update_vehicles(
             detail="You must be assigned to an Operating Unit before editing vehicles.",
         )
 
-    lookup = await _load_bulk_vehicle_context(org_id, db)
+    lookup = await _load_bulk_vehicle_context(org_id, db, items)
     existing_by_reg: dict[str, Vehicle] = lookup["existing_by_reg"]
     fastag_owner: dict[str, uuid.UUID] = lookup["fastag_owner"]
     gps_owner: dict[str, uuid.UUID] = lookup["gps_owner"]
@@ -1404,6 +1451,8 @@ async def list_transfer_requests(
     db: AsyncSession,
     *,
     status_filter: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
     caller_ctx: Optional[object] = None,
 ) -> list[VehicleTransferRequestResponse]:
     scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
@@ -1425,7 +1474,9 @@ async def list_transfer_requests(
     if status_filter and status_filter.strip():
         stmt = stmt.where(VehicleTransferRequest.status == status_filter.strip().upper())
 
-    stmt = stmt.order_by(desc(VehicleTransferRequest.created_at)).limit(200)
+    stmt = stmt.order_by(
+        desc(VehicleTransferRequest.created_at), desc(VehicleTransferRequest.id)
+    ).offset(max(skip, 0)).limit(min(max(limit, 1), 200))
     rows = list((await db.execute(stmt)).scalars().all())
     return await _hydrate_transfer_requests(rows, org_id, db, scope=scope, caller_ctx=caller_ctx)
 

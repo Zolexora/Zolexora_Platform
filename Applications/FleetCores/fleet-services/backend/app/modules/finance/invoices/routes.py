@@ -531,7 +531,7 @@ async def list_invoices(
     query = await db.execute(
         select(Invoice)
         .where(*filters)
-        .order_by(Invoice.created_at.desc())
+        .order_by(Invoice.created_at.desc(), Invoice.id.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
     )

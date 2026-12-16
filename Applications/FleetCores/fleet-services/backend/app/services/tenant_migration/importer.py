@@ -59,7 +59,7 @@ class TenantDataImporter:
             return
 
         sqlite_table = self.get_table(table_name)
-        columns = list(rows[0].keys())
+        columns = list(self.get_table(table_name).columns.keys())
         allowed_columns = {column.name for column in sqlite_table.columns}
         row_columns = set().union(*(row.keys() for row in rows))
         unexpected_columns = row_columns - allowed_columns
@@ -72,10 +72,7 @@ class TenantDataImporter:
 
         # Exported rows normally contain every column. Normalize missing nullable
         # values so SQLAlchemy can safely execute one executemany statement.
-        normalized_rows = [
-            {column: row.get(column) for column in columns}
-            for row in rows
-        ]
+        normalized_rows = [{column: row[column] for column in columns} for row in rows]
 
         with self.engine.begin() as conn:
             # Table.insert() binds values and quotes identifiers. Never build an

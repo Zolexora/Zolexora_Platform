@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileUp, ExternalLink, FileText, RefreshCw, Download } from 'lucide-react';
 import { toast } from 'sonner';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 
 interface TollStatement {
@@ -42,7 +42,7 @@ export function TollStatementsPage() {
 
   const { data: statements = [], isLoading, isError, error: loadError, refetch, isFetching } = useQuery({
     queryKey: ['toll-statements'],
-    queryFn: () => apiClient<TollStatement[]>('/api/v1/finance/toll-statements'),
+    queryFn: () => fetchAllPages<TollStatement>('/api/v1/finance/toll-statements', 200, 100),
   });
   const missingPermission = typeof loadError === 'object' && loadError !== null && 'missingPermission' in loadError
     ? String(loadError.missingPermission || '')

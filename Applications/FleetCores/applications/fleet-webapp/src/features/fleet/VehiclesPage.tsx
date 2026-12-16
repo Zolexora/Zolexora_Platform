@@ -2,7 +2,7 @@ import { useState, useRef, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Truck, Plus, Search, AlertCircle, X, Navigation, ShieldCheck, Upload, Download, CheckCircle2, Building2, Pencil, Eye, ArrowRightLeft, Check } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
@@ -410,7 +410,7 @@ export function VehiclesPage() {
 
   const { data: transferRequests = [], isLoading: transfersLoading } = useQuery({
     queryKey: ['vehicle-transfer-requests'],
-    queryFn: () => apiClient<VehicleTransferRequest[]>('/api/v1/vehicles/transfer-requests'),
+    queryFn: () => fetchAllPages<VehicleTransferRequest>('/api/v1/vehicles/transfer-requests', 200, 100),
     enabled: canViewTransfers,
   });
 

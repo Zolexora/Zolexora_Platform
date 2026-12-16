@@ -218,7 +218,7 @@ async def list_payables(
         select(Payable)
         .options(selectinload(Payable.lines))
         .where(*filters)
-        .order_by(Payable.created_at.desc())
+        .order_by(Payable.created_at.desc(), Payable.id.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
     )
@@ -271,6 +271,8 @@ async def list_settlement_history(
 
 @router.get("/statements", response_model=List[VendorSettlementStatementResponse])
 async def list_settlement_statements(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):
@@ -285,7 +287,13 @@ async def list_settlement_statements(
             .outerjoin(Vendor, Vendor.id == VendorSettlementStatement.vendor_id)
             .outerjoin(Driver, Driver.id == VendorSettlementStatement.driver_id)
             .where(*filters)
-            .order_by(VendorSettlementStatement.statement_date.desc(), VendorSettlementStatement.created_at.desc())
+            .order_by(
+                VendorSettlementStatement.statement_date.desc(),
+                VendorSettlementStatement.created_at.desc(),
+                VendorSettlementStatement.id.desc(),
+            )
+            .offset(skip)
+            .limit(limit)
         )
     ).all()
     out: List[VendorSettlementStatementResponse] = []

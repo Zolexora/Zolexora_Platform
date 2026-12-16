@@ -678,8 +678,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   });
 
   const { data: dutyDrivers = [] } = useQuery({
-    queryKey: ['drivers'],
-    queryFn: () => apiClient<Driver[]>('/api/v1/drivers?limit=1000'),
+    queryKey: ['drivers', 'booking-form'],
+    queryFn: () => fetchAllPages<Driver>('/api/v1/drivers', 200, 100),
     enabled: Boolean(selectedBooking?.status === 'CONFIRMED'),
   });
 

@@ -252,8 +252,17 @@ class ClientService:
 
         if created_clients:
             await self.db.commit()
-            for client in created_clients:
-                await self.db.refresh(client)
+            created_ids = [client.id for client in created_clients]
+            refreshed = (
+                await self.db.execute(
+                    select(Client).where(
+                        Client.organisation_id == self.tenant.organisation_id,
+                        Client.id.in_(created_ids),
+                    )
+                )
+            ).scalars().all()
+            refreshed_by_id = {client.id: client for client in refreshed}
+            created_clients = [refreshed_by_id[client_id] for client_id in created_ids]
 
         errors.sort(key=lambda e: e.row)
         return ClientBulkCreateResponse(

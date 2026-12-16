@@ -110,6 +110,8 @@ async def list_vehicles(
 @router.get("/transfer-requests", response_model=list[VehicleTransferRequestResponse])
 async def list_vehicle_transfer_requests(
     status_filter: Optional[str] = Query(None, alias="status"),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
     ctx: OrgContext = Depends(
         require_org_any_permission(
             "fleet.vehicles.view",
@@ -124,6 +126,8 @@ async def list_vehicle_transfer_requests(
         org_id=ctx.organisation_id,
         db=ctx.db,
         status_filter=status_filter,
+        skip=skip,
+        limit=limit,
         caller_ctx=ctx,
     )
 

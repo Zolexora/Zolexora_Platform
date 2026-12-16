@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, Plus } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { PayablesPage } from './PayablesPage';
 import type { Driver, Vendor } from '../../types';
@@ -36,7 +36,7 @@ export function VendorSettlementsPage() {
 
   const { data: statements = [], isLoading } = useQuery({
     queryKey: ['settlement-statements'],
-    queryFn: () => apiClient<SettlementStatementRow[]>('/api/v1/payables/statements'),
+    queryFn: () => fetchAllPages<SettlementStatementRow>('/api/v1/payables/statements', 200, 100),
   });
 
   const { data: vendors = [] } = useQuery({

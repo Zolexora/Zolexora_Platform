@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Receipt, IndianRupee, Download, CheckCircle, CreditCard, History } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { useAuth } from '../auth/useAuth';
@@ -46,7 +46,7 @@ export function PayablesPage() {
 
   const { data: payables, isLoading } = useQuery({
     queryKey: ['payables'],
-    queryFn: () => apiClient<PayableRow[]>('/api/v1/payables'),
+    queryFn: () => fetchAllPages<PayableRow>('/api/v1/payables', 200, 100),
   });
 
   const { data: payableSettlements = [], isLoading: isHistoryLoading } = useQuery({

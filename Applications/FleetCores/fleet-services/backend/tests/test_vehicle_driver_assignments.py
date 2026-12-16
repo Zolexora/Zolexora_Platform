@@ -30,6 +30,36 @@ class _ScalarResult:
         return list(self._rows)
 
 
+def test_pairing_interval_index_matches_linear_overlap_checks_and_tracks_handovers():
+    base = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    vehicle_id = uuid.uuid4()
+    driver_id = uuid.uuid4()
+    rows = [
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            vehicle_id=vehicle_id,
+            driver_id=driver_id,
+            assigned_at=base + datetime.timedelta(minutes=i * 20),
+            unassigned_at=base + datetime.timedelta(minutes=i * 20 + 10),
+        )
+        for i in range(500)
+    ]
+    index = vda_service._AssignmentIntervalIndex()
+    for row in rows:
+        index.add(row)
+
+    for minute in range(0, 10_000, 7):
+        start = base + datetime.timedelta(minutes=minute)
+        end = start + datetime.timedelta(minutes=3)
+        expected = any(row.assigned_at < end and start < row.unassigned_at for row in rows)
+        assert (index.find_overlap(start, end, set()) is not None) is expected
+
+    handover = rows[0]
+    handover.unassigned_at = base + datetime.timedelta(minutes=5)
+    index.close(handover, handover.unassigned_at)
+    assert index.find_overlap(base + datetime.timedelta(minutes=6), base + datetime.timedelta(minutes=7), set()) is None
+
+
 @pytest.mark.asyncio
 async def test_vehicle_driver_assignment_auto_timestamp_handover_and_edit():
     org_id = uuid.uuid4()

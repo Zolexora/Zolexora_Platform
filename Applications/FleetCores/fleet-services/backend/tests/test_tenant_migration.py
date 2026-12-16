@@ -152,8 +152,8 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 importer = TenantDataImporter(str(tmp_path / "pilot.db"))
                 importer.prepare_schema(schema)
                 for tbl in exporter.tenant_tables:
-                    rows = await exporter.export_table(tbl)
-                    importer.import_table(tbl, [TenantDataTransformer.transform_row(r) for r in rows])
+                    async for rows in exporter.iter_table_batches(tbl, batch_size=2):
+                        importer.import_table(tbl, [TenantDataTransformer.transform_row(r) for r in rows])
 
                 reconciler = TenantDataReconciler(s, importer, str(org_id))
                 report = await reconciler.reconcile(exporter.tenant_tables)

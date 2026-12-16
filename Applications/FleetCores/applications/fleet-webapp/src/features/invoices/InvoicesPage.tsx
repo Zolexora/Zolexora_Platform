@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, Download, XCircle, PlusCircle, MinusCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { useAuth } from '../auth/useAuth';
@@ -24,7 +24,7 @@ export function InvoicesPage() {
 
   const { data: invoices, isLoading } = useQuery({
     queryKey: ['invoices'],
-    queryFn: () => apiClient<any[]>('/api/v1/invoices')
+    queryFn: () => fetchAllPages<any>('/api/v1/invoices', 200, 100)
   });
 
   const issueMutation = useMutation({

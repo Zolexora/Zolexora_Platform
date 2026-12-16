@@ -2,7 +2,7 @@ import uuid
 import datetime
 from decimal import Decimal
 from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 
@@ -105,6 +105,8 @@ async def create_adjustment_note(
 @router.get("", response_model=List[AdjustmentNoteResponse])
 async def list_adjustment_notes(
     note_type: Optional[NoteType] = None,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_ADJUSTMENT_VIEW_DEP),
 ):
@@ -120,5 +122,9 @@ async def list_adjustment_notes(
     if note_type:
         stmt = stmt.where(FinancialAdjustmentNote.note_type == note_type)
         
-    query = await db.execute(stmt.order_by(FinancialAdjustmentNote.created_at.desc()))
+    query = await db.execute(
+        stmt.order_by(FinancialAdjustmentNote.created_at.desc(), FinancialAdjustmentNote.id.desc())
+        .offset(skip)
+        .limit(limit)
+    )
     return query.scalars().all()

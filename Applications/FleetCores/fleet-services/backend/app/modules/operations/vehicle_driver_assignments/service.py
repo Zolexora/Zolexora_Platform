@@ -1,6 +1,7 @@
 import datetime
 import re
 import uuid
+from dataclasses import dataclass
 from typing import Any, Optional
 
 from fastapi import HTTPException, status
@@ -54,6 +55,191 @@ def _norm_reg(val: Optional[str]) -> str:
 
 def _digits_only(val: Optional[str]) -> str:
     return re.sub(r"\D+", "", val or "")
+
+
+_MAX_TIME = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
+
+
+@dataclass(slots=True)
+class _IntervalNode:
+    row: VehicleDriverAssignment
+    start: datetime.datetime
+    end: datetime.datetime
+    key: tuple[datetime.datetime, int]
+    priority: int
+    max_end: datetime.datetime
+    left: Optional["_IntervalNode"] = None
+    right: Optional["_IntervalNode"] = None
+
+
+class _AssignmentIntervalIndex:
+    """Treap interval index: expected O(log n) insert and overlap lookup."""
+
+    def __init__(self) -> None:
+        self.root: Optional[_IntervalNode] = None
+
+    @staticmethod
+    def _refresh(node: _IntervalNode) -> None:
+        node.max_end = max(
+            node.end,
+            node.left.max_end if node.left else node.end,
+            node.right.max_end if node.right else node.end,
+        )
+
+    @classmethod
+    def _rotate_right(cls, node: _IntervalNode) -> _IntervalNode:
+        root = node.left
+        assert root is not None
+        node.left = root.right
+        root.right = node
+        cls._refresh(node)
+        cls._refresh(root)
+        return root
+
+    @classmethod
+    def _rotate_left(cls, node: _IntervalNode) -> _IntervalNode:
+        root = node.right
+        assert root is not None
+        node.right = root.left
+        root.left = node
+        cls._refresh(node)
+        cls._refresh(root)
+        return root
+
+    @classmethod
+    def _insert(cls, root: Optional[_IntervalNode], node: _IntervalNode) -> _IntervalNode:
+        if root is None:
+            return node
+        if node.key < root.key:
+            root.left = cls._insert(root.left, node)
+            if root.left.priority < root.priority:
+                root = cls._rotate_right(root)
+        else:
+            root.right = cls._insert(root.right, node)
+            if root.right.priority < root.priority:
+                root = cls._rotate_left(root)
+        cls._refresh(root)
+        return root
+
+    def add(self, row: VehicleDriverAssignment) -> None:
+        start = normalize_utc(row.assigned_at)
+        if start is None:
+            return
+        end = normalize_utc(row.unassigned_at) or _MAX_TIME
+        row_id = getattr(row, "id", None)
+        tie_breaker = row_id.int if isinstance(row_id, uuid.UUID) else id(row)
+        node = _IntervalNode(row, start, end, (start, tie_breaker), uuid.uuid4().int, end)
+        self.root = self._insert(self.root, node)
+
+    @classmethod
+    def _set_end(
+        cls,
+        root: Optional[_IntervalNode],
+        key: tuple[datetime.datetime, int],
+        end: datetime.datetime,
+    ) -> Optional[_IntervalNode]:
+        if root is None:
+            return None
+        if key < root.key:
+            root.left = cls._set_end(root.left, key, end)
+        elif key > root.key:
+            root.right = cls._set_end(root.right, key, end)
+        else:
+            root.end = end
+        cls._refresh(root)
+        return root
+
+    def close(self, row: VehicleDriverAssignment, end: datetime.datetime) -> None:
+        start = normalize_utc(row.assigned_at)
+        row_id = getattr(row, "id", None)
+        if start is None:
+            return
+        tie_breaker = row_id.int if isinstance(row_id, uuid.UUID) else id(row)
+        self.root = self._set_end(self.root, (start, tie_breaker), normalize_utc(end) or end)
+
+    def find_overlap(
+        self,
+        start: datetime.datetime,
+        end: Optional[datetime.datetime],
+        excluded_ids: set[uuid.UUID],
+    ) -> Optional[VehicleDriverAssignment]:
+        start = normalize_utc(start) or start
+        end = normalize_utc(end) or _MAX_TIME
+
+        def search(node: Optional[_IntervalNode]) -> Optional[VehicleDriverAssignment]:
+            if node is None or node.max_end <= start:
+                return None
+            found = search(node.left)
+            if found is not None:
+                return found
+            if node.start < end and node.end > start:
+                row_id = getattr(node.row, "id", None)
+                if row_id not in excluded_ids:
+                    return node.row
+            if node.start >= end:
+                return None
+            return search(node.right)
+
+        return search(self.root)
+
+
+def _assert_no_indexed_pairing_overlap(
+    by_vehicle: dict[uuid.UUID, _AssignmentIntervalIndex],
+    by_driver: dict[uuid.UUID, _AssignmentIntervalIndex],
+    vehicle_id: uuid.UUID,
+    driver_id: uuid.UUID,
+    window: TimeWindow,
+    excluded_ids: set[uuid.UUID],
+) -> None:
+    existing = by_vehicle.get(vehicle_id, _AssignmentIntervalIndex()).find_overlap(
+        window.start, window.end, excluded_ids
+    )
+    if existing is not None:
+        existing_window = TimeWindow(
+            start=normalize_utc(existing.assigned_at),
+            end=normalize_utc(existing.unassigned_at),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Vehicle pairing time conflict: requested ({window.format_ist()}) overlaps "
+                f"existing assignment ({existing_window.format_ist()})."
+            ),
+        )
+    existing = by_driver.get(driver_id, _AssignmentIntervalIndex()).find_overlap(
+        window.start, window.end, excluded_ids
+    )
+    if existing is not None:
+        existing_window = TimeWindow(
+            start=normalize_utc(existing.assigned_at),
+            end=normalize_utc(existing.unassigned_at),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Driver pairing time conflict: requested ({window.format_ist()}) overlaps "
+                f"existing assignment ({existing_window.format_ist()})."
+            ),
+        )
+
+
+def _add_pairing_to_indexes(
+    row: VehicleDriverAssignment,
+    by_vehicle: dict[uuid.UUID, _AssignmentIntervalIndex],
+    by_driver: dict[uuid.UUID, _AssignmentIntervalIndex],
+) -> None:
+    by_vehicle.setdefault(row.vehicle_id, _AssignmentIntervalIndex()).add(row)
+    by_driver.setdefault(row.driver_id, _AssignmentIntervalIndex()).add(row)
+
+
+def _close_pairing_in_indexes(
+    row: VehicleDriverAssignment,
+    end: datetime.datetime,
+    by_vehicle: dict[uuid.UUID, _AssignmentIntervalIndex],
+    by_driver: dict[uuid.UUID, _AssignmentIntervalIndex],
+) -> None:
+    by_vehicle[row.vehicle_id].close(row, end)
+    by_driver[row.driver_id].close(row, end)
 
 
 def _validate_and_apply_handover(
@@ -768,10 +954,10 @@ async def bulk_create_assignments(
         except (HTTPException, TypeError, ValueError):
             continue
 
-    preloaded_by_vehicle: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
-    preloaded_by_driver: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
-    batch_by_vehicle: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
-    batch_by_driver: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
+    assignments_by_vehicle: dict[uuid.UUID, _AssignmentIntervalIndex] = {}
+    assignments_by_driver: dict[uuid.UUID, _AssignmentIntervalIndex] = {}
+    persisted_active_ids = {row.id for row in active_rows}
+    persisted_assignments_closed = False
     if assignment_filters and windows:
         range_start = min(window.start for window in windows)
         range_end = None if any(window.end is None for window in windows) else max(
@@ -791,8 +977,7 @@ async def bulk_create_assignments(
             select(VehicleDriverAssignment).where(*overlap_filters)
         )).scalars().all())
         for row in historical_rows:
-            preloaded_by_vehicle.setdefault(row.vehicle_id, []).append(row)
-            preloaded_by_driver.setdefault(row.driver_id, []).append(row)
+            _add_pairing_to_indexes(row, assignments_by_vehicle, assignments_by_driver)
 
     touched_active_vehicles: dict[uuid.UUID, uuid.UUID] = {}
     batch_rows: list[VehicleDriverAssignment] = []
@@ -873,34 +1058,30 @@ async def bulk_create_assignments(
                             detail="Handover timestamp cannot be earlier than the current active assignment start time.",
                         )
 
-            existing_candidates: dict[object, VehicleDriverAssignment] = {}
-            for candidate in (
-                *preloaded_by_vehicle.get(vehicle.id, ()),
-                *preloaded_by_driver.get(driver.id, ()),
-                *batch_by_vehicle.get(vehicle.id, ()),
-                *batch_by_driver.get(driver.id, ()),
-            ):
-                existing_candidates[getattr(candidate, "id", None) or id(candidate)] = candidate
-            await assert_no_pairing_overlaps(
-                db,
-                org_id,
-                vehicle_id=vehicle.id,
-                driver_id=driver.id,
-                window=pair_win,
-                exclude_assignment_ids=preview_closed_ids,
-                existing_assignments=existing_candidates.values(),
+            _assert_no_indexed_pairing_overlap(
+                assignments_by_vehicle,
+                assignments_by_driver,
+                vehicle.id,
+                driver.id,
+                pair_win,
+                set(preview_closed_ids),
             )
 
             closed = _validate_and_apply_handover(conflicts, vehicle.id, driver.id, assigned_at, unassigned_at)
             if closed:
                 for old in closed:
+                    _close_pairing_in_indexes(
+                        old, assigned_at, assignments_by_vehicle, assignments_by_driver
+                    )
+                    if old.id in persisted_active_ids:
+                        persisted_assignments_closed = True
                     if active_by_vehicle.get(old.vehicle_id) is old:
                         active_by_vehicle.pop(old.vehicle_id, None)
                     if active_by_driver.get(old.driver_id) is old:
                         active_by_driver.pop(old.driver_id, None)
-                await db.flush()
 
             row = VehicleDriverAssignment(
+                id=uuid.uuid4(),
                 organisation_id=org_id,
                 vehicle_id=vehicle.id,
                 driver_id=driver.id,
@@ -909,11 +1090,8 @@ async def bulk_create_assignments(
                 assigned_by_user_id=actor_id,
                 notes=item.notes.strip() if item.notes else None,
             )
-            db.add(row)
-            await db.flush()
             batch_rows.append(row)
-            batch_by_vehicle.setdefault(vehicle.id, []).append(row)
-            batch_by_driver.setdefault(driver.id, []).append(row)
+            _add_pairing_to_indexes(row, assignments_by_vehicle, assignments_by_driver)
 
             if unassigned_at is None:
                 active_by_vehicle[vehicle.id] = row
@@ -941,6 +1119,12 @@ async def bulk_create_assignments(
 
     synced_duties: list[Duty] = []
     if succeeded > 0:
+        # Persist handover end times before inserting the replacement active rows,
+        # preserving the partial unique indexes without flushing each CSV row.
+        if persisted_assignments_closed:
+            await db.flush()
+        for assignment in batch_rows:
+            db.add(assignment)
         synced_duties = await _sync_unassigned_duties_for_pairings(
             db,
             org_id,

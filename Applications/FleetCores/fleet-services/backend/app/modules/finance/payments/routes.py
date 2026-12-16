@@ -147,7 +147,7 @@ async def list_payments(
         select(Payment)
         .options(selectinload(Payment.allocations))
         .where(*filters)
-        .order_by(Payment.created_at.desc())
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
         .offset(max(skip, 0))
         .limit(min(max(limit, 1), 500))
     )

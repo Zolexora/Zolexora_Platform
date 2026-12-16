@@ -2,7 +2,7 @@ import uuid
 from typing import Any, Optional
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -247,38 +247,88 @@ async def bulk_create_drivers(
             continue
         parsed_rows.append((idx, req))
 
-    existing_phones = set(
-        (await db.execute(select(Driver.phone).where(Driver.organisation_id == org_id))).scalars().all()
-    )
-    existing_licenses = set(
-        (await db.execute(select(Driver.license_number).where(Driver.organisation_id == org_id))).scalars().all()
-    )
-    existing_pans = {
-        p
-        for p in (
-            await db.execute(select(Driver.pan).where(Driver.organisation_id == org_id, Driver.pan.is_not(None)))
-        )
-        .scalars()
-        .all()
-        if p
+    candidate_phones = {req.phone.strip() for _, req in parsed_rows}
+    candidate_licenses = {
+        req.license_number.strip().upper().replace(" ", "")
+        for _, req in parsed_rows
+        if req.license_number
     }
-    vendor_res = await db.execute(
-        select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
-            Vendor.organisation_id == org_id,
-            Vendor.vendor_code.is_not(None),
+    candidate_pans = {req.pan.strip().upper() for _, req in parsed_rows if req.pan}
+
+    existing_phones = set()
+    if candidate_phones:
+        existing_phones = set(
+            (
+                await db.execute(
+                    select(Driver.phone).where(
+                        Driver.organisation_id == org_id,
+                        Driver.phone.in_(candidate_phones),
+                    )
+                )
+            ).scalars().all()
         )
-    )
-    vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_res.all() if code}
-    vendor_res = await db.execute(
-        select(Vendor.zolexora_id, Vendor.id).where(
-            Vendor.organisation_id == org_id,
-            Vendor.zolexora_id.is_not(None),
+    existing_licenses = set()
+    if candidate_licenses:
+        existing_licenses = set(
+            (
+                await db.execute(
+                    select(Driver.license_number).where(
+                        Driver.organisation_id == org_id,
+                        Driver.license_number.in_(candidate_licenses),
+                    )
+                )
+            ).scalars().all()
         )
-    )
-    vendor_by_zolexora_id = {_normalize_public_id(zxid): vid for zxid, vid in vendor_res.all() if zxid}
-    valid_vendor_ids = set(
-        (await db.execute(select(Vendor.id).where(Vendor.organisation_id == org_id))).scalars().all()
-    )
+    existing_pans = set()
+    if candidate_pans:
+        existing_pans = set(
+            (
+                await db.execute(
+                    select(Driver.pan).where(
+                        Driver.organisation_id == org_id,
+                        Driver.pan.in_(candidate_pans),
+                    )
+                )
+            ).scalars().all()
+        )
+
+    candidate_vendor_ids = {req.vendor_id for _, req in parsed_rows if req.vendor_id}
+    candidate_vendor_codes = {
+        req.vendor_code.strip().upper()
+        for _, req in parsed_rows
+        if req.vendor_code and req.vendor_code.strip()
+    }
+    candidate_vendor_public_ids = {
+        _normalize_public_id(req.vendor_zolexora_id)
+        for _, req in parsed_rows
+        if req.vendor_zolexora_id and req.vendor_zolexora_id.strip()
+    }
+    vendor_filters = []
+    if candidate_vendor_ids:
+        vendor_filters.append(Vendor.id.in_(candidate_vendor_ids))
+    if candidate_vendor_codes:
+        vendor_filters.append(func.upper(Vendor.vendor_code).in_(candidate_vendor_codes))
+    public_email_ids = {value for value in candidate_vendor_public_ids if value and "@" in value}
+    public_other_ids = {value for value in candidate_vendor_public_ids if value and "@" not in value}
+    if public_email_ids:
+        vendor_filters.append(func.lower(Vendor.zolexora_id).in_(public_email_ids))
+    if public_other_ids:
+        vendor_filters.append(func.upper(Vendor.zolexora_id).in_(public_other_ids))
+    vendor_rows = []
+    if vendor_filters:
+        vendor_rows = (
+            await db.execute(
+                select(Vendor.vendor_code, Vendor.zolexora_id, Vendor.id).where(
+                    Vendor.organisation_id == org_id,
+                    or_(*vendor_filters),
+                )
+            )
+        ).all()
+    vendor_by_code = {code.upper(): vid for code, _zxid, vid in vendor_rows if code}
+    vendor_by_zolexora_id = {
+        _normalize_public_id(zxid): vid for _code, zxid, vid in vendor_rows if zxid
+    }
+    valid_vendor_ids = {vendor_id for _code, _zxid, vendor_id in vendor_rows}
 
     seen_phones: set[str] = set()
     seen_licenses: set[str] = set()
@@ -360,8 +410,14 @@ async def bulk_create_drivers(
             )
         )
         await db.commit()
-        for d in created_drivers:
-            await db.refresh(d)
+        created_ids = [driver.id for driver in created_drivers]
+        refreshed = (
+            await db.execute(
+                select(Driver).where(Driver.organisation_id == org_id, Driver.id.in_(created_ids))
+            )
+        ).scalars().all()
+        refreshed_by_id = {driver.id: driver for driver in refreshed}
+        created_drivers = [refreshed_by_id[driver_id] for driver_id in created_ids]
 
     errors.sort(key=lambda e: e.row)
     hydrated = await _hydrate_drivers(created_drivers, db) if created_drivers else []

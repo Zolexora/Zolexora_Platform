@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { CreditCard, IndianRupee, Plus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -33,12 +33,12 @@ export function PaymentsPage() {
 
   const { data: payments, isLoading } = useQuery({
     queryKey: ['payments'],
-    queryFn: () => apiClient<any[]>('/api/v1/payments')
+    queryFn: () => fetchAllPages<any>('/api/v1/payments', 200, 100)
   });
 
   const { data: invoices } = useQuery({
     queryKey: ['invoices'],
-    queryFn: () => apiClient<any[]>('/api/v1/invoices')
+    queryFn: () => fetchAllPages<any>('/api/v1/invoices', 200, 100)
   });
 
   const allocatableInvoices = invoices?.filter(i => ['FINALIZED', 'PARTIALLY_PAID'].includes(i.status)) || [];

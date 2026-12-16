@@ -60,23 +60,20 @@ class TenantMigrationService:
             # 4. EXPORT & TRANSFORM & IMPORT
             row_counts = {}
             for table_name in exporter.tenant_tables:
-                # EXPORT (each commit clears transaction-local RLS GUC, so re-enable bypass per query)
+                # Commit before opening the server-side cursor; keep this transaction
+                # open until all bounded batches have been consumed.
                 job.status = MigrationStatus.DATA_EXPORT
                 await self.db.commit()
+                row_count = 0
                 async with rls_bypass(self.db):
-                    rows = await exporter.export_table(table_name)
-                
-                # TRANSFORM
-                job.status = MigrationStatus.DATA_TRANSFORMATION
-                await self.db.commit()
-                transformed_rows = [TenantDataTransformer.transform_row(r) for r in rows]
-                
-                # IMPORT
-                job.status = MigrationStatus.DATA_IMPORT
-                await self.db.commit()
-                importer.import_table(table_name, transformed_rows)
-                
-                row_counts[table_name] = len(transformed_rows)
+                    async for rows in exporter.iter_table_batches(table_name):
+                        job.status = MigrationStatus.DATA_TRANSFORMATION
+                        transformed_rows = [TenantDataTransformer.transform_row(row) for row in rows]
+                        job.status = MigrationStatus.DATA_IMPORT
+                        importer.import_table(table_name, transformed_rows)
+                        row_count += len(transformed_rows)
+
+                row_counts[table_name] = row_count
 
             job.row_counts = row_counts
             await self.db.commit()

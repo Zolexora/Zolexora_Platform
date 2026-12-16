@@ -221,8 +221,14 @@ async def bulk_create_vendors(
 
     if created_vendors:
         await db.commit()
-        for vendor in created_vendors:
-            await db.refresh(vendor)
+        created_ids = [vendor.id for vendor in created_vendors]
+        refreshed = (
+            await db.execute(
+                select(Vendor).where(Vendor.organisation_id == org_id, Vendor.id.in_(created_ids))
+            )
+        ).scalars().all()
+        refreshed_by_id = {vendor.id: vendor for vendor in refreshed}
+        created_vendors = [refreshed_by_id[vendor_id] for vendor_id in created_ids]
 
     errors.sort(key=lambda e: e.row)
     return VendorBulkCreateResponse(

@@ -1,4 +1,4 @@
-from typing import Any, Dict, List
+from typing import Any, AsyncIterator, Dict, List
 from sqlalchemy import Table, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -102,3 +102,14 @@ class TenantDataExporter:
         query = text(build_tenant_table_query(table_name, "t.*"))
         result = await self.db.execute(query, {"org_id": self.organisation_id})
         return [dict(row) for row in result.mappings()]
+
+    async def iter_table_batches(
+        self, table_name: str, batch_size: int = 1000
+    ) -> AsyncIterator[List[Dict[str, Any]]]:
+        """Stream tenant rows in bounded batches from a server-side cursor."""
+        if batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        query = text(build_tenant_table_query(table_name, "t.*"))
+        result = await self.db.stream(query, {"org_id": self.organisation_id})
+        async for rows in result.mappings().partitions(batch_size):
+            yield [dict(row) for row in rows]

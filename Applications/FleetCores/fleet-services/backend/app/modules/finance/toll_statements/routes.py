@@ -1,6 +1,6 @@
 import os
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, require_org_permission, require_org_any_permission
@@ -14,6 +14,8 @@ ALLOWED_EXTENSIONS = {".pdf", ".csv", ".png", ".jpg", ".jpeg"}
 
 @router.get("", response_model=list[TollStatementResponse])
 async def list_toll_statements(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     ctx: OrgContext = Depends(require_org_any_permission(
         "finance.toll_statements.view", "finance.toll_statements.upload"
     )),
@@ -21,8 +23,9 @@ async def list_toll_statements(
     rows = (await ctx.db.execute(
         select(TollStatement)
         .where(TollStatement.organisation_id == ctx.organisation_id)
-        .order_by(TollStatement.uploaded_at.desc())
-        .limit(1000)
+        .order_by(TollStatement.uploaded_at.desc(), TollStatement.id.desc())
+        .offset(skip)
+        .limit(limit)
     )).scalars().all()
     return rows
 
