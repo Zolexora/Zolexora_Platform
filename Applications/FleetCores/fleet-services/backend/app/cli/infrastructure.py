@@ -39,11 +39,6 @@ async def attempt_d1_provisioning():
         except Exception:
             return "BLOCKED", 0
 
-async def check_r2_provisioning():
-    if os.getenv("CLOUDFLARE_R2_ACCESS_KEY") and os.getenv("CLOUDFLARE_R2_SECRET_KEY"):
-        return "AVAILABLE"
-    return "BLOCKED"
-
 async def attempt_cloudinary_provisioning():
     cloudinary_url = os.getenv("CLOUDINARY_URL", "")
     cld_name = os.getenv("CLOUDINARY_CLOUD_NAME") or (cloudinary_url.split("@")[-1] if "@" in cloudinary_url else None)

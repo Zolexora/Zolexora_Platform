@@ -30,6 +30,3 @@ def test_tenant_configuration_isolation():
     # Test platform admin endpoints blocked for tenant admin
     res_admin = client.get('/api/v1/configuration/admin/definitions', headers=headers_a)
     assert res_admin.status_code in [403, 401]
-
-def test_public_configuration_no_sensitive_data():
-    pass # Will test in integration
