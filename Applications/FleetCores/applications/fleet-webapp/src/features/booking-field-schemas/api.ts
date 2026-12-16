@@ -1,4 +1,5 @@
 import { apiClient } from '../../lib/api';
+import type { TripCompletionFieldDefinition } from '../../types';
 
 export type SchemaScope = 'ORG_SELF' | 'PARTNER_CLIENT' | 'PARTNER_VENDOR';
 export type PresetType = 'PASSENGER_STANDARD' | 'CARGO_STANDARD' | 'CUSTOM';
@@ -160,6 +161,7 @@ export interface ResolvedBookingFieldSchema {
   is_connected_client: boolean;
   standard_fields: Record<string, StandardFieldRule>;
   custom_fields: CustomFieldDefinition[];
+  completion_fields: TripCompletionFieldDefinition[];
   deciding_factor_fields?: RateCardFactorField[];
   value_storing_fields?: CustomFieldDefinition[];
   calculated_fields?: CustomFieldDefinition[];

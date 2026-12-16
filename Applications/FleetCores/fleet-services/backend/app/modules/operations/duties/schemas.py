@@ -239,6 +239,8 @@ class DutyTripSummary(BaseModel):
     start_timestamp: Optional[datetime.datetime] = None
     end_timestamp: Optional[datetime.datetime] = None
     share_token: Optional[str] = None
+    completion_data: Dict[str, Any] = Field(default_factory=dict)
+    completion_fields: List[Dict[str, Any]] = Field(default_factory=list)
     toll_amount: float = 0.0
     fuel_amount: float = 0.0
     parking_amount: float = 0.0

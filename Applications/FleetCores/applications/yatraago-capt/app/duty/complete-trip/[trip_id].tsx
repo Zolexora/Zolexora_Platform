@@ -5,7 +5,7 @@ import {
   PanResponder, Image,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import { dutiesService } from '../../../src/services/dutiesService';
@@ -161,6 +161,14 @@ export default function CompleteTripScreen() {
   const [deliveryOtp, setDeliveryOtp] = useState('');        // 4-6 digit OTP from recipient
   const [podNotes, setPodNotes] = useState('');
   const [notes, setNotes] = useState('');
+  const [completionValues, setCompletionValues] = useState<Record<string, unknown>>({});
+
+  const { data: trip, isLoading: isTripLoading, isError: isTripLoadError } = useQuery({
+    queryKey: ['trip', tripId],
+    queryFn: () => dutiesService.getTrip(tripId!),
+    enabled: Boolean(tripId),
+  });
+  const completionFields = trip?.completion_fields ?? [];
 
   const { getLocation, stopTracking, currentLocation } = useDriverLocation(tripId);
 
@@ -204,6 +212,7 @@ export default function CompleteTripScreen() {
         pod_notes: podMeta,
         notes: notes || undefined,
         end_location: coords ? (coords as unknown as Record<string, unknown>) : undefined,
+        completion_data: completionValues,
       });
     },
     onSuccess: async () => {
@@ -246,6 +255,10 @@ export default function CompleteTripScreen() {
   const removePhoto = (idx: number) => setPodUris(prev => prev.filter((_, i) => i !== idx));
 
   const handleSubmit = () => {
+    if (isTripLoading || isTripLoadError || !trip) {
+      Alert.alert('Trip details unavailable', 'Reload this screen before completing the trip.');
+      return;
+    }
     const km = parseFloat(endOdometer);
     if (!endOdometer || isNaN(km) || km < 0) {
       Alert.alert('Invalid Odometer', 'Enter a valid end odometer reading.');
@@ -336,8 +349,47 @@ export default function CompleteTripScreen() {
               value={notes} onChangeText={setNotes} multiline numberOfLines={3} />
           </Card>
 
+          {completionFields.length > 0 && (
+            <Card style={styles.section}>
+              <Text style={styles.sectionTitle}>Required Trip Completion Details</Text>
+              {completionFields.map(field => {
+                const value = completionValues[field.key];
+                if (field.type === 'select' || field.type === 'boolean') {
+                  const choices = field.type === 'boolean' ? ['Yes', 'No'] : field.allowed;
+                  return (
+                    <View key={field.key} style={{ marginBottom: 14 }}>
+                      <Text style={styles.podSubLabel}>{field.label} *</Text>
+                      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                        {choices.map(choice => (
+                          <TouchableOpacity key={choice} onPress={() => setCompletionValues(prev => ({
+                            ...prev, [field.key]: field.type === 'boolean' ? choice === 'Yes' : choice,
+                          }))} style={{ padding: 10, borderRadius: theme.radius.sm, borderWidth: 1, borderColor: String(value) === choice || value === (choice === 'Yes') ? theme.colors.primary : theme.colors.border }}>
+                            <Text style={{ color: theme.colors.textPrimary }}>{choice}</Text>
+                          </TouchableOpacity>
+                        ))}
+                      </View>
+                    </View>
+                  );
+                }
+                return (
+                  <View key={field.key} style={{ marginBottom: 12 }}>
+                    <Text style={styles.podSubLabel}>{field.label} *</Text>
+                    <TextInput
+                      style={styles.notesInput}
+                      value={value == null ? '' : String(value)}
+                      onChangeText={text => setCompletionValues(prev => ({ ...prev, [field.key]: field.type === 'number' && text !== '' ? Number(text) : text }))}
+                      keyboardType={field.type === 'number' ? 'decimal-pad' : 'default'}
+                      placeholder={field.label}
+                      placeholderTextColor={theme.colors.textMuted}
+                    />
+                  </View>
+                );
+              })}
+            </Card>
+          )}
+
           <Button title="Complete Trip" variant="success" size="lg"
-            onPress={handleSubmit} loading={isPending}
+            onPress={handleSubmit} loading={isPending || isTripLoading} disabled={isTripLoading || isTripLoadError || !trip}
             style={{ marginTop: theme.spacing.xl }} />
         </ScrollView>
       </KeyboardAvoidingView>

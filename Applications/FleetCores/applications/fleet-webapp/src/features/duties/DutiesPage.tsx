@@ -1695,6 +1695,8 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           tripId={completeTripDuty.trip.id}
           tripStatus={completeTripDuty.trip.status}
           startOdometer={completeTripDuty.trip.start_odometer}
+          tripCompletionFields={completeTripDuty.trip.completion_fields}
+          completionData={completeTripDuty.trip.completion_data}
           canCompleteDuty={canCompleteDuty}
           onClose={() => setCompleteTripDuty(null)}
           completeTripMutation={completeTripMutation}

@@ -3,7 +3,7 @@ import re
 import uuid
 from typing import Any, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Index, String, Text, UniqueConstraint, Uuid, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import JSONB
@@ -12,7 +12,11 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.auth.dependencies import OrgContext, require_org_permission, require_org_any_permission
 from app.db.base import Base
 from app.modules.crm.clients.models import Client
-from app.modules.operations.booking_field_schemas.schemas import CustomFieldDefinition, StandardFieldRule
+from app.modules.operations.booking_field_schemas.schemas import (
+    CustomFieldDefinition,
+    StandardFieldRule,
+    TripCompletionFieldDefinition,
+)
 from app.modules.operations.operating_units.models import OperatingUnit, OperatingUnitStatus
 
 
@@ -63,10 +67,12 @@ class OrganisationService(Base):
     service_category: Mapped[str] = mapped_column(String(16), nullable=False, default="PASSENGER")
     passenger_export_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="MERGED", server_default="MERGED")
     export_required_columns: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
+    export_excluded_columns: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     standard_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     rate_card_roles: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     custom_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
+    completion_fields: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
@@ -80,13 +86,22 @@ class ServiceCatalogCreate(BaseModel):
     service_category: str = Field(default="PASSENGER", pattern="^(PASSENGER|CARGO)$")
     passenger_export_mode: Literal["MERGED", "SEPARATE_ROWS"] = "MERGED"
     export_required_columns: list[str] = Field(default_factory=list)
+    export_excluded_columns: list[str] = Field(default_factory=list)
     description: Optional[str] = None
     operating_unit_id: uuid.UUID
     client_id: Optional[uuid.UUID] = None
     standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
     rate_card_roles: dict[str, ServiceRateCardRole] = Field(default_factory=dict)
     custom_fields: list[CustomFieldDefinition] = Field(default_factory=list)
+    completion_fields: list[TripCompletionFieldDefinition] = Field(default_factory=list, max_length=50)
     is_active: bool = True
+
+    @model_validator(mode="after")
+    def ensure_unique_completion_field_keys(self) -> "ServiceCatalogCreate":
+        keys = [field.key for field in self.completion_fields]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Trip completion field keys must be unique within a service")
+        return self
 
 
 class ServiceCatalogUpdate(BaseModel):
@@ -94,13 +109,22 @@ class ServiceCatalogUpdate(BaseModel):
     service_category: Optional[str] = Field(None, pattern="^(PASSENGER|CARGO)$")
     passenger_export_mode: Optional[Literal["MERGED", "SEPARATE_ROWS"]] = None
     export_required_columns: Optional[list[str]] = None
+    export_excluded_columns: Optional[list[str]] = None
     description: Optional[str] = None
     operating_unit_id: Optional[uuid.UUID] = None
     client_id: Optional[uuid.UUID] = None
     standard_fields: Optional[dict[str, StandardFieldRule]] = None
     rate_card_roles: Optional[dict[str, ServiceRateCardRole]] = None
     custom_fields: Optional[list[CustomFieldDefinition]] = None
+    completion_fields: Optional[list[TripCompletionFieldDefinition]] = Field(None, max_length=50)
     is_active: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def ensure_unique_completion_field_keys(self) -> "ServiceCatalogUpdate":
+        keys = [field.key for field in (self.completion_fields or [])]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Trip completion field keys must be unique within a service")
+        return self
 
 
 class ServiceCatalogResponse(BaseModel):
@@ -115,10 +139,12 @@ class ServiceCatalogResponse(BaseModel):
     service_category: str
     passenger_export_mode: Literal["MERGED", "SEPARATE_ROWS"] = "MERGED"
     export_required_columns: list[str] = Field(default_factory=list)
+    export_excluded_columns: list[str] = Field(default_factory=list)
     description: Optional[str] = None
     standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
     rate_card_roles: dict[str, ServiceRateCardRole] = Field(default_factory=dict)
     custom_fields: list[dict[str, Any]] = Field(default_factory=list)
+    completion_fields: list[TripCompletionFieldDefinition] = Field(default_factory=list)
     is_active: bool
     created_at: datetime.datetime
     updated_at: datetime.datetime
@@ -371,10 +397,12 @@ async def create_service(
         service_category=service_cat,
         passenger_export_mode=req.passenger_export_mode,
         export_required_columns=req.export_required_columns,
+        export_excluded_columns=req.export_excluded_columns,
         description=req.description.strip() if req.description else None,
         standard_fields=_validate_standard_fields(req.standard_fields),
         rate_card_roles=rate_card_roles,
         custom_fields=custom_fields,
+        completion_fields=[field.model_dump() for field in req.completion_fields],
         is_active=req.is_active,
     )
     ctx.db.add(svc)
@@ -423,6 +451,8 @@ async def update_service(
         svc.passenger_export_mode = req.passenger_export_mode
     if req.export_required_columns is not None:
         svc.export_required_columns = list(dict.fromkeys(req.export_required_columns))
+    if req.export_excluded_columns is not None:
+        svc.export_excluded_columns = list(dict.fromkeys(req.export_excluded_columns))
     if req.description is not None:
         svc.description = req.description.strip() or None
     if req.operating_unit_id is not None:
@@ -451,6 +481,14 @@ async def update_service(
             service_category=svc.service_category,
             rate_card_roles=svc.rate_card_roles,
         )
+    if req.completion_fields is not None:
+        keys = [field.key for field in req.completion_fields]
+        if len(keys) != len(set(keys)):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Trip completion field keys must be unique within a service.",
+            )
+        svc.completion_fields = [field.model_dump() for field in req.completion_fields]
     if req.is_active is not None:
         svc.is_active = req.is_active
     try:

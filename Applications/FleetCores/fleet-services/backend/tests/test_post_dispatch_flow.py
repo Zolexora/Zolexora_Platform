@@ -281,6 +281,11 @@ async def test_start_trip_moves_dispatched_duty_to_started_before_arrived_pickup
     with (
         patch("app.modules.operations.trips.service.ws_manager.broadcast_to_org", new_callable=AsyncMock),
         patch("app.modules.operations.trips.service.notify_passengers_for_duty", new_callable=AsyncMock) as mock_notify,
+        patch(
+            "app.modules.operations.booking_field_schemas.service.resolve_effective_schema",
+            new_callable=AsyncMock,
+            return_value=SimpleNamespace(completion_fields=[]),
+        ),
     ):
         trip_res = await start_trip(
             org_id,

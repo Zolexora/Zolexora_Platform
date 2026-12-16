@@ -37,6 +37,7 @@ import type {
   BookingServiceType,
   OrganisationService,
   OrganisationServiceCreate,
+  TripCompletionFieldDefinition,
 } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
@@ -63,6 +64,8 @@ export function OurServicesPage() {
     client_id: '',
     standard_fields: {},
     custom_fields: [],
+    completion_fields: [],
+    export_excluded_columns: [],
     is_active: true,
   });
 
@@ -93,6 +96,120 @@ export function OurServicesPage() {
   );
   const masterCustomCols = (masterSheet?.columns ?? []).filter((col) => col.source === 'CUSTOM');
   const masterMergedCols = masterSheet?.merged_columns ?? [];
+
+  type RequirementStage = 'BOOKING' | 'TRIP' | '';
+  const tripCompletionKey = (path: string) => `trip_${path.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`.slice(0, 64);
+  const requirementStage = (path: string, bookingRequired: boolean): RequirementStage => {
+    if ((form.completion_fields || []).some((field) => field.key === tripCompletionKey(path))) return 'TRIP';
+    return bookingRequired ? 'BOOKING' : '';
+  };
+  const setRequirementStage = (
+    path: string,
+    field: { label: string; type: TripCompletionFieldDefinition['type']; allowed: string[]; not_allowed: string[] },
+    stage: Exclude<RequirementStage, ''>,
+    parentKey?: string,
+  ) => {
+    const key = tripCompletionKey(path);
+    setForm((current) => {
+      const completionFields = (current.completion_fields || []).filter((item) => item.key !== key);
+      if (stage === 'TRIP') {
+        completionFields.push({ key, label: field.label, type: field.type, allowed: field.allowed, not_allowed: field.not_allowed });
+      }
+      const standardFields = { ...(current.standard_fields || {}) };
+      const customFields = [...(current.custom_fields || [])];
+      if (path.startsWith('custom_fields.')) {
+        const customKey = path.slice('custom_fields.'.length);
+        const existing = customFields.findIndex((item) => item.key === customKey);
+        const previous = existing >= 0 ? customFields[existing] : undefined;
+        const nextField: CustomFieldDefinition = {
+          key: customKey,
+          label: field.label,
+          type: field.type,
+          required: stage === 'BOOKING',
+          field_mode: stage === 'BOOKING' ? 'REQUIRED' : 'OPTIONAL',
+          rate_card_role: previous?.rate_card_role ?? 'NONE',
+          use_in_export: previous?.use_in_export ?? true,
+          allowed: field.allowed,
+          not_allowed: field.not_allowed,
+        };
+        nextField.required = stage === 'BOOKING';
+        nextField.field_mode = stage === 'BOOKING' ? 'REQUIRED' : 'OPTIONAL';
+        if (existing >= 0) customFields[existing] = nextField;
+        else customFields.push(nextField);
+      } else {
+        if (parentKey) standardFields[parentKey] = 'OPTIONAL';
+        standardFields[path] = stage === 'BOOKING' ? 'REQUIRED' : 'OPTIONAL';
+      }
+      return { ...current, standard_fields: standardFields, custom_fields: customFields, completion_fields: completionFields };
+    });
+  };
+  const isExportColumnIncluded = (path: string, defaultIncluded: boolean) => {
+    if ((form.export_excluded_columns || []).includes(path)) return false;
+    return (form.export_required_columns || []).includes(path) || defaultIncluded;
+  };
+  const toggleExportColumn = (path: string, defaultIncluded: boolean) => {
+    const included = isExportColumnIncluded(path, defaultIncluded);
+    setForm((current) => ({
+      ...current,
+      export_required_columns: included
+        ? (current.export_required_columns || []).filter((column) => column !== path)
+        : defaultIncluded
+          ? (current.export_required_columns || []).filter((column) => column !== path)
+          : [...new Set([...(current.export_required_columns || []), path])],
+      export_excluded_columns: included
+        ? [...new Set([...(current.export_excluded_columns || []), path])]
+        : (current.export_excluded_columns || []).filter((column) => column !== path),
+    }));
+  };
+  const requirementStageSelect = (
+    path: string,
+    field: { label: string; type: TripCompletionFieldDefinition['type']; allowed: string[]; not_allowed: string[] },
+    bookingRequired: boolean,
+    parentKey?: string,
+  ) => (
+    <SearchableSelect
+      aria-label={`${field.label} Requirement Stage`}
+      placeholder="Choose requirement"
+      value={requirementStage(path, bookingRequired)}
+      onChange={(event) => setRequirementStage(path, field, event.target.value as Exclude<RequirementStage, ''>, parentKey)}
+      className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
+    >
+      <option value="BOOKING">Booking Requirements</option>
+      <option value="TRIP">Trip Requirements</option>
+    </SearchableSelect>
+  );
+  const sortRowsByActionThenRequirement = <T,>(
+    rows: T[],
+    getPath: (row: T) => string,
+    getDefaultIncluded: (row: T) => boolean,
+    getBookingRequired: (row: T) => boolean,
+  ) => [...rows].sort((a, b) => {
+    const pathA = getPath(a);
+    const pathB = getPath(b);
+    const actionA = isExportColumnIncluded(pathA, getDefaultIncluded(a)) ? 0 : 1;
+    const actionB = isExportColumnIncluded(pathB, getDefaultIncluded(b)) ? 0 : 1;
+    if (actionA !== actionB) return actionA - actionB;
+    const stageRank = (path: string, bookingRequired: boolean) => {
+      const stage = requirementStage(path, bookingRequired);
+      return stage === 'BOOKING' ? 0 : stage === 'TRIP' ? 1 : 2;
+    };
+    const stageA = stageRank(pathA, getBookingRequired(a));
+    const stageB = stageRank(pathB, getBookingRequired(b));
+    if (stageA !== stageB) return stageA - stageB;
+    return pathA.localeCompare(pathB);
+  });
+  const sortedMasterDbCols = sortRowsByActionThenRequirement(
+    masterDbCols,
+    (col) => col.key,
+    (col) => col.use_in_export,
+    (col) => Boolean(col.service_field_key && form.standard_fields?.[col.service_field_key] === 'REQUIRED'),
+  );
+  const sortedMasterCustomCols = sortRowsByActionThenRequirement(
+    masterCustomCols,
+    (col) => `custom_fields.${col.key}`,
+    (col) => col.use_in_export,
+    (col) => Boolean(form.custom_fields?.some((field) => field.key === col.key && field.required)),
+  );
 
   const visibleServices = services.filter((s) => {
     if (serviceConfig.service_provider) {
@@ -150,11 +267,13 @@ export function OurServicesPage() {
       service_category: defaultCat,
       passenger_export_mode: 'MERGED',
       export_required_columns: [],
+      export_excluded_columns: [],
       description: '',
       operating_unit_id: '',
       client_id: '',
       standard_fields: hiddenDefaults,
       custom_fields: [],
+      completion_fields: [],
       is_active: true,
     });
     setFormError('');
@@ -170,11 +289,13 @@ export function OurServicesPage() {
       service_category: svc.service_category,
       passenger_export_mode: svc.passenger_export_mode ?? 'MERGED',
       export_required_columns: svc.export_required_columns ?? [],
+      export_excluded_columns: svc.export_excluded_columns ?? [],
       description: svc.description || '',
       operating_unit_id: svc.operating_unit_id || '',
       client_id: svc.client_id || '',
       standard_fields: cleanStandardFields,
       custom_fields: svc.custom_fields || [],
+      completion_fields: svc.completion_fields || [],
       is_active: svc.is_active,
     });
     setSelectedParentOuId(getRootOperatingUnitId(operatingUnitMap, svc.operating_unit_id));
@@ -219,11 +340,13 @@ export function OurServicesPage() {
           service_category: form.service_category,
           passenger_export_mode: form.passenger_export_mode ?? 'MERGED',
           export_required_columns: form.export_required_columns ?? [],
+          export_excluded_columns: form.export_excluded_columns ?? [],
           description: form.description?.trim() || '',
           operating_unit_id: form.operating_unit_id || undefined,
           client_id: form.client_id || undefined,
           standard_fields: form.standard_fields || {},
           custom_fields: form.custom_fields || [],
+          completion_fields: form.completion_fields || [],
           is_active: form.is_active,
         },
       });
@@ -238,7 +361,7 @@ export function OurServicesPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Create Services</h1>
           <p className="text-sm text-slate-400">
-            Required booking columns are checked again when a member completes a duty for finance.
+            Set booking form requirements separately from fields required at trip closeout.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">
@@ -468,7 +591,7 @@ export function OurServicesPage() {
             <div>
               <h3 className="text-sm font-semibold text-white">Booking Columns (from Master Sheet)</h3>
               <p className="text-xs text-slate-400">
-                Choose which Master Sheet columns are Hidden, Optional, or Required for this service’s bookings. Column definitions can only be changed in Master Sheet.
+                Choose whether each field is required when the booking is created or when the trip is completed.
               </p>
             </div>
             <button
@@ -495,13 +618,13 @@ export function OurServicesPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const jsonKeys = masterDbCols.filter((c) => c.db_type === 'JSONB').map((c) => c.key);
+                    const jsonKeys = sortedMasterDbCols.filter((c) => c.db_type === 'JSONB').map((c) => c.key);
                     const allOpen = jsonKeys.every((k) => expandedJsonb[k] !== false);
                     setExpandedJsonb(Object.fromEntries(jsonKeys.map((k) => [k, !allOpen])));
                   }}
                   className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-cyan-300 hover:bg-slate-800"
                 >
-                  {masterDbCols.filter((c) => c.db_type === 'JSONB').every((c) => expandedJsonb[c.key] !== false)
+                  {sortedMasterDbCols.filter((c) => c.db_type === 'JSONB').every((c) => expandedJsonb[c.key] !== false)
                     ? 'Collapse all JSONB'
                     : 'Expand all JSONB'}
                 </button>
@@ -526,17 +649,17 @@ export function OurServicesPage() {
                     <th className="px-3 py-2.5">Sub Column Header</th>
                     <th className="px-3 py-2.5">Key / Path</th>
                     <th className="px-3 py-2.5">DB Type</th>
-                    <th className="px-3 py-2.5">Use in Export Sheet</th>
+                    <th className="px-3 py-2.5">Export Action</th>
                     <th className="px-3 py-2.5">Allowed Values (Software)</th>
                     <th className="px-3 py-2.5">Not Allowed Values (Software)</th>
-                    <th className="px-3 py-2.5 text-right">Booking Requirement</th>
+                    <th className="px-3 py-2.5 text-right">Requirement</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
-                  {masterDbCols.map((col) => {
+                  {sortedMasterDbCols.map((col) => {
                     const isCustomFieldsCol = col.key === 'custom_fields';
                     const subRows = isCustomFieldsCol
-                      ? masterCustomCols.map((cf) => ({
+                      ? sortedMasterCustomCols.map((cf) => ({
                           key: cf.key,
                           path: `custom_fields.${cf.key}`,
                           label: cf.label || cf.key,
@@ -587,15 +710,21 @@ export function OurServicesPage() {
                             </span>
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center rounded-lg border px-2 py-0.5 text-xs font-semibold ${
-                                col.use_in_export
-                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                  : 'border-slate-700 bg-slate-900 text-slate-400'
-                              }`}
-                            >
-                              {col.use_in_export ? 'Yes' : 'No'}
-                            </span>
+                            {isJsonb || isCustomFieldsCol ? (
+                              <span className="text-[11px] text-slate-500">Set per sub-field</span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => toggleExportColumn(col.key, col.use_in_export)}
+                                className={`min-w-20 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                                  isExportColumnIncluded(col.key, col.use_in_export)
+                                    ? 'border border-rose-900/70 bg-rose-950/40 text-rose-300'
+                                    : 'border border-emerald-900/70 bg-emerald-950/40 text-emerald-300'
+                                }`}
+                              >
+                                {isExportColumnIncluded(col.key, col.use_in_export) ? 'Exclude' : 'Include'}
+                              </button>
+                            )}
                           </td>
                           <td className="px-3 py-2 text-[11px]">
                             {col.supports_allowed_rules ? (
@@ -621,32 +750,14 @@ export function OurServicesPage() {
                             )}
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
-                            {col.service_configurable && fieldKey && rule ? (
-                              <SearchableSelect
-                                aria-label={`${col.label} Booking Requirement`}
-                                value={rule}
-                                onChange={(e) => {
-                                  const nextRule = e.target.value as StandardFieldRule;
-                                  const nextFields: Record<string, StandardFieldRule> = {
-                                    ...(form.standard_fields || {}),
-                                    [fieldKey]: nextRule,
-                                  };
-                                  for (const jf of col.json_fields ?? []) {
-                                    if (jf.system_managed || jf.service_configurable === false) continue;
-                                    if (nextRule === 'HIDDEN') {
-                                      delete nextFields[jf.path];
-                                    } else if (nextFields[jf.path] === 'HIDDEN') {
-                                      delete nextFields[jf.path];
-                                    }
-                                  }
-                                  setForm({ ...form, standard_fields: nextFields });
-                                }}
-                                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
-                              >
-                                <option value="HIDDEN">Hidden</option>
-                                <option value="OPTIONAL">Optional</option>
-                                <option value="REQUIRED">Required</option>
-                              </SearchableSelect>
+                            {col.db_type === 'JSONB' ? (
+                              <span className="text-[11px] font-medium text-cyan-300">Set per sub-field</span>
+                            ) : col.service_configurable && fieldKey && rule ? (
+                              requirementStageSelect(
+                                fieldKey,
+                                { label: col.label, type: col.field_type, allowed: col.allowed, not_allowed: col.not_allowed },
+                                rule === 'REQUIRED',
+                              )
                             ) : isCustomFieldsCol ? (
                               <span className="text-[11px] font-medium text-cyan-300">Per column below</span>
                             ) : col.system_managed ? (
@@ -668,7 +779,14 @@ export function OurServicesPage() {
                             </td>
                           </tr>
                         )}
-                        {isExpanded && subRows.map((jf) => (
+                        {isExpanded && sortRowsByActionThenRequirement<(typeof subRows)[number]>(
+                          subRows,
+                          (field) => field.path,
+                          (field) => field.use_in_export,
+                          (field) => field.path.startsWith('custom_fields.')
+                            ? Boolean(form.custom_fields?.some((configured) => configured.key === field.path.slice('custom_fields.'.length) && configured.required))
+                            : form.standard_fields?.[field.path] === 'REQUIRED',
+                        ).map((jf) => (
                           <tr key={`${col.key}:${jf.key}`} className="bg-slate-900/35 hover:bg-slate-900/55">
                             <td className="py-2 pl-7 pr-3">
                               <span className="block truncate text-xs text-slate-400" title={col.label}>
@@ -701,15 +819,17 @@ export function OurServicesPage() {
                               </span>
                             </td>
                             <td className="px-3 py-1.5 whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center rounded-lg border px-2 py-0.5 text-xs font-semibold ${
-                                  jf.use_in_export
-                                    ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                    : 'border-slate-700 bg-slate-900 text-slate-400'
+                              <button
+                                type="button"
+                                onClick={() => toggleExportColumn(jf.path, jf.use_in_export)}
+                                className={`min-w-20 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                                  isExportColumnIncluded(jf.path, jf.use_in_export)
+                                    ? 'border border-rose-900/70 bg-rose-950/40 text-rose-300'
+                                    : 'border border-emerald-900/70 bg-emerald-950/40 text-emerald-300'
                                 }`}
                               >
-                                {jf.use_in_export ? 'Yes' : 'No'}
-                              </span>
+                                {isExportColumnIncluded(jf.path, jf.use_in_export) ? 'Exclude' : 'Include'}
+                              </button>
                             </td>
                             <td className="px-3 py-1.5 text-[11px]">
                               {isCustomFieldsCol ? (
@@ -743,35 +863,16 @@ export function OurServicesPage() {
                                 !('system_managed' in jf && jf.system_managed) &&
                                 (!('service_configurable' in jf) || jf.service_configurable !== false) ? (
                                 (() => {
-                                  const isCoreRouteAddr =
-                                    jf.path === 'route_info.passengers[].pickup_address' ||
-                                    jf.path === 'route_info.passengers[].drop_address' ||
-                                    jf.path === 'route_info.cargo_items[].pickup_address' ||
-                                    jf.path === 'route_info.cargo_items[].drop_address';
                                   const explicitSubRule = (form.standard_fields || {})[jf.path];
                                   const subRule: StandardFieldRule =
-                                    explicitSubRule ?? (rule === 'HIDDEN' ? 'HIDDEN' : rule === 'REQUIRED' && isCoreRouteAddr ? 'REQUIRED' : 'OPTIONAL');
+                                    explicitSubRule ?? (rule === 'HIDDEN' ? 'HIDDEN' : 'OPTIONAL');
                                   return (
-                                    <SearchableSelect
-                                      aria-label={`${jf.label} Booking Requirement`}
-                                      value={subRule}
-                                      onChange={(e) => {
-                                        const nextSubRule = e.target.value as StandardFieldRule;
-                                        const nextFields: Record<string, StandardFieldRule> = {
-                                          ...(form.standard_fields || {}),
-                                          [jf.path]: nextSubRule,
-                                        };
-                                        if (nextSubRule !== 'HIDDEN' && (!rule || rule === 'HIDDEN')) {
-                                          nextFields[fieldKey] = 'OPTIONAL';
-                                        }
-                                        setForm({ ...form, standard_fields: nextFields });
-                                      }}
-                                      className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
-                                    >
-                                      <option value="HIDDEN">Hidden</option>
-                                      <option value="OPTIONAL">Optional</option>
-                                      <option value="REQUIRED">Required</option>
-                                    </SearchableSelect>
+                                    requirementStageSelect(
+                                      jf.path,
+                                      { label: jf.label, type: 'field_type' in jf ? jf.field_type : 'text', allowed: jf.allowed, not_allowed: jf.not_allowed },
+                                      subRule === 'REQUIRED',
+                                      fieldKey,
+                                    )
                                   );
                                 })()
                               ) : (
@@ -834,7 +935,7 @@ export function OurServicesPage() {
                 Select which additional Master Sheet columns appear on this service&apos;s booking form. Ratecard deciding factors, value storing, and formulas are configured in Master Sheet.
               </p>
             </div>
-            {masterCustomCols.length === 0 ? (
+            {sortedMasterCustomCols.length === 0 ? (
               <p className="rounded-xl border border-dashed border-slate-800 py-5 text-center text-xs text-slate-500">
                 No additional Master Sheet columns defined yet. Use &ldquo;Configure Master Sheet&rdquo; above to add custom booking or calculated columns.
               </p>
@@ -855,52 +956,19 @@ export function OurServicesPage() {
                       <th className="px-3 py-2.5">Column Header</th>
                       <th className="px-3 py-2.5">Key</th>
                       <th className="px-3 py-2.5">Type</th>
-                      <th className="px-3 py-2.5">Use in Export Sheet</th>
+                      <th className="px-3 py-2.5">Export Action</th>
                       <th className="px-3 py-2.5">Allowed Values (Software)</th>
                       <th className="px-3 py-2.5">Not Allowed Values (Software)</th>
-                      <th className="px-3 py-2.5 text-right">Booking Requirement</th>
+                      <th className="px-3 py-2.5 text-right">Requirement</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800/60">
-                    {masterCustomCols.map((col) => {
+                    {sortedMasterCustomCols.map((col) => {
                       const existing = ((form.custom_fields || []) as CustomFieldDefinition[]).find((f) => f.key === col.key);
                       const selected = Boolean(existing);
                       const masterRole = col.rate_card_role ?? (col.field_mode === 'CALCULATED' ? 'VALUE_STORING' : 'NONE');
                       const isAutoField = masterRole === 'VALUE_STORING' || masterRole === 'CALCULATE_VALUE';
-                      const currentMode = existing?.field_mode ?? (existing?.required ? 'REQUIRED' : 'OPTIONAL');
                       const supportsAllowed = col.field_type !== 'boolean' && !isAutoField;
-                      const setCustomRequirement = (next: 'HIDDEN' | 'OPTIONAL' | 'REQUIRED' | 'AUTO') => {
-                        const current = (form.custom_fields || []) as CustomFieldDefinition[];
-                        if (next === 'HIDDEN') {
-                          setForm({ ...form, custom_fields: current.filter((f) => f.key !== col.key) });
-                          return;
-                        }
-                        const fieldMode: CustomFieldDefinition['field_mode'] =
-                          next === 'AUTO'
-                            ? masterRole === 'VALUE_STORING'
-                              ? 'CALCULATED'
-                              : 'OPTIONAL'
-                            : next;
-                        const nextDef: CustomFieldDefinition = {
-                          key: col.key,
-                          label: col.label,
-                          type: col.field_type,
-                          required: next === 'REQUIRED',
-                          field_mode: fieldMode,
-                          rate_card_role: masterRole,
-                          calculation_formula: col.calculation_formula ?? null,
-                          use_in_export: col.use_in_export,
-                          allowed: col.allowed,
-                          not_allowed: col.not_allowed,
-                        };
-                        const exists = current.some((f) => f.key === col.key);
-                        setForm({
-                          ...form,
-                          custom_fields: exists
-                            ? current.map((f) => (f.key === col.key ? nextDef : f))
-                            : [...current, nextDef],
-                        });
-                      };
                       return (
                         <tr key={col.key} className="hover:bg-slate-900/40">
                           <td className="px-3 py-2 font-medium text-white">
@@ -915,15 +983,17 @@ export function OurServicesPage() {
                             </span>
                           </td>
                           <td className="px-3 py-2 whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center rounded-lg border px-2 py-0.5 text-xs font-semibold ${
-                                col.use_in_export
-                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
-                                  : 'border-slate-700 bg-slate-900 text-slate-400'
+                            <button
+                              type="button"
+                              onClick={() => toggleExportColumn(`custom_fields.${col.key}`, col.use_in_export)}
+                              className={`min-w-20 rounded-md px-2.5 py-1.5 text-[11px] font-semibold ${
+                                isExportColumnIncluded(`custom_fields.${col.key}`, col.use_in_export)
+                                  ? 'border border-rose-900/70 bg-rose-950/40 text-rose-300'
+                                  : 'border border-emerald-900/70 bg-emerald-950/40 text-emerald-300'
                               }`}
                             >
-                              {col.use_in_export ? 'Yes' : 'No'}
-                            </span>
+                              {isExportColumnIncluded(`custom_fields.${col.key}`, col.use_in_export) ? 'Exclude' : 'Include'}
+                            </button>
                           </td>
                           <td className="px-3 py-2 text-[11px]">
                             {supportsAllowed ? (
@@ -952,30 +1022,13 @@ export function OurServicesPage() {
                           </td>
                           <td className="px-3 py-2 text-right whitespace-nowrap">
                             {isAutoField ? (
-                              <SearchableSelect
-                                aria-label={`${col.label} Booking Requirement`}
-                                value={selected ? 'AUTO' : 'HIDDEN'}
-                                onChange={(e) => setCustomRequirement(e.target.value as 'HIDDEN' | 'AUTO')}
-                                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
-                              >
-                                <option value="HIDDEN">Hidden</option>
-                                <option value="AUTO">
-                                  {masterRole === 'VALUE_STORING' ? 'Auto (Ratecard)' : 'Auto (Formula)'}
-                                </option>
-                              </SearchableSelect>
+                              <span className="text-[11px] text-slate-500">Calculated field</span>
                             ) : (
-                              <SearchableSelect
-                                aria-label={`${col.label} Booking Requirement`}
-                                value={!selected ? 'HIDDEN' : currentMode === 'REQUIRED' ? 'REQUIRED' : 'OPTIONAL'}
-                                onChange={(e) =>
-                                  setCustomRequirement(e.target.value as 'HIDDEN' | 'OPTIONAL' | 'REQUIRED')
-                                }
-                                className="rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1 text-xs font-medium text-white"
-                              >
-                                <option value="HIDDEN">Hidden</option>
-                                <option value="OPTIONAL">Optional</option>
-                                <option value="REQUIRED">Required</option>
-                              </SearchableSelect>
+                              requirementStageSelect(
+                                `custom_fields.${col.key}`,
+                                { label: col.label, type: col.field_type, allowed: col.allowed, not_allowed: col.not_allowed },
+                                selected && Boolean(existing?.required || existing?.field_mode === 'REQUIRED'),
+                              )
                             )}
                           </td>
                         </tr>

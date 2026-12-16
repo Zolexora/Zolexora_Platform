@@ -28,6 +28,7 @@ from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.service import append_booking_audit
 from app.modules.operations.duties.models import Duty, DutyStatus
 from app.modules.operations.trips.models import Trip, TripEvent, TripStatus
+from app.modules.operations.trips.completion import validate_trip_completion_data
 from app.modules.operations.trips.schemas import (
     TripCompleteRequest,
     TripEventResponse,
@@ -255,6 +256,15 @@ async def start_trip(
         and (booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type))
         == BookingServiceType.PASSENGER.value
     )
+    completion_fields = []
+    if booking and hasattr(booking, "booking_type"):
+        from app.modules.operations.booking_field_schemas.service import resolve_effective_schema
+
+        service_code = str(getattr(booking.booking_type, "value", booking.booking_type))
+        resolved_schema = await resolve_effective_schema(
+            db, org_id, customer_id=booking.customer_id, service_code=service_code
+        )
+        completion_fields = [field.model_dump() for field in resolved_schema.completion_fields]
 
     trip = Trip(
         id=uuid.uuid4(),
@@ -267,6 +277,7 @@ async def start_trip(
         start_timestamp=now,
         start_location=req.start_location,
         status=TripStatus.IN_TRANSIT,
+        completion_fields=completion_fields,
         share_token=secrets.token_urlsafe(32) if is_passenger else None,
         share_token_expires_at=(now + datetime.timedelta(hours=72)) if is_passenger else None,
     )
@@ -384,6 +395,8 @@ async def complete_trip(
         from app.modules.operations.duties.service import ensure_safe_drop_satisfied
         await ensure_safe_drop_satisfied(db, org_id, duty.booking_id, booking=booking)
 
+    completion_data = validate_trip_completion_data(trip.completion_fields or [], req.completion_data)
+
     now = datetime.datetime.now(datetime.timezone.utc)
     trip.end_odometer = req.end_odometer
     trip.total_distance_km = req.end_odometer - trip.start_odometer
@@ -393,6 +406,7 @@ async def complete_trip(
     trip.fuel_amount = req.fuel_amount
     trip.parking_amount = req.parking_amount
     trip.waiting_minutes = req.waiting_minutes
+    trip.completion_data = completion_data
     if req.pod_attachment_url:
         trip.pod_attachment_url = req.pod_attachment_url
         trip.pod_uploaded_at = now

@@ -23,6 +23,16 @@ export interface TripRecord {
   pod_uploaded_at?: string | null;
   operational_receipts: Array<{ receipt_type: string; amount: number; receipt_url: string; notes?: string }>;
   notes?: string | null;
+  completion_fields?: TripCompletionField[];
+  completion_data?: Record<string, unknown>;
+}
+
+export interface TripCompletionField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'date' | 'time' | 'boolean';
+  allowed: string[];
+  not_allowed: string[];
 }
 
 export interface TripEventRecord {
@@ -114,6 +124,7 @@ export const dutiesService = {
       pod_attachment_url?: string;
       pod_notes?: string;
       notes?: string;
+      completion_data?: Record<string, unknown>;
     }
   ): Promise<TripRecord> {
     return apiClient<TripRecord>(`/api/v1/trips/${tripId}/complete`, {

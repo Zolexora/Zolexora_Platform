@@ -15,6 +15,7 @@ export interface SearchableSelectProps
   options?: SearchableOption[];
   searchPlaceholder?: string;
   emptyText?: string;
+  placeholder?: string;
 }
 
 const LAYOUT_TOKEN_RE =
@@ -105,6 +106,7 @@ export function SearchableSelect({
   id,
   searchPlaceholder = 'Search...',
   emptyText = 'No matching options',
+  placeholder,
   ...rest
 }: SearchableSelectProps) {
   const isControlled = value !== undefined;
@@ -123,8 +125,8 @@ export function SearchableSelect({
   );
 
   const selectedOption = useMemo(
-    () => parsedOptions.find((opt) => opt.value === currentValue) ?? parsedOptions[0],
-    [parsedOptions, currentValue],
+    () => parsedOptions.find((opt) => opt.value === currentValue) ?? (placeholder && !currentValue ? undefined : parsedOptions[0]),
+    [parsedOptions, currentValue, placeholder],
   );
 
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -246,7 +248,7 @@ export function SearchableSelect({
     }
   };
 
-  const displayLabel = selectedOption?.label ?? 'Select...';
+  const displayLabel = selectedOption?.label ?? placeholder ?? 'Select...';
   const isEmptySelection = currentValue === '';
   const hasExplicitClass = className.trim().length > 0;
   const { layoutClasses, buttonClasses } = useMemo(

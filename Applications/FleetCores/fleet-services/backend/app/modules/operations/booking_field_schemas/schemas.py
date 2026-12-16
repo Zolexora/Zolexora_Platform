@@ -112,6 +112,46 @@ class CustomFieldDefinition(BaseModel):
         return self
 
 
+class TripCompletionFieldDefinition(BaseModel):
+    """A service-defined value collected during trip closeout, never booking creation."""
+
+    key: str = Field(..., min_length=2, max_length=64)
+    label: str = Field(..., min_length=1, max_length=120)
+    type: CustomFieldType = "text"
+    allowed: List[str] = Field(default_factory=list, max_length=100)
+    not_allowed: List[str] = Field(default_factory=list, max_length=100)
+
+    @field_validator("key")
+    @classmethod
+    def validate_key(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not _KEY_RE.match(cleaned):
+            raise ValueError("Completion field keys must use lowercase letters, digits, and underscores")
+        return cleaned
+
+    @field_validator("label")
+    @classmethod
+    def validate_label(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Completion field labels cannot be empty")
+        return cleaned
+
+    @field_validator("allowed", "not_allowed")
+    @classmethod
+    def clean_values(cls, values: List[str]) -> List[str]:
+        return _clean_rule_values(values)
+
+    @model_validator(mode="after")
+    def validate_choices(self) -> "TripCompletionFieldDefinition":
+        allowed = {value.lower() for value in self.allowed}
+        if any(value.lower() in allowed for value in self.not_allowed):
+            raise ValueError("A completion value cannot be both allowed and not allowed")
+        if self.type == "select" and not self.allowed:
+            raise ValueError("Select completion fields require at least one allowed value")
+        return self
+
+
 class BookingFieldSchemaUpsert(BaseModel):
     schema_scope: SchemaScope
     partner_id: Optional[uuid.UUID] = None
@@ -174,6 +214,7 @@ class ResolvedBookingFieldSchemaResponse(BaseModel):
     is_connected_client: bool = False
     standard_fields: Dict[str, StandardFieldRule] = Field(default_factory=dict)
     custom_fields: List[CustomFieldDefinition] = Field(default_factory=list)
+    completion_fields: List[TripCompletionFieldDefinition] = Field(default_factory=list)
     deciding_factor_fields: List[RateCardFactorField] = Field(default_factory=list)
     value_storing_fields: List[CustomFieldDefinition] = Field(default_factory=list)
     calculated_fields: List[CustomFieldDefinition] = Field(default_factory=list)

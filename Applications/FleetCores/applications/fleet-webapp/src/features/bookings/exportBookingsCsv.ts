@@ -217,10 +217,14 @@ function buildColumnsFromSheets(
   const hiddenSourcePaths = new Set<string>();
 
   const requiredColumns = new Set(service?.export_required_columns ?? []);
+  const excludedColumns = new Set(service?.export_excluded_columns ?? []);
+  const isIncluded = (path: string, defaultIncluded: boolean) => template
+    ? template.included_columns.includes(path)
+    : !excludedColumns.has(path) && (defaultIncluded || requiredColumns.has(path));
   for (const sheet of sheets) {
     for (const m of sheet.merged_columns || []) {
       const templatePath = `merged:${m.first_path}|${m.separator}|${m.second_path}`;
-      if (template ? !template.included_columns.includes(templatePath) : (!m.use_in_export && !requiredColumns.has(templatePath))) continue;
+      if (!isIncluded(templatePath, m.use_in_export)) continue;
       if (m.hide_source_columns && !template) {
         hiddenSourcePaths.add(m.first_path);
         hiddenSourcePaths.add(m.second_path);
@@ -243,9 +247,6 @@ function buildColumnsFromSheets(
 
   const out: ExportColumnSpec[] = [];
   const seenPaths = new Set<string>();
-  const isIncluded = (path: string, defaultIncluded: boolean) => template
-    ? template.included_columns.includes(path)
-    : defaultIncluded || requiredColumns.has(path);
   const serviceHasCustomField = (key: string) =>
     !service || service.custom_fields.some((field) => field.key === key && (template || field.use_in_export !== false || requiredColumns.has(`custom_fields.${key}`)));
   const isUnavailableByLegacyExportRules = (field: { system_managed?: boolean; field_mode?: string; rate_card_role?: string }) =>

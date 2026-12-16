@@ -4,7 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import type { Duty, Trip, TripCompleteRequest, TripStartRequest } from '../../types';
+import type { Duty, Trip, TripCompletionFieldDefinition, TripCompleteRequest, TripStartRequest } from '../../types';
 
 export interface ExecutionDutyTarget {
   id: string;
@@ -14,6 +14,8 @@ export interface ExecutionDutyTarget {
   escort_required?: boolean | null;
   safe_drop_confirmed_at?: string | null;
   booking?: {
+    customer_id?: string | null;
+    booking_type?: string;
     pickup_address?: string;
     drop_address?: string;
     escort_required?: boolean;
@@ -274,6 +276,8 @@ export function CompleteTripModal({
   tripId,
   tripStatus,
   startOdometer,
+  tripCompletionFields = [],
+  completionData = {},
   canCompleteDuty = false,
   onClose,
   completeTripMutation,
@@ -284,6 +288,8 @@ export function CompleteTripModal({
   tripId: string;
   tripStatus?: string;
   startOdometer: number | string;
+  tripCompletionFields?: TripCompletionFieldDefinition[];
+  completionData?: Record<string, unknown>;
   canCompleteDuty?: boolean;
   onClose: () => void;
   completeTripMutation: ReturnType<typeof useDutyExecutionActions>['completeTripMutation'];
@@ -299,6 +305,7 @@ export function CompleteTripModal({
     notes: '',
   }));
   const [formError, setFormError] = useState('');
+  const [completionValues, setCompletionValues] = useState<Record<string, unknown>>(completionData);
   const [tripDone, setTripDone] = useState(() => tripStatus === 'TRIP_COMPLETED');
   const dropAddress = duty.drop_address ?? duty.booking?.drop_address;
   const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
@@ -327,6 +334,7 @@ export function CompleteTripModal({
             parking_amount: form.parking_amount,
             waiting_minutes: Number(form.waiting_minutes),
             notes: form.notes,
+            completion_data: completionValues,
           },
         });
         setTripDone(true);
@@ -343,7 +351,7 @@ export function CompleteTripModal({
   return (
     <FormModal
       onClose={onClose}
-      size="compact"
+      size={tripCompletionFields.length > 2 ? 'wide' : 'compact'}
       title={shouldFinalizeDuty ? 'Complete Trip & Finalize Duty' : 'Complete Trip'}
       subtitle={
         <>
@@ -455,6 +463,61 @@ export function CompleteTripModal({
           className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
         />
       </div>
+
+      {tripCompletionFields.length > 0 && (
+        <section className="space-y-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.04] p-4">
+          <div>
+            <h3 className="text-sm font-semibold text-white">Required trip closeout fields</h3>
+            <p className="text-xs text-slate-400">Complete these service-specific fields before the trip can be closed.</p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {tripCompletionFields.map((field) => {
+              const value = completionValues[field.key];
+              const updateValue = (next: unknown) =>
+                setCompletionValues((current) => ({ ...current, [field.key]: next }));
+              return (
+                <div key={field.key}>
+                  <label className="mb-1 block text-xs font-medium text-slate-300">
+                    {field.label} <span className="text-rose-300">*</span>
+                  </label>
+                  {field.type === 'select' ? (
+                    <select
+                      required
+                      value={typeof value === 'string' ? value : ''}
+                      onChange={(e) => updateValue(e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white"
+                    >
+                      <option value="">Select {field.label.toLowerCase()}...</option>
+                      {field.allowed.map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  ) : field.type === 'boolean' ? (
+                    <select
+                      required
+                      value={value === true ? 'true' : value === false ? 'false' : ''}
+                      onChange={(e) => updateValue(e.target.value === '' ? undefined : e.target.value === 'true')}
+                      className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white"
+                    >
+                      <option value="">Select yes or no...</option>
+                      <option value="true">Yes</option>
+                      <option value="false">No</option>
+                    </select>
+                  ) : (
+                    <input
+                      required
+                      type={field.type}
+                      maxLength={field.type === 'text' ? 2000 : undefined}
+                      step={field.type === 'number' ? 'any' : undefined}
+                      value={typeof value === 'string' || typeof value === 'number' ? String(value) : ''}
+                      onChange={(e) => updateValue(e.target.value)}
+                      className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white"
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </FormModal>
   );
 }

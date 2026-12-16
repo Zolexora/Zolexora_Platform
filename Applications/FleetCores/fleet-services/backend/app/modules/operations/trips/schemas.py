@@ -2,7 +2,7 @@ import datetime
 from decimal import Decimal
 import uuid
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.modules.operations.trips.models import TripStatus
 
 
@@ -21,6 +21,14 @@ class TripCompleteRequest(BaseModel):
     pod_attachment_url: Optional[str] = None
     pod_notes: Optional[str] = None
     notes: Optional[str] = None
+    completion_data: Dict[str, Any] = Field(default_factory=dict, max_length=50)
+
+    @field_validator("completion_data")
+    @classmethod
+    def validate_completion_data_size(cls, values: Dict[str, Any]) -> Dict[str, Any]:
+        if any(len(str(key)) > 64 for key in values):
+            raise ValueError("Trip completion field keys may not exceed 64 characters")
+        return values
 
 
 class TripMilestoneRequest(BaseModel):
@@ -75,6 +83,18 @@ class TripResponse(BaseModel):
     pod_notes: Optional[str] = None
     pod_uploaded_at: Optional[datetime.datetime] = None
     operational_receipts: List[Dict[str, Any]] = Field(default_factory=list)
+    completion_data: Dict[str, Any] = Field(default_factory=dict)
+    completion_fields: List[Dict[str, Any]] = Field(default_factory=list)
     notes: Optional[str] = None
     created_at: datetime.datetime
     updated_at: datetime.datetime
+
+    @field_validator("completion_data", mode="before")
+    @classmethod
+    def default_completion_data(cls, value: Any) -> Dict[str, Any]:
+        return value or {}
+
+    @field_validator("completion_fields", mode="before")
+    @classmethod
+    def default_completion_fields(cls, value: Any) -> List[Dict[str, Any]]:
+        return value or []

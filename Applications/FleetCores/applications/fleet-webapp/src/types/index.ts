@@ -343,6 +343,14 @@ export interface ServiceCustomField {
 
 export type ServiceRateCardRole = 'NONE' | 'DECIDING_FACTOR' | 'VALUE_STORING';
 
+export interface TripCompletionFieldDefinition {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'select' | 'date' | 'time' | 'boolean';
+  allowed: string[];
+  not_allowed: string[];
+}
+
 export interface ServiceCustomField {
   key: string;
   label: string;
@@ -365,10 +373,12 @@ export interface OrganisationService {
   service_category: BookingServiceType;
   passenger_export_mode: 'MERGED' | 'SEPARATE_ROWS';
   export_required_columns: string[];
+  export_excluded_columns: string[];
   description?: string | null;
   standard_fields: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
   rate_card_roles?: Record<string, ServiceRateCardRole>;
   custom_fields: ServiceCustomField[];
+  completion_fields: TripCompletionFieldDefinition[];
   is_active: boolean;
   created_at: string;
   updated_at: string;
@@ -379,12 +389,14 @@ export interface OrganisationServiceCreate {
   service_category: BookingServiceType;
   passenger_export_mode?: 'MERGED' | 'SEPARATE_ROWS';
   export_required_columns?: string[];
+  export_excluded_columns?: string[];
   description?: string;
   operating_unit_id: string;
   client_id?: string | null;
   standard_fields?: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
   rate_card_roles?: Record<string, ServiceRateCardRole>;
   custom_fields?: ServiceCustomField[];
+  completion_fields?: TripCompletionFieldDefinition[];
   is_active?: boolean;
 }
 
@@ -681,6 +693,8 @@ export interface DutyTripSummary {
   start_timestamp?: string;
   end_timestamp?: string;
   share_token?: string;
+  completion_data?: Record<string, unknown>;
+  completion_fields?: TripCompletionFieldDefinition[];
 }
 
 export interface Duty {
@@ -779,6 +793,7 @@ export interface TripCompleteRequest {
   pod_attachment_url?: string;
   pod_notes?: string;
   notes?: string;
+  completion_data?: Record<string, unknown>;
 }
 
 export interface Trip {
@@ -804,6 +819,8 @@ export interface Trip {
   pod_notes?: string;
   operational_receipts: Array<Record<string, any>>;
   notes?: string;
+  completion_data: Record<string, unknown>;
+  completion_fields: TripCompletionFieldDefinition[];
   created_at: string;
   updated_at: string;
 }

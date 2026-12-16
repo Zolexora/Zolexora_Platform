@@ -190,7 +190,10 @@ async def resolve_effective_schema(
             )
         ).scalar_one_or_none()
         if not self_schema:
-            return ResolvedBookingFieldSchemaResponse()
+            return await _merge_service_fields(
+                db, org_id, ResolvedBookingFieldSchemaResponse(),
+                service_id=service_id, service_code=service_code,
+            )
         resolved = ResolvedBookingFieldSchemaResponse(
             schema_name=self_schema.schema_name,
             client_schema_name=self_schema.schema_name,
@@ -303,6 +306,12 @@ async def _merge_service_fields(
         field for field in _parse_custom_fields(service.custom_fields, locked=False)
         if field.key not in present_keys
     )
+    from app.modules.operations.booking_field_schemas.schemas import TripCompletionFieldDefinition
+
+    resolved.completion_fields = [
+        TripCompletionFieldDefinition.model_validate(item)
+        for item in (getattr(service, "completion_fields", None) or [])
+    ]
 
     from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet
 

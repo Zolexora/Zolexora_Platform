@@ -49,6 +49,8 @@ class Trip(Base):
     waiting_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[TripStatus] = mapped_column(Enum(TripStatus, name='trip_lifecycle_status', create_type=False, values_callable=lambda e: [m.value for m in e]), default=TripStatus.NOT_STARTED, nullable=False)
     operational_receipts: Mapped[object] = mapped_column(JSONB, default=list, nullable=False)
+    completion_data: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False, server_default="{}")
+    completion_fields: Mapped[object] = mapped_column(JSONB, default=list, nullable=False, server_default="[]")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
     end_odometer: Mapped[Optional[decimal.Decimal]] = mapped_column(Numeric(12, 2))

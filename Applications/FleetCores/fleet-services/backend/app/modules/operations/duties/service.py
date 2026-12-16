@@ -442,6 +442,8 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 start_timestamp=tr.start_timestamp,
                 end_timestamp=tr.end_timestamp,
                 share_token=tr.share_token,
+                completion_data=tr.completion_data or {},
+                completion_fields=tr.completion_fields or [],
                 toll_amount=float(tr.toll_amount),
                 fuel_amount=float(tr.fuel_amount),
                 parking_amount=float(tr.parking_amount),
@@ -851,6 +853,8 @@ async def validate_booking_completion_requirements(
     *,
     booking: Optional[Booking] = None,
     schema_cache: Optional[dict[tuple[Optional[uuid.UUID], str], object]] = None,
+    completion_data: Optional[dict[str, object]] = None,
+    completion_fields: Optional[list[object]] = None,
 ) -> None:
     """Recheck service-configured booking requirements before finance-ready completion."""
     if not duty.booking_id:
@@ -901,6 +905,12 @@ async def validate_booking_completion_requirements(
     validate_booking_custom_fields(
         resolved_schema,
         booking.custom_fields if isinstance(booking.custom_fields, dict) else {},
+    )
+    from app.modules.operations.trips.completion import validate_trip_completion_data
+
+    validate_trip_completion_data(
+        resolved_schema.completion_fields if completion_fields is None else completion_fields,
+        completion_data or {},
     )
 
 
@@ -1001,7 +1011,12 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
                 detail="Complete the trip closeout before marking this duty complete.",
             )
         await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
-        await validate_booking_completion_requirements(ctx, duty)
+        await validate_booking_completion_requirements(
+            ctx,
+            duty,
+            completion_data=trip_for_finance.completion_data if trip_for_finance else {},
+            completion_fields=trip_for_finance.completion_fields if trip_for_finance else None,
+        )
     duty.status = target
     if target == DutyStatus.DISPATCHED:
         duty.dispatched_at = now
@@ -1216,7 +1231,12 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
                     ctx.db, ctx.organisation_id, duty.booking_id, booking=booking
                 )
                 await validate_booking_completion_requirements(
-                    ctx, duty, booking=booking, schema_cache=schema_cache
+                    ctx,
+                    duty,
+                    booking=booking,
+                    schema_cache=schema_cache,
+                    completion_data=trip.completion_data if trip else {},
+                    completion_fields=trip.completion_fields if trip else None,
                 )
                 previous = duty.status
                 duty.status = DutyStatus.DUTY_COMPLETED

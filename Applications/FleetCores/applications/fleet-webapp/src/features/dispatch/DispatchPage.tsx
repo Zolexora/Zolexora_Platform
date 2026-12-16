@@ -1164,6 +1164,8 @@ export function DispatchPage() {
             tripId={matchingTrip.id}
             tripStatus={matchingTrip.status}
             startOdometer={matchingTrip.start_odometer}
+            tripCompletionFields={matchingTrip.completion_fields}
+            completionData={matchingTrip.completion_data}
             canCompleteDuty={canCompleteDuties}
             onClose={() => setCompleteTripModalDuty(null)}
             completeTripMutation={completeTripMutation}
