@@ -215,88 +215,73 @@ export function DashboardPage() {
 
   return (
     <div className="space-y-6">
-      {/* Header Banner */}
-      <div className="relative overflow-hidden rounded-2xl border border-navy-600/20 bg-gradient-to-r from-navy-950/60 via-slate-900/60 to-slate-900/60 p-6 sm:p-8 shadow-xl">
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center md:justify-between gap-6">
-          <div className="space-y-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full bg-navy-600/20 px-3 py-1 text-xs font-semibold text-silver-400 border border-navy-600/30">
-                Role Dashboard
-              </span>
-              <span className="rounded-full bg-silver-900/40 px-3 py-1 text-xs font-semibold text-silver-300 border border-silver-700/30">
-                {roleBadgeLabel}
-              </span>
-              {canDuties && unassignedDutiesCount > 0 && (
-                <Link
-                  to="/duties"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-300 border border-amber-500/30 hover:bg-amber-500/25 transition"
-                >
-                  <Clock className="h-3 w-3" />
-                  {unassignedDutiesCount} {unassignedDutiesCount === 1 ? 'duty needs' : 'duties need'} crew
-                </Link>
-              )}
-              {canCompliance && complianceAttentionCount > 0 && (
-                <Link
-                  to="/compliance"
-                  className="inline-flex items-center gap-1.5 rounded-full bg-rose-500/15 px-3 py-1 text-xs font-semibold text-rose-300 border border-rose-500/30 hover:bg-rose-500/25 transition"
-                >
-                  <ShieldAlert className="h-3 w-3" />
-                  {complianceAttentionCount} compliance alerts
-                </Link>
-              )}
+      {/* Compact role dashboard toolbar */}
+      <div className="h-[90px] min-h-[90px] rounded-xl border border-navy-600/20 bg-gradient-to-r from-navy-950/60 via-slate-900/60 to-slate-900/60 px-4 shadow-xl">
+        <div className="flex h-full items-center gap-3 overflow-x-auto whitespace-nowrap">
+          <div className="flex min-w-0 shrink-0 items-center gap-3">
+            <div className="min-w-0">
+              <h1 className="max-w-[560px] whitespace-normal break-words text-2xl font-bold tracking-tight text-white sm:text-3xl">{organisation?.name || 'Zolexora Fleetcores Workspace'}</h1>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
-              {organisation?.name || 'Zolexora Fleetcores Workspace'}
-            </h1>
-            <p className="max-w-2xl text-sm text-slate-400">
-              Live modules and metrics generated from your active role and permissions.
-            </p>
+            <span className="rounded-full border border-silver-700/30 bg-silver-900/40 px-2.5 py-1 text-[11px] font-semibold text-silver-300">
+              {roleBadgeLabel}
+            </span>
           </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
+          {canDuties && unassignedDutiesCount > 0 && (
+            <Link to="/duties" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition">
+              <Clock className="h-3 w-3" />
+              {unassignedDutiesCount} duties need crew
+            </Link>
+          )}
+          {canCompliance && complianceAttentionCount > 0 && (
+            <Link to="/compliance" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/15 px-2.5 py-1 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 transition">
+              <ShieldAlert className="h-3 w-3" />
+              {complianceAttentionCount} compliance alerts
+            </Link>
+          )}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             {canCreateBooking && (
               <Link
                 to="/bookings"
-                className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 transition"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
                 New Booking
               </Link>
             )}
             {canDispatch && (
               <Link
                 to="/dispatch"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
               >
-                <Radio className="h-4 w-4 text-silver-400" />
-                Dispatch Tower
+                <Radio className="h-3.5 w-3.5 text-silver-400" />
+                Dispatch
               </Link>
             )}
             {canCompliance && (
               <Link
                 to="/compliance"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
               >
-                <Shield className="h-4 w-4 text-cyan-400" />
+                <Shield className="h-3.5 w-3.5 text-cyan-400" />
                 Compliance
               </Link>
             )}
             {canOnboard && (
               <Link
                 to="/settings/members"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
               >
-                <UserPlus className="h-4 w-4 text-cyan-400" />
-                Members &amp; Onboarding
+                <UserPlus className="h-3.5 w-3.5 text-cyan-400" />
+                Members
               </Link>
             )}
             {canOrgProfile && (
               <Link
                 to="/orgprofile"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-800 transition"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/60 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition"
               >
-                <Building2 className="h-4 w-4 text-slate-300" />
-                Org Profile
+                <Building2 className="h-3.5 w-3.5 text-slate-300" />
+                Organisation
               </Link>
             )}
           </div>

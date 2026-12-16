@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
   CalendarCheck,
   CalendarClock,
+  CalendarDays,
   Plus,
   Search,
   AlertCircle,
@@ -38,6 +39,7 @@ import {
 } from '../booking-field-schemas/api';
 import type { MasterSheetColumn, MasterSheetJsonField, MasterSheetResponse } from '../booking-field-schemas/api';
 import { downloadBookingsCSV } from './exportBookingsCsv';
+import { DateTimeRangePicker } from '../operations/DateTimeRangePicker';
 import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
 import {
   downloadDynamicBookingTemplate,
@@ -51,6 +53,7 @@ import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvide
 import { resolveServiceConfig } from '../../lib/serviceConfig';
 import type {
   Booking,
+  BookingExportTemplate,
   BookingCreate,
   BookingBulkCreateResponse,
   BookingBulkItemError,
@@ -255,6 +258,23 @@ const STATUS_FILTERS: { label: string; value: StatusFilter }[] = [
   { label: 'Cancelled', value: 'CANCELLED' },
 ];
 
+function parseExportDate(value: string): string | null {
+  if (!value.trim()) return '';
+  const match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  const year = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function formatExportDateInput(value: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : '';
+}
+
 type BookingEditCsvField = {
   path: string;
   label: string;
@@ -396,10 +416,12 @@ function setBookingUpdatePath(target: Record<string, unknown>, path: string, val
 
 // ── Main Component ───────────────────────────────────────────────────────────
 
-export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRAFT' | 'REQUESTED' }) {
+export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBookingId, initialBookingIds = [], modalOnly = false, onActionClose }: { initialStatus?: 'DRAFT' | 'REQUESTED'; initialAction?: 'create' | 'export' | 'import' | 'rosters' | 'edit'; initialBookingId?: string | null; initialBookingIds?: string[]; modalOnly?: boolean; onActionClose?: () => void }) {
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
   const { authMe, isCommander, hasPermission } = useAuth();
+  const canViewBookings = isCommander || hasPermission('operations', 'bookings', 'view');
+  const canViewDuties = isCommander || ['view', 'create', 'edit', 'assign', 'complete'].some((action) => hasPermission('operations', 'duties', action)) || ['view', 'assign'].some((action) => hasPermission('operations', 'dispatch', action));
   const canCreateBookings = isCommander || hasPermission('operations', 'bookings', 'create');
   const canAccessRosters = isCommander || hasPermission('operations', 'rosters', 'access');
   const canCreateRosters = isCommander || hasPermission('operations', 'rosters', 'create');
@@ -427,22 +449,42 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
+  const [exportDateFrom, setExportDateFrom] = useState('');
+  const [exportDateTo, setExportDateTo] = useState('');
+  const exportFromDatePickerRef = useRef<HTMLInputElement>(null);
+  const exportToDatePickerRef = useRef<HTMLInputElement>(null);
+  const [exportServiceCode, setExportServiceCode] = useState('');
+  const [exportTemplateId, setExportTemplateId] = useState('');
+  const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showImportMenu, setShowImportMenu] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [addDutyForm, setAddDutyForm] = useState({ driver_id: '', vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
   const [showAddDutyForm, setShowAddDutyForm] = useState(false);
   const [guardNameInput, setGuardNameInput] = useState('');
   const [guardSaveMsg, setGuardSaveMsg] = useState('');
+  const handledInitialBookingId = useRef<string | null>(null);
+  const handledInitialBookingIds = useRef(false);
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
+  const [isCreateSetupOpen, setIsCreateSetupOpen] = useState(false);
+  const [creationMethod, setCreationMethod] = useState<'single' | 'csv'>('single');
   const [showRequirements, setShowRequirements] = useState(false);
   const [showStops, setShowStops] = useState(false);
   const [creationAction, setCreationAction] = useState<BookingCreationAction | null>(null);
   const [amendingBooking, setAmendingBooking] = useState<Booking | null>(null);
   const [formError, setFormError] = useState('');
+  const closeCreationFlow = () => {
+    setIsCreateSetupOpen(false);
+    setIsRequestModalOpen(false);
+    onActionClose?.();
+  };
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [isRostersOpen, setIsRostersOpen] = useState(false);
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
+  const [editRangeFrom, setEditRangeFrom] = useState('');
+  const [editRangeTo, setEditRangeTo] = useState('');
+  const [editRangeServiceCode, setEditRangeServiceCode] = useState('');
   const [bulkEditCsvRows, setBulkEditCsvRows] = useState<BulkEditCsvRow[]>([]);
   const [bulkEditCsvError, setBulkEditCsvError] = useState('');
   const [bulkEditNoChangeCount, setBulkEditNoChangeCount] = useState(0);
@@ -466,6 +508,17 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     queryKey: ['customers'],
     queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
   });
+  const { data: exportServices = [] } = useQuery({
+    queryKey: ['organisation-services', 'booking-export-settings'],
+    queryFn: () => apiClient<OrganisationService[]>('/api/v1/services'),
+  });
+  const { data: exportTemplates = [] } = useQuery({
+    queryKey: ['booking-export-templates'],
+    queryFn: () => apiClient<BookingExportTemplate[]>('/api/v1/booking-export-templates'),
+  });
+  const passengerExportModes = Object.fromEntries(
+    exportServices.map((service) => [service.code, service.passenger_export_mode ?? 'MERGED']),
+  );
 
   const { data: rosterDrivers = [] } = useQuery({
     queryKey: ['drivers'],
@@ -501,14 +554,14 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const { data: bulkOrgServices = [] } = useQuery({
     queryKey: ['organisation-services', 'active', bulkCustomerId],
     queryFn: () => apiClient<OrganisationService[]>(`/api/v1/services?active_only=true&client_id=${encodeURIComponent(bulkCustomerId)}`),
-    enabled: isBulkOpen && Boolean(bulkCustomerId),
+    enabled: (isBulkOpen || (isCreateSetupOpen && creationMethod === 'csv')) && Boolean(bulkCustomerId),
   });
   const selectedBulkService = bulkOrgServices.find((service) => service.code === bulkServiceCode);
   const selectableBulkRateCardVersions = getSelectableRateCardVersions(rateCards, bulkCustomerId, bulkServiceCode);
   const { data: resolvedBulkSchema, isLoading: isBulkSchemaLoading } = useQuery({
     queryKey: ['booking-field-schema-resolve', bulkCustomerId, selectedBulkService?.id],
     queryFn: () => resolveBookingFieldSchema(bulkCustomerId, selectedBulkService?.id),
-    enabled: isBulkOpen && Boolean(bulkCustomerId && selectedBulkService?.id),
+    enabled: (isBulkOpen || (isCreateSetupOpen && creationMethod === 'csv')) && Boolean(bulkCustomerId && selectedBulkService?.id),
   });
 
   const isCreateMode = !amendingBooking;
@@ -587,6 +640,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=1000'),
     enabled: true,
   });
+
+  const { data: exportDuties = [], isLoading: isExportDutiesLoading } = useQuery({
+    queryKey: ['duties', 'booking-export'],
+    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
+    enabled: canViewDuties,
+  });
+  const exportDutiesByBooking: Record<string, Duty[]> = {};
+  for (const duty of exportDuties) {
+    (exportDutiesByBooking[duty.booking_id] ??= []).push(duty);
+  }
 
   const { data: bookingDuties = [], isLoading: isBookingDutiesLoading } = useQuery({
     queryKey: ['duties', 'booking', selectedBooking?.id],
@@ -847,7 +910,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
         toast.success('Recurring shift roster created');
       }
       if (amendingBooking) toast.success('Amendment draft created. Confirm it to lock its new rate card.');
-      setIsRequestModalOpen(false);
+      closeCreationFlow();
       setIsRecurringRoster(false);
       setAmendingBooking(null);
       setRequestForm(createEmptyRequest(defaultServiceType, initialStatus));
@@ -958,6 +1021,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     onSuccess: (res) => {
       setSelectedBookingIds([]);
       setIsBulkEditOpen(false);
+      onActionClose?.();
       setBulkEditCsvRows([]);
       setBulkEditCsvError('');
       setBulkEditNoChangeCount(0);
@@ -1045,6 +1109,8 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     setShowRequirements(false);
     setShowStops(false);
     setIsRecurringRoster(false);
+    setCreationMethod('single');
+    setIsCreateSetupOpen(true);
     setAmendingBooking(null);
     setRosterFields({
       route_code: '',
@@ -1056,6 +1122,11 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       default_vehicle_id: '',
     });
     setIsRequestModalOpen(true);
+  };
+
+  const openBookingCsvSetup = () => {
+    openServiceProviderRequest();
+    setCreationMethod('csv');
   };
 
   const openServiceProviderBulk = () => {
@@ -1124,6 +1195,38 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     setGuardSaveMsg('');
   };
 
+  useEffect(() => {
+    if (initialAction === 'create' && canCreateBookings) startServiceProviderCreation('request');
+    if (initialAction === 'export' && canViewBookings) setShowExportMenu(true);
+    if (initialAction === 'import' && canCreateBookings) openBookingCsvSetup();
+    if (initialAction === 'rosters' && canAccessRosters) setIsRostersOpen(true);
+    if (initialAction === 'edit' && canEditBookings) {
+      setEditRangeFrom('');
+      setEditRangeTo('');
+      setEditRangeServiceCode('');
+      setBulkEditCsvRows([]);
+      setBulkEditCsvError('');
+      setBulkEditNoChangeCount(0);
+      setIsBulkEditOpen(true);
+    }
+  }, [initialAction, canCreateBookings, canViewBookings, canAccessRosters, canEditBookings]);
+
+  useEffect(() => {
+    if (handledInitialBookingIds.current || initialBookingIds.length === 0 || !bookings?.length) return;
+    const existingIds = new Set(bookings.map((booking) => booking.id));
+    setSelectedBookingIds(initialBookingIds.filter((id) => existingIds.has(id)));
+    handledInitialBookingIds.current = true;
+  }, [initialBookingIds, bookings]);
+
+  useEffect(() => {
+    if (!initialBookingId || handledInitialBookingId.current === initialBookingId || !bookings?.length) return;
+    const booking = bookings.find((item) => item.id === initialBookingId);
+    if (!booking) return;
+    handledInitialBookingId.current = initialBookingId;
+    if (canEditBookings) openAmendment(booking);
+    else openProfile(booking);
+  }, [initialBookingId, bookings]);
+
   // Passenger & cargo row helpers
   const passengers = requestForm.route_info?.passengers || [];
   const cargoItems = requestForm.route_info?.cargo_items || [];
@@ -1178,6 +1281,19 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
     );
   });
 
+  const selectedExportService = exportServices.find((service) => service.code === exportServiceCode);
+  const selectedExportTemplate = exportTemplates.find((template) => template.id === exportTemplateId && template.service_id === selectedExportService?.id);
+  const exportFromIso = parseExportDate(exportDateFrom);
+  const exportToIso = parseExportDate(exportDateTo);
+  const hasInvalidExportDate = exportFromIso === null || exportToIso === null;
+  const exportBookings = (filteredBookings ?? []).filter((booking) => {
+    if (exportServiceCode && booking.booking_type !== exportServiceCode) return false;
+    const date = new Date(booking.duty_start_time);
+    if (Number.isNaN(date.getTime())) return !exportFromIso && !exportToIso;
+    const localDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return (!exportFromIso || localDate >= exportFromIso) && (!exportToIso || localDate <= exportToIso);
+  });
+
   const selectedIdSet = new Set(selectedBookingIds);
   const toggleBookingSelection = (id: string) =>
     setSelectedBookingIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -1199,17 +1315,27 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
   const selectedEditableBookings = selectedBookingsObjs.filter(
     (b) => b.status === 'DRAFT' || b.status === 'REQUESTED' || b.status === 'CONFIRMED',
   );
-  const bookingEditCsvFields = getBookingEditCsvFields(
+  const editRangeStart = editRangeFrom ? new Date(editRangeFrom).getTime() : Number.NaN;
+  const editRangeEnd = editRangeTo ? new Date(editRangeTo).getTime() : Number.NaN;
+  const rangeEditableBookings = (bookings ?? []).filter((booking) => {
+    if (!['DRAFT', 'REQUESTED', 'CONFIRMED'].includes(booking.status)) return false;
+    if (editRangeServiceCode && booking.booking_type !== editRangeServiceCode) return false;
+    const start = new Date(booking.duty_start_time).getTime();
+    return Number.isFinite(editRangeStart) && Number.isFinite(editRangeEnd) && editRangeStart <= editRangeEnd &&
+      Number.isFinite(start) && start >= editRangeStart && start <= editRangeEnd;
+  });
+  const editTargetBookings = selectedEditableBookings.length ? selectedEditableBookings : rangeEditableBookings;
+  const editTargetCsvFields = getBookingEditCsvFields(
     { PASSENGER: passengerMasterSheet, CARGO: cargoMasterSheet },
-    selectedEditableBookings,
+    editTargetBookings,
   );
-  const bookingEditCsvHeaders = ['booking_id', 'booking_number', 'status', ...bookingEditCsvFields.map((field) => field.path)];
-  const exportSelectedBookingsForEdit = () => {
+  const exportEditTargetBookings = () => {
+    const headers = ['booking_id', 'booking_number', 'status', ...editTargetCsvFields.map((field) => field.path)];
     downloadCsv(
-      bookingEditCsvHeaders,
-      selectedEditableBookings.map((b) => [
-        b.id, b.booking_number, b.status,
-        ...bookingEditCsvFields.map((field) => field.categories.has(b.service_type) ? formatBookingEditCell(b, field) : ''),
+      headers,
+      editTargetBookings.map((booking) => [
+        booking.id, booking.booking_number, booking.status,
+        ...editTargetCsvFields.map((field) => field.categories.has(booking.service_type) ? formatBookingEditCell(booking, field) : ''),
       ]),
       'selected_bookings_for_edit.csv',
     );
@@ -1221,16 +1347,16 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       try {
         const parsed = parseBulkEditCsv(String(reader.result ?? ''), {
           idColumn: 'booking_id',
-          editableFields: bookingEditCsvFields.map((field) => field.path),
+          editableFields: editTargetCsvFields.map((field) => field.path),
           readonlyFields: ['booking_number', 'status'],
-          booleanFields: bookingEditCsvFields.filter((field) => field.fieldType === 'boolean').map((field) => field.path),
-          numberFields: bookingEditCsvFields.filter((field) => field.fieldType === 'number').map((field) => field.path),
-          dateFields: bookingEditCsvFields.filter((field) => field.fieldType === 'date').map((field) => field.path),
-          arrayFields: bookingEditCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
-          clearableFields: bookingEditCsvFields.filter((field) => field.fieldType === 'text').map((field) => field.path),
+          booleanFields: editTargetCsvFields.filter((field) => field.fieldType === 'boolean').map((field) => field.path),
+          numberFields: editTargetCsvFields.filter((field) => field.fieldType === 'number').map((field) => field.path),
+          dateFields: editTargetCsvFields.filter((field) => field.fieldType === 'date').map((field) => field.path),
+          arrayFields: editTargetCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
+          clearableFields: editTargetCsvFields.filter((field) => field.fieldType === 'text').map((field) => field.path),
         });
-        const selectedStatuses = new Map(selectedEditableBookings.map((booking) => [booking.id, booking.status]));
-        const selectedBookingsById = new Map(selectedEditableBookings.map((booking) => [booking.id, booking]));
+        const selectedStatuses = new Map(editTargetBookings.map((booking) => [booking.id, booking.status]));
+        const selectedBookingsById = new Map(editTargetBookings.map((booking) => [booking.id, booking]));
         const changedRows: BulkEditCsvRow[] = [];
         let unchangedCount = 0;
         for (const row of parsed) {
@@ -1239,7 +1365,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           const booking = selectedBookingsById.get(row.record_id)!;
           const updates: Record<string, unknown> = {};
           for (const [path, value] of Object.entries(row.updates)) {
-            const field = bookingEditCsvFields.find((column) => column.path === path);
+            const field = editTargetCsvFields.find((column) => column.path === path);
             if (!field || !field.categories.has(booking.service_type)) {
               throw new Error(`Column ${path} is not editable for booking ${row.record_id}.`);
             }
@@ -1276,6 +1402,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
   return (
     <div className="space-y-6">
+      {!modalOnly && <>
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
@@ -1291,58 +1418,190 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
             <CalendarClock className="h-4 w-4" />
             Recurring Schedules
           </button>}
-          <button
-            onClick={() => {
-              if (!bookings || bookings.length === 0) return;
-              if (canEditBookings && selectedEditableBookings.length > 0) {
-                exportSelectedBookingsForEdit();
-                return;
-              }
-              downloadBookingsCSV(filteredBookings || bookings, customerMap, {
-                PASSENGER: passengerMasterSheet,
-                CARGO: cargoMasterSheet,
-              });
-            }}
-            disabled={!bookings || bookings.length === 0}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition disabled:opacity-40 disabled:cursor-not-allowed"
-            title={selectedEditableBookings.length > 0 ? 'Export selected bookings as an editable CSV' : 'Export visible bookings as CSV'}
-          >
-            <Download className="h-4 w-4" />
-            {canEditBookings && selectedEditableBookings.length > 0 ? 'Export Selected for Edit' : 'Export Current View'}
-          </button>
-          {canEditBookings && (
+          <div className="relative">
             <button
               type="button"
-              disabled={selectedEditableBookingIds.length === 0}
-              onClick={() => { setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); setIsBulkEditOpen(true); }}
-              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-sm font-semibold text-amber-200 hover:bg-amber-500/20 transition disabled:cursor-not-allowed disabled:opacity-40"
-              title={selectedEditableBookingIds.length > 0 ? 'Import an edited CSV for selected bookings' : 'Select editable bookings first'}
+              onClick={() => { setShowExportMenu((open) => !open); setShowImportMenu(false); }}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-200 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <Upload className="h-4 w-4" />
-              Import Edited CSV
+              <Download className="h-4 w-4" /> Export Data
             </button>
-          )}
-          {canCreateBookings && <div className="relative">
-            <button
-              onClick={() => beginCreation('bulk')}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:bg-slate-700 hover:text-white transition"
-            >
-              <Upload className="h-4 w-4" />
-              Bulk Import
-            </button>
-            {creationAction === 'bulk' && (
-              <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
-                <button onClick={() => startServiceProviderCreation('bulk')} className="w-full rounded-lg px-3 py-2 text-left text-sm text-white hover:bg-slate-800">
-                  Bulk import as Service Provider
-                  <span className="mt-0.5 block text-xs text-slate-400">Match each row to a client and offered service.</span>
-                </button>
-                <div className="rounded-lg px-3 py-2 text-sm text-slate-500">
-                  Bulk import as Client
-                  <span className="mt-0.5 block text-xs">Provider selection is next.</span>
+            {showExportMenu && (
+              <div className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-2rem))] rounded-xl border border-slate-700 bg-slate-900 p-3 shadow-xl">
+                <div className="space-y-3">
+                  <div>
+                    <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-300">Export filters</h2>
+                    <p className="mt-1 text-[11px] text-slate-500">Choose the booking date range and service for this export.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1 text-[11px] text-slate-400">
+                      <label htmlFor="booking-export-date-from">From</label>
+                      <div className="flex gap-1">
+                        <input
+                          id="booking-export-date-from"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="dd-mm-yyyy"
+                          value={exportDateFrom}
+                          maxLength={10}
+                          onChange={(event) => setExportDateFrom(event.target.value)}
+                          className="min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Choose start date from calendar"
+                          onClick={() => {
+                            const picker = exportFromDatePickerRef.current;
+                            if (!picker) return;
+                            if (typeof picker.showPicker === 'function') picker.showPicker();
+                            else picker.click();
+                          }}
+                          className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 text-cyan-300 hover:bg-slate-800"
+                        >
+                          <CalendarDays className="h-4 w-4" />
+                        </button>
+                        <input
+                          ref={exportFromDatePickerRef}
+                          type="date"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          value={parseExportDate(exportDateFrom) || ''}
+                          onChange={(event) => setExportDateFrom(formatExportDateInput(event.target.value))}
+                          className="pointer-events-none absolute h-px w-px opacity-0"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-1 text-[11px] text-slate-400">
+                      <label htmlFor="booking-export-date-to">To</label>
+                      <div className="flex gap-1">
+                        <input
+                          id="booking-export-date-to"
+                          type="text"
+                          inputMode="numeric"
+                          placeholder="dd-mm-yyyy"
+                          value={exportDateTo}
+                          maxLength={10}
+                          onChange={(event) => setExportDateTo(event.target.value)}
+                          className="min-w-0 w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-600"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Choose end date from calendar"
+                          onClick={() => {
+                            const picker = exportToDatePickerRef.current;
+                            if (!picker) return;
+                            if (typeof picker.showPicker === 'function') picker.showPicker();
+                            else picker.click();
+                          }}
+                          className="shrink-0 rounded-lg border border-slate-700 bg-slate-950 px-2 text-cyan-300 hover:bg-slate-800"
+                        >
+                          <CalendarDays className="h-4 w-4" />
+                        </button>
+                        <input
+                          ref={exportToDatePickerRef}
+                          type="date"
+                          tabIndex={-1}
+                          aria-hidden="true"
+                          value={parseExportDate(exportDateTo) || ''}
+                          onChange={(event) => setExportDateTo(formatExportDateInput(event.target.value))}
+                          className="pointer-events-none absolute h-px w-px opacity-0"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  {(exportDateFrom && exportFromIso === null || exportDateTo && exportToIso === null) && (
+                    <p className="text-[11px] text-rose-300">Enter dates in dd-mm-yyyy format.</p>
+                  )}
+                  {exportFromIso && exportToIso && exportFromIso > exportToIso && (
+                    <p className="text-[11px] text-rose-300">The start date must be on or before the end date.</p>
+                  )}
+                  <label className="block space-y-1 text-[11px] text-slate-400">
+                    <span>Service</span>
+                    <SearchableSelect
+                      aria-label="Filter export by service"
+                      value={exportServiceCode}
+                      onChange={(event) => { setExportServiceCode(event.target.value); setExportTemplateId(''); }}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200"
+                    >
+                      <option value="">All services</option>
+                      {exportServices.map((service) => (
+                        <option key={service.id} value={service.code}>{service.name}</option>
+                      ))}
+                    </SearchableSelect>
+                  </label>
+                  {selectedExportService && <label className="block space-y-1 text-[11px] text-slate-400">
+                    <span>Export template</span>
+                    <SearchableSelect
+                      aria-label="Choose booking export template"
+                      value={exportTemplateId}
+                      onChange={(event) => setExportTemplateId(event.target.value)}
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200"
+                    >
+                      <option value="">Master Sheet defaults</option>
+                      {exportTemplates.filter((template) => template.service_id === selectedExportService.id).map((template) => (
+                        <option key={template.id} value={template.id}>{template.name}</option>
+                      ))}
+                    </SearchableSelect>
+                  </label>}
+                  <button
+                    type="button"
+                    disabled={exportBookings.length === 0 || isExportDutiesLoading || hasInvalidExportDate || Boolean(exportFromIso && exportToIso && exportFromIso > exportToIso)}
+                    onClick={() => {
+                      downloadBookingsCSV(exportBookings, customerMap, {
+                        PASSENGER: passengerMasterSheet,
+                        CARGO: cargoMasterSheet,
+                      }, undefined, passengerExportModes, selectedExportService, exportDutiesByBooking, selectedExportTemplate);
+                      setShowExportMenu(false);
+                    }}
+                    className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Export Data ({exportBookings.length})
+                  </button>
                 </div>
               </div>
             )}
-          </div>}
+          </div>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => { setShowImportMenu((open) => !open); setShowExportMenu(false); }}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-amber-500"
+            >
+              <Upload className="h-4 w-4" /> Import Data
+            </button>
+            {showImportMenu && (
+              <div className="absolute right-0 z-40 mt-2 w-64 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+                {canCreateBookings && (
+                  <button
+                    type="button"
+                    onClick={() => { setShowImportMenu(false); openBookingCsvSetup(); }}
+                    className="w-full rounded-lg px-3 py-2 text-left text-sm text-white hover:bg-slate-800"
+                  >
+                    Import new bookings
+                    <span className="mt-0.5 block text-xs text-slate-400">Create bookings from a CSV file.</span>
+                  </button>
+                )}
+                {canEditBookings && (
+                  <button
+                    type="button"
+                    disabled={selectedEditableBookingIds.length === 0}
+                    onClick={() => {
+                      setShowImportMenu(false);
+                      setBulkEditCsvRows([]);
+                      setBulkEditCsvError('');
+                      setBulkEditNoChangeCount(0);
+                      setIsBulkEditOpen(true);
+                    }}
+                    className="w-full rounded-lg px-3 py-2 text-left text-sm text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Import edits for selected bookings
+                    <span className="mt-0.5 block text-xs text-slate-400">Select editable bookings first ({selectedEditableBookingIds.length} selected).</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           {canCreateBookings && <div className="relative">
             <button
               onClick={() => beginCreation('request')}
@@ -1830,6 +2089,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           <YatraaGoIntakePanel />
         </div>
       )}
+      </>}
 
       <RequestCaptainModal booking={captainBooking} onClose={() => setCaptainBooking(null)} />
       <RecurringRostersModal
@@ -1872,6 +2132,9 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
                       customerMap,
                       { PASSENGER: passengerMasterSheet, CARGO: cargoMasterSheet },
                       `booking_${selectedBooking.booking_number}.csv`,
+                      passengerExportModes,
+                      exportServices.find((service) => service.code === selectedBooking.booking_type),
+                      exportDutiesByBooking,
                     )
                   }
                   className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-700 transition"
@@ -2362,8 +2625,111 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
 
       {/* ── New Booking Modal ──────────────────────────────────────────────── */}
       <FormModal
-        isOpen={isRequestModalOpen}
-        onClose={() => setIsRequestModalOpen(false)}
+        isOpen={isCreateSetupOpen}
+        onClose={closeCreationFlow}
+        size="compact"
+        title="Create booking"
+        subtitle="Choose the booking category and creation method."
+        footer={
+          <>
+            <button type="button" onClick={closeCreationFlow} className="rounded-xl border border-slate-700 px-4 py-2 text-sm font-medium text-slate-300 hover:bg-slate-800">Cancel</button>
+            <button
+              type="button"
+              disabled={creationMethod === 'csv'
+                ? bulkRows.length === 0 || bulkRejectionMessages.length > 0 || !bulkCustomerId || !bulkServiceCode || !bulkRateCardVersionId || bulkMutation.isPending || Boolean(bulkResult)
+                : !requestForm.customer_id || !requestForm.booking_type || !requestForm.rate_card_version_id}
+              onClick={() => {
+                if (creationMethod === 'csv') {
+                  setBulkParseError('');
+                  bulkMutation.mutate(bulkRows);
+                } else {
+                  setIsCreateSetupOpen(false);
+                }
+              }}
+              className="rounded-xl bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {creationMethod === 'csv'
+                ? bulkMutation.isPending ? `Importing (${Math.round(bulkProgress)}%)…` : bulkResult ? 'Import complete' : `Import ${bulkRows.length || ''} bookings`.trim()
+                : 'Continue to booking details'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <fieldset>
+            <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Booking category</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(['PASSENGER', 'CARGO'] as const).filter((category) => category === 'PASSENGER' ? serviceConfig.passenger : serviceConfig.cargo).map((category) => (
+                <button key={category} type="button" onClick={() => { setRequestForm({ ...requestForm, service_type: category, booking_type: '', rate_card_version_id: undefined }); setBulkServiceCode(''); setBulkRateCardVersionId(''); setBulkRows([]); setBulkParseError(''); if (fileRef.current) fileRef.current.value = ''; }}
+                  className={`rounded-lg border px-3 py-2.5 text-sm font-semibold ${requestForm.service_type === category ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+                  {category === 'PASSENGER' ? 'Passenger booking' : 'Cargo booking'}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+
+          <fieldset>
+            <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Booking schedule</legend>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setIsRecurringRoster(false)} className={`rounded-lg border px-3 py-2 text-left ${!isRecurringRoster ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+                <span className="block text-sm font-semibold">One-time booking</span><span className="mt-0.5 block text-[11px] opacity-75">A single trip booking</span>
+              </button>
+              <button type="button" onClick={() => { setIsRecurringRoster(true); setCreationMethod('single'); }} className={`rounded-lg border px-3 py-2 text-left ${isRecurringRoster ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+                <span className="block text-sm font-semibold">Recurring schedule</span><span className="mt-0.5 block text-[11px] opacity-75">Create a reusable roster</span>
+              </button>
+            </div>
+          </fieldset>
+
+          <div className="grid grid-cols-1 gap-3">
+            <label className="text-xs font-medium text-slate-400">Client
+              <select value={requestForm.customer_id} onChange={(event) => { const customerId = event.target.value; setRequestForm({ ...requestForm, customer_id: customerId, booking_type: '', rate_card_version_id: undefined }); setBulkCustomerId(customerId); setBulkServiceCode(''); setBulkRateCardVersionId(''); setBulkRows([]); setBulkParseError(''); setBulkResult(null); if (fileRef.current) fileRef.current.value = ''; }} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white">
+                <option value="">Select client</option>{customers?.map((customer) => <option key={customer.id} value={customer.id}>{customer.zolexora_id || customer.client_code || customer.id} — {customer.name}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-400">Booking type
+              <select value={requestForm.booking_type} disabled={!requestForm.customer_id} onChange={(event) => { const code = event.target.value; const service = orgServices.find((item) => item.code === code); setRequestForm({ ...requestForm, booking_type: code as BookingType, service_type: service?.service_category ?? requestForm.service_type, rate_card_version_id: undefined }); setBulkServiceCode(code); setBulkRateCardVersionId(''); setBulkRows([]); setBulkParseError(''); setBulkResult(null); if (fileRef.current) fileRef.current.value = ''; }} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white disabled:opacity-50">
+                <option value="">{requestForm.customer_id ? 'Select booking type' : 'Select a client first'}</option>{orgServices.filter((service) => service.service_category === requestForm.service_type).map((service) => <option key={service.id} value={service.code}>{service.name}</option>)}
+              </select>
+            </label>
+            <label className="text-xs font-medium text-slate-400">Rate card version
+              <select value={requestForm.rate_card_version_id ?? ''} disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading} onChange={(event) => { const versionId = event.target.value; setRequestForm({ ...requestForm, rate_card_version_id: versionId || undefined }); setBulkRateCardVersionId(versionId); setBulkRows((rows) => rows.map((row) => ({ ...row, rate_card_version_id: versionId }))); }} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white disabled:opacity-50">
+                <option value="">{isRateCardsLoading ? 'Loading rate cards…' : 'Select rate card version'}</option>{selectableRateCardVersions.map((version) => <option key={version.id} value={version.id}>{version.cardName} · v{version.version_number} · {version.currency}</option>)}
+              </select>
+            </label>
+          </div>
+
+          <fieldset>
+            <legend className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Create using</legend>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setCreationMethod('single')} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${creationMethod === 'single' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>Single booking</button>
+              <button type="button" disabled={isRecurringRoster} onClick={() => { setCreationMethod('csv'); setBulkCustomerId(requestForm.customer_id); setBulkServiceCode(requestForm.booking_type ?? ''); setBulkRateCardVersionId(requestForm.rate_card_version_id ?? ''); setBulkRows([]); setBulkParseError(''); setBulkResult(null); if (fileRef.current) fileRef.current.value = ''; }} className={`rounded-lg border px-3 py-2 text-sm font-semibold ${creationMethod === 'csv' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-white' : 'border-slate-700 text-slate-300 hover:bg-slate-800'} disabled:cursor-not-allowed disabled:opacity-40`}>Bulk CSV upload</button>
+            </div>
+            {isRecurringRoster && <p className="mt-1.5 text-[11px] text-slate-500">Recurring schedules are created as roster templates. CSV booking import supports one-time bookings.</p>}
+          </fieldset>
+
+          {creationMethod === 'csv' && <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
+            <div className="flex items-center justify-between gap-3">
+              <div><h3 className="text-sm font-semibold text-white">Bulk import bookings</h3><p className="mt-0.5 text-[11px] text-slate-400">Download this service’s CSV template, fill it in, then upload it here.</p></div>
+              <button type="button" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkRequiredSpecs.length === 0}
+                onClick={() => downloadDynamicBookingTemplate(bulkRequiredSpecs, selectedBulkService?.code || 'booking', selectedBulkService?.service_category === 'PASSENGER')}
+                className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40">Download CSV template</button>
+            </div>
+            {selectedBulkService && !isBulkSchemaLoading && <p className="text-[11px] text-slate-500">Required columns: {bulkRequiredSpecs.map((spec) => spec.header).join(', ') || 'No required fields configured'}</p>}
+            <input ref={fileRef} type="file" accept=".csv,text/csv" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkRequiredSpecs.length === 0}
+              onChange={handleBulkFileChange} className="block w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white disabled:opacity-40" />
+            {bulkParseError && <div className="whitespace-pre-line rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{bulkParseError}</div>}
+            {bulkRows.length > 0 && <div className={`rounded-lg border p-2.5 text-xs ${bulkRejectionMessages.length ? 'border-rose-500/30 bg-rose-500/10 text-rose-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>
+              {bulkRows.length} booking rows found · {validBulkRows.length} valid{bulkRejectionMessages.length ? ` · ${bulkRejectionMessages.length} rows need corrections` : ''}
+              {bulkRejectionMessages.length > 0 && <ul className="mt-1 max-h-24 list-disc overflow-y-auto pl-4">{bulkRejectionMessages.slice(0, 8).map((message, index) => <li key={index}>{message}</li>)}</ul>}
+            </div>}
+            {bulkResult && <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-2.5 text-xs text-emerald-300">Import finished: {bulkResult.created_count} bookings created, {bulkResult.failed_count} failed.</p>}
+          </section>}
+        </div>
+      </FormModal>
+
+      <FormModal
+        isOpen={isRequestModalOpen && !isCreateSetupOpen}
+        onClose={closeCreationFlow}
         size="wide"
         title={amendingBooking ? 'Create Booking Amendment' : 'Create Booking'}
         subtitle={
@@ -2390,7 +2756,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
           <>
             <button
               type="button"
-              onClick={() => setIsRequestModalOpen(false)}
+              onClick={closeCreationFlow}
               className="rounded-xl border border-slate-800 px-4 py-2 text-sm font-medium text-slate-400 hover:bg-slate-800 hover:text-white transition"
             >
               Cancel
@@ -3764,18 +4130,36 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       </FormModal>
 
       {isBulkEditOpen && (
-        <FormModal onClose={() => { setIsBulkEditOpen(false); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} title="Bulk Edit Bookings" size="compact">
+        <FormModal onClose={() => { setIsBulkEditOpen(false); onActionClose?.(); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} title="Edit bookings" subtitle="Choose the bookings to edit, download their CSV, then upload your amended file." size="compact">
           <div className="space-y-4">
             <p className="text-xs text-slate-400">
               The CSV contains editable booking fields from the master sheet. System-managed, calculated, and rate-card value fields are excluded. Blank cells keep existing values; use __CLEAR__ to clear optional text fields. For list fields, separate values with |. Confirmed bookings allow escort guard name changes only; other changes require an amendment.
             </p>
+            {selectedEditableBookings.length === 0 && <div className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
+              <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-slate-300">Select booking date and time range</span><DateTimeRangePicker from={editRangeFrom} to={editRangeTo} onApply={(from, to) => { setEditRangeFrom(from); setEditRangeTo(to); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} /></div>
+              <label className="block text-xs font-medium text-slate-400">Service
+                <select value={editRangeServiceCode} onChange={(event) => { setEditRangeServiceCode(event.target.value); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-sm text-white">
+                  <option value="">All services</option>{exportServices.map((service) => <option key={service.id} value={service.code}>{service.name}</option>)}
+                </select>
+              </label>
+            </div>}
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 py-2 text-xs text-[var(--muted)]">
+              {selectedEditableBookings.length > 0
+                ? `${selectedEditableBookings.length} manually selected editable booking${selectedEditableBookings.length === 1 ? '' : 's'}`
+                : editRangeFrom && editRangeTo
+                  ? `${editTargetBookings.length} editable booking${editTargetBookings.length === 1 ? '' : 's'} match this range`
+                  : 'Choose a date/time range to load editable bookings.'}
+            </div>
+            <button type="button" disabled={editTargetBookings.length === 0} onClick={exportEditTargetBookings} className="inline-flex items-center gap-2 rounded-lg border border-slate-700 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:opacity-40"><Download className="h-3.5 w-3.5" />Download bookings CSV ({editTargetBookings.length})</button>
             <input
               ref={bulkEditFileRef}
               type="file"
               accept=".csv,text/csv"
+              disabled={editTargetBookings.length === 0}
               className="block w-full text-xs text-slate-300 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-2 file:font-semibold file:text-slate-200"
               onChange={(event) => readBookingEditCsv(event.target.files?.[0])}
             />
+            <p className="text-[11px] text-slate-500">Edit the downloaded rows in your spreadsheet, then upload that amended CSV here.</p>
             {bulkEditCsvError && <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 p-2 text-xs text-rose-300">{bulkEditCsvError}</p>}
             {bulkEditCsvRows.length > 0 && (
               <div className="rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300">
@@ -3783,7 +4167,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
               </div>
             )}
             <div className="flex justify-end gap-2 border-t border-slate-800 pt-3">
-              <button type="button" onClick={() => { setIsBulkEditOpen(false); setBulkEditCsvRows([]); setBulkEditCsvError(''); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
+              <button type="button" onClick={() => { setIsBulkEditOpen(false); onActionClose?.(); setBulkEditCsvRows([]); setBulkEditCsvError(''); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:bg-slate-800">Cancel</button>
               <button
                 type="button"
                 disabled={bulkEditMutation.isPending || bulkEditCsvRows.length === 0}
@@ -3799,7 +4183,7 @@ export function BookingsPage({ initialStatus = 'DRAFT' }: { initialStatus?: 'DRA
       )}
 
       <CsvImportProgressOverlay
-        active={isBulkOpen && bulkMutation.isPending}
+        active={(isBulkOpen || (isCreateSetupOpen && creationMethod === 'csv')) && bulkMutation.isPending}
         title={`Importing ${bulkRows.length} booking${bulkRows.length === 1 ? '' : 's'}`}
         subtitle={`${bulkRows.reduce((sum, r) => sum + Number(r._employeeCount ?? 1), 0)} employee record(s)`}
         progress={bulkProgress}

@@ -1,10 +1,9 @@
 
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Truck,
   LayoutDashboard,
-  CalendarCheck,
-  ClipboardList,
+  Workflow,
   Radio,
   FileText,
   CreditCard,
@@ -16,7 +15,6 @@ import {
   Users,
   Building2,
   Navigation,
-  LocateFixed,
   Link2,
 } from 'lucide-react';
 import { useAuth } from '../features/auth/useAuth';
@@ -58,16 +56,13 @@ const navigation: NavGroup[] = [
       {
         name: 'Bookings',
         href: '/bookings',
-        icon: CalendarCheck,
+        icon: Workflow,
         visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm']]),
-      },
-      {
-        name: 'Duties',
-        href: '/duties',
-        icon: ClipboardList,
-        visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign']]),
+        allow: (a) => hasAnyPermission(a, [
+          ['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm'],
+          ['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign'], ['operations', 'duties', 'complete'],
+          ['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign'],
+        ]),
       },
       {
         name: 'Dispatch Board',
@@ -94,31 +89,16 @@ const navigation: NavGroup[] = [
         visible: (c) => c.service_provider && c.passenger,
         allow: (a) => hasAnyPermission(a, [['reports', 'sla_safety', 'view']]),
       },
-    ],
-  },
-  {
-    section: 'GPS & Tracking',
-    items: [
       {
-        name: 'Live Tracking',
-        href: '/tracking/live',
+        name: 'Tracking',
+        href: '/tracking',
         icon: Navigation,
-        visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view']]),
-      },
-      {
-        name: 'GPS Devices',
-        href: '/tracking/devices',
-        icon: LocateFixed,
-        visible: (c) => c.service_provider,
-        allow: (a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage']]),
-      },
-      {
-        name: 'Trip Tracking',
-        href: '/client-duties',
-        icon: Navigation,
-        visible: (c) => c.client,
-        allow: (a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'dispatch', 'view']]),
+        visible: (c) => c.service_provider || c.client,
+        allow: (a) => hasAnyPermission(a, [
+          ['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view'],
+          ['operations', 'devices', 'view'], ['operations', 'devices', 'manage'],
+          ['operations', 'bookings', 'view'],
+        ]),
       },
     ],
   },
@@ -153,6 +133,7 @@ const navigation: NavGroup[] = [
 ];
 
 export function DashboardLayout() {
+  const location = useLocation();
   const auth = useAuth();
   const {
     user,
@@ -182,10 +163,15 @@ export function DashboardLayout() {
       if (item.allow && !item.allow(auth)) return false;
       if (group.section === 'Operations') {
         if (opsModule?.enabled === false) return false;
+        if (
+          item.name === 'Bookings' &&
+          opsModule?.pages?.bookings?.enabled === false &&
+          opsModule?.pages?.duties?.enabled === false
+        ) return false;
         const pageCode =
-          item.name === 'Bookings' ? 'bookings' :
-          item.name === 'Duties' ? 'duties' :
-          item.name === 'Dispatch Board' ? 'dispatch' : null;
+          item.name === 'Bookings' ? null :
+          item.name === 'Dispatch Board' ? 'dispatch' :
+          item.name === 'Tracking' ? 'tracking' : null;
         if (pageCode && opsModule?.pages?.[pageCode]?.enabled === false) return false;
       }
       if (group.section === 'Finance' && item.href === '/billing') {
@@ -229,7 +215,7 @@ export function DashboardLayout() {
       >
         {/* Brand Header */}
         <SidebarBrand
-          applicationName={runtime.branding.application_name}
+          applicationName="Zolexora FleetCores"
           subtitle="Transport Hub"
           collapsed={collapsed}
           onToggleCollapse={toggleCollapsed}
@@ -316,7 +302,7 @@ export function DashboardLayout() {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-8">
+        <main className={`flex-1 ${location.pathname === '/bookings' ? 'p-0' : 'p-8'}`}>
           <Outlet />
         </main>
       </div>

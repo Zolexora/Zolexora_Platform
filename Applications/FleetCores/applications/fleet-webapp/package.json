@@ -15,6 +15,7 @@
     "@zolexora/design-system": "workspace:*",
     "@zolexora/utils": "workspace:*",
     "clsx": "^2.1.1",
+    "exceljs": "^4.4.0",
     "firebase": "^12.17.1",
     "lucide-react": "^0.475.0",
     "react": "19.1.0",

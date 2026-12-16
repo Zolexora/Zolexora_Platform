@@ -89,11 +89,12 @@ export class SecurityStore {
     ).rows.length > 0;
   }
 
-  async rotate(hash: string, nextHash: string): Promise<{ session: SessionRow } | { reused: SessionRow } | null> {
+  async rotate(hash: string, nextHash: string, expiresAt: Date): Promise<{ session: SessionRow } | { reused: SessionRow } | null> {
     const r = await this.db.query<SessionRow>(
-      `UPDATE zolexora_sessions SET prev_refresh_hash = refresh_hash, refresh_hash = $2, last_used_at = now()
+      `UPDATE zolexora_sessions SET prev_refresh_hash = refresh_hash, refresh_hash = $2,
+         last_used_at = now(), expires_at = $3
        WHERE refresh_hash = $1 AND revoked_at IS NULL AND expires_at > now() RETURNING ${SESSION_COLS}`,
-      [hash, nextHash],
+      [hash, nextHash, expiresAt],
     );
     if (r.rows[0]) return { session: r.rows[0] };
     const old = (

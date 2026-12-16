@@ -1,0 +1,294 @@
+import { Fragment, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import { toast } from 'sonner';
+import { CalendarDays, CircleAlert, ClipboardList, Download, Plus, Search, Upload, X } from 'lucide-react';
+import { apiClient } from '../../lib/api';
+import { FormModal } from '../../components/FormModal';
+import { useAuth } from '../auth/useAuth';
+import { RowActionsMenu } from '../../components/RowActionsMenu';
+import { getMasterSheet } from '../booking-field-schemas/api';
+import { downloadBookingsXLSX } from '../bookings/exportBookingsCsv';
+import { DateTimeRangePicker } from './DateTimeRangePicker';
+import type { MasterSheetResponse } from '../booking-field-schemas/api';
+import type { Booking, BookingExportTemplate, Customer, Duty, OrganisationService } from '../../types';
+
+type OperationsRow = { booking: Booking | null; duties: Duty[]; key: string };
+type OperationsTab = 'bookings' | 'requests';
+
+function formatDate(value?: string | null) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function statusClass(status?: string) {
+  if (status === 'COMPLETED') return 'bg-emerald-500/10 text-emerald-300';
+  if (status === 'CANCELLED') return 'bg-rose-500/10 text-rose-300';
+  if (status === 'IN_PROGRESS' || status === 'STARTED' || status === 'IN_TRANSIT' || status === 'AT_PICKUP' || status === 'AT_DESTINATION') return 'bg-sky-500/10 text-sky-300';
+  if (status === 'DISPATCHED') return 'bg-violet-500/10 text-violet-300';
+  return 'bg-amber-500/10 text-amber-300';
+}
+
+export function OperationsPage() {
+  const { isCommander, hasPermission } = useAuth();
+  const canViewBookings = isCommander || ['view', 'create', 'edit', 'confirm'].some((action) => hasPermission('operations', 'bookings', action));
+  const canViewDuties = isCommander || ['view', 'create', 'edit', 'assign', 'complete'].some((action) => hasPermission('operations', 'duties', action)) || ['view', 'assign'].some((action) => hasPermission('operations', 'dispatch', action));
+  const canCreateBookings = isCommander || hasPermission('operations', 'bookings', 'create');
+  const canEditBookings = isCommander || hasPermission('operations', 'bookings', 'edit');
+  const [search, setSearch] = useState('');
+  const [selectedRow, setSelectedRow] = useState<OperationsRow | null>(null);
+  const [activeTab, setActiveTab] = useState<OperationsTab>('bookings');
+  const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [isExportOpen, setIsExportOpen] = useState(false);
+  const [exportFrom, setExportFrom] = useState('');
+  const [exportTo, setExportTo] = useState('');
+  const [exportServiceCode, setExportServiceCode] = useState('');
+  const [exportTemplateId, setExportTemplateId] = useState('');
+
+  const bookingsQuery = useQuery({
+    queryKey: ['bookings'],
+    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=1000'),
+    enabled: canViewBookings,
+  });
+  const dutiesQuery = useQuery({
+    queryKey: ['duties'],
+    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
+    enabled: canViewDuties,
+  });
+  const customersQuery = useQuery({
+    queryKey: ['customers'],
+    queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
+    enabled: canViewBookings,
+  });
+  const servicesQuery = useQuery({
+    queryKey: ['organisation-services', 'booking-export-settings'],
+    queryFn: () => apiClient<OrganisationService[]>('/api/v1/services'),
+    enabled: canViewBookings,
+  });
+  const exportTemplatesQuery = useQuery({
+    queryKey: ['booking-export-templates'],
+    queryFn: () => apiClient<BookingExportTemplate[]>('/api/v1/booking-export-templates'),
+    enabled: canViewBookings,
+  });
+  const passengerSheetQuery = useQuery({
+    queryKey: ['master-sheet', 'PASSENGER'],
+    queryFn: () => getMasterSheet('PASSENGER'),
+    enabled: canViewBookings,
+  });
+  const cargoSheetQuery = useQuery({
+    queryKey: ['master-sheet', 'CARGO'],
+    queryFn: () => getMasterSheet('CARGO'),
+    enabled: canViewBookings,
+  });
+
+  const rows = useMemo(() => {
+    const bookings = bookingsQuery.data ?? [];
+    const duties = dutiesQuery.data ?? [];
+    const byBooking = new Map<string, Duty[]>();
+    for (const duty of duties) {
+      const list = byBooking.get(duty.booking_id) ?? [];
+      list.push(duty);
+      byBooking.set(duty.booking_id, list);
+    }
+    if (canViewBookings) {
+      const result: OperationsRow[] = bookings.filter((booking) => !booking.is_template && booking.status !== 'TEMPLATE').map((booking) => ({
+        booking,
+        duties: byBooking.get(booking.id) ?? [],
+        key: booking.id,
+      }));
+      const known = new Set(bookings.map((booking) => booking.id));
+      for (const [bookingId, bookingDuties] of byBooking) {
+        if (!known.has(bookingId)) result.push({ booking: null, duties: bookingDuties, key: bookingId });
+      }
+      return result;
+    }
+    return [...byBooking].map(([bookingId, bookingDuties]) => ({ booking: null, duties: bookingDuties, key: bookingId }));
+  }, [bookingsQuery.data, dutiesQuery.data, canViewBookings]);
+
+  const requestRows = rows.filter(({ booking }) => booking && ['DRAFT', 'REQUESTED'].includes(booking.status));
+  const tabRows = activeTab === 'requests' ? requestRows : rows;
+  const filteredRows = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return tabRows;
+    return tabRows.filter(({ booking, duties }) => {
+      const values = [booking?.booking_number, booking?.customer_id, booking?.service_type, booking?.booking_type,
+        booking?.status, booking?.route_info?.pickup_address, booking?.route_info?.drop_address,
+        ...duties.flatMap((duty) => [duty.duty_number, duty.status, duty.driver?.full_name, duty.driver_zolexora_id,
+          duty.vehicle?.registration_number, duty.booking?.customer_name, duty.booking?.passenger_name])];
+      return values.some((value) => String(value ?? '').toLowerCase().includes(needle));
+    });
+  }, [tabRows, search]);
+
+  const loading = (canViewBookings && bookingsQuery.isLoading) || (canViewDuties && dutiesQuery.isLoading);
+  const error = (canViewBookings && bookingsQuery.isError) || (canViewDuties && dutiesQuery.isError);
+  const fromTime = exportFrom ? new Date(exportFrom).getTime() : Number.NaN;
+  const toTime = exportTo ? new Date(exportTo).getTime() : Number.NaN;
+  const validExportSelection = Boolean(exportFrom && exportTo && exportServiceCode && Number.isFinite(fromTime) && Number.isFinite(toTime) && fromTime <= toTime);
+  const exportRows = rows
+    .map((row) => row.booking)
+    .filter((booking): booking is Booking => Boolean(booking))
+    .filter((booking) => booking.booking_type === exportServiceCode)
+    .filter((booking) => {
+      const startTime = new Date(booking.duty_start_time).getTime();
+      return Number.isFinite(startTime) && startTime >= fromTime && startTime <= toTime;
+    });
+  const exportDutiesByBooking = Object.fromEntries(
+    rows.filter((row): row is OperationsRow & { booking: Booking } => Boolean(row.booking))
+      .map((row) => [row.booking.id, row.duties]),
+  );
+  const exportService = servicesQuery.data?.find((service) => service.code === exportServiceCode);
+  const exportTemplate = exportTemplatesQuery.data?.find((template) => template.id === exportTemplateId && template.service_id === exportService?.id);
+  const customerMap = Object.fromEntries((customersQuery.data ?? []).map((customer) => [customer.id, `${customer.zolexora_id || customer.client_code || customer.id} · ${customer.name}`]));
+  const passengerExportModes = Object.fromEntries((servicesQuery.data ?? []).map((service) => [service.code, service.passenger_export_mode ?? 'MERGED']));
+  const visibleBookingIds = filteredRows.flatMap(({ booking }) => booking ? [booking.id] : []);
+  const allVisibleBookingsSelected = visibleBookingIds.length > 0 && visibleBookingIds.every((id) => selectedBookingIds.includes(id));
+  const toggleBookingSelection = (bookingId: string) => setSelectedBookingIds((current) => current.includes(bookingId)
+    ? current.filter((id) => id !== bookingId)
+    : [...current, bookingId]);
+
+  return (
+    <div className="space-y-4">
+      <div className="overflow-x-auto">
+      <div className="flex w-max min-w-full items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-2.5">
+        <h1 className="mr-1 text-lg font-semibold text-[var(--ink)]">Bookings</h1>
+        {canViewBookings && <div className="flex shrink-0 items-center rounded-lg border border-[var(--border)] bg-[var(--page-bg)] p-0.5">
+          <button type="button" onClick={() => { setActiveTab('bookings'); setSelectedBookingIds([]); }} className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${activeTab === 'bookings' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}>Bookings</button>
+          <button type="button" onClick={() => { setActiveTab('requests'); setSelectedBookingIds([]); }} className={`rounded-md px-2.5 py-1.5 text-xs font-medium ${activeTab === 'requests' ? 'bg-[var(--surface)] text-[var(--ink)] shadow-sm' : 'text-[var(--muted)] hover:text-[var(--ink)]'}`}>Booking Requests ({requestRows.length})</button>
+        </div>}
+        <label className="relative block w-52 shrink-0">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--muted)]" />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search bookings, duties…"
+            className="h-9 w-full rounded-lg border border-[var(--border)] bg-[var(--page-bg)] pl-8 pr-2.5 text-xs text-[var(--ink)] outline-none focus:border-[var(--accent)]" />
+        </label>
+        <div className="ml-auto flex shrink-0 items-center gap-px">
+          {canCreateBookings && <Link to="/bookings?view=bookings&action=create" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-white hover:opacity-90"><Plus className="h-3.5 w-3.5" />Create booking</Link>}
+          {canViewBookings && <button type="button" onClick={() => { setExportFrom(''); setExportTo(''); setExportServiceCode(''); setExportTemplateId(''); setIsExportOpen(true); }} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)]"><Download className="h-3.5 w-3.5" />Export bookings</button>}
+          {canEditBookings && <Link to="/bookings?view=bookings&action=edit" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)]"><Upload className="h-3.5 w-3.5" />Edit bookings</Link>}
+        </div>
+      </div>
+      </div>
+
+      {error && <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300"><CircleAlert className="h-4 w-4" />Could not load operations data. Check your permission or refresh.</div>}
+
+      <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+        <div className="flex items-center justify-between border-b border-[var(--border)] px-4 py-3 text-sm">
+          <span className="font-medium text-[var(--ink)]">{loading ? 'Loading…' : `${filteredRows.length} bookings`}</span>
+          <span className="text-[var(--muted)]">{filteredRows.reduce((total, row) => total + row.duties.length, 0)} duties</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[900px] text-left text-sm">
+            <thead className="bg-[var(--page-bg)] text-xs uppercase tracking-wide text-[var(--muted)]">
+              <tr><th className="w-9 px-2 py-3">{canEditBookings && <input type="checkbox" aria-label="Select all visible bookings for editing" checked={allVisibleBookingsSelected} onChange={() => setSelectedBookingIds(allVisibleBookingsSelected ? [] : visibleBookingIds)} className="h-4 w-4 rounded border-[var(--border)]" />}</th><th className="px-3 py-3">Booking</th><th className="px-3 py-3">Service / route</th><th className="px-3 py-3">Start</th><th className="px-3 py-3">Status</th><th className="px-3 py-3">Duties</th><th className="px-3 py-3 text-right">Actions</th></tr>
+            </thead>
+            <tbody className="divide-y divide-[var(--border)]">
+              {!loading && filteredRows.length === 0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-[var(--muted)]">No bookings or duties match this search.</td></tr>}
+              {filteredRows.map(({ booking, duties, key }) => {
+                const summary = booking?.route_info ?? duties[0]?.booking?.route_info;
+                return <Fragment key={key}>
+                  <tr className="align-top hover:bg-[var(--page-bg)]/60">
+                    <td className="px-2 py-4">{booking && canEditBookings && <input type="checkbox" aria-label={`Select booking ${booking.booking_number} for editing`} checked={selectedBookingIds.includes(booking.id)} onChange={() => toggleBookingSelection(booking.id)} className="h-4 w-4 rounded border-[var(--border)]" />}</td>
+                    <td className="px-3 py-4"><button onClick={() => setSelectedRow({ booking, duties, key })} className="text-left font-semibold text-[var(--accent)] hover:underline">{booking?.booking_number ?? duties[0]?.booking?.booking_number ?? 'Booking unavailable'}</button><div className="mt-1 text-xs text-[var(--muted)]">{duties[0]?.booking?.customer_name ?? booking?.customer_id ?? '—'}</div></td>
+                    <td className="px-4 py-4"><div className="text-[var(--ink)]">{booking?.service_type ?? duties[0]?.booking?.service_type ?? '—'} <span className="text-[var(--muted)]">· {booking?.booking_type ?? duties[0]?.booking?.booking_type ?? '—'}</span></div><div className="mt-1 max-w-sm truncate text-xs text-[var(--muted)]">{summary?.pickup_address ?? 'Pickup not set'} → {summary?.drop_address ?? 'Drop not set'}</div></td>
+                    <td className="whitespace-nowrap px-4 py-4 text-[var(--muted)]">{formatDate(booking?.duty_start_time ?? duties[0]?.scheduled_start_time)}</td>
+                    <td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusClass(booking?.status)}`}>{booking?.status ?? '—'}</span></td>
+                    <td className="px-4 py-4 text-xs text-[var(--muted)]">{duties.length ? `${duties.length} ${duties.length === 1 ? 'duty' : 'duties'}` : 'No duties yet'}</td>
+                    <td className="px-3 py-4 text-right"><div className="flex justify-end"><RowActionsMenu items={[
+                      { key: 'details', label: 'View booking and duties', icon: <ClipboardList className="h-3.5 w-3.5" />, onClick: () => setSelectedRow({ booking, duties, key }), tone: 'primary' },
+                      { key: 'booking', label: 'Manage booking', href: `/bookings?view=bookings${booking ? `&bookingId=${encodeURIComponent(booking.id)}` : ''}`, icon: <CalendarDays className="h-3.5 w-3.5" />, hidden: !booking || !canEditBookings },
+                    ]} /></div></td>
+                  </tr>
+                </Fragment>;
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <FormModal
+        isOpen={isExportOpen}
+        onClose={() => setIsExportOpen(false)}
+        size="compact"
+        title="Export bookings"
+        subtitle="Select a date/time range and service to build the XLSX export."
+        footer={
+          <>
+            <button type="button" onClick={() => setIsExportOpen(false)} className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs font-medium text-[var(--muted)] hover:bg-[var(--page-bg)]">Cancel</button>
+            <button
+              type="button"
+              disabled={!validExportSelection || exportRows.length === 0 || loading}
+              onClick={async () => {
+                try {
+                  await downloadBookingsXLSX(
+                    exportRows,
+                    customerMap,
+                    { PASSENGER: passengerSheetQuery.data as MasterSheetResponse | undefined, CARGO: cargoSheetQuery.data as MasterSheetResponse | undefined },
+                    `bookings_${exportServiceCode}_${exportFrom.slice(0, 10)}_${exportTo.slice(0, 10)}.xlsx`,
+                    passengerExportModes,
+                    exportService,
+                    exportDutiesByBooking,
+                    exportTemplate,
+                  );
+                  setIsExportOpen(false);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : 'Could not create the XLSX export.');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-white hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+            ><Download className="h-3.5 w-3.5" />Export XLSX ({exportRows.length})</button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--page-bg)] p-3">
+            <div><p className="text-xs font-medium text-[var(--ink)]">Date and time range <span className="text-rose-400">*</span></p><p className="mt-0.5 text-[11px] text-[var(--muted)]">Both start and end are required.</p></div>
+            <DateTimeRangePicker from={exportFrom} to={exportTo} onApply={(from, to) => { setExportFrom(from); setExportTo(to); }} />
+          </div>
+          <label className="block text-xs font-medium text-[var(--muted)]">Service <span className="text-rose-400">*</span>
+            <select value={exportServiceCode} onChange={(event) => { setExportServiceCode(event.target.value); setExportTemplateId(''); }} className="mt-1 h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 text-sm text-[var(--ink)]">
+              <option value="">Select a service</option>{(servicesQuery.data ?? []).map((service) => <option key={service.id} value={service.code}>{service.name}</option>)}
+            </select>
+          </label>
+          {exportService && <label className="block text-xs font-medium text-[var(--muted)]">Export template
+            <select value={exportTemplateId} onChange={(event) => setExportTemplateId(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 text-sm text-[var(--ink)]">
+              <option value="">Master Sheet defaults</option>{(exportTemplatesQuery.data ?? []).filter((template) => template.service_id === exportService.id).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+            </select>
+          </label>}
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 py-2 text-xs text-[var(--muted)]">
+            {!exportFrom || !exportTo || !exportServiceCode
+              ? 'Choose both a date/time range and a service to see matching bookings.'
+              : !validExportSelection
+                ? 'The end date/time must be after the start date/time.'
+                : `${exportRows.length} booking${exportRows.length === 1 ? '' : 's'} match the selection.`}
+          </div>
+          <p className="text-[11px] text-[var(--muted)]">The export includes the configured service columns and passenger row layout in Excel format (.xlsx).</p>
+        </div>
+      </FormModal>
+
+      {selectedRow && <div role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedRow(null); }} className="fixed inset-0 z-50 flex justify-end bg-black/60 backdrop-blur-sm">
+        <section role="dialog" aria-modal="true" aria-labelledby="operations-detail-title" className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--border)] bg-[var(--surface)] shadow-2xl">
+          <header className="flex items-start justify-between border-b border-[var(--border)] p-5">
+            <div><p className="text-xs font-semibold uppercase tracking-[0.15em] text-[var(--accent)]">Booking details</p><h2 id="operations-detail-title" className="mt-1 text-xl font-semibold text-[var(--ink)]">{selectedRow.booking?.booking_number ?? selectedRow.duties[0]?.booking?.booking_number ?? 'Booking unavailable'}</h2><p className="mt-1 text-sm text-[var(--muted)]">{selectedRow.duties[0]?.booking?.customer_name ?? selectedRow.booking?.customer_id ?? 'Customer details unavailable'}</p></div>
+            <button aria-label="Close details" onClick={() => setSelectedRow(null)} className="rounded-lg p-2 text-[var(--muted)] hover:bg-[var(--page-bg)] hover:text-[var(--ink)]"><X className="h-5 w-5" /></button>
+          </header>
+          <div className="flex-1 space-y-6 overflow-y-auto p-5">
+            <section className="grid grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Booking status</p><p className="mt-1 text-sm font-medium text-[var(--ink)]">{selectedRow.booking?.status ?? 'Unavailable'}</p></div>
+              <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Service</p><p className="mt-1 text-sm font-medium text-[var(--ink)]">{selectedRow.booking?.service_type ?? selectedRow.duties[0]?.booking?.service_type ?? '—'}</p></div>
+              <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Booking start</p><p className="mt-1 text-sm font-medium text-[var(--ink)]">{formatDate(selectedRow.booking?.duty_start_time ?? selectedRow.duties[0]?.scheduled_start_time)}</p></div>
+              <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Booking end</p><p className="mt-1 text-sm font-medium text-[var(--ink)]">{formatDate(selectedRow.booking?.duty_end_time ?? selectedRow.duties[0]?.scheduled_end_time)}</p></div>
+            </section>
+            <section><h3 className="mb-2 text-sm font-semibold text-[var(--ink)]">Route</h3><div className="rounded-xl border border-[var(--border)] p-4 text-sm"><p className="text-[var(--ink)]">{selectedRow.booking?.route_info?.pickup_address ?? selectedRow.duties[0]?.booking?.pickup_address ?? 'Pickup not set'}</p><p className="my-2 text-xs text-[var(--muted)]">to</p><p className="text-[var(--ink)]">{selectedRow.booking?.route_info?.drop_address ?? selectedRow.duties[0]?.booking?.drop_address ?? 'Drop not set'}</p></div></section>
+            <section><div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold text-[var(--ink)]">Duties</h3><span className="text-xs text-[var(--muted)]">{selectedRow.duties.length} total</span></div>
+              {selectedRow.duties.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] p-5 text-center text-sm text-[var(--muted)]">No duties have been created for this booking yet.</div> : <div className="space-y-2">{selectedRow.duties.map((duty) => <article key={duty.id} className="rounded-xl border border-[var(--border)] p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="text-sm font-semibold text-[var(--ink)]">{duty.duty_number}</h4><p className="mt-1 text-xs text-[var(--muted)]">{formatDate(duty.scheduled_start_time)}{duty.scheduled_end_time ? ` – ${formatDate(duty.scheduled_end_time)}` : ''}</p></div><span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${statusClass(duty.status)}`}>{duty.status.replaceAll('_', ' ')}</span></div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs"><p className="text-[var(--muted)]">Driver <span className="block pt-1 font-medium text-[var(--ink)]">{duty.driver?.full_name ?? duty.driver_zolexora_id ?? 'Unassigned'}</span></p><p className="text-[var(--muted)]">Vehicle <span className="block pt-1 font-medium text-[var(--ink)]">{duty.vehicle?.registration_number ?? 'Unassigned'}</span></p><p className="text-[var(--muted)]">Trip <span className="block pt-1 font-medium text-[var(--ink)]">{duty.trip?.trip_number ?? 'Not started'}</span></p><p className="text-[var(--muted)]">Supervisor <span className="block pt-1 font-medium text-[var(--ink)]">{duty.supervisor_name ?? '—'}</span></p></div>
+                <Link to={`/duties?dutyId=${encodeURIComponent(duty.id)}`} className="mt-3 inline-block text-xs font-medium text-[var(--accent)] hover:underline">Manage this duty →</Link>
+              </article>)}</div>}
+            </section>
+          </div>
+        </section>
+      </div>}
+    </div>
+  );
+}

@@ -80,6 +80,7 @@ from app.modules.finance.payments.models import Payment, PaymentAllocation, Paym
 from app.modules.finance.pl.models import FinancialAuditLog, FinancialPeriod
 from app.modules.finance.toll_statements.models import TollStatement
 from app.modules.operations.bookings.models import Booking, BookingSequence
+from app.modules.operations.bookings.export_templates import BookingExportTemplate
 from app.modules.operations.duties.models import Duty, DutyAssignment
 from app.modules.operations.ride_requests.models import RideRequest
 from app.modules.operations.trips.models import Trip, TripEvent

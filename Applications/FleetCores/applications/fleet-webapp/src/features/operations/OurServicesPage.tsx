@@ -57,6 +57,7 @@ export function OurServicesPage() {
   const [form, setForm] = useState<OrganisationServiceCreate>({
     name: '',
     service_category: defaultCat,
+    passenger_export_mode: 'MERGED',
     description: '',
     operating_unit_id: '',
     client_id: '',
@@ -65,7 +66,7 @@ export function OurServicesPage() {
     is_active: true,
   });
 
-  const { data: services = [], isLoading } = useQuery({
+  const { data: services = [], isLoading, error: servicesError } = useQuery({
     queryKey: ['organisation-services'],
     queryFn: () => apiClient<OrganisationService[]>('/api/v1/services'),
   });
@@ -147,6 +148,8 @@ export function OurServicesPage() {
     setForm({
       name: '',
       service_category: defaultCat,
+      passenger_export_mode: 'MERGED',
+      export_required_columns: [],
       description: '',
       operating_unit_id: '',
       client_id: '',
@@ -165,6 +168,8 @@ export function OurServicesPage() {
     setForm({
       name: svc.name,
       service_category: svc.service_category,
+      passenger_export_mode: svc.passenger_export_mode ?? 'MERGED',
+      export_required_columns: svc.export_required_columns ?? [],
       description: svc.description || '',
       operating_unit_id: svc.operating_unit_id || '',
       client_id: svc.client_id || '',
@@ -212,6 +217,8 @@ export function OurServicesPage() {
         payload: {
           name: cleanName,
           service_category: form.service_category,
+          passenger_export_mode: form.passenger_export_mode ?? 'MERGED',
+          export_required_columns: form.export_required_columns ?? [],
           description: form.description?.trim() || '',
           operating_unit_id: form.operating_unit_id || undefined,
           client_id: form.client_id || undefined,
@@ -274,6 +281,13 @@ export function OurServicesPage() {
                   Loading services...
                 </td>
               </tr>
+            ) : servicesError ? (
+              <tr>
+                <td colSpan={8} className="px-5 py-12 text-center">
+                  <p className="text-sm font-semibold text-rose-300">Could not load services</p>
+                  <p className="mt-1 text-xs text-slate-500">{servicesError.message}</p>
+                </td>
+              </tr>
             ) : visibleServices.length === 0 ? (
               <tr>
                 <td colSpan={8} className="px-5 py-12 text-center">
@@ -323,8 +337,9 @@ export function OurServicesPage() {
                     </button>
                   </td>
                   <td className="px-5 py-4 text-right">
-                    <RowActionsMenu
-                      items={[
+                    <div className="flex items-center justify-end gap-2">
+                      <RowActionsMenu
+                        items={[
                         {
                           key: 'edit',
                           label: 'Edit Service',
@@ -339,8 +354,9 @@ export function OurServicesPage() {
                           disabled: deleteMutation.isPending,
                           onClick: () => deleteMutation.mutate(svc.id),
                         },
-                      ]}
-                    />
+                        ]}
+                      />
+                    </div>
                   </td>
                 </tr>
               ))
@@ -971,6 +987,7 @@ export function OurServicesPage() {
             )}
           </div>
         </div>
+
       </FormModal>
 
       <MasterSheetModal

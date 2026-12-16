@@ -350,6 +350,7 @@ export interface ServiceCustomField {
   required: boolean;
   field_mode?: 'CALCULATED' | 'REQUIRED' | 'OPTIONAL';
   rate_card_role?: 'NONE' | 'DECIDING_FACTOR' | 'VALUE_STORING' | 'CALCULATE_VALUE';
+  use_in_export?: boolean;
   allowed: string[];
   not_allowed: string[];
 }
@@ -362,6 +363,8 @@ export interface OrganisationService {
   name: string;
   code: string;
   service_category: BookingServiceType;
+  passenger_export_mode: 'MERGED' | 'SEPARATE_ROWS';
+  export_required_columns: string[];
   description?: string | null;
   standard_fields: Record<string, 'REQUIRED' | 'OPTIONAL' | 'HIDDEN'>;
   rate_card_roles?: Record<string, ServiceRateCardRole>;
@@ -374,6 +377,8 @@ export interface OrganisationService {
 export interface OrganisationServiceCreate {
   name: string;
   service_category: BookingServiceType;
+  passenger_export_mode?: 'MERGED' | 'SEPARATE_ROWS';
+  export_required_columns?: string[];
   description?: string;
   operating_unit_id: string;
   client_id?: string | null;
@@ -381,6 +386,19 @@ export interface OrganisationServiceCreate {
   rate_card_roles?: Record<string, ServiceRateCardRole>;
   custom_fields?: ServiceCustomField[];
   is_active?: boolean;
+}
+
+export interface BookingExportTemplate {
+  id: string;
+  organisation_id: string;
+  service_id: string;
+  service_name: string;
+  service_code: string;
+  service_category: BookingServiceType;
+  name: string;
+  included_columns: string[];
+  created_at: string;
+  updated_at: string;
 }
 
 export type BookingServiceType = 'PASSENGER' | 'CARGO';

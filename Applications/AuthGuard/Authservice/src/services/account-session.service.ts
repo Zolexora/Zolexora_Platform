@@ -185,7 +185,11 @@ export class AccountSessionService {
       throw badRefresh("AUTH_REFRESH_INVALID", "Refresh token is invalid or expired.");
     }
     const next = CipherService.token();
-    const r = await this.security.rotate(this.cipher.hash(refreshToken), this.cipher.hash(next));
+    const r = await this.security.rotate(
+      this.cipher.hash(refreshToken),
+      this.cipher.hash(next),
+      new Date(Date.now() + REFRESH_TTL_SECONDS * 1000),
+    );
     if (!r) throw badRefresh("AUTH_REFRESH_INVALID", "Refresh token is invalid or expired.");
     if ("reused" in r) {
       await this.security.revokeSession(r.reused.id, "refresh_token_reused");

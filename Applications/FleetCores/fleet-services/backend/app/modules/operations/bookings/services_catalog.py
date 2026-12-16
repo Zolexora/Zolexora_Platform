@@ -61,6 +61,8 @@ class OrganisationService(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False)
     service_category: Mapped[str] = mapped_column(String(16), nullable=False, default="PASSENGER")
+    passenger_export_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="MERGED", server_default="MERGED")
+    export_required_columns: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     standard_fields: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
     rate_card_roles: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
@@ -76,6 +78,8 @@ ServiceRateCardRole = Literal["NONE", "DECIDING_FACTOR", "VALUE_STORING"]
 class ServiceCatalogCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     service_category: str = Field(default="PASSENGER", pattern="^(PASSENGER|CARGO)$")
+    passenger_export_mode: Literal["MERGED", "SEPARATE_ROWS"] = "MERGED"
+    export_required_columns: list[str] = Field(default_factory=list)
     description: Optional[str] = None
     operating_unit_id: uuid.UUID
     client_id: Optional[uuid.UUID] = None
@@ -88,6 +92,8 @@ class ServiceCatalogCreate(BaseModel):
 class ServiceCatalogUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     service_category: Optional[str] = Field(None, pattern="^(PASSENGER|CARGO)$")
+    passenger_export_mode: Optional[Literal["MERGED", "SEPARATE_ROWS"]] = None
+    export_required_columns: Optional[list[str]] = None
     description: Optional[str] = None
     operating_unit_id: Optional[uuid.UUID] = None
     client_id: Optional[uuid.UUID] = None
@@ -107,6 +113,8 @@ class ServiceCatalogResponse(BaseModel):
     name: str
     code: str
     service_category: str
+    passenger_export_mode: Literal["MERGED", "SEPARATE_ROWS"] = "MERGED"
+    export_required_columns: list[str] = Field(default_factory=list)
     description: Optional[str] = None
     standard_fields: dict[str, StandardFieldRule] = Field(default_factory=dict)
     rate_card_roles: dict[str, ServiceRateCardRole] = Field(default_factory=dict)
@@ -361,6 +369,8 @@ async def create_service(
         name=clean_name,
         code=code,
         service_category=service_cat,
+        passenger_export_mode=req.passenger_export_mode,
+        export_required_columns=req.export_required_columns,
         description=req.description.strip() if req.description else None,
         standard_fields=_validate_standard_fields(req.standard_fields),
         rate_card_roles=rate_card_roles,
@@ -409,6 +419,10 @@ async def update_service(
         svc.name = clean_name
     if req.service_category is not None:
         svc.service_category = req.service_category.upper()
+    if req.passenger_export_mode is not None:
+        svc.passenger_export_mode = req.passenger_export_mode
+    if req.export_required_columns is not None:
+        svc.export_required_columns = list(dict.fromkeys(req.export_required_columns))
     if req.description is not None:
         svc.description = req.description.strip() or None
     if req.operating_unit_id is not None:

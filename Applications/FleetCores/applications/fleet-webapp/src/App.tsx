@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ComponentType } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ZolexoraAuthProvider } from '@zolexora/auth-client/react';
@@ -29,12 +29,10 @@ function lazyNamed<T extends Record<string, any>>(
 }
 
 const DashboardPage = lazyNamed(() => import('./features/dashboard/DashboardPage'), 'DashboardPage');
-const BookingsPage = lazyNamed(() => import('./features/bookings/BookingsPage'), 'BookingsPage');
-const DutiesPage = lazyNamed(() => import('./features/duties/DutiesPage'), 'DutiesPage');
+const BookingsWorkspacePage = lazyNamed(() => import('./features/bookings/BookingsWorkspacePage'), 'BookingsWorkspacePage');
 const DispatchPage = lazyNamed(() => import('./features/dispatch/DispatchPage'), 'DispatchPage');
 const VehicleDriverAssignmentsPage = lazyNamed(() => import('./features/operations/VehicleDriverAssignmentsPage'), 'VehicleDriverAssignmentsPage');
-const LiveTrackingPage = lazyNamed(() => import('./features/tracking/LiveTrackingPage'), 'LiveTrackingPage');
-const GpsDevicesPage = lazyNamed(() => import('./features/tracking/GpsDevicesPage'), 'GpsDevicesPage');
+const TrackingWorkspacePage = lazyNamed(() => import('./features/tracking/TrackingWorkspacePage'), 'TrackingWorkspacePage');
 const VehiclesPage = lazyNamed(() => import('./features/fleet/VehiclesPage'), 'VehiclesPage');
 const DriversPage = lazyNamed(() => import('./features/fleet/DriversPage'), 'DriversPage');
 const CustomersPage = lazyNamed(() => import('./features/fleet/CustomersPage'), 'CustomersPage');
@@ -58,7 +56,6 @@ const SolutionsPage = lazyNamed(() => import('./pages/SolutionsPage'), 'Solution
 const PricingPage = lazyNamed(() => import('./pages/PricingPage'), 'PricingPage');
 const AboutPage = lazyNamed(() => import('./pages/AboutPage'), 'AboutPage');
 const ContactPage = lazyNamed(() => import('./pages/ContactPage'), 'ContactPage');
-const ClientDutiesPage = lazyNamed(() => import('./features/client-duties/ClientDutiesPage'), 'ClientDutiesPage');
 const ClientInvoicesPage = lazyNamed(() => import('./features/client-invoices/ClientInvoicesPage'), 'ClientInvoicesPage');
 const ClientPaymentsPage = lazyNamed(() => import('./features/client-payments/ClientPaymentsPage'), 'ClientPaymentsPage');
 const UserProfilePage = lazyNamed(() => import('./features/profile/UserProfilePage'), 'UserProfilePage');
@@ -86,6 +83,13 @@ function RouteLoader() {
       Loading view...
     </div>
   );
+}
+
+function LegacyOperationsRedirect({ view }: { view: 'all' | 'duties' }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  params.set('view', view);
+  return <Navigate to={`/bookings?${params.toString()}`} replace />;
 }
 
 function AuthPageWrapper({ children, showBack = false }: { children: React.ReactNode; showBack?: boolean }) {
@@ -176,13 +180,14 @@ export function App() {
                 <Route element={<ProtectedRoute />}>
                   <Route element={<ApplicationRuntimeProvider><DashboardLayout /></ApplicationRuntimeProvider>}>
                     <Route path="/dashboard" element={<DashboardPage />} />
-                    <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm']])}><BookingsPage /></PermissionRoute>} />
-                    <Route path="/duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign']])}><DutiesPage /></PermissionRoute>} />
+                    <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm'], ['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign'], ['operations', 'duties', 'complete'], ['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><BookingsWorkspacePage /></PermissionRoute>} />
+                    <Route path="/operations" element={<LegacyOperationsRedirect view="all" />} />
+                    <Route path="/duties" element={<LegacyOperationsRedirect view="duties" />} />
                     <Route path="/dispatch" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view']])}><DispatchPage /></PermissionRoute>} />
                     <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'vehicle_driver_assignments', 'view'], ['operations', 'vehicle_driver_assignments', 'assign']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />
-                    <Route path="/tracking" element={<Navigate to="/tracking/live" replace />} />
-                    <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view']])}><LiveTrackingPage /></PermissionRoute>} />
-                    <Route path="/tracking/devices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'devices', 'view'], ['operations', 'devices', 'manage']])}><GpsDevicesPage /></PermissionRoute>} />
+                    <Route path="/tracking" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'bookings', 'view']])}><TrackingWorkspacePage /></PermissionRoute>} />
+                    <Route path="/tracking/live" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'bookings', 'view']])}><TrackingWorkspacePage /></PermissionRoute>} />
+                    <Route path="/tracking/devices" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'bookings', 'view']])}><TrackingWorkspacePage /></PermissionRoute>} />
                     <Route path="/create-services" element={<Navigate to="/settings/general?section=services" replace />} />
 
                     {/* Org Profile & Operating Units under Org */}
@@ -226,7 +231,7 @@ export function App() {
                     <Route path="/profile" element={<Navigate to="/userprofile" replace />} />
 
                     {/* Client Portal Views */}
-                    <Route path="/client-duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'dispatch', 'view']])}><ClientDutiesPage /></PermissionRoute>} />
+                    <Route path="/client-duties" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'bookings', 'view']])}><TrackingWorkspacePage /></PermissionRoute>} />
                     <Route path="/client-invoices" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><ClientInvoicesPage /></PermissionRoute>} />
                     <Route path="/client-payments" element={<PermissionRoute allow={(a) => a.hasPermission('finance', 'billing', 'view')}><ClientPaymentsPage /></PermissionRoute>} />
                   </Route>

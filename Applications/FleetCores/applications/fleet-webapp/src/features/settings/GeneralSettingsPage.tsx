@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Briefcase, Building2, ChevronRight, ClipboardList, ExternalLink, FileText, Settings, Shield, Users } from 'lucide-react';
+import { Briefcase, Building2, ChevronRight, ClipboardList, Download, ExternalLink, FileText, Settings, Shield, Users } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth';
 import {
@@ -19,8 +19,9 @@ import { OperatingUnitsPage } from '../operations/OperatingUnitsPage';
 import { OurServicesPage } from '../operations/OurServicesPage';
 import { RateCardsPage } from '../rate-cards/RateCardsPage';
 import { MasterSheetSettingsPage } from './MasterSheetSettingsPage';
+import { ExportSettingsPage } from './ExportSettingsPage';
 
-type SettingsSection = 'organisation' | 'operating-units' | 'services' | 'master-sheet' | 'rate-cards' | 'members' | 'roles';
+type SettingsSection = 'organisation' | 'operating-units' | 'services' | 'master-sheet' | 'export-settings' | 'rate-cards' | 'members' | 'roles';
 
 interface SettingsSectionDefinition {
   key: SettingsSection;
@@ -69,6 +70,14 @@ const SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
     label: 'Master Sheet',
     description: 'Configure shared booking columns and calculated fields.',
     icon: ClipboardList,
+    allow: canViewBookingServiceSettings,
+    group: 'Workspace',
+  },
+  {
+    key: 'export-settings',
+    label: 'Export settings',
+    description: 'Add and edit booking export configurations by service.',
+    icon: Download,
     allow: canViewBookingServiceSettings,
     group: 'Workspace',
   },
@@ -204,6 +213,7 @@ export function GeneralSettingsPage() {
           {activeSection.key === 'operating-units' && <OperatingUnitsPage />}
           {activeSection.key === 'services' && <OurServicesPage />}
           {activeSection.key === 'master-sheet' && <MasterSheetSettingsPage />}
+          {activeSection.key === 'export-settings' && <ExportSettingsPage />}
           {activeSection.key === 'rate-cards' && <RateCardsPage />}
           {activeSection.key === 'members' && <MembersPage />}
           {activeSection.key === 'roles' && <RolesPage />}

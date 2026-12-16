@@ -37,6 +37,7 @@ from app.modules.integrations.fastag.routes import router as fastag_router
 from app.modules.operations.booking_field_schemas.routes import router as booking_field_schemas_router
 from app.modules.operations.bookings.routes import router as bookings_router
 from app.modules.operations.bookings.services_catalog import router as services_catalog_router
+from app.modules.operations.bookings.export_templates import router as booking_export_templates_router
 from app.modules.operations.dispatch.routes import router as dispatch_router
 from app.modules.operations.duties.routes import router as duties_router
 from app.modules.operations.operating_units.routes import router as operating_units_router
@@ -163,6 +164,7 @@ app.include_router(ride_requests_router)
 app.include_router(bookings_router)
 app.include_router(booking_field_schemas_router)
 app.include_router(services_catalog_router)
+app.include_router(booking_export_templates_router)
 app.include_router(duties_router)
 app.include_router(billing_router)
 app.include_router(platform_router)

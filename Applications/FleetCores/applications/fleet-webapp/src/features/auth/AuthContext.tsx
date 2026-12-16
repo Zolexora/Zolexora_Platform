@@ -5,6 +5,7 @@ import { useAuth as useZolexoraAuth } from '@zolexora/auth-client/react';
 import {
   BUSINESS_SESSION_EXPIRED_EVENT,
   loadBusinessSession,
+  refreshBusinessSession,
   signOutBusiness,
   type BusinessSession,
 } from '@zolexora/auth-client/business-session';
@@ -23,7 +24,6 @@ import {
 import type { AuthBootstrapResponse } from '../../types';
 
 const BUSINESS_SESSION_CHANGED_EVENT = 'zolexora:fleetcores-business-session-changed';
-const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const PERMISSION_REVALIDATE_MIN_AGE_MS = 5 * 1000;
 
 function notifyBusinessSessionChanged() {
@@ -172,25 +172,35 @@ function useAuthState() {
     };
   }, [hasBusinessSession, bootstrapUpdatedAt, queryClient]);
 
-  // Single idle auto-logout timer
-  const idleTimerRef = useRef<number | null>(null);
+  // Keep the business session alive while this browser tab remains open.
   useEffect(() => {
-    if (!hasBusinessSession && !personalUser) return;
-    const resetTimer = () => {
-      if (idleTimerRef.current !== null) window.clearTimeout(idleTimerRef.current);
-      idleTimerRef.current = window.setTimeout(() => {
-        toast.info('Signed out due to 30 minutes of inactivity.');
-        void signOut();
-      }, IDLE_TIMEOUT_MS);
+    if (!hasBusinessSession) return;
+    let refreshTimer: number | null = null;
+    let disposed = false;
+
+    const scheduleRefresh = () => {
+      if (disposed) return;
+      const session = loadBusinessSession();
+      if (!session) return;
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
+      const refreshIn = Math.max(30_000, session.expires_at - Date.now() - 60_000);
+      refreshTimer = window.setTimeout(async () => {
+        try {
+          await refreshBusinessSession(AUTH_SERVICE_PUBLIC_URL());
+          scheduleRefresh();
+        } catch {
+          // Network outages should not sign out the user; retry in a minute.
+          refreshTimer = window.setTimeout(scheduleRefresh, 60_000);
+        }
+      }, refreshIn);
     };
-    resetTimer();
-    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll', 'touchstart'];
-    events.forEach((ev) => window.addEventListener(ev, resetTimer, { passive: true }));
+
+    scheduleRefresh();
     return () => {
-      if (idleTimerRef.current !== null) window.clearTimeout(idleTimerRef.current);
-      events.forEach((ev) => window.removeEventListener(ev, resetTimer));
+      disposed = true;
+      if (refreshTimer !== null) window.clearTimeout(refreshTimer);
     };
-  }, [hasBusinessSession, personalUser, signOut]);
+  }, [hasBusinessSession]);
 
   const isCommander = authMe?.is_commander === true || permissions?.is_commander === true;
   const permissionSet = useMemo(() => new Set(permissions?.permissions ?? []), [permissions?.permissions]);
