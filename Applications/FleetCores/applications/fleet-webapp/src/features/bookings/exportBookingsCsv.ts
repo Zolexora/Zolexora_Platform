@@ -19,16 +19,19 @@ function formatExportDateTime(date: Date): string {
 function withDutyColumns(columns: ExportColumnSpec[], dutiesByBooking: BookingDutiesByBooking): ExportColumnSpec[] {
   const dutiesFor = (booking: Booking) => [...(dutiesByBooking[booking.id] ?? [])]
     .sort((a, b) => a.scheduled_start_time.localeCompare(b.scheduled_start_time) || a.duty_number.localeCompare(b.duty_number));
+  const bookingNumberColumn: ExportColumnSpec = {
+    header: 'Booking #',
+    render: (booking) => booking.booking_number,
+  };
   const dutyNumberColumn: ExportColumnSpec = {
     header: 'Duty Numbers',
     render: (booking) => dutiesFor(booking).map((duty) => duty.duty_number).join(' | '),
   };
-  const bookingNumberIndex = columns.findIndex((column) => column.header === 'Booking #');
-  const insertAt = bookingNumberIndex >= 0 ? bookingNumberIndex + 1 : columns.length;
+  const optionalColumns = columns.filter((column) => column.header !== 'Booking #' && column.header !== 'Duty Numbers');
   return [
-    ...columns.slice(0, insertAt),
+    bookingNumberColumn,
     dutyNumberColumn,
-    ...columns.slice(insertAt),
+    ...optionalColumns,
   ];
 }
 
@@ -206,6 +209,8 @@ function buildColumnsFromSheets(
     : defaultIncluded || requiredColumns.has(path);
   const serviceHasCustomField = (key: string) =>
     !service || service.custom_fields.some((field) => field.key === key && (template || field.use_in_export !== false || requiredColumns.has(`custom_fields.${key}`)));
+  const isUnavailableByLegacyExportRules = (field: { system_managed?: boolean; field_mode?: string; rate_card_role?: string }) =>
+    !template && (field.system_managed || field.field_mode === 'CALCULATED' || field.rate_card_role === 'VALUE_STORING' || field.rate_card_role === 'CALCULATE_VALUE');
   const serviceAllowsJsonPath = (path: string) => {
     if (!service) return true;
     const root = path.split('.')[0].split('[].')[0];
@@ -235,7 +240,7 @@ function buildColumnsFromSheets(
         if (seenPaths.has(path)) continue;
         seenPaths.add(path);
         pushMergesForPath(path);
-        if (isIncluded(path, col.use_in_export) && !col.system_managed && col.field_mode !== 'CALCULATED' && col.rate_card_role !== 'VALUE_STORING' && col.rate_card_role !== 'CALCULATE_VALUE' && serviceHasCustomField(col.key) && !hiddenSourcePaths.has(path)) {
+        if (isIncluded(path, col.use_in_export) && !isUnavailableByLegacyExportRules(col) && serviceHasCustomField(col.key) && !hiddenSourcePaths.has(path)) {
           out.push({ header: col.label, render: (b, passengerIndex) => renderPathValue(b, path, customerMap, passengerIndex) });
         }
         continue;
@@ -248,7 +253,7 @@ function buildColumnsFromSheets(
           if (seenPaths.has(jf.path)) continue;
           seenPaths.add(jf.path);
           pushMergesForPath(jf.path);
-          if (isIncluded(jf.path, jf.use_in_export) && !jf.system_managed && jf.rate_card_role !== 'VALUE_STORING' && jf.rate_card_role !== 'CALCULATE_VALUE' && serviceAllowsJsonPath(jf.path) && !hiddenSourcePaths.has(jf.path)) {
+          if (isIncluded(jf.path, jf.use_in_export) && !isUnavailableByLegacyExportRules(jf) && serviceAllowsJsonPath(jf.path) && !hiddenSourcePaths.has(jf.path)) {
             out.push({ header: jf.label, render: (b, passengerIndex) => renderPathValue(b, jf.path, customerMap, passengerIndex) });
           }
         }
@@ -260,7 +265,7 @@ function buildColumnsFromSheets(
       pushMergesForPath(col.key);
       const serviceFieldVisible = !service || !col.service_configurable || !col.service_field_key ||
         service.standard_fields[col.service_field_key] !== 'HIDDEN';
-      if (isIncluded(col.key, col.use_in_export) && !col.system_managed && col.field_mode !== 'CALCULATED' && col.rate_card_role !== 'VALUE_STORING' && col.rate_card_role !== 'CALCULATE_VALUE' && serviceFieldVisible && !hiddenSourcePaths.has(col.key)) {
+      if (isIncluded(col.key, col.use_in_export) && !isUnavailableByLegacyExportRules(col) && serviceFieldVisible && !hiddenSourcePaths.has(col.key)) {
         out.push({ header: col.label, render: (b, passengerIndex) => renderPathValue(b, col.key, customerMap, passengerIndex) });
       }
     }

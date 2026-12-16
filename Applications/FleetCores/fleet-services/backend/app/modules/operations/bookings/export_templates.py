@@ -79,27 +79,21 @@ def _eligible_export_columns(sheet: Any, service: OrganisationService) -> set[st
             field = custom_fields.get(column.key)
             if not field:
                 continue
-            role = field.get("rate_card_role")
-            mode = field.get("field_mode")
-            if role in ("VALUE_STORING", "CALCULATE_VALUE") or mode == "CALCULATED":
-                continue
             allowed.add(f"custom_fields.{column.key}")
             continue
 
-        if column.system_managed or column.rate_card_role in ("VALUE_STORING", "CALCULATE_VALUE") or column.field_mode == "CALCULATED":
-            continue
         if column.service_field_key and service_fields.get(column.service_field_key) == "HIDDEN":
             continue
         if column.json_fields:
             for field in column.json_fields:
                 root = field.path.split(".")[0]
-                if field.system_managed or field.rate_card_role in ("VALUE_STORING", "CALCULATE_VALUE"):
-                    continue
                 if service_fields.get(field.path) == "HIDDEN" or service_fields.get(root) == "HIDDEN":
                     continue
                 allowed.add(field.path)
             continue
-        allowed.add(column.key)
+        # Booking # is a fixed export column, not a user-configurable template field.
+        if column.key not in {"booking_number", "duty_numbers", "duty_number"}:
+            allowed.add(column.key)
 
     source_columns = set(allowed)
     for merged in sheet.merged_columns or []:
