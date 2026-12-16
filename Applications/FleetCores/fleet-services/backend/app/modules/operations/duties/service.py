@@ -1,4 +1,6 @@
+from collections import OrderedDict
 import datetime
+import time
 import uuid
 from typing import Optional
 from fastapi import HTTPException, status
@@ -64,6 +66,44 @@ from app.modules.operations.duties.schemas import (
     SlaSafetyAuditRow,
     SlaSafetyReportResponse,
 )
+
+
+_PIN_FAILURES: OrderedDict[tuple[uuid.UUID, uuid.UUID], tuple[int, float]] = OrderedDict()
+_PIN_MAX_ATTEMPTS = 5
+_PIN_LOCKOUT_SECONDS = 900.0
+
+
+def _check_duty_pin_rate_limit(duty_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    key = (duty_id, user_id)
+    hit = _PIN_FAILURES.get(key)
+    if not hit:
+        return
+    count, expires_at = hit
+    now = time.monotonic()
+    if expires_at <= now:
+        _PIN_FAILURES.pop(key, None)
+        return
+    if count >= _PIN_MAX_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed boarding PIN attempts. Try again later.",
+        )
+
+
+def _record_duty_pin_failure(duty_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    key = (duty_id, user_id)
+    now = time.monotonic()
+    hit = _PIN_FAILURES.get(key)
+    count = (hit[0] + 1) if hit and hit[1] > now else 1
+    while _PIN_FAILURES and next(iter(_PIN_FAILURES.values()))[1] <= now:
+        _PIN_FAILURES.popitem(last=False)
+    while len(_PIN_FAILURES) >= 10_000:
+        _PIN_FAILURES.popitem(last=False)
+    _PIN_FAILURES[key] = (count, now + _PIN_LOCKOUT_SECONDS)
+
+
+def _clear_duty_pin_failures(duty_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    _PIN_FAILURES.pop((duty_id, user_id), None)
 
 
 async def _get(ctx: OrgContext, duty_id: uuid.UUID, *, scope=None, lock: bool = False) -> Duty:
@@ -722,7 +762,7 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     scope = await resolve_operational_scope(ctx, ctx.db)
     ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
     duty = await _get(ctx, duty_id, scope=scope)
-    if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.CANCELLED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
+    if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
     await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
     driver_id = req.driver_id
@@ -931,6 +971,19 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Invalid transition from {duty.status.value} to {target.value}",
+        )
+    linked_booking_status = (
+        await ctx.db.execute(
+            select(Booking.status).where(
+                Booking.id == duty.booking_id,
+                Booking.service_provider_id == ctx.organisation_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if linked_booking_status == BookingStatus.CANCELLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot advance or complete a duty for a CANCELLED booking.",
         )
     previous = duty.status
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -1249,6 +1302,11 @@ async def update_duty_stop(
 ) -> DutyResponse:
     scope = await resolve_operational_scope(ctx, ctx.db)
     duty = await _get(ctx, duty_id, scope=scope)
+    if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot modify stops on a {duty.status.value} duty.",
+        )
     _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     booking = (
         await ctx.db.execute(
@@ -1268,11 +1326,14 @@ async def update_duty_stop(
     if req.status == "BOARDED":
         expected_pin = updated_stop.get("boarding_pin") or booking.boarding_pin
         if expected_pin and (scope.driver_id is not None or req.pin is not None):
+            _check_duty_pin_rate_limit(duty.id, ctx.user_id)
             if str(req.pin or "").strip() != str(expected_pin).strip():
+                _record_duty_pin_failure(duty.id, ctx.user_id)
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="BOARDING_PIN_INVALID: Entered passenger boarding PIN does not match.",
                 )
+            _clear_duty_pin_failures(duty.id, ctx.user_id)
     updated_stop["status"] = req.status
     if req.status == "ARRIVED":
         updated_stop["arrived_at"] = now.isoformat()
@@ -1323,6 +1384,11 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
     scope = await resolve_operational_scope(ctx, ctx.db)
     ensure_staff_duty_permission(ctx, scope, "operations.duties.edit", "operations.dispatch.assign")
     duty = await _get(ctx, duty_id, scope=scope)
+    if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot verify escort on a {duty.status.value} duty.",
+        )
     booking = (
         await ctx.db.execute(
             select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
@@ -1356,6 +1422,11 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
 async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropConfirmRequest) -> DutyResponse:
     scope = await resolve_operational_scope(ctx, ctx.db)
     duty = await _get(ctx, duty_id, scope=scope)
+    if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot confirm safe drop on a {duty.status.value} duty.",
+        )
     _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     booking = (
         await ctx.db.execute(
@@ -1366,11 +1437,14 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
     if booking.boarding_pin and (scope.driver_id is not None or req.pin is not None):
+        _check_duty_pin_rate_limit(duty.id, ctx.user_id)
         if str(req.pin or "").strip() != str(booking.boarding_pin).strip():
+            _record_duty_pin_failure(duty.id, ctx.user_id)
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="BOARDING_PIN_INVALID: Entered confirmation PIN does not match.",
             )
+        _clear_duty_pin_failures(duty.id, ctx.user_id)
 
     now = datetime.datetime.now(datetime.timezone.utc)
     booking.safe_drop_confirmed_at = now

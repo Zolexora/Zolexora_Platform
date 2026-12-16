@@ -10,6 +10,7 @@ from pydantic import ValidationError
 from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
@@ -32,6 +33,7 @@ from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.identity.organisations.models import Organisation
 from app.modules.operations.access_scope import (
     booking_scope_clause,
+    caller_has_any_permission,
     ensure_booking_access,
     ensure_operating_unit_access,
     ensure_staff_duty_permission,
@@ -828,9 +830,14 @@ async def create_booking(
     ctx.db.add(booking)
     await ctx.db.flush()
     auto_duties: list[Duty] = []
-    if booking.status == BookingStatus.REQUESTED and await _auto_confirm_requested_bookings(ctx):
+    if (
+        booking.status == BookingStatus.REQUESTED
+        and caller_has_any_permission(ctx, "operations.bookings.confirm")
+        and await _auto_confirm_requested_bookings(ctx)
+    ):
         await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
-        auto_duties = await _auto_create_duty_on_confirm(ctx, booking)
+        if caller_has_any_permission(ctx, "operations.duties.create", "operations.dispatch.assign"):
+            auto_duties = await _auto_create_duty_on_confirm(ctx, booking)
     record_audit(
         ctx.db, ctx.organisation_id, ctx.user_id,
         "BOOKING_AMENDMENT_CREATED" if parent_booking_id else "BOOKING_CREATED",
@@ -867,6 +874,11 @@ async def create_amendment(ctx: OrgContext, booking_id: uuid.UUID, req: BookingC
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Only a confirmed booking can be amended.",
+        )
+    if req.customer_id != original.customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Amendment customer_id must match the original booking.",
         )
     has_duty = (await ctx.db.execute(
         select(Duty.id).where(Duty.booking_id == original.id).limit(1)
@@ -938,6 +950,30 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
             detail="Confirmed booking pricing inputs are locked. Create an amendment instead of editing this booking.",
         )
     booking_type = booking.booking_type.value if hasattr(booking.booking_type, "value") else str(booking.booking_type)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if "operating_unit_id" in data:
+        if data["operating_unit_id"] is not None:
+            ou_exists = (
+                await ctx.db.execute(
+                    select(OperatingUnit.id).where(
+                        OperatingUnit.id == data["operating_unit_id"],
+                        OperatingUnit.organisation_id == ctx.organisation_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if not ou_exists:
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operating unit not found")
+        if scope.is_ou_restricted:
+            await ensure_operating_unit_access(scope, data["operating_unit_id"])
+    if "rate_card_version_id" in data and data["rate_card_version_id"] is not None:
+        await select_rate_card_version(
+            ctx.db,
+            organisation_id=ctx.organisation_id,
+            customer_id=booking.customer_id,
+            service_code=booking_type,
+            effective_at=datetime.datetime.now(datetime.timezone.utc),
+            requested_version_id=data["rate_card_version_id"],
+        )
     resolved_schema = None
     if booking.status in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
         resolved_schema = await resolve_effective_schema(
@@ -969,6 +1005,15 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     for ts_key in ("duty_start_time", "duty_end_time", "eway_bill_valid_until"):
         if ts_key in data:
             data[ts_key] = normalize_utc(data[ts_key])
+    if (
+        "duty_start_time" in data
+        and data["duty_start_time"] is not None
+        and "escort_required" not in data
+        and getattr(booking.service_type, "value", booking.service_type) == "PASSENGER"
+    ):
+        ist_hour = data["duty_start_time"].astimezone(IST).hour
+        if ist_hour >= 20 or ist_hour < 6:
+            data["escort_required"] = True
     for k, v in data.items():
         setattr(booking, k, v)
     if "vehicle_requirements" in data:
@@ -1036,6 +1081,9 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     booking.custom_fields = await apply_master_sheet_calculations(
         ctx.db, ctx.organisation_id, booking.service_type.value, booking_calc_payload
     )
+    if hasattr(booking, "_sa_instance_state"):
+        for _json_col in ("custom_fields", "route_info", "vehicle_requirements", "driver_requirements"):
+            flag_modified(booking, _json_col)
     append_booking_audit(booking, "UPDATED", ctx.user_id)
     record_audit(
         ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_UPDATED", "booking", booking.id,
@@ -1851,9 +1899,13 @@ async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingRespo
     booking.status = BookingStatus.REQUESTED
     append_booking_audit(booking, "SUBMITTED", ctx.user_id)
     auto_duties: list[Duty] = []
-    if await _auto_confirm_requested_bookings(ctx):
+    if (
+        caller_has_any_permission(ctx, "operations.bookings.confirm")
+        and await _auto_confirm_requested_bookings(ctx)
+    ):
         await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
-        auto_duties = await _auto_create_duty_on_confirm(ctx, booking)
+        if caller_has_any_permission(ctx, "operations.duties.create", "operations.dispatch.assign"):
+            auto_duties = await _auto_create_duty_on_confirm(ctx, booking)
     record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_SUBMITTED", "booking", booking.id,
                  {"booking_number": booking.booking_number, "status": booking.status.value})
     await ctx.db.commit()
@@ -2429,6 +2481,20 @@ async def cancel_booking(ctx: OrgContext, booking_id: uuid.UUID, reason: Optiona
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Cannot cancel booking with status '{booking.status.value}'.",
         )
+    has_active_duty = (
+        await ctx.db.execute(
+            select(Duty.id).where(
+                Duty.booking_id == booking.id,
+                Duty.organisation_id == ctx.organisation_id,
+                Duty.status != DutyStatus.CANCELLED,
+            ).limit(1)
+        )
+    ).scalar_one_or_none()
+    if has_active_duty is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot cancel a booking that has non-cancelled duties; cancel or close its duties first.",
+        )
     previous = booking.status
     booking.status = BookingStatus.CANCELLED
     append_booking_audit(booking, "CANCELLED", ctx.user_id)
@@ -2509,6 +2575,11 @@ async def update_eway_bill(
     valid_until: datetime.datetime,
 ) -> BookingResponse:
     booking = await _get(ctx, booking_id)
+    if booking.status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot update e-Way Bill for booking in status '{booking.status.value}'.",
+        )
     cleaned = _validate_eway_bill_format(eway_bill_number)
     booking.eway_bill_number = cleaned
     booking.eway_bill_valid_until = valid_until

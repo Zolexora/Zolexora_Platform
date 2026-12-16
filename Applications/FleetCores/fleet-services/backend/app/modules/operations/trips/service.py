@@ -23,7 +23,7 @@ from app.modules.operations.access_scope import (
     ensure_staff_duty_permission,
     resolve_operational_scope,
 )
-from app.modules.operations.bookings.enums import BookingServiceType
+from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.service import append_booking_audit
 from app.modules.operations.duties.models import Duty, DutyStatus
@@ -245,6 +245,11 @@ async def start_trip(
     trip_num = f"TR-{now.year}-{uuid.uuid4().hex[:6].upper()}"
 
     booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
+    if booking and getattr(booking, "status", None) == BookingStatus.CANCELLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot start trip for a cancelled booking",
+        )
     is_passenger = bool(
         booking
         and (booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type))
@@ -364,9 +369,20 @@ async def complete_trip(
     duty_stmt = select(Duty).where(Duty.id == trip.duty_id, Duty.organisation_id == org_id)
     duty_res = await db.execute(duty_stmt)
     duty = duty_res.scalars().first()
-    if duty:
+    booking: Optional[Booking] = None
+    if duty and duty.booking_id:
+        booking = (
+            await db.execute(
+                select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == org_id)
+            )
+        ).scalars().first()
+        if booking and getattr(booking, "status", None) == BookingStatus.CANCELLED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot complete trip for a cancelled booking",
+            )
         from app.modules.operations.duties.service import ensure_safe_drop_satisfied
-        await ensure_safe_drop_satisfied(db, org_id, duty.booking_id)
+        await ensure_safe_drop_satisfied(db, org_id, duty.booking_id, booking=booking)
 
     now = datetime.datetime.now(datetime.timezone.utc)
     trip.end_odometer = req.end_odometer
@@ -401,17 +417,17 @@ async def complete_trip(
     db.add(event)
 
     # Persist final odometer values on the booking for configured completion checks.
-    if duty:
-        if duty.booking_id and req.end_odometer is not None:
+    if duty and duty.booking_id and req.end_odometer is not None:
+        if booking is None:
             booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
-            if booking:
-                ri = dict(booking.route_info or {})
-                if ri.get("start_odometer") in (None, "") and trip.start_odometer is not None:
-                    ri["start_odometer"] = float(trip.start_odometer)
-                ri["end_odometer"] = float(req.end_odometer)
-                booking.route_info = ri
-                flag_modified(booking, "route_info")
-                append_booking_audit(booking, "TRIP_COMPLETED", actor_id)
+        if booking:
+            ri = dict(booking.route_info or {})
+            if ri.get("start_odometer") in (None, "") and trip.start_odometer is not None:
+                ri["start_odometer"] = float(trip.start_odometer)
+            ri["end_odometer"] = float(req.end_odometer)
+            booking.route_info = ri
+            flag_modified(booking, "route_info")
+            append_booking_audit(booking, "TRIP_COMPLETED", actor_id)
 
     audit = AuditLog(
         id=uuid.uuid4(),
@@ -458,6 +474,12 @@ async def add_trip_receipt(
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
 
+    if trip.status in (TripStatus.TRIP_COMPLETED, TripStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot add receipt after trip is {trip.status.value}",
+        )
+
     receipts = list(trip.operational_receipts)
     receipts.append({
         "id": uuid.uuid4().hex,
@@ -489,6 +511,12 @@ async def upload_pod(
     trip = res.scalars().first()
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+
+    if trip.status in (TripStatus.TRIP_COMPLETED, TripStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot upload POD after trip is {trip.status.value}",
+        )
 
     url = await upload_document_to_r2(
         file_bytes=file_bytes,
@@ -549,6 +577,11 @@ async def add_trip_event(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
 
     await _ensure_trip_tracking_write_access(ctx, trip, db)
+    if trip.status in (TripStatus.TRIP_COMPLETED, TripStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot record trip events after trip is {trip.status.value}",
+        )
 
     event_kwargs: dict = {
         "trip_id": trip_id,

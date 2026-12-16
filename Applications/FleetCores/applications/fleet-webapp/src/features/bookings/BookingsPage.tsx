@@ -498,6 +498,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [bulkCreateDutiesOnConfirm, setBulkCreateDutiesOnConfirm] = useState(true);
+  const [bulkVehicleId, setBulkVehicleId] = useState('');
   const [isRostersOpen, setIsRostersOpen] = useState(false);
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
   const [editRangeFrom, setEditRangeFrom] = useState('');
@@ -686,7 +688,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const { data: dutyVehicles = [] } = useQuery({
     queryKey: ['vehicles', 'bookings-limit-1000'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=1000'),
-    enabled: Boolean(selectedBooking?.status === 'CONFIRMED'),
+    enabled: Boolean(selectedBooking?.status === 'CONFIRMED' || canConfirmBookings || canBulkCreateDuties),
   });
 
   const addDutyMutation = useMutation({
@@ -1004,9 +1006,11 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     mutationFn: ({
       bookingIds,
       createDuties = true,
+      vehicleId,
     }: {
       bookingIds: string[];
       createDuties?: boolean;
+      vehicleId?: string;
     }) =>
       apiClient<{
         confirmed_count: number;
@@ -1020,6 +1024,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           body: JSON.stringify({
             booking_ids: bookingIds,
             create_duties: createDuties,
+            ...(vehicleId ? { vehicle_id: vehicleId } : {}),
           }),
         },
       ),
@@ -1027,6 +1032,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       setSelectedBookingIds([]);
+      setBulkVehicleId('');
       const msg =
         `Confirmed ${res.confirmed_count} booking(s) · Created ${res.created_duties_count} duty/duties` +
         (res.skipped_count ? ` (${res.skipped_count} skipped)` : '');
@@ -1042,19 +1048,29 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   });
 
   const bulkCreateDutiesMutation = useMutation({
-    mutationFn: (bookingIds: string[]) =>
+    mutationFn: ({
+      bookingIds,
+      vehicleId,
+    }: {
+      bookingIds: string[];
+      vehicleId?: string;
+    }) =>
       apiClient<{
         confirmed_count: number;
         created_duties_count: number;
         skipped_count: number;
       }>('/api/v1/bookings/bulk-create-duties', {
         method: 'POST',
-        body: JSON.stringify({ booking_ids: bookingIds }),
+        body: JSON.stringify({
+          booking_ids: bookingIds,
+          ...(vehicleId ? { vehicle_id: vehicleId } : {}),
+        }),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       setSelectedBookingIds([]);
+      setBulkVehicleId('');
       toast.success(
         `Created ${res.created_duties_count} duty/duties` +
           (res.skipped_count ? ` (${res.skipped_count} already had duties)` : ''),
@@ -1123,7 +1139,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
 
   const handleBulkFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId) return;
+    if (!file || !bulkCustomerId || !selectedBulkService) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
       const text = ev.target?.result as string;
@@ -1131,7 +1147,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
         customerId: bulkCustomerId,
         bookingType: selectedBulkService.code as BookingType,
         serviceType: selectedBulkService.service_category,
-        rateCardVersionId: bulkRateCardVersionId,
+        rateCardVersionId: bulkRateCardVersionId || undefined,
       }, bulkAllSpecs);
       setBulkParseError(error || '');
       setBulkRows(rows);
@@ -1470,6 +1486,23 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     .map((b) => b.id);
   const selectedRequestIds = visibleRequestsList.filter((r) => selectedIdSet.has(r.id)).map((r) => r.id);
   const bulkActionPending = bulkConfirmMutation.isPending || bulkCreateDutiesMutation.isPending;
+  const activeBulkVehicles = dutyVehicles.filter((vehicle) => vehicle.status !== 'DECOMMISSIONED');
+  const renderBulkVehicleSelect = () => (
+    <select
+      aria-label="Fallback vehicle for duties"
+      value={bulkVehicleId}
+      disabled={bulkActionPending}
+      onChange={(e) => setBulkVehicleId(e.target.value)}
+      className="h-8 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-200 focus:border-navy-500 focus:outline-none disabled:opacity-50"
+    >
+      <option value="">Use booking vehicle (or fallback...)</option>
+      {activeBulkVehicles.map((vehicle) => (
+        <option key={vehicle.id} value={vehicle.id}>
+          {vehicle.registration_number} · {vehicle.make || vehicle.vehicle_type}
+        </option>
+      ))}
+    </select>
+  );
 
   const nightShiftAuto = isIstNightShift(requestForm.duty_start_time);
   const escortChecked = requestForm.escort_required ?? nightShiftAuto;
@@ -1803,7 +1836,10 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                   <button
                     type="button"
                     disabled={bulkActionPending}
-                    onClick={() => setSelectedBookingIds([])}
+                    onClick={() => {
+                      setSelectedBookingIds([]);
+                      setBulkVehicleId('');
+                    }}
                     className="text-xs text-slate-400 hover:text-white disabled:opacity-40"
                   >
                     Clear selection
@@ -1820,17 +1856,34 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                         <h2 className="text-xs font-semibold text-cyan-200">Confirm bookings</h2>
                         <p className="mt-1 text-xs text-slate-400">{selectedDraftOrReqIds.length} selected Draft / Requested bookings are ready for confirmation.</p>
                       </div>
-                  <button
-                    type="button"
-                    disabled={bulkActionPending}
-                    onClick={() =>
-                      bulkConfirmMutation.mutate({ bookingIds: selectedDraftOrReqIds, createDuties: true })
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
-                  >
-                    {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
-                    Confirm Selected ({selectedDraftOrReqIds.length})
-                  </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                          <input
+                            type="checkbox"
+                            checked={bulkCreateDutiesOnConfirm}
+                            disabled={bulkActionPending}
+                            onChange={(e) => setBulkCreateDutiesOnConfirm(e.target.checked)}
+                            className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900"
+                          />
+                          Create duties
+                        </label>
+                        {bulkCreateDutiesOnConfirm && renderBulkVehicleSelect()}
+                        <button
+                          type="button"
+                          disabled={bulkActionPending}
+                          onClick={() =>
+                            bulkConfirmMutation.mutate({
+                              bookingIds: selectedDraftOrReqIds,
+                              createDuties: bulkCreateDutiesOnConfirm,
+                              vehicleId: bulkCreateDutiesOnConfirm ? bulkVehicleId || undefined : undefined,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
+                        >
+                          {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
+                          Confirm Selected ({selectedDraftOrReqIds.length})
+                        </button>
+                      </div>
                     </section>
                   )}
                   {canBulkCreateDuties && selectedConfirmedIds.length > 0 && (
@@ -1839,15 +1892,23 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                         <h2 className="text-xs font-semibold text-emerald-200">Create duties</h2>
                         <p className="mt-1 text-xs text-slate-400">{selectedConfirmedIds.length} selected confirmed bookings can be converted into duties.</p>
                       </div>
-                      <button
-                        type="button"
-                        disabled={bulkActionPending}
-                        onClick={() => bulkCreateDutiesMutation.mutate(selectedConfirmedIds)}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-                      >
-                        {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarCheck className="h-3.5 w-3.5" />}
-                        Create Duties ({selectedConfirmedIds.length})
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {renderBulkVehicleSelect()}
+                        <button
+                          type="button"
+                          disabled={bulkActionPending}
+                          onClick={() =>
+                            bulkCreateDutiesMutation.mutate({
+                              bookingIds: selectedConfirmedIds,
+                              vehicleId: bulkVehicleId || undefined,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        >
+                          {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarCheck className="h-3.5 w-3.5" />}
+                          Create Duties ({selectedConfirmedIds.length})
+                        </button>
+                      </div>
                     </section>
                   )}
                 </div>
@@ -2007,7 +2068,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                               label: 'Cancel Booking',
                               icon: <Ban className="h-3.5 w-3.5" />,
                               tone: 'rose',
-                              hidden: booking.status !== 'CONFIRMED',
+                              hidden: booking.status === 'COMPLETED' || booking.status === 'CANCELLED',
                               onClick: () => setCancelConfirm(booking),
                             },
                           ]}
@@ -2045,11 +2106,26 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
               </div>
               {canConfirmBookings && selectedRequestIds.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-300">
+                    <input
+                      type="checkbox"
+                      checked={bulkCreateDutiesOnConfirm}
+                      disabled={bulkActionPending}
+                      onChange={(e) => setBulkCreateDutiesOnConfirm(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900"
+                    />
+                    Create duties
+                  </label>
+                  {bulkCreateDutiesOnConfirm && renderBulkVehicleSelect()}
                   <button
                     type="button"
                     disabled={bulkActionPending}
                     onClick={() =>
-                      bulkConfirmMutation.mutate({ bookingIds: selectedRequestIds, createDuties: true })
+                      bulkConfirmMutation.mutate({
+                        bookingIds: selectedRequestIds,
+                        createDuties: bulkCreateDutiesOnConfirm,
+                        vehicleId: bulkCreateDutiesOnConfirm ? bulkVehicleId || undefined : undefined,
+                      })
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
                   >
@@ -2167,6 +2243,14 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                               hidden: !canConfirmBookings || (req.status !== 'DRAFT' && req.status !== 'REQUESTED'),
                               disabled: confirmRequestMutation.isPending,
                               onClick: () => confirmRequestMutation.mutate(req.id),
+                            },
+                            {
+                              key: 'cancel',
+                              label: 'Cancel Booking',
+                              icon: <Ban className="h-3.5 w-3.5" />,
+                              tone: 'rose',
+                              hidden: req.status === 'COMPLETED' || req.status === 'CANCELLED',
+                              onClick: () => setCancelConfirm(req),
                             },
                           ]}
                         />
@@ -2645,23 +2729,23 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                 )}
 
                 <div className="flex justify-end gap-3 pt-3 border-t border-slate-800">
-                  {selectedBooking.status === 'CONFIRMED' && (
-                    <>
-                      {canEditBookings && <button
-                        onClick={() => openAmendment(selectedBooking)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
-                      >
-                        <FileCheck className="h-4 w-4" />
-                        Amend
-                      </button>}
-                      <button
-                        onClick={() => { setCancelConfirm(selectedBooking); setSelectedBooking(null); }}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-400 hover:bg-rose-500/20 transition"
-                      >
-                        <Ban className="h-4 w-4" />
-                        Cancel
-                      </button>
-                    </>
+                  {selectedBooking.status === 'CONFIRMED' && canEditBookings && (
+                    <button
+                      onClick={() => openAmendment(selectedBooking)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-300 hover:bg-amber-500/20 transition"
+                    >
+                      <FileCheck className="h-4 w-4" />
+                      Amend
+                    </button>
+                  )}
+                  {selectedBooking.status !== 'COMPLETED' && selectedBooking.status !== 'CANCELLED' && (
+                    <button
+                      onClick={() => { setCancelConfirm(selectedBooking); setSelectedBooking(null); }}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-sm font-medium text-rose-400 hover:bg-rose-500/20 transition"
+                    >
+                      <Ban className="h-4 w-4" />
+                      Cancel
+                    </button>
                   )}
                   <button
                     onClick={() => setSelectedBooking(null)}
@@ -2729,8 +2813,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
             <button
               type="button"
               disabled={creationMethod === 'csv'
-                ? bulkRows.length === 0 || bulkRejectionMessages.length > 0 || !bulkCustomerId || !bulkServiceCode || !bulkRateCardVersionId || bulkMutation.isPending || Boolean(bulkResult)
-                : !requestForm.customer_id || !requestForm.booking_type || !requestForm.rate_card_version_id}
+                ? bulkRows.length === 0 || bulkRejectionMessages.length > 0 || !bulkCustomerId || !bulkServiceCode || bulkMutation.isPending || Boolean(bulkResult)
+                : !requestForm.customer_id || !requestForm.booking_type}
               onClick={() => {
                 if (creationMethod === 'csv') {
                   setBulkParseError('');
@@ -2784,9 +2868,9 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                 <option value="">{requestForm.customer_id ? 'Select booking type' : 'Select a client first'}</option>{orgServices.filter((service) => service.service_category === requestForm.service_type).map((service) => <option key={service.id} value={service.code}>{service.name}</option>)}
               </select>
             </label>
-            <label className="text-xs font-medium text-slate-400">Rate card version
-              <select value={requestForm.rate_card_version_id ?? ''} disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading} onChange={(event) => { const versionId = event.target.value; setRequestForm({ ...requestForm, rate_card_version_id: versionId || undefined }); setBulkRateCardVersionId(versionId); setBulkRows((rows) => rows.map((row) => ({ ...row, rate_card_version_id: versionId }))); }} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white disabled:opacity-50">
-                <option value="">{isRateCardsLoading ? 'Loading rate cards…' : 'Select rate card version'}</option>{selectableRateCardVersions.map((version) => <option key={version.id} value={version.id}>{version.cardName} · v{version.version_number} · {version.currency}</option>)}
+            <label className="text-xs font-medium text-slate-400">Rate card version (optional)
+              <select value={requestForm.rate_card_version_id ?? ''} disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading} onChange={(event) => { const versionId = event.target.value; setRequestForm({ ...requestForm, rate_card_version_id: versionId || undefined }); setBulkRateCardVersionId(versionId); setBulkRows((rows) => rows.map((row) => ({ ...row, rate_card_version_id: versionId || undefined }))); }} className="mt-1 h-10 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 text-sm text-white disabled:opacity-50">
+                <option value="">{isRateCardsLoading ? 'Loading rate cards…' : 'Auto-select active rate card on confirm (optional)'}</option>{selectableRateCardVersions.map((version) => <option key={version.id} value={version.id}>{version.cardName} · v{version.version_number} · {version.currency}</option>)}
               </select>
             </label>
           </div>
@@ -2803,12 +2887,12 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           {creationMethod === 'csv' && <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-sm font-semibold text-white">Bulk import bookings</h3><p className="mt-0.5 text-[11px] text-slate-400">Download this service’s CSV template, fill it in, then upload it here.</p></div>
-              <button type="button" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkAllSpecs.length === 0}
+              <button type="button" disabled={!bulkCustomerId || !selectedBulkService || isBulkSchemaLoading || bulkAllSpecs.length === 0}
                 onClick={() => downloadDynamicBookingTemplate(bulkRequiredSpecs.length > 0 ? bulkRequiredSpecs : bulkAllSpecs, selectedBulkService?.code || 'booking', selectedBulkService?.service_category === 'PASSENGER')}
                 className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40">Download CSV template</button>
             </div>
             {selectedBulkService && !isBulkSchemaLoading && <p className="text-[11px] text-slate-500">Required columns: {bulkRequiredSpecs.map((spec) => spec.header).join(', ') || 'No required fields configured'}</p>}
-            <input ref={fileRef} type="file" accept=".csv,text/csv" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkAllSpecs.length === 0}
+            <input ref={fileRef} type="file" accept=".csv,text/csv" disabled={!bulkCustomerId || !selectedBulkService || isBulkSchemaLoading || bulkAllSpecs.length === 0}
               onChange={handleBulkFileChange} className="block w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white disabled:opacity-40" />
             {bulkParseError && <div className="whitespace-pre-line rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{bulkParseError}</div>}
             {bulkRows.length > 0 && <div className={`rounded-lg border p-2.5 text-xs ${bulkRejectionMessages.length ? 'border-rose-500/30 bg-rose-500/10 text-rose-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>
@@ -2932,9 +3016,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version (optional)</label>
                   <SearchableSelect
-                    required
                     value={requestForm.rate_card_version_id ?? ''}
                     disabled={!requestForm.customer_id || !requestForm.booking_type || isRateCardsLoading}
                     onChange={(e) => setRequestForm({
@@ -2944,7 +3027,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                     className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <option value="">
-                      {isRateCardsLoading ? 'Loading rate cards...' : 'Select rate-card version'}
+                      {isRateCardsLoading ? 'Loading rate cards...' : 'Auto-select active rate card on confirm (optional)'}
                     </option>
                     {selectableRateCardVersions.map((version) => (
                       <option key={version.id} value={version.id}>
@@ -2955,7 +3038,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                   <p className="mt-1 text-[11px] text-slate-500">
                     {requestForm.customer_id && requestForm.booking_type && !isRateCardsLoading && selectableRateCardVersions.length === 0
                       ? 'No active paired rate-card version is available for this client and service.'
-                      : 'Required system field: checked now and locked when the booking is confirmed.'}
+                      : 'Optional: auto-resolved from client and service when confirmed if left blank.'}
                   </p>
                 </div>
               </div>
@@ -3906,7 +3989,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                   bulkRejectionMessages.length > 0 ||
                   !bulkCustomerId ||
                   !bulkServiceCode ||
-                  !bulkRateCardVersionId ||
                   bulkMutation.isPending
                 }
                 onClick={() => {
@@ -3996,19 +4078,18 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version *</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1">Rate-card version (optional)</label>
                 <SearchableSelect
-                  required
                   value={bulkRateCardVersionId}
                   disabled={!bulkCustomerId || !bulkServiceCode || isRateCardsLoading}
                   onChange={(e) => {
                     setBulkRateCardVersionId(e.target.value);
-                    setBulkRows((prev) => prev.map((row) => ({ ...row, rate_card_version_id: e.target.value })));
+                    setBulkRows((prev) => prev.map((row) => ({ ...row, rate_card_version_id: e.target.value || undefined })));
                   }}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <option value="">
-                    {isRateCardsLoading ? 'Loading rate cards...' : 'Select rate-card version'}
+                    {isRateCardsLoading ? 'Loading rate cards...' : 'Auto-select active rate card on confirm (optional)'}
                   </option>
                   {selectableBulkRateCardVersions.map((version) => (
                     <option key={version.id} value={version.id}>
@@ -4056,7 +4137,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                 disabled={
                   !bulkCustomerId ||
                   !selectedBulkService ||
-                  !bulkRateCardVersionId ||
                   isBulkSchemaLoading ||
                   bulkRequiredSpecs.length === 0
                 }
@@ -4082,7 +4162,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                 disabled={
                   !bulkCustomerId ||
                   !selectedBulkService ||
-                  !bulkRateCardVersionId ||
                   isBulkSchemaLoading ||
                   bulkRequiredSpecs.length === 0
                 }

@@ -4,13 +4,14 @@ from __future__ import annotations
 import csv
 import datetime
 import io
+import re
 import secrets
 import uuid
 from collections import defaultdict
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, require_org_permission
@@ -20,6 +21,7 @@ from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.operations.access_scope import (
     booking_scope_clause,
+    caller_has_any_permission,
     ensure_booking_access,
     ensure_operating_unit_access,
     ensure_staff_duty_permission,
@@ -45,6 +47,20 @@ from app.modules.operations.vehicle_driver_assignments.service import resolve_dr
 router = APIRouter(prefix="/api/v1/rosters", tags=["Shift Rosters"])
 
 
+_SHIFT_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+
+
+def _validate_weekdays_list(value: Optional[List[int]]) -> Optional[List[int]]:
+    if value is None:
+        return None
+    invalid = [d for d in value if d < 0 or d > 6]
+    if invalid:
+        raise ValueError("weekdays entries must be between 0 (Mon) and 6 (Sun)")
+    if not value:
+        raise ValueError("weekdays must contain at least one day (0..6)")
+    return sorted(set(value))
+
+
 class ShiftRosterCreate(BaseModel):
     customer_id: uuid.UUID
     operating_unit_id: Optional[uuid.UUID] = None
@@ -66,6 +82,13 @@ class ShiftRosterCreate(BaseModel):
     stops: List[BookingStop] = Field(default_factory=list)
     escort_required: Optional[bool] = None
 
+    @field_validator("weekdays")
+    @classmethod
+    def validate_weekdays(cls, v: List[int]) -> List[int]:
+        res = _validate_weekdays_list(v)
+        assert res is not None
+        return res
+
 
 class ShiftRosterUpdate(BaseModel):
     operating_unit_id: Optional[uuid.UUID] = None
@@ -78,6 +101,11 @@ class ShiftRosterUpdate(BaseModel):
     stops: Optional[List[BookingStop]] = None
     escort_required: Optional[bool] = None
     active: Optional[bool] = None
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_weekdays(cls, v: Optional[List[int]]) -> Optional[List[int]]:
+        return _validate_weekdays_list(v)
 
 
 class ShiftRosterResponse(BaseModel):
@@ -431,6 +459,11 @@ async def generate_duties_from_roster(
     ctx: OrgContext = Depends(require_org_permission("operations.bookings.create")),
 ):
     scope = await resolve_operational_scope(ctx, ctx.db)
+    if not caller_has_any_permission(ctx, "operations.bookings.confirm"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Missing permission: operations.bookings.confirm",
+        )
     ensure_staff_duty_permission(
         ctx,
         scope,
@@ -482,7 +515,7 @@ async def generate_duties_from_roster(
         ctx.db, ctx.organisation_id, str(roster.booking_type or "ETS"), roster.customer_id
     )
 
-    base_date = req.start_date or datetime.date.today()
+    base_date = req.start_date or datetime.datetime.now(IST).date()
     shift_time = roster.shift_time or "09:00"
     hour, minute = (int(p) for p in shift_time.split(":"))
     allowed_days = set(roster.weekdays if isinstance(roster.weekdays, list) else [])
@@ -671,9 +704,14 @@ async def import_rosters_csv(
 
     for route_code, rows in grouped.items():
         first = rows[0]
-        shift_time = first.get("shift_time") or "09:00"
+        shift_time = str(first.get("shift_time") or "09:00").strip()
         if len(shift_time) == 4 and ":" in shift_time:
             shift_time = f"0{shift_time}"
+        if not _SHIFT_TIME_RE.fullmatch(shift_time):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Invalid shift_time '{shift_time}' for route '{route_code}'; expected HH:MM (24h)",
+            )
         shift_label = first.get("shift_label") or f"Shift {shift_time}"
         route_name = first.get("route_name") or route_code
         weekdays = _parse_weekdays(first.get("weekdays"))
@@ -732,10 +770,14 @@ async def import_rosters_csv(
 
         if existing:
             await ensure_booking_access(ctx, ctx.db, existing, scope=scope)
+            if existing.customer_id != req.customer_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Route code '{route_code}' already belongs to another customer",
+                )
             if not req.update_existing:
                 roster_ids.append(existing.id)
                 continue
-            existing.customer_id = req.customer_id
             existing.operating_unit_id = effective_ou_id
             existing.route_name = route_name
             existing.booking_type = b_type

@@ -1318,14 +1318,18 @@ def apply_master_sheet_calculations_from_sheet(
     jsonb_targets: Dict[str, tuple[str, str]] = {}
 
     for col in ms.columns:
-        if col.source == "CUSTOM" and col.rate_card_role == "CALCULATE_VALUE" and col.calculation_formula is not None:
+        if (
+            col.source in ("CUSTOM", "DATABASE")
+            and col.rate_card_role == "CALCULATE_VALUE"
+            and col.calculation_formula is not None
+        ):
             formula_specs.append((
                 col.key,
                 col.calculation_formula.expression,
                 col.calculation_formula.decimal_places,
                 col.field_type,
             ))
-        elif col.source == "DATABASE" and col.key != "custom_fields":
+        if col.source == "DATABASE" and col.key != "custom_fields":
             for jf in col.json_fields:
                 if (
                     not jf.system_managed

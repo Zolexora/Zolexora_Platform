@@ -91,6 +91,7 @@ class BookingCreate(BookingBase):
 
 class BookingUpdate(BaseModel):
     operating_unit_id: Optional[uuid.UUID] = None
+    rate_card_version_id: Optional[uuid.UUID] = None
     duty_start_time: Optional[datetime.datetime] = None
     duty_end_time: Optional[datetime.datetime] = None
     route_info: Optional[Dict[str, Any]] = None

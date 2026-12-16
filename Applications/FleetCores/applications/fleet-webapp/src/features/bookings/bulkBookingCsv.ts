@@ -336,7 +336,7 @@ export function parseDynamicBookingCsv(
     customerId: string;
     bookingType: BookingType;
     serviceType: BookingServiceType;
-    rateCardVersionId: string;
+    rateCardVersionId?: string;
   },
   allSpecs?: BulkCsvFieldSpec[],
 ): { rows: BookingBulkRow[]; error?: string } {
@@ -426,7 +426,7 @@ export function parseDynamicBookingCsv(
       customer_id: context.customerId,
       booking_type: context.bookingType,
       service_type: context.serviceType,
-      rate_card_version_id: context.rateCardVersionId,
+      ...(context.rateCardVersionId ? { rate_card_version_id: context.rateCardVersionId } : {}),
     };
 
     mappedHeaders.forEach((key, colIdx) => {
@@ -512,7 +512,7 @@ export function parseDynamicBookingCsv(
       customer_id: context.customerId,
       booking_type: context.bookingType,
       service_type: context.serviceType,
-      rate_card_version_id: context.rateCardVersionId,
+      ...(context.rateCardVersionId ? { rate_card_version_id: context.rateCardVersionId } : {}),
       booking_group: token.key,
     };
     const itemArray: Record<string, unknown>[] = [];
