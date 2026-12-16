@@ -3,6 +3,9 @@ import datetime
 import enum
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Any, Tuple
+from zoneinfo import ZoneInfo
+
+_IST = ZoneInfo("Asia/Kolkata")
 from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
 
@@ -73,7 +76,10 @@ class FinancialEngine:
             facts["service_type"] = str(getattr(booking.service_type, "value", booking.service_type))
             facts["duty_start_time"] = booking.duty_start_time
             if booking.duty_start_time:
-                facts["weekday"] = booking.duty_start_time.weekday()
+                dt = booking.duty_start_time
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=datetime.timezone.utc)
+                facts["weekday"] = dt.astimezone(_IST).weekday()
             requirements = booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {}
             facts["vehicle_type"] = vehicle_type or requirements.get("vehicle_type") or requirements.get("type")
             facts["pickup_zone"] = requirements.get("pickup_zone")
@@ -242,7 +248,8 @@ class FinancialEngine:
             unit = "%"
             
         elif rule_type in [RateRuleType.PERCENTAGE_DISCOUNT]:
-            amount = min(current_subtotal, current_subtotal * (rule.percentage_value / Decimal("100.0")))
+            discount_cap = max(Decimal("0.0"), current_taxable)
+            amount = min(discount_cap, current_subtotal * (rule.percentage_value / Decimal("100.0")))
             qty = rule.percentage_value
             unit = "%"
             
@@ -274,9 +281,13 @@ class FinancialEngine:
                 continue
             actual = facts.get(field)
             if isinstance(expected, list):
-                if actual not in expected:
+                if str(actual).casefold() not in {str(opt).casefold() for opt in expected}:
                     return False
             elif str(actual).casefold() != str(expected).casefold():
+                return False
+        if rule.rule_type == RateRuleType.SLAB_KM:
+            slab_min = conditions.get("slab_min_km")
+            if slab_min is not None and Decimal(str(facts.get("distance_km", 0))) < Decimal(str(slab_min)):
                 return False
         ranges = (
             ("min_distance_km", "distance_km", ">="), ("max_distance_km", "distance_km", "<="),
@@ -318,7 +329,8 @@ class FinancialEngine:
         time_to = conditions.get("time_to")
         duty_start = facts.get("duty_start_time")
         if (time_from or time_to) and duty_start:
-            local_time = duty_start.timetz().replace(tzinfo=None)
+            dt = duty_start if duty_start.tzinfo is not None else duty_start.replace(tzinfo=datetime.timezone.utc)
+            local_time = dt.astimezone(_IST).timetz().replace(tzinfo=None)
             start = datetime.time.fromisoformat(time_from) if time_from else None
             end = datetime.time.fromisoformat(time_to) if time_to else None
             if start and end and start > end:
@@ -390,10 +402,13 @@ class FinancialEngine:
                 "rule_type": rule.rule_type,
                 "quantity": quantity,
                 "unit": unit,
-                "unit_rate": rule.rate_per_unit if rule.rule_type not in (
-                    RateRuleType.PERCENTAGE_DISCOUNT, RateRuleType.PERCENTAGE_SURCHARGE,
-                    RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST,
-                ) else rule.percentage_value,
+                "unit_rate": rule.percentage_value if (
+                    rule.rule_type in (
+                        RateRuleType.PERCENTAGE_DISCOUNT, RateRuleType.PERCENTAGE_SURCHARGE,
+                        RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST,
+                    )
+                    or (rule.rule_type == RateRuleType.CUSTOM_ADJUSTMENT and rule.is_percentage)
+                ) else rule.rate_per_unit,
                 "amount": amount,
                 "is_tax": is_tax,
                 "output_field_key": (
@@ -511,7 +526,7 @@ class FinancialEngine:
             FinancialSnapshotLine(**{key: value for key, value in line.items() if key != "output_field_key"})
             for line in totals["lines"]
         ]
-        if booking:
+        if booking and side == "CUSTOMER":
             calculated_fields = cls.calculated_output_fields(totals)
             if calculated_fields:
                 booking.custom_fields = {

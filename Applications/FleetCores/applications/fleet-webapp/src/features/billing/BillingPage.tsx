@@ -41,8 +41,8 @@ export function BillingPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['billing'] });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['receivables'] });
-      queryClient.invalidateQueries({ queryKey: ['pnl'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables-ageing'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       setSelectedIds([]);
       toast.success('Invoice created successfully! View it in the Invoices tab.');
     },

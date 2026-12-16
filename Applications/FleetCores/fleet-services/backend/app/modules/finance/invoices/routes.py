@@ -14,8 +14,18 @@ from app.auth.dependencies import (
     require_permission,
 )
 from app.modules.finance.invoices.schemas import InvoiceCreateRequest, InvoiceResponse
-from app.modules.finance.invoices.models import Invoice, InvoiceLine, InvoiceStatus, InvoiceTaxLine
+from app.modules.finance.invoices.models import (
+    FinancialAdjustmentNote,
+    Invoice,
+    InvoiceLine,
+    InvoiceStatus,
+    InvoiceTaxLine,
+    NoteStatus,
+)
+from app.modules.finance.payments.models import PaymentAllocation
 from app.modules.finance.billing.models import BillingRecord, BillingStatus, FinancialSnapshot
+from app.modules.finance.pl.guards import ensure_open_financial_period
+from app.modules.operations.duties.models import Duty
 import datetime
 
 from app.modules.finance.invoices.pdf_service import generate_invoice_pdf_bytes
@@ -233,6 +243,12 @@ async def auto_generate_trip_invoice(
     log = logging.getLogger("zolexora.invoices")
     target_id = str(trip.id if trip else duty.id)
     try:
+        if preloaded is None and isinstance(duty, Duty):
+            await db.execute(
+                select(Duty.id)
+                .where(Duty.id == duty.id, Duty.organisation_id == org_id)
+                .with_for_update()
+            )
         existing = preloaded["billing_records"].get(duty.id) if preloaded is not None else (
             await db.execute(
                 select(BillingRecord).where(
@@ -422,6 +438,7 @@ async def auto_generate_trip_invoice(
                 ))
 
         now = datetime.datetime.now(datetime.timezone.utc)
+        await ensure_open_financial_period(db, org_id, now, action="auto-generate billing drafts")
         custom_summary = ""
         if getattr(booking, "custom_fields", None):
             pairs = ", ".join(f"{k}={v}" for k, v in booking.custom_fields.items())
@@ -468,11 +485,16 @@ async def create_invoice(
     """
     if not request.billing_record_ids:
         raise HTTPException(status_code=400, detail="At least one billing record must be provided")
+    if len(set(request.billing_record_ids)) != len(request.billing_record_ids):
+        raise HTTPException(status_code=400, detail="Duplicate billing record IDs are not allowed")
 
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, request.invoice_date, action="create an invoice"
+    )
     scope = await resolve_operational_scope(current_org_user, db)
     br_clause = billing_record_scope_clause(scope, current_org_user.organisation_id)
 
-    # Fetch billing records
+    # Fetch and lock billing records
     br_filters = [
         BillingRecord.id.in_(request.billing_record_ids),
         BillingRecord.organisation_id == current_org_user.organisation_id,
@@ -486,6 +508,8 @@ async def create_invoice(
             selectinload(BillingRecord.snapshot).selectinload(FinancialSnapshot.lines)
         )
         .where(*br_filters)
+        .order_by(BillingRecord.id)
+        .with_for_update()
     )
     records = br_query.scalars().all()
     
@@ -572,7 +596,9 @@ async def finalize_invoice(
     current_org_user: AuthenticatedUser = Depends(_INVOICE_FINALIZE_DEP),
 ):
     query = await db.execute(
-        select(Invoice).where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
+        select(Invoice)
+        .where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
+        .with_for_update()
     )
     invoice = query.scalar_one_or_none()
     
@@ -591,7 +617,10 @@ async def finalize_invoice(
         
     if invoice.status != InvoiceStatus.DRAFT:
         raise HTTPException(status_code=400, detail="Only DRAFT invoices can be finalized")
-        
+
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, invoice.invoice_date, action="finalize an invoice"
+    )
     invoice.status = InvoiceStatus.FINALIZED
     invoice.finalized_at = datetime.datetime.now(datetime.timezone.utc)
     
@@ -634,8 +663,8 @@ async def generate_invoice_pdf(
         scope=scope,
     )
         
-    if invoice.status == InvoiceStatus.DRAFT:
-        raise HTTPException(status_code=400, detail="Cannot generate PDF for DRAFT invoice")
+    if invoice.status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED, InvoiceStatus.VOID):
+        raise HTTPException(status_code=400, detail=f"Cannot generate PDF for {invoice.status.value} invoice")
         
     if invoice.pdf_url:
         return {"pdf_url": invoice.pdf_url}
@@ -674,7 +703,9 @@ async def cancel_invoice(
     current_org_user: AuthenticatedUser = Depends(_INVOICE_CANCEL_DEP),
 ):
     query = await db.execute(
-        select(Invoice).where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
+        select(Invoice)
+        .where(Invoice.id == invoice_id, Invoice.organisation_id == current_org_user.organisation_id)
+        .with_for_update()
     )
     invoice = query.scalar_one_or_none()
     
@@ -691,17 +722,46 @@ async def cancel_invoice(
         scope=scope,
     )
         
-    if invoice.status == InvoiceStatus.CANCELLED:
-        raise HTTPException(status_code=400, detail="Invoice is already cancelled")
-        
+    if invoice.status in (InvoiceStatus.CANCELLED, InvoiceStatus.VOID, InvoiceStatus.PAID, InvoiceStatus.PARTIALLY_PAID):
+        raise HTTPException(status_code=400, detail=f"Cannot cancel a {invoice.status.value} invoice")
+    if invoice.amount_paid > 0:
+        raise HTTPException(status_code=409, detail="Cannot cancel an invoice with recorded payments")
+
+    has_allocations = (
+        await db.execute(
+            select(PaymentAllocation.id).where(PaymentAllocation.invoice_id == invoice.id).limit(1)
+        )
+    ).scalar_one_or_none()
+    if has_allocations is not None:
+        raise HTTPException(status_code=409, detail="Cannot cancel an invoice with payment allocations")
+
+    has_adjustments = (
+        await db.execute(
+            select(FinancialAdjustmentNote.id)
+            .where(
+                FinancialAdjustmentNote.invoice_id == invoice.id,
+                FinancialAdjustmentNote.status != NoteStatus.CANCELLED,
+            )
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if has_adjustments is not None:
+        raise HTTPException(status_code=409, detail="Cannot cancel an invoice that has adjustment notes")
+
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, invoice.invoice_date, action="cancel an invoice"
+    )
     invoice.status = InvoiceStatus.CANCELLED
-    invoice.cancellation_reason = reason
+    invoice.cancellation_reason = reason[:512]
+    invoice.pdf_url = None
     
-    # Also unlock the financial snapshots
+    # Lock and return linked BillingRecords to PENDING and unlock snapshots
     br_query = await db.execute(
         select(BillingRecord)
         .options(selectinload(BillingRecord.snapshot))
         .where(BillingRecord.invoice_id == invoice.id)
+        .order_by(BillingRecord.id)
+        .with_for_update()
     )
     for br in br_query.scalars().all():
         if br.snapshot:
@@ -726,7 +786,7 @@ async def get_receivables_ageing(
     inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
     inv_filters = [
         Invoice.organisation_id == current_org_user.organisation_id,
-        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID]),
+        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE]),
         Invoice.amount_due > 0,
     ]
     if inv_clause is not None:

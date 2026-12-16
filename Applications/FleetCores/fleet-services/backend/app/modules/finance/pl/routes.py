@@ -2,16 +2,17 @@ import uuid
 import datetime
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import case, func, select
 
 from app.db.session import get_db
 from app.auth.dependencies import AuthenticatedUser, require_any_permission
 from app.modules.finance.pl.schemas import PnLSummaryResponse
 
-from app.modules.finance.invoices.models import Invoice, InvoiceStatus
+from app.modules.finance.invoices.enums import NoteStatus, NoteType
+from app.modules.finance.invoices.models import FinancialAdjustmentNote, Invoice, InvoiceStatus
 from app.modules.finance.payables.models import Payable, PayableStatus
 from app.modules.finance.expenses.models import Expense
 from app.modules.finance.pl.models import FinancialPeriod, PeriodStatus
@@ -38,39 +39,85 @@ async def get_pnl_summary(
 ):
     """
     Calculate high-level P&L metrics based on recognized financial documents.
-    Revenue: FINALIZED, PARTIALLY_PAID, PAID invoices.
+    Revenue: FINALIZED, PARTIALLY_PAID, PAID, and OVERDUE invoices plus finalized Credit/Debit notes.
     Costs: APPROVED, SETTLED payables + all captured Expenses.
     """
     scope = await resolve_operational_scope(current_org_user, db)
     inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
     pay_clause = payable_scope_clause(scope, current_org_user.organisation_id)
     exp_clause = expense_scope_clause(scope, current_org_user.organisation_id)
+    start_dt = (
+        datetime.datetime.combine(start_date, datetime.time.min, tzinfo=datetime.timezone.utc)
+        if start_date
+        else None
+    )
+    end_dt = (
+        datetime.datetime.combine(end_date, datetime.time.max, tzinfo=datetime.timezone.utc)
+        if end_date
+        else None
+    )
+    recognized_invoice_statuses = [
+        InvoiceStatus.FINALIZED,
+        InvoiceStatus.PARTIALLY_PAID,
+        InvoiceStatus.PAID,
+        InvoiceStatus.OVERDUE,
+    ]
 
-    # 1. Revenue Calculation
+    # 1. Revenue Calculation (recognized invoices + finalized Credit/Debit Notes)
     inv_filters = [
         Invoice.organisation_id == current_org_user.organisation_id,
-        Invoice.status.in_([InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.PAID]),
+        Invoice.status.in_(recognized_invoice_statuses),
     ]
     if inv_clause is not None:
         inv_filters.append(inv_clause)
-    inv_query = select(
-        func.sum(Invoice.grand_total).label("gross"),
-        func.sum(Invoice.taxable_amount).label("net"),
-        func.sum(Invoice.tax_amount).label("taxes")
-    ).where(*inv_filters)
-    
-    if start_date:
-        inv_query = inv_query.where(Invoice.invoice_date >= start_date)
-    if end_date:
-        inv_query = inv_query.where(Invoice.invoice_date <= end_date)
-        
-    inv_res = await db.execute(inv_query)
-    inv_row = inv_res.one()
-    
-    rev_gross = _round(inv_row.gross)
-    rev_net = _round(inv_row.net)
-    taxes_coll = _round(inv_row.taxes)
-    
+    if start_dt is not None:
+        inv_filters.append(Invoice.invoice_date >= start_dt)
+    if end_dt is not None:
+        inv_filters.append(Invoice.invoice_date <= end_dt)
+
+    inv_row = (
+        await db.execute(
+            select(
+                func.sum(Invoice.grand_total).label("gross"),
+                func.sum(Invoice.taxable_amount).label("net"),
+                func.sum(Invoice.tax_amount).label("taxes"),
+            ).where(*inv_filters)
+        )
+    ).one()
+
+    note_sign = case(
+        (FinancialAdjustmentNote.note_type == NoteType.CREDIT, -1),
+        else_=1,
+    )
+    adj_filters = [
+        FinancialAdjustmentNote.organisation_id == current_org_user.organisation_id,
+        FinancialAdjustmentNote.status == NoteStatus.FINALIZED,
+        Invoice.organisation_id == current_org_user.organisation_id,
+        Invoice.status.in_(recognized_invoice_statuses),
+    ]
+    if inv_clause is not None:
+        adj_filters.append(inv_clause)
+    if start_dt is not None:
+        adj_filters.append(FinancialAdjustmentNote.note_date >= start_dt)
+    if end_dt is not None:
+        adj_filters.append(FinancialAdjustmentNote.note_date <= end_dt)
+
+    adj_row = (
+        await db.execute(
+            select(
+                func.coalesce(func.sum(note_sign * FinancialAdjustmentNote.grand_total), 0).label("gross"),
+                func.coalesce(func.sum(note_sign * FinancialAdjustmentNote.subtotal), 0).label("net"),
+                func.coalesce(func.sum(note_sign * FinancialAdjustmentNote.tax_amount), 0).label("taxes"),
+            )
+            .join(Invoice, Invoice.id == FinancialAdjustmentNote.invoice_id)
+            .where(*adj_filters)
+        )
+    ).one()
+
+    rev_gross = _round((inv_row.gross or Decimal("0.00")) + Decimal(str(adj_row.gross or 0)))
+    rev_net = _round((inv_row.net or Decimal("0.00")) + Decimal(str(adj_row.net or 0)))
+    taxes_coll = _round((inv_row.taxes or Decimal("0.00")) + Decimal(str(adj_row.taxes or 0)))
+
     # 2. Payables Calculation
     pay_filters = [
         Payable.organisation_id == current_org_user.organisation_id,
@@ -78,28 +125,24 @@ async def get_pnl_summary(
     ]
     if pay_clause is not None:
         pay_filters.append(pay_clause)
-    pay_query = select(func.sum(Payable.grand_total)).where(*pay_filters)
-    
-    if start_date:
-        pay_query = pay_query.where(Payable.created_at >= datetime.datetime.combine(start_date, datetime.time.min).replace(tzinfo=datetime.timezone.utc))
-    if end_date:
-        pay_query = pay_query.where(Payable.created_at <= datetime.datetime.combine(end_date, datetime.time.max).replace(tzinfo=datetime.timezone.utc))
-        
-    pay_res = await db.execute(pay_query)
+    if start_dt is not None:
+        pay_filters.append(Payable.created_at >= start_dt)
+    if end_dt is not None:
+        pay_filters.append(Payable.created_at <= end_dt)
+
+    pay_res = await db.execute(select(func.sum(Payable.grand_total)).where(*pay_filters))
     payables_total = _round(pay_res.scalar())
-    
+
     # 3. Expenses Calculation
     exp_filters = [Expense.organisation_id == current_org_user.organisation_id]
     if exp_clause is not None:
         exp_filters.append(exp_clause)
-    exp_query = select(func.sum(Expense.amount)).where(*exp_filters)
-    
-    if start_date:
-        exp_query = exp_query.where(Expense.expense_date >= start_date)
-    if end_date:
-        exp_query = exp_query.where(Expense.expense_date <= end_date)
-        
-    exp_res = await db.execute(exp_query)
+    if start_dt is not None:
+        exp_filters.append(Expense.expense_date >= start_dt)
+    if end_dt is not None:
+        exp_filters.append(Expense.expense_date <= end_dt)
+
+    exp_res = await db.execute(select(func.sum(Expense.amount)).where(*exp_filters))
     expenses_total = _round(exp_res.scalar())
     
     # Aggregation
@@ -135,16 +178,52 @@ async def create_financial_period(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.export")),
 ):
+    period_name = req.period_name.strip()
+    if not period_name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="period_name is required")
+    if req.end_date < req.start_date:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="end_date cannot precede start_date")
+
+    start_dt = datetime.datetime.combine(req.start_date, datetime.time.min, tzinfo=datetime.timezone.utc)
+    end_dt = datetime.datetime.combine(req.end_date, datetime.time.max, tzinfo=datetime.timezone.utc)
+
+    duplicate = (
+        await db.execute(
+            select(FinancialPeriod.id).where(
+                FinancialPeriod.organisation_id == current_org_user.organisation_id,
+                FinancialPeriod.period_name == period_name,
+            )
+        )
+    ).scalar_one_or_none()
+    if duplicate:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Financial period '{period_name}' already exists")
+
+    overlapping = (
+        await db.execute(
+            select(FinancialPeriod.period_name).where(
+                FinancialPeriod.organisation_id == current_org_user.organisation_id,
+                FinancialPeriod.start_date <= end_dt,
+                FinancialPeriod.end_date >= start_dt,
+            ).limit(1)
+        )
+    ).scalar_one_or_none()
+    if overlapping:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Financial period dates overlap existing period '{overlapping}'",
+        )
+
     period = FinancialPeriod(
         organisation_id=current_org_user.organisation_id,
-        period_name=req.period_name,
-        start_date=req.start_date,
-        end_date=req.end_date,
+        period_name=period_name,
+        start_date=start_dt,
+        end_date=end_dt,
         status=PeriodStatus.OPEN,
-        opened_at=datetime.datetime.now(datetime.timezone.utc)
+        opened_at=datetime.datetime.now(datetime.timezone.utc),
     )
     db.add(period)
     await db.commit()
+    await db.refresh(period)
     return period
 
 @router.post("/periods/{period_id}/close")
@@ -153,12 +232,13 @@ async def close_financial_period(
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(require_any_permission("reports.finance.export")),
 ):
-    from fastapi import HTTPException
     query = await db.execute(select(FinancialPeriod).where(FinancialPeriod.id == period_id, FinancialPeriod.organisation_id == current_org_user.organisation_id))
     period = query.scalar_one_or_none()
     if not period:
         raise HTTPException(404, "Period not found")
-        
+    if period.status == PeriodStatus.CLOSED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Financial period is already closed")
+
     period.status = PeriodStatus.CLOSED
     period.closed_at = datetime.datetime.now(datetime.timezone.utc)
     period.closed_by_user_id = current_org_user.user_id

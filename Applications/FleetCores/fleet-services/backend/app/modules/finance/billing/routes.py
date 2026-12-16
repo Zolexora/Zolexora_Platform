@@ -17,6 +17,7 @@ from app.modules.crm.clients.models import Client
 from app.modules.crm.vendors.models import Vendor
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
 from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, RateCard, RateCardRule, RateCardVersion
+from app.modules.operations.bookings.models import Booking
 from app.modules.finance.billing.engine import FinancialEngine
 from app.modules.operations.access_scope import (
     billing_record_scope_clause,
@@ -456,7 +457,7 @@ class RuleIn(BaseModel):
     @classmethod
     def validate_conditions(cls, value: dict) -> dict:
         allowed = {
-            "booking_type", "service_type", "vendor_id", "pickup_zone", "drop_zone", "weekday", "custom_fields", "output_field_key",
+            "booking_type", "service_type", "vehicle_type", "vendor_id", "pickup_zone", "drop_zone", "weekday", "custom_fields", "output_field_key",
             "min_distance_km", "max_distance_km", "min_duration_hours", "max_duration_hours",
             "min_passenger_count", "max_passenger_count", "min_cargo_weight_kg", "max_cargo_weight_kg",
             "min_stops", "max_stops", "time_from", "time_to", "slab_min_km", "slab_max_km",
@@ -465,7 +466,7 @@ class RuleIn(BaseModel):
         if unknown:
             raise ValueError(f"Unsupported rate conditions: {', '.join(sorted(unknown))}")
         numeric = allowed.intersection(value) - {
-            "booking_type", "service_type", "vendor_id", "pickup_zone", "drop_zone", "weekday", "time_from", "time_to", "custom_fields", "output_field_key",
+            "booking_type", "service_type", "vehicle_type", "vendor_id", "pickup_zone", "drop_zone", "weekday", "time_from", "time_to", "custom_fields", "output_field_key",
         }
         for key in numeric:
             try:
@@ -758,7 +759,7 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
     ctx.db.add(card)
     await ctx.db.flush()
     version = RateCardVersion(
-        rate_card_id=card.id, version_number=1, is_immutable=payload.initial_version.is_immutable,
+        rate_card_id=card.id, version_number=1, is_immutable=True,
         effective_from=payload.initial_version.effective_from or datetime.datetime.now(datetime.timezone.utc),
     )
     ctx.db.add(version)
@@ -785,7 +786,7 @@ _CSV_OPTIONAL_RULE_FIELDS = {
     "percentage_value", "application_mode", "priority",
 }
 _CSV_OPTIONAL_CONDITION_FIELDS = {
-    "booking_type", "service_type", "pickup_zone", "drop_zone", "weekday",
+    "booking_type", "service_type", "vehicle_type", "pickup_zone", "drop_zone", "weekday",
     "min_distance_km", "max_distance_km", "min_duration_hours", "max_duration_hours",
     "min_passenger_count", "max_passenger_count", "min_cargo_weight_kg", "max_cargo_weight_kg",
     "min_stops", "max_stops", "time_from", "time_to", "slab_min_km", "slab_max_km",
@@ -1176,7 +1177,12 @@ async def update_rate_card_rules(
         if unknown:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Rule does not belong to the current rate card version")
 
-        if current.is_immutable:
+        is_referenced = bool(
+            (await ctx.db.execute(select(Booking.id).where(Booking.rate_card_version_id == current.id).limit(1))).scalar_one_or_none()
+            or (await ctx.db.execute(select(FinancialSnapshot.id).where(FinancialSnapshot.rate_card_version_id == current.id).limit(1))).scalar_one_or_none()
+        )
+        if current.is_immutable or is_referenced:
+            current.is_immutable = True
         # Bookings and billing snapshots pin a version, so price changes create a new version.
             now = datetime.datetime.now(datetime.timezone.utc)
             cur_eff_from = normalize_utc(current.effective_from) or now

@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class PayableLineCreate(BaseModel):
-    description: str
+    description: str = Field(min_length=1)
     amount: Decimal = Field(gt=0)
     is_deduction: bool = False
 
@@ -15,10 +15,10 @@ class PayableCreateRequest(BaseModel):
     vendor_id: Optional[uuid.UUID] = None
     driver_id: Optional[uuid.UUID] = None
     duty_id: Optional[uuid.UUID] = None
-    reference_number: str
-    currency: str = "INR"
+    reference_number: str = Field(min_length=1, max_length=64)
+    currency: str = Field(default="INR", min_length=3, max_length=3)
     notes: Optional[str] = None
-    lines: List[PayableLineCreate]
+    lines: List[PayableLineCreate] = Field(min_length=1)
 
 
 class PayableLineResponse(BaseModel):

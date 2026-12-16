@@ -449,14 +449,15 @@ async def _resolve_service_operating_unit_id(
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
-async def _get(ctx: OrgContext, booking_id: uuid.UUID) -> Booking:
-    res = await ctx.db.execute(
-        select(Booking).where(
-            Booking.id == booking_id,
-            Booking.service_provider_id == ctx.organisation_id,
-            Booking.is_template.is_(False),
-        )
+async def _get(ctx: OrgContext, booking_id: uuid.UUID, *, lock: bool = False) -> Booking:
+    stmt = select(Booking).where(
+        Booking.id == booking_id,
+        Booking.service_provider_id == ctx.organisation_id,
+        Booking.is_template.is_(False),
     )
+    if lock:
+        stmt = stmt.with_for_update()
+    res = await ctx.db.execute(stmt)
     booking = res.scalars().first()
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
@@ -861,7 +862,7 @@ async def create_booking(
 
 async def create_amendment(ctx: OrgContext, booking_id: uuid.UUID, req: BookingCreate) -> BookingResponse:
     """Create a fresh draft revision without altering the confirmed original."""
-    original = await _get(ctx, booking_id)
+    original = await _get(ctx, booking_id, lock=True)
     if original.status != BookingStatus.CONFIRMED:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -919,7 +920,7 @@ def _merge_booking_edit_patch(existing: Any, patch: Any) -> Any:
 
 
 async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpdate) -> BookingResponse:
-    booking = await _get(ctx, booking_id)
+    booking = await _get(ctx, booking_id, lock=True)
     data = req.model_dump(exclude_unset=True)
     if "status" in data:
         raise HTTPException(
@@ -1844,7 +1845,7 @@ async def _auto_create_duty_on_confirm(ctx: OrgContext, booking: Booking) -> lis
 
 
 async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
-    booking = await _get(ctx, booking_id)
+    booking = await _get(ctx, booking_id, lock=True)
     if booking.status != BookingStatus.DRAFT:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT bookings can be submitted")
     booking.status = BookingStatus.REQUESTED
@@ -1867,7 +1868,7 @@ async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingRespo
 
 
 async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
-    booking = await _get(ctx, booking_id)
+    booking = await _get(ctx, booking_id, lock=True)
     if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot confirm booking from this status")
     await _confirm_booking(ctx, booking)
@@ -1887,7 +1888,7 @@ async def _apply_amendment_supersession(ctx: OrgContext, booking: Booking) -> No
         select(Booking).where(
             Booking.id == booking.parent_booking_id,
             Booking.service_provider_id == ctx.organisation_id,
-        )
+        ).with_for_update()
     )).scalars().first()
     if not original or original.status != BookingStatus.CONFIRMED:
         raise HTTPException(
@@ -1930,6 +1931,7 @@ async def _confirm_booking(ctx: OrgContext, booking: Booking, *, event: str = "C
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No active paired rate card is available for this client and service. Create or activate one before confirming.",
         )
+    selected_rate[1].is_immutable = True
     booking.rate_card_version_id = selected_rate[1].id
     booking.status = BookingStatus.CONFIRMED
     append_booking_audit(booking, event, ctx.user_id)
@@ -2167,7 +2169,7 @@ async def bulk_confirm_bookings(
             Booking.service_provider_id == ctx.organisation_id,
             Booking.id.in_(unique_ids),
             Booking.is_template.is_(False),
-        )
+        ).order_by(Booking.id).with_for_update()
     )).scalars().all())
     by_id = {b.id: b for b in rows}
     missing = [str(bid) for bid in unique_ids if bid not in by_id]
@@ -2355,7 +2357,7 @@ async def bulk_create_duties_for_bookings(
             Booking.service_provider_id == ctx.organisation_id,
             Booking.id.in_(unique_ids),
             Booking.is_template.is_(False),
-        )
+        ).order_by(Booking.id).with_for_update()
     )).scalars().all())
     by_id = {b.id: b for b in rows}
     missing = [str(bid) for bid in unique_ids if bid not in by_id]
@@ -2421,7 +2423,7 @@ async def bulk_create_duties_for_bookings(
 
 
 async def cancel_booking(ctx: OrgContext, booking_id: uuid.UUID, reason: Optional[str]) -> BookingResponse:
-    booking = await _get(ctx, booking_id)
+    booking = await _get(ctx, booking_id, lock=True)
     if booking.status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

@@ -33,6 +33,7 @@ from app.modules.finance.payables.models import (
 )
 
 from app.modules.finance.invoices.pdf_service import generate_vendor_payable_pdf_bytes
+from app.modules.finance.pl.guards import ensure_open_financial_period
 from app.core.storage import upload_document_to_r2
 from app.core.time_engine import assert_no_settlement_period_overlap, resolve_window
 from app.modules.identity.organisations.models import Organisation
@@ -69,6 +70,12 @@ async def create_payable(
     """
     if bool(request.vendor_id) == bool(request.driver_id):
         raise HTTPException(status_code=400, detail="Specify exactly one of vendor_id or driver_id")
+    await ensure_open_financial_period(
+        db,
+        current_org_user.organisation_id,
+        datetime.datetime.now(datetime.timezone.utc),
+        action="create a payable",
+    )
     scope = await resolve_operational_scope(current_org_user, db)
     if scope.is_ou_restricted and not scope.operating_unit_ids:
         raise HTTPException(
@@ -161,6 +168,8 @@ async def create_payable(
     payable.deductions = deductions
     payable.advances = 0 # Can be implemented later
     payable.grand_total = subtotal - deductions
+    if payable.grand_total < 0:
+        raise HTTPException(status_code=400, detail="Payable deductions cannot exceed subtotal")
     
     payable.lines = db_lines
     db.add(payable)
@@ -315,18 +324,33 @@ async def create_settlement_statement(
     """Aggregate APPROVED/SETTLED payables for a vendor or driver into a VendorSettlementStatement."""
     if bool(request.vendor_id) == bool(request.driver_id):
         raise HTTPException(status_code=400, detail="Specify exactly one of vendor_id or driver_id")
+    if not request.period_start or not request.period_end:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Both period_start and period_end are required to prevent overlapping statements.",
+        )
+    await ensure_open_financial_period(
+        db,
+        current_org_user.organisation_id,
+        request.statement_date,
+        action="create a settlement statement",
+    )
 
     vendor_name = None
     driver_name = None
     if request.vendor_id:
         vendor_name = await db.scalar(
-            select(Vendor.name).where(Vendor.id == request.vendor_id, Vendor.organisation_id == current_org_user.organisation_id)
+            select(Vendor.name)
+            .where(Vendor.id == request.vendor_id, Vendor.organisation_id == current_org_user.organisation_id)
+            .with_for_update()
         )
         if vendor_name is None:
             raise HTTPException(status_code=404, detail="Vendor not found in organisation")
     else:
         driver_name = await db.scalar(
-            select(Driver.full_name).where(Driver.id == request.driver_id, Driver.organisation_id == current_org_user.organisation_id)
+            select(Driver.full_name)
+            .where(Driver.id == request.driver_id, Driver.organisation_id == current_org_user.organisation_id)
+            .with_for_update()
         )
         if driver_name is None:
             raise HTTPException(status_code=404, detail="Driver not found in organisation")
@@ -447,7 +471,9 @@ async def approve_payable(
     current_org_user: AuthenticatedUser = Depends(_PAYABLE_APPROVE_DEP),
 ):
     query = await db.execute(
-        select(Payable).where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
+        select(Payable)
+        .where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
+        .with_for_update()
     )
     payable = query.scalar_one_or_none()
     
@@ -466,7 +492,13 @@ async def approve_payable(
         
     if payable.status != PayableStatus.DRAFT:
         raise HTTPException(status_code=400, detail="Only DRAFT payables can be approved")
-        
+
+    await ensure_open_financial_period(
+        db,
+        current_org_user.organisation_id,
+        payable.created_at,
+        action="approve a payable",
+    )
     payable.status = PayableStatus.APPROVED
     await db.commit()
     return {"message": "Payable approved successfully"}
@@ -484,7 +516,9 @@ async def create_settlement(
     Record a payment made against an APPROVED payable.
     """
     query = await db.execute(
-        select(Payable).where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
+        select(Payable)
+        .where(Payable.id == payable_id, Payable.organisation_id == current_org_user.organisation_id)
+        .with_for_update()
     )
     payable = query.scalar_one_or_none()
     
@@ -501,9 +535,30 @@ async def create_settlement(
         scope=scope,
     )
         
-    if payable.status not in [PayableStatus.APPROVED, PayableStatus.SETTLED]:
+    if payable.status != PayableStatus.APPROVED:
         raise HTTPException(status_code=400, detail="Cannot settle a payable that is not APPROVED")
-        
+
+    await ensure_open_financial_period(
+        db,
+        current_org_user.organisation_id,
+        request.settlement_date,
+        action="record a settlement",
+    )
+    settled_total = Decimal(
+        str(
+            await db.scalar(
+                select(func.coalesce(func.sum(Settlement.amount), 0)).where(Settlement.payable_id == payable.id)
+            )
+            or 0
+        )
+    )
+    remaining_balance = payable.grand_total - settled_total
+    if request.amount > remaining_balance:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Settlement amount ({request.amount}) exceeds remaining payable balance ({max(Decimal('0.00'), remaining_balance)})",
+        )
+
     settlement = Settlement(
         payable_id=payable.id,
         amount=request.amount,
@@ -515,12 +570,7 @@ async def create_settlement(
     
     db.add(settlement)
     
-    # Auto-update payable status if fully settled
-    settled_total = await db.scalar(
-        select(func.coalesce(func.sum(Settlement.amount), 0)).where(Settlement.payable_id == payable.id)
-    )
-    total_settled = (settled_total or 0) + request.amount
-    if total_settled >= payable.grand_total:
+    if settled_total + request.amount >= payable.grand_total:
         payable.status = PayableStatus.SETTLED
         
     await db.commit()

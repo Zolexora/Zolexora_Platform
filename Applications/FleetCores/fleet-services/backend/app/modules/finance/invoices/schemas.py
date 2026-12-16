@@ -2,7 +2,7 @@ import datetime
 import uuid
 from typing import List, Optional
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class InvoiceCreateRequest(BaseModel):
@@ -34,3 +34,10 @@ class InvoiceResponse(BaseModel):
     terms: Optional[str]
     
     model_config = ConfigDict(from_attributes=True)
+
+    @field_validator("invoice_date", "due_date", mode="before")
+    @classmethod
+    def _coerce_datetime_to_date(cls, value):
+        if isinstance(value, datetime.datetime):
+            return value.date()
+        return value

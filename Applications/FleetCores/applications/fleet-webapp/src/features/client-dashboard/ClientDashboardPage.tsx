@@ -67,7 +67,6 @@ export function ClientDashboardPage() {
   ]);
   const canBilling = hasAnyPermission(auth, [
     ['finance', 'billing', 'view'],
-    ['operations', 'bookings', 'view'],
   ]);
 
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery({
@@ -95,7 +94,7 @@ export function ClientDashboardPage() {
     ['DISPATCHED', 'STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP'].includes(d.status),
   );
   const unpaidInvoices = invoices.filter((inv) =>
-    ['FINALIZED', 'PARTIALLY_PAID'].includes(inv.status),
+    ['FINALIZED', 'PARTIALLY_PAID', 'OVERDUE'].includes(inv.status),
   );
   const totalUnpaidAmount = unpaidInvoices.reduce(
     (sum, inv) => sum + Number(inv.amount_due ?? inv.grand_total ?? 0),

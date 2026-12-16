@@ -66,8 +66,11 @@ from app.modules.operations.duties.schemas import (
 )
 
 
-async def _get(ctx: OrgContext, duty_id: uuid.UUID, *, scope=None) -> Duty:
-    res = await ctx.db.execute(select(Duty).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id))
+async def _get(ctx: OrgContext, duty_id: uuid.UUID, *, scope=None, lock: bool = False) -> Duty:
+    stmt = select(Duty).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    res = await ctx.db.execute(stmt)
     duty = res.scalars().first()
     if not duty:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Duty not found")
@@ -159,11 +162,13 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
 
     booking = (
         await ctx.db.execute(
-            select(Booking).where(
+            select(Booking)
+            .where(
                 Booking.id == req.booking_id,
                 Booking.service_provider_id == ctx.organisation_id,
                 Booking.is_template.is_(False),
             )
+            .with_for_update()
         )
     ).scalars().first()
     if not booking:
@@ -502,20 +507,22 @@ async def get_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
     return (await enrich_duties(ctx.db, [duty]))[0]
 
 
-_BOOKING_EDITABLE_FROM_DUTY = {
+_BOOKING_PRICING_FIELDS = {
     "duty_start_time",
     "duty_end_time",
     "route_info",
     "vehicle_requirements",
     "driver_requirements",
     "stops",
+    "escort_required",
+    "custom_fields",
+}
+_BOOKING_EDITABLE_FROM_DUTY = _BOOKING_PRICING_FIELDS | {
     "operational_instructions",
     "eway_bill_number",
     "eway_bill_valid_until",
-    "escort_required",
     "escort_guard_name",
     "boarding_pin",
-    "custom_fields",
 }
 
 
@@ -566,6 +573,14 @@ async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateReques
         ).scalars().first()
         if not booking:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Linked booking not found")
+        if (
+            booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED)
+            and (set(booking_updates) & _BOOKING_PRICING_FIELDS)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Confirmed booking pricing inputs are locked. Create an amendment or use a post-trip finance adjustment.",
+            )
 
         svc_type = booking.service_type.value if hasattr(booking.service_type, "value") else str(booking.service_type)
         booking_type = booking.booking_type.value if hasattr(booking.booking_type, "value") else str(booking.booking_type)
@@ -905,7 +920,7 @@ def _ensure_driver_or_staff_duty_write(
 
 async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyStatus, allowed: list[DutyStatus]) -> DutyResponse:
     scope = await resolve_operational_scope(ctx, ctx.db)
-    duty = await _get(ctx, duty_id, scope=scope)
+    duty = await _get(ctx, duty_id, scope=scope, lock=True)
     if target == DutyStatus.DUTY_COMPLETED:
         ensure_staff_duty_permission(ctx, scope, "operations.duties.complete")
     elif target == DutyStatus.DISPATCHED:

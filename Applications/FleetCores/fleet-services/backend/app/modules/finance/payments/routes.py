@@ -2,6 +2,7 @@ import csv
 import datetime
 import io
 import uuid
+from decimal import Decimal, InvalidOperation
 from typing import List
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,6 +19,7 @@ from app.auth.dependencies import (
 from app.modules.finance.payments.schemas import PaymentCreateRequest, PaymentResponse
 from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentStatus
 from app.modules.finance.invoices.models import Invoice, InvoiceStatus
+from app.modules.finance.pl.guards import ensure_open_financial_period
 from app.modules.operations.access_scope import (
     ensure_client_access,
     ensure_scoped_entity,
@@ -52,6 +54,9 @@ async def create_payment(
     if total_allocated > request.amount:
         raise HTTPException(status_code=400, detail="Total allocated amount cannot exceed payment amount")
 
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, request.payment_date, action="record a payment"
+    )
     scope = await resolve_operational_scope(current_org_user, db)
     if scope.is_ou_restricted and not scope.operating_unit_ids:
         raise HTTPException(
@@ -82,10 +87,13 @@ async def create_payment(
     invoice_by_id = {}
     if invoice_ids:
         invoice_query = await db.execute(
-            select(Invoice).where(
+            select(Invoice)
+            .where(
                 Invoice.id.in_(invoice_ids),
                 Invoice.organisation_id == current_org_user.organisation_id,
             )
+            .order_by(Invoice.id)
+            .with_for_update()
         )
         invoice_by_id = {invoice.id: invoice for invoice in invoice_query.scalars().all()}
 
@@ -105,8 +113,10 @@ async def create_payment(
         elif invoice.customer_id != payment.customer_id:
             raise HTTPException(status_code=400, detail=f"Invoice {invoice.id} belongs to a different customer")
 
-        if invoice.status not in [InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID]:
+        if invoice.status not in [InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID, InvoiceStatus.OVERDUE]:
             raise HTTPException(status_code=400, detail=f"Cannot allocate payment to invoice {invoice.id} because it is {invoice.status}")
+        if invoice.currency != payment.currency:
+            raise HTTPException(status_code=400, detail=f"Payment currency ({payment.currency}) does not match invoice currency ({invoice.currency})")
             
         if alloc.amount_allocated > invoice.amount_due:
             raise HTTPException(status_code=400, detail=f"Allocation ({alloc.amount_allocated}) exceeds amount due ({invoice.amount_due}) for invoice {invoice.id}")
@@ -120,6 +130,7 @@ async def create_payment(
         
         invoice.amount_paid += alloc.amount_allocated
         invoice.amount_due -= alloc.amount_allocated
+        invoice.pdf_url = None
         
         if invoice.amount_due == 0:
             invoice.status = InvoiceStatus.PAID
@@ -189,14 +200,14 @@ async def reconcile_bank_statement(
     Upload a CSV bank statement to automatically reconcile payments.
     Expected CSV columns: date, amount, reference_number
     """
-    if not file.filename.endswith(".csv"):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only CSV files are supported")
         
     contents = await file.read(MAX_BANK_STATEMENT_BYTES + 1)
     if len(contents) > MAX_BANK_STATEMENT_BYTES:
         raise HTTPException(status_code=413, detail="Bank statement exceeds the 5 MB limit")
     try:
-        decoded = contents.decode("utf-8")
+        decoded = contents.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise HTTPException(status_code=400, detail="Bank statement must be UTF-8 encoded CSV") from exc
     reader = csv.DictReader(io.StringIO(decoded))
@@ -205,9 +216,9 @@ async def reconcile_bank_statement(
         raise HTTPException(status_code=413, detail="Bank statement contains too many rows")
 
     references = {
-        row.get("reference_number", "").strip()
+        (row.get("reference_number") or "").strip()
         for row in parsed_rows
-        if row.get("reference_number", "").strip()
+        if (row.get("reference_number") or "").strip()
     }
     pending_by_reference = {}
     if references:
@@ -216,39 +227,54 @@ async def reconcile_bank_statement(
         p_filters = [
             Payment.provider_transaction_id.in_(references),
             Payment.organisation_id == current_org_user.organisation_id,
+            Payment.status == PaymentStatus.SUCCESS,
             Payment.reconciled_at.is_(None),
         ]
         if p_clause is not None:
             p_filters.append(p_clause)
-        pending_query = await db.execute(select(Payment).where(*p_filters))
-        pending_by_reference = {
-            payment.provider_transaction_id: payment
-            for payment in pending_query.scalars().all()
-            if payment.provider_transaction_id
-        }
+        pending_query = await db.execute(
+            select(Payment).where(*p_filters).order_by(Payment.id).with_for_update()
+        )
+        pending_by_reference = {}
+        for payment in pending_query.scalars().all():
+            if payment.provider_transaction_id:
+                pending_by_reference.setdefault(payment.provider_transaction_id, []).append(payment)
     
     matched_count = 0
     unmatched_count = 0
     errors = []
     
     for row_idx, row in enumerate(parsed_rows, start=2):
-        ref_num = row.get("reference_number", "").strip()
+        ref_num = (row.get("reference_number") or "").strip()
         if not ref_num:
             unmatched_count += 1
             errors.append(f"Row {row_idx}: Missing reference_number")
             continue
-            
-        # Consume a matching pending payment once; all references were loaded in
-        # one query above instead of issuing one query per CSV row.
-        payment = pending_by_reference.pop(ref_num, None)
-        
-        if payment:
-            # We found a match, reconcile it
+
+        candidates = pending_by_reference.get(ref_num) or []
+        raw_amount = (row.get("amount") or "").strip()
+        csv_amount: Decimal | None = None
+        if raw_amount:
+            try:
+                csv_amount = Decimal(raw_amount)
+            except InvalidOperation:
+                unmatched_count += 1
+                errors.append(f"Row {row_idx}: Invalid amount '{raw_amount}' for reference {ref_num}")
+                continue
+
+        match_idx = None
+        for idx, candidate in enumerate(candidates):
+            if csv_amount is None or Decimal(str(candidate.amount)) == csv_amount:
+                match_idx = idx
+                break
+
+        if match_idx is not None:
+            payment = candidates.pop(match_idx)
             payment.reconciled_at = datetime.datetime.now(datetime.timezone.utc)
             matched_count += 1
         else:
             unmatched_count += 1
-            errors.append(f"Row {row_idx}: No pending payment found for reference {ref_num}")
+            errors.append(f"Row {row_idx}: No matching pending payment found for reference {ref_num}")
             
     await db.commit()
     

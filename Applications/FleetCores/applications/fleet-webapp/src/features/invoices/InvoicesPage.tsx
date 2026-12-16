@@ -32,8 +32,8 @@ export function InvoicesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['billing'] });
-      queryClient.invalidateQueries({ queryKey: ['receivables'] });
-      queryClient.invalidateQueries({ queryKey: ['pnl'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables-ageing'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       toast.success('Invoice finalized successfully.');
     },
     onError: (err: Error) => toast.error(err.message),
@@ -52,8 +52,8 @@ export function InvoicesPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['billing'] });
-      queryClient.invalidateQueries({ queryKey: ['receivables'] });
-      queryClient.invalidateQueries({ queryKey: ['pnl'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables-ageing'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       setCancelModalOpen(false);
       setCancelReason('');
       setSelectedInvoice(null);
@@ -77,8 +77,8 @@ export function InvoicesPage() {
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['receivables'] });
-      queryClient.invalidateQueries({ queryKey: ['pnl'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables-ageing'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       setAdjModalOpen(false);
       setAdjAmount('');
       setAdjReason('');
@@ -179,7 +179,7 @@ export function InvoicesPage() {
                           label: 'Generate / View PDF',
                           icon: <Download className="h-3.5 w-3.5" />,
                           tone: 'cyan',
-                          hidden: !canAdjust || !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'].includes(invoice.status),
                           disabled: pdfMutation.isPending,
                           onClick: () => pdfMutation.mutate(invoice.id),
                         },
@@ -187,14 +187,14 @@ export function InvoicesPage() {
                           key: 'credit',
                           label: 'Credit Note',
                           icon: <MinusCircle className="h-3.5 w-3.5" />,
-                          hidden: !canAdjust || !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          hidden: !canAdjust || !['FINALIZED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'].includes(invoice.status),
                           onClick: () => openAdj(invoice, 'CREDIT'),
                         },
                         {
                           key: 'debit',
                           label: 'Debit Note',
                           icon: <PlusCircle className="h-3.5 w-3.5" />,
-                          hidden: !['FINALIZED', 'PARTIALLY_PAID', 'PAID'].includes(invoice.status),
+                          hidden: !canAdjust || !['FINALIZED', 'PARTIALLY_PAID', 'PAID', 'OVERDUE'].includes(invoice.status),
                           onClick: () => openAdj(invoice, 'DEBIT'),
                         },
                         {
@@ -202,7 +202,10 @@ export function InvoicesPage() {
                           label: 'Cancel Invoice',
                           icon: <XCircle className="h-3.5 w-3.5" />,
                           tone: 'rose',
-                          hidden: !canCancel || invoice.status !== 'FINALIZED',
+                          hidden:
+                            !canCancel ||
+                            !['DRAFT', 'FINALIZED', 'OVERDUE'].includes(invoice.status) ||
+                            Number(invoice.amount_paid || 0) > 0,
                           onClick: () => openCancel(invoice),
                         },
                       ]}
@@ -289,6 +292,8 @@ export function InvoicesPage() {
           <label className="mb-1 block text-xs font-medium text-slate-400">Amount</label>
           <input
             type="number"
+            min="0.01"
+            step="0.01"
             value={adjAmount}
             onChange={e => setAdjAmount(e.target.value)}
             className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"

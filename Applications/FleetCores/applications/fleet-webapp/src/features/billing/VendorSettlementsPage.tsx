@@ -41,13 +41,13 @@ export function VendorSettlementsPage() {
 
   const { data: vendors = [] } = useQuery({
     queryKey: ['vendors'],
-    queryFn: () => apiClient<Vendor[]>('/api/v1/vendors'),
+    queryFn: () => fetchAllPages<Vendor>('/api/v1/vendors', 200, 100),
     enabled: modalOpen && payeeType === 'vendor',
   });
 
   const { data: drivers = [] } = useQuery({
     queryKey: ['drivers'],
-    queryFn: () => apiClient<Driver[]>('/api/v1/drivers'),
+    queryFn: () => fetchAllPages<Driver>('/api/v1/drivers', 200, 100),
     enabled: modalOpen && payeeType === 'driver',
   });
 
@@ -57,8 +57,8 @@ export function VendorSettlementsPage() {
         method: 'POST',
         body: JSON.stringify({
           ...(payeeType === 'vendor' ? { vendor_id: payeeId } : { driver_id: payeeId }),
-          ...(periodStart ? { period_start: periodStart } : {}),
-          ...(periodEnd ? { period_end: periodEnd } : {}),
+          period_start: periodStart,
+          period_end: periodEnd,
           statement_date: new Date().toISOString().split('T')[0],
         }),
       }),
@@ -141,7 +141,7 @@ export function VendorSettlementsPage() {
         footer={
           <>
             <button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-slate-800 px-4 py-2 text-sm text-slate-400 hover:bg-slate-800">Cancel</button>
-            <button type="submit" disabled={!payeeId || createMutation.isPending} className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50">
+            <button type="submit" disabled={!payeeId || !periodStart || !periodEnd || createMutation.isPending} className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50">
               {createMutation.isPending ? 'Generating...' : 'Generate'}
             </button>
           </>
@@ -179,12 +179,12 @@ export function VendorSettlementsPage() {
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-400">Period From</label>
-            <input type="date" value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white" />
+            <label className="mb-1 block text-xs font-medium text-slate-400">Period From *</label>
+            <input type="date" required value={periodStart} onChange={(e) => setPeriodStart(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-400">Period To</label>
-            <input type="date" value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white" />
+            <label className="mb-1 block text-xs font-medium text-slate-400">Period To *</label>
+            <input type="date" required value={periodEnd} onChange={(e) => setPeriodEnd(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white" />
           </div>
         </div>
       </FormModal>

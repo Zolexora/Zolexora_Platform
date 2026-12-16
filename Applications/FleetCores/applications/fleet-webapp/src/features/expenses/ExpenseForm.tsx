@@ -9,14 +9,16 @@ export function ExpenseForm({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   
   const [category, setCategory] = useState('FUEL');
-  const [amount, setAmount] = useState(0);
-  const [description, setDescription] = useState('');
+  const [amount, setAmount] = useState('');
+  const [notes, setNotes] = useState('');
+  const [expenseDate, setExpenseDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [dutyId, setDutyId] = useState('');
 
   const mutation = useMutation({
     mutationFn: (data: any) => apiClient('/api/v1/expenses', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['expenses'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       onClose();
     },
     onError: (err: any) => setError(err.message || 'Failed to log expense')
@@ -24,12 +26,18 @@ export function ExpenseForm({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    mutation.mutate({ 
-      category, 
-      amount, 
-      description, 
-      duty_id: dutyId || null,
-      incurred_date: new Date().toISOString()
+    setError('');
+    const parsedAmount = Number(amount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setError('Enter an expense amount greater than 0.');
+      return;
+    }
+    mutation.mutate({
+      category,
+      amount: amount.trim(),
+      notes: notes.trim() || null,
+      duty_id: dutyId.trim() || null,
+      expense_date: expenseDate,
     });
   };
 
@@ -63,14 +71,20 @@ export function ExpenseForm({ onClose }: { onClose: () => void }) {
         </SearchableSelect>
       </div>
 
-      <div>
-        <label className="block text-xs font-medium text-slate-400 mb-1">Amount (₹)</label>
-        <input type="number" required min="0.01" step="0.01" value={amount} onChange={e => setAmount(parseFloat(e.target.value))} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Amount (₹)</label>
+          <input type="number" required min="0.01" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+        </div>
+        <div>
+          <label className="block text-xs font-medium text-slate-400 mb-1">Expense Date</label>
+          <input type="date" required value={expenseDate} onChange={e => setExpenseDate(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+        </div>
       </div>
 
       <div>
-        <label className="block text-xs font-medium text-slate-400 mb-1">Description</label>
-        <input type="text" required value={description} onChange={e => setDescription(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+        <label className="block text-xs font-medium text-slate-400 mb-1">Description / Notes</label>
+        <input type="text" required value={notes} onChange={e => setNotes(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
       </div>
 
       <div>

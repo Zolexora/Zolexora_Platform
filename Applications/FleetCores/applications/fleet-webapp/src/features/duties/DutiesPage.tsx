@@ -525,10 +525,10 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       });
     }
     if (duty.status === 'ARRIVED_DROP') {
-      if (duty.trip) {
+      if (duty.trip && duty.trip.status !== 'TRIP_COMPLETED') {
         items.push({
           key: 'complete-trip',
-          label: 'Complete Trip & Duty',
+          label: canCompleteDuty ? 'Complete Trip & Duty' : 'Complete Trip',
           icon: <FileCheck2 className="h-3.5 w-3.5" />,
           tone: 'primary',
           onClick: () => setCompleteTripDuty(duty),
@@ -616,7 +616,8 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
   const isDutyDispatchable = (d: Duty) =>
     Boolean(d.driver_id && d.vehicle_id && (d.status === 'ASSIGNED' || d.status === 'ACCEPTED'));
   const isDutyDirectlyCompletable = (d: Duty) => {
-    if (!canCompleteDuty || d.trip || !['DISPATCHED', 'ARRIVED_DROP'].includes(d.status)) return false;
+    if (!canCompleteDuty || !['DISPATCHED', 'ARRIVED_DROP'].includes(d.status)) return false;
+    if (d.trip && d.trip.status !== 'TRIP_COMPLETED') return false;
     const { escortRequired, safeDropConfirmed } = getDutySafeDropState(d);
     return !escortRequired || safeDropConfirmed;
   };
@@ -1692,9 +1693,12 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         <CompleteTripModal
           duty={completeTripDuty}
           tripId={completeTripDuty.trip.id}
+          tripStatus={completeTripDuty.trip.status}
           startOdometer={completeTripDuty.trip.start_odometer}
+          canCompleteDuty={canCompleteDuty}
           onClose={() => setCompleteTripDuty(null)}
           completeTripMutation={completeTripMutation}
+          completeDutyMutation={completeDutyMutation}
           confirmSafeDropMutation={confirmSafeDropMutation}
         />
       )}

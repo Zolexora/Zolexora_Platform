@@ -380,9 +380,10 @@ export function DispatchPage() {
     ...(columnItemsMap.ARRIVED_DROP ?? []),
   ];
   const readyCompletionItems = !isTripsLoading ? completionCandidates.filter((duty) => {
-    const hasTrip = trips?.some((trip) => trip.duty_id === duty.id);
+    const matchingTrip = trips?.find((trip) => trip.duty_id === duty.id);
+    const hasPendingTrip = Boolean(matchingTrip && matchingTrip.status !== 'TRIP_COMPLETED');
     const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
-    return !hasTrip && (!escortRequired || safeDropConfirmed);
+    return !hasPendingTrip && (!escortRequired || safeDropConfirmed);
   }) : [];
   const selectedCompletionSet = new Set(selectedCompletionIds);
   const selectedReadyCompletionIds = readyCompletionItems
@@ -1097,20 +1098,23 @@ export function DispatchPage() {
                                     {confirmSafeDropMutation.isPending ? 'Confirming...' : 'Confirm Safe Drop (Required)'}
                                   </button>
                                 )}
-                                {matchingTrip ? (
+                                {matchingTrip && matchingTrip.status !== 'TRIP_COMPLETED' ? (
                                   <button
                                     type="button"
                                     onClick={() => setCompleteTripModalDuty(duty)}
                                     className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-blue-500/15 border border-blue-500/30 py-2 text-xs font-semibold text-blue-200 hover:bg-blue-500 hover:text-white transition"
                                   >
                                     <FileCheck2 className="h-3.5 w-3.5" />
-                                    Complete Trip & Duty
+                                    {canCompleteDuties ? 'Complete Trip & Duty' : 'Complete Trip'}
                                   </button>
                                 ) : canCompleteDuties && !isTripsLoading && (
                                   <button
                                     type="button"
                                     onClick={() => {
-                                      if (window.confirm(`Mark ${duty.duty_number} complete without trip closeout details?`)) {
+                                      const confirmMsg = matchingTrip
+                                        ? `Mark ${duty.duty_number} complete and generate billing drafts?`
+                                        : `Mark ${duty.duty_number} complete without trip closeout details?`;
+                                      if (window.confirm(confirmMsg)) {
                                         completeDutyMutation.mutate(duty.id);
                                       }
                                     }}
@@ -1158,9 +1162,12 @@ export function DispatchPage() {
           <CompleteTripModal
             duty={completeTripModalDuty}
             tripId={matchingTrip.id}
+            tripStatus={matchingTrip.status}
             startOdometer={matchingTrip.start_odometer}
+            canCompleteDuty={canCompleteDuties}
             onClose={() => setCompleteTripModalDuty(null)}
             completeTripMutation={completeTripMutation}
+            completeDutyMutation={completeDutyMutation}
             confirmSafeDropMutation={confirmSafeDropMutation}
           />
         );

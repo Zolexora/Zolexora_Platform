@@ -5,7 +5,7 @@ from typing import Optional
 import uuid
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.crm.clients.models import Client
@@ -1014,7 +1014,19 @@ def payable_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
     if scope.is_ou_restricted:
         if not scope.operating_unit_ids:
             return Payable.id.is_(None)
+        from app.modules.operations.ride_requests.models import RideRequest
+
+        b_clause = booking_scope_clause(scope, org_id)
+        scoped_booking_ids = select(Booking.id).where(Booking.service_provider_id == org_id)
+        if b_clause is not None:
+            scoped_booking_ids = scoped_booking_ids.where(b_clause)
+        cap_refs = select(literal("CAP-") + RideRequest.request_number).where(
+            RideRequest.organisation_id == org_id,
+            RideRequest.kind == "CORPORATE_CAPTAIN_REQUEST",
+            RideRequest.booking_id.in_(scoped_booking_ids),
+        )
         clauses.append(Payable.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)))
+        clauses.append(Payable.reference_number.in_(cap_refs))
         clauses.append(
             and_(
                 Payable.duty_id.is_(None),
@@ -1057,6 +1069,7 @@ def settlement_statement_scope_clause(scope: OperationalScope, org_id: uuid.UUID
 def expense_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
     """Return SQLAlchemy filter for Expense visibility."""
     from app.modules.finance.expenses.models import Expense
+    from app.modules.operations.trips.models import Trip
 
     if scope.is_unrestricted and not scope.is_persona_scoped:
         return None
@@ -1065,10 +1078,32 @@ def expense_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
     clauses = []
     if scope.driver_id is not None:
         clauses.append(Expense.driver_id == scope.driver_id)
+        clauses.append(
+            Expense.trip_id.in_(
+                select(Trip.id).where(
+                    Trip.organisation_id == org_id,
+                    or_(
+                        Trip.driver_id == scope.driver_id,
+                        Trip.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)),
+                    ),
+                )
+            )
+        )
     if scope.vendor_id is not None:
         v_ids = select(Vehicle.id).where(Vehicle.organisation_id == org_id, Vehicle.vendor_id == scope.vendor_id)
         clauses.append(Expense.vehicle_id.in_(v_ids))
         clauses.append(Expense.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)))
+        clauses.append(
+            Expense.trip_id.in_(
+                select(Trip.id).where(
+                    Trip.organisation_id == org_id,
+                    or_(
+                        Trip.vehicle_id.in_(v_ids),
+                        Trip.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)),
+                    ),
+                )
+            )
+        )
     if scope.is_ou_restricted:
         if not scope.operating_unit_ids:
             return Expense.id.is_(None)
@@ -1076,12 +1111,22 @@ def expense_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
         v_q = select(Vehicle.id).where(Vehicle.organisation_id == org_id)
         if v_clause is not None:
             v_q = v_q.where(v_clause)
-        clauses.append(Expense.duty_id.in_(_scoped_duty_ids_subquery(scope, org_id)))
+        scoped_duty_ids = _scoped_duty_ids_subquery(scope, org_id)
+        clauses.append(Expense.duty_id.in_(scoped_duty_ids))
         clauses.append(Expense.vehicle_id.in_(v_q))
+        clauses.append(
+            Expense.trip_id.in_(
+                select(Trip.id).where(
+                    Trip.organisation_id == org_id,
+                    or_(Trip.vehicle_id.in_(v_q), Trip.duty_id.in_(scoped_duty_ids)),
+                )
+            )
+        )
         clauses.append(
             and_(
                 Expense.duty_id.is_(None),
                 Expense.vehicle_id.is_(None),
+                Expense.trip_id.is_(None),
                 Expense.driver_id.in_(_scoped_driver_ids_subquery(scope, org_id)),
             )
         )

@@ -2,13 +2,18 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Receipt, Plus, IndianRupee } from 'lucide-react';
 import { fetchAllPages } from '../../lib/api';
+import { useAuth } from '../auth/useAuth';
 import { ExpenseForm } from './ExpenseForm';
 
 export function ExpensesPage() {
+  const { isCommander, hasPermission } = useAuth();
+  const canCreateExpense = isCommander || hasPermission('finance', 'expenses', 'create') || hasPermission('operations', 'duties', 'edit');
+  const canViewExpenses = isCommander || hasPermission('finance', 'expenses', 'view');
   const [isFormOpen, setIsFormOpen] = useState(false);
   const { data: expenses, isLoading } = useQuery({
     queryKey: ['expenses'],
-    queryFn: () => fetchAllPages<any>('/api/v1/expenses', 500)
+    queryFn: () => fetchAllPages<any>('/api/v1/expenses', 500),
+    enabled: canViewExpenses,
   });
 
   return (
@@ -18,13 +23,15 @@ export function ExpensesPage() {
           <h1 className="text-2xl font-bold text-white">Expenses</h1>
           <p className="text-sm text-slate-400">Log operational costs like fuel, tolls, and maintenance.</p>
         </div>
-        <button 
-          onClick={() => setIsFormOpen(true)}
-          className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-600 transition"
-        >
-          <Plus className="h-4 w-4" />
-          Log Expense
-        </button>
+        {canCreateExpense && (
+          <button
+            onClick={() => setIsFormOpen(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-4 py-2.5 text-sm font-semibold text-white shadow-lg shadow-navy-800/30 hover:bg-navy-500 transition"
+          >
+            <Plus className="h-4 w-4" />
+            Log Expense
+          </button>
+        )}
       </div>
 
       {isLoading ? (
@@ -56,13 +63,13 @@ export function ExpensesPage() {
             <tbody className="divide-y divide-slate-800/60">
               {expenses?.map(exp => (
                 <tr key={exp.id} className="hover:bg-slate-800/30 transition">
-                  <td className="p-4 text-slate-300 font-medium">{new Date(exp.incurred_date || exp.created_at).toLocaleDateString()}</td>
+                  <td className="p-4 text-slate-300 font-medium">{new Date(exp.expense_date || exp.created_at).toLocaleDateString()}</td>
                   <td className="p-4">
                     <span className="inline-flex items-center rounded-full bg-slate-800 px-2 py-0.5 text-xs font-medium text-slate-300">
                       {exp.category}
                     </span>
                   </td>
-                  <td className="p-4 text-slate-400">{exp.description}</td>
+                  <td className="p-4 text-slate-400">{exp.notes || '—'}</td>
                   <td className="p-4 text-slate-400 font-mono text-xs">{exp.duty_id ? exp.duty_id.split('-')[0] : '-'}</td>
                   <td className="p-4 text-white font-semibold text-right">
                     <IndianRupee className="inline h-3 w-3 text-slate-500"/> {exp.amount}

@@ -41,7 +41,7 @@ export function PaymentsPage() {
     queryFn: () => fetchAllPages<any>('/api/v1/invoices', 200, 100)
   });
 
-  const allocatableInvoices = invoices?.filter(i => ['FINALIZED', 'PARTIALLY_PAID'].includes(i.status)) || [];
+  const allocatableInvoices = invoices?.filter(i => ['FINALIZED', 'PARTIALLY_PAID', 'OVERDUE'].includes(i.status) && Number(i.amount_due || 0) > 0) || [];
 
   const createMutation = useMutation({
     mutationFn: () => apiClient('/api/v1/payments', {
@@ -61,7 +61,8 @@ export function PaymentsPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payments'] });
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      queryClient.invalidateQueries({ queryKey: ['receivables'] });
+      queryClient.invalidateQueries({ queryKey: ['receivables-ageing'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       setModalOpen(false);
       setAmount('');
       setRefId('');
@@ -207,7 +208,7 @@ export function PaymentsPage() {
       >
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-400">Amount</label>
-          <input type="number" required value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+          <input type="number" required min="0.01" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-400">Reference / UTR</label>

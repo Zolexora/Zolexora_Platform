@@ -1,3 +1,4 @@
+import os
 import uuid
 from typing import List
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
@@ -9,8 +10,10 @@ from app.auth.dependencies import AuthenticatedUser, require_any_permission, req
 from app.core.storage import MAX_UPLOAD_BYTES, upload_document_to_r2
 from app.modules.finance.expenses.schemas import ExpenseCreateRequest, ExpenseResponse
 from app.modules.finance.expenses.models import Expense, ExpenseCategory
+from app.modules.finance.pl.guards import ensure_open_financial_period
 from app.modules.operations.access_scope import (
     caller_has_any_permission,
+    ensure_driver_access,
     ensure_duty_access,
     ensure_scoped_entity,
     ensure_vehicle_access,
@@ -25,17 +28,32 @@ from app.modules.fleet.vehicles.models import Vehicle
 router = APIRouter(prefix="/expenses", tags=["Expenses"])
 
 
+_ALLOWED_RECEIPT_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+
+
 @router.post("/receipts/upload")
 async def upload_expense_receipt(
     file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(require_any_permission("finance.expenses.create", "operations.duties.edit")),
 ):
+    scope = await resolve_operational_scope(current_org_user, db)
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before uploading receipts.",
+        )
+    file_name = os.path.basename(file.filename or "receipt.jpg")
+    if os.path.splitext(file_name)[1].lower() not in _ALLOWED_RECEIPT_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Upload a PDF, PNG, JPG, or WEBP receipt")
     content = await file.read(MAX_UPLOAD_BYTES + 1)
+    if not content:
+        raise HTTPException(status_code=400, detail="Receipt file is empty")
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Receipt exceeds the 10 MB limit")
     url = await upload_document_to_r2(
         file_bytes=content,
-        file_name=file.filename or "receipt.jpg",
+        file_name=file_name,
         content_type=file.content_type or "image/jpeg",
         folder=f"tenants/{current_org_user.organisation_id}/expenses/receipts",
     )
@@ -52,11 +70,20 @@ async def create_expense(
     except ValueError:
         raise HTTPException(status_code=400, detail=f"Invalid expense category: {request.category}")
 
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, request.expense_date, action="record an expense"
+    )
     scope = await resolve_operational_scope(current_org_user, db)
     if scope.is_ou_restricted and not scope.operating_unit_ids:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="You must be assigned to an Operating Unit before recording expenses.",
+        )
+
+    if scope.is_ou_restricted and not (request.duty_id or request.trip_id or request.vehicle_id or request.driver_id):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Link the expense to a duty, trip, vehicle, or driver within your Operating Unit.",
         )
 
     references = (
@@ -82,6 +109,8 @@ async def create_expense(
             await ensure_duty_access(current_org_user, db, obj, scope=scope)
         elif model is Vehicle:
             await ensure_vehicle_access(current_org_user, db, obj, scope=scope)
+        elif model is Driver:
+            await ensure_driver_access(current_org_user, db, obj.id, scope=scope)
         elif model is Trip and obj.duty_id:
             trip_duty = (await db.execute(select(Duty).where(Duty.id == obj.duty_id))).scalars().first()
             if trip_duty:

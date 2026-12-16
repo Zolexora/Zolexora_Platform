@@ -186,6 +186,7 @@ async def _select_confirmed_rate_card_version(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="No active paired rate card is available for this client and service.",
         )
+    selected[1].is_immutable = True
     return selected[1].id
 
 

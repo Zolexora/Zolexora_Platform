@@ -41,6 +41,7 @@ export function PayablesPage() {
   const [settleModalOpen, setSettleModalOpen] = useState(false);
   const [historyPayable, setHistoryPayable] = useState<PayableRow | null>(null);
   const [selectedPayableId, setSelectedPayableId] = useState<string | null>(null);
+  const [maxSettleAmount, setMaxSettleAmount] = useState<number>(0);
   const [amount, setAmount] = useState('');
   const [reference, setReference] = useState('');
 
@@ -59,6 +60,7 @@ export function PayablesPage() {
     mutationFn: (id: string) => apiClient(`/api/v1/payables/${id}/approve`, { method: 'POST' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['payables'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       toast.success('Payable approved.');
     },
     onError: (err: Error) => toast.error(err.message),
@@ -86,6 +88,7 @@ export function PayablesPage() {
       queryClient.invalidateQueries({ queryKey: ['payables'] });
       queryClient.invalidateQueries({ queryKey: ['payable-settlements'] });
       queryClient.invalidateQueries({ queryKey: ['settlement-history'] });
+      queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
       setSettleModalOpen(false);
       setAmount('');
       setReference('');
@@ -97,6 +100,7 @@ export function PayablesPage() {
   const openSettleModal = (payable: PayableRow) => {
     const remaining = Math.max(0, Number(payable.grand_total || 0) - Number(payable.settled_amount || 0));
     setSelectedPayableId(payable.id);
+    setMaxSettleAmount(Number(remaining.toFixed(2)));
     setAmount(remaining > 0 ? remaining.toFixed(2) : String(payable.grand_total || ''));
     setReference('');
     setSettleModalOpen(true);
@@ -221,7 +225,7 @@ export function PayablesPage() {
       >
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-400">Amount Paid</label>
-          <input type="number" step="0.01" required value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
+          <input type="number" min="0.01" max={maxSettleAmount > 0 ? maxSettleAmount : undefined} step="0.01" required value={amount} onChange={e => setAmount(e.target.value)} className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none" />
         </div>
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-400">Bank Reference</label>

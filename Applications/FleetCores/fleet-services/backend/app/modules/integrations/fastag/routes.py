@@ -28,7 +28,13 @@ from app.auth.dependencies import OrgContext, require_org_any_permission
 from app.core.websocket import ws_manager
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.integrations.fastag.models import FastagTransaction
-from app.modules.operations.access_scope import ensure_duty_access, resolve_operational_scope, vehicle_scope_clause
+from app.modules.operations.access_scope import (
+    ensure_duty_access,
+    ensure_vehicle_access,
+    resolve_operational_scope,
+    vehicle_scope_clause,
+)
+from app.modules.operations.duties.models import Duty
 from app.modules.operations.trips.models import Trip
 
 router = APIRouter(prefix="/api/v1/integrations/fastag", tags=["FASTag"])
@@ -88,6 +94,13 @@ async def sync_fastag_transaction(
     req: FastagSyncItem,
     ctx: OrgContext = Depends(_FASTAG_SYNC_DEP),
 ):
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    if scope.is_ou_restricted and not scope.operating_unit_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You must be assigned to an Operating Unit before syncing FASTag tolls.",
+        )
+
     existing = (
         await ctx.db.execute(
             select(FastagTransaction).where(
@@ -111,6 +124,13 @@ async def sync_fastag_transaction(
                 select(Vehicle).where(Vehicle.organisation_id == ctx.organisation_id, or_(*conds))
             )
         ).scalars().first()
+        if vehicle is not None:
+            await ensure_vehicle_access(ctx, ctx.db, vehicle, scope=scope)
+        elif scope.is_ou_restricted or scope.is_persona_scoped:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Vehicle not found in your scope for FASTag sync.",
+            )
 
     tx_time = req.transacted_at if req.transacted_at.tzinfo else req.transacted_at.replace(tzinfo=datetime.timezone.utc)
     matched_trip: Optional[Trip] = None
@@ -209,7 +229,14 @@ async def get_trip_fastag_reconciliation(
     ).scalars().first()
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
-    await ensure_duty_access(ctx, ctx.db, trip.duty_id)
+    duty = (
+        await ctx.db.execute(
+            select(Duty).where(Duty.id == trip.duty_id, Duty.organisation_id == ctx.organisation_id)
+        )
+    ).scalars().first()
+    if not duty:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Duty not found for trip")
+    await ensure_duty_access(ctx, ctx.db, duty)
 
     txs = (
         await ctx.db.execute(

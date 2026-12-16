@@ -27,12 +27,17 @@ interface RateCard {
   vendor_schedules?: VendorSchedule[];
 }
 
+function toLocalDateTimeInput(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [customerRules, setCustomerRules] = useState(card.customer_rules ?? card.rules ?? []);
   const vendorSchedules = card.vendor_schedules ?? [];
   const [error, setError] = useState('');
-  const [effectiveFrom, setEffectiveFrom] = useState(() => new Date(Date.now() + 60_000).toISOString().slice(0, 16));
+  const [effectiveFrom, setEffectiveFrom] = useState(() => toLocalDateTimeInput(new Date(Date.now() + 60_000)));
 
   const { data: pricingSchema } = useQuery({
     queryKey: ['rate-card-pricing-fields', card.customer_id, card.service_id],

@@ -41,6 +41,10 @@ export function useDutyExecutionActions() {
     queryClient.invalidateQueries({ queryKey: ['trips'] });
     queryClient.invalidateQueries({ queryKey: ['bookings'] });
     queryClient.invalidateQueries({ queryKey: ['invoices'] });
+    queryClient.invalidateQueries({ queryKey: ['billing'] });
+    queryClient.invalidateQueries({ queryKey: ['payables'] });
+    queryClient.invalidateQueries({ queryKey: ['pl-summary'] });
+    queryClient.invalidateQueries({ queryKey: ['receivables-ageing'] });
   };
 
   const acceptMutation = useMutation({
@@ -162,7 +166,7 @@ export function useDutyExecutionActions() {
       }),
     onSuccess: () => {
       invalidateExecutionQueries();
-      toast.success('Trip completed and duty ready for billing');
+      toast.success('Trip completed');
     },
   });
 
@@ -268,16 +272,22 @@ export function StartTripModal({
 export function CompleteTripModal({
   duty,
   tripId,
+  tripStatus,
   startOdometer,
+  canCompleteDuty = false,
   onClose,
   completeTripMutation,
+  completeDutyMutation,
   confirmSafeDropMutation,
 }: {
   duty: ExecutionDutyTarget;
   tripId: string;
+  tripStatus?: string;
   startOdometer: number | string;
+  canCompleteDuty?: boolean;
   onClose: () => void;
   completeTripMutation: ReturnType<typeof useDutyExecutionActions>['completeTripMutation'];
+  completeDutyMutation?: ReturnType<typeof useDutyExecutionActions>['completeDutyMutation'];
   confirmSafeDropMutation: ReturnType<typeof useDutyExecutionActions>['confirmSafeDropMutation'];
 }) {
   const [form, setForm] = useState(() => ({
@@ -289,32 +299,41 @@ export function CompleteTripModal({
     notes: '',
   }));
   const [formError, setFormError] = useState('');
+  const [tripDone, setTripDone] = useState(() => tripStatus === 'TRIP_COMPLETED');
   const dropAddress = duty.drop_address ?? duty.booking?.drop_address;
   const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
   const [safeDropJustConfirmed, setSafeDropJustConfirmed] = useState(false);
+  const shouldFinalizeDuty = Boolean(canCompleteDuty && completeDutyMutation);
+  const isSubmitting = completeTripMutation.isPending || Boolean(completeDutyMutation?.isPending);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setFormError('');
-    if (parseFloat(form.end_odometer) < parseFloat(String(startOdometer))) {
+    if (!tripDone && parseFloat(form.end_odometer) < parseFloat(String(startOdometer))) {
       setFormError(
         `Ending odometer (${form.end_odometer} KM) cannot be less than starting odometer (${startOdometer} KM)`
       );
       return;
     }
     try {
-      await completeTripMutation.mutateAsync({
-        tripId,
-        req: {
-          end_odometer: form.end_odometer,
-          end_location: dropAddress ? { address: dropAddress } : {},
-          toll_amount: form.toll_amount,
-          fuel_amount: form.fuel_amount,
-          parking_amount: form.parking_amount,
-          waiting_minutes: Number(form.waiting_minutes),
-          notes: form.notes,
-        },
-      });
+      if (!tripDone) {
+        await completeTripMutation.mutateAsync({
+          tripId,
+          req: {
+            end_odometer: form.end_odometer,
+            end_location: dropAddress ? { address: dropAddress } : {},
+            toll_amount: form.toll_amount,
+            fuel_amount: form.fuel_amount,
+            parking_amount: form.parking_amount,
+            waiting_minutes: Number(form.waiting_minutes),
+            notes: form.notes,
+          },
+        });
+        setTripDone(true);
+      }
+      if (shouldFinalizeDuty && completeDutyMutation) {
+        await completeDutyMutation.mutateAsync(duty.id);
+      }
       onClose();
     } catch (err: unknown) {
       setFormError(err instanceof Error ? err.message : 'Failed to complete trip');
@@ -325,7 +344,7 @@ export function CompleteTripModal({
     <FormModal
       onClose={onClose}
       size="compact"
-      title="Complete Trip & Finalize Duty"
+      title={shouldFinalizeDuty ? 'Complete Trip & Finalize Duty' : 'Complete Trip'}
       subtitle={
         <>
           Duty <span className="font-mono text-silver-400 font-semibold">{duty.duty_number}</span>
@@ -344,10 +363,14 @@ export function CompleteTripModal({
           </button>
           <button
             type="submit"
-            disabled={completeTripMutation.isPending}
+            disabled={isSubmitting}
             className="rounded-xl bg-navy-600 px-4 py-2 text-sm font-semibold text-white hover:bg-silver-700 transition disabled:opacity-50"
           >
-            {completeTripMutation.isPending ? 'Finalizing...' : 'Finalize Trip & Complete Duty'}
+            {isSubmitting
+              ? 'Finalizing...'
+              : shouldFinalizeDuty
+                ? 'Finalize Trip & Complete Duty'
+                : 'Finalize Trip'}
           </button>
         </>
       }

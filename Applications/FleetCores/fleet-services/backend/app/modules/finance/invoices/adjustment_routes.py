@@ -23,6 +23,7 @@ from app.modules.finance.invoices.models import (
     NoteType,
 )
 from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreateRequest, AdjustmentNoteResponse
+from app.modules.finance.pl.guards import ensure_open_financial_period
 from app.modules.operations.access_scope import invoice_scope_clause, resolve_operational_scope
 
 router = APIRouter(prefix="/adjustments", tags=["Adjustments"])
@@ -46,9 +47,13 @@ async def create_adjustment_note(
     if scope.is_persona_scoped:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Adjustment notes are restricted to internal staff")
     inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
-    inv_stmt = select(Invoice).where(
-        Invoice.id == request.invoice_id,
-        Invoice.organisation_id == current_org_user.organisation_id,
+    inv_stmt = (
+        select(Invoice)
+        .where(
+            Invoice.id == request.invoice_id,
+            Invoice.organisation_id == current_org_user.organisation_id,
+        )
+        .with_for_update()
     )
     if inv_clause is not None:
         inv_stmt = inv_stmt.where(inv_clause)
@@ -60,7 +65,10 @@ async def create_adjustment_note(
         raise HTTPException(status_code=400, detail=f"Cannot issue adjustment note for a {invoice.status.value} invoice")
     if invoice.customer_id != request.customer_id:
         raise HTTPException(status_code=400, detail="Adjustment customer must match the invoice customer")
-        
+
+    await ensure_open_financial_period(
+        db, current_org_user.organisation_id, request.note_date, action="issue an adjustment note"
+    )
     note = FinancialAdjustmentNote(
         organisation_id=current_org_user.organisation_id,
         customer_id=request.customer_id,
@@ -69,6 +77,7 @@ async def create_adjustment_note(
         note_number=_generate_note_number(request.note_type),
         note_date=request.note_date,
         reason=request.reason,
+        currency=invoice.currency,
         status=NoteStatus.FINALIZED,  # Auto-finalize for simplicity, but could be DRAFT
         created_by_user_id=current_user.id,
         finalized_at=datetime.datetime.now(datetime.timezone.utc)
@@ -89,13 +98,23 @@ async def create_adjustment_note(
     note.grand_total = subtotal + tax_amount
 
     if note.note_type == NoteType.CREDIT:
-        invoice.amount_due = max(Decimal("0.00"), invoice.amount_due - note.grand_total)
-        if invoice.amount_due == 0 and invoice.status in (InvoiceStatus.FINALIZED, InvoiceStatus.PARTIALLY_PAID):
+        if note.grand_total > invoice.amount_due:
+            raise HTTPException(
+                status_code=400,
+                detail="Credit note total cannot exceed the invoice's remaining amount due",
+            )
+        invoice.amount_due = invoice.amount_due - note.grand_total
+        if invoice.amount_due == 0 and invoice.status in (
+            InvoiceStatus.FINALIZED,
+            InvoiceStatus.PARTIALLY_PAID,
+            InvoiceStatus.OVERDUE,
+        ):
             invoice.status = InvoiceStatus.PAID
     elif note.note_type == NoteType.DEBIT:
         invoice.amount_due += note.grand_total
         if invoice.status == InvoiceStatus.PAID and invoice.amount_due > 0:
             invoice.status = InvoiceStatus.PARTIALLY_PAID if invoice.amount_paid > 0 else InvoiceStatus.FINALIZED
+    invoice.pdf_url = None
 
     db.add(note)
     await db.commit()
