@@ -138,7 +138,7 @@ export function OperationsPage() {
       .map((row) => [row.booking.id, row.duties]),
   );
   const exportService = servicesQuery.data?.find((service) => service.code === exportServiceCode);
-  const exportTemplate = exportTemplatesQuery.data?.find((template) => template.id === exportTemplateId && template.service_id === exportService?.id);
+  const exportTemplate = exportTemplatesQuery.data?.find((template) => template.id === exportTemplateId && template.template_type === 'MIS' && template.service_id === exportService?.id);
   const customerMap = Object.fromEntries((customersQuery.data ?? []).map((customer) => [customer.id, `${customer.zolexora_id || customer.client_code || customer.id} · ${customer.name}`]));
   const passengerExportModes = Object.fromEntries((servicesQuery.data ?? []).map((service) => [service.code, service.passenger_export_mode ?? 'MERGED']));
   const visibleBookingIds = filteredRows.flatMap(({ booking }) => booking ? [booking.id] : []);
@@ -251,7 +251,7 @@ export function OperationsPage() {
           </label>
           {exportService && <label className="block text-xs font-medium text-[var(--muted)]">Export template
             <select value={exportTemplateId} onChange={(event) => setExportTemplateId(event.target.value)} className="mt-1 h-10 w-full rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 text-sm text-[var(--ink)]">
-              <option value="">Master Sheet defaults</option>{(exportTemplatesQuery.data ?? []).filter((template) => template.service_id === exportService.id).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              <option value="">Master Sheet defaults</option>{(exportTemplatesQuery.data ?? []).filter((template) => template.template_type === 'MIS' && template.service_id === exportService.id).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
             </select>
           </label>}
           <div className="rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 py-2 text-xs text-[var(--muted)]">

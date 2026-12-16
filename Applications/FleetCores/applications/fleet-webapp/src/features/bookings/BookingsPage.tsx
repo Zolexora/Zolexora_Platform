@@ -279,6 +279,7 @@ type BookingEditCsvField = {
   path: string;
   label: string;
   fieldType: MasterSheetColumn['field_type'] | MasterSheetJsonField['field_type'];
+  dateTime?: boolean;
   categories: Set<'PASSENGER' | 'CARGO'>;
 };
 
@@ -313,7 +314,7 @@ function getBookingEditCsvFields(
           if (!BOOKING_EDIT_JSON_ROOTS.has(root)) continue;
           const existing = found.get(field.path);
           if (existing) existing.categories.add(category);
-          else found.set(field.path, { path: field.path, label: field.label, fieldType: field.field_type, categories: new Set([category]) });
+          else found.set(field.path, { path: field.path, label: field.label, fieldType: field.field_type, dateTime: field.data_type === 'TIMESTAMPTZ', categories: new Set([category]) });
         }
       } else if (column.source === 'CUSTOM' && isEditableMasterField(column)) {
         const path = `custom_fields.${column.key}`;
@@ -323,7 +324,7 @@ function getBookingEditCsvFields(
       } else if (BOOKING_EDIT_DIRECT_FIELDS.has(column.key) && isEditableMasterField(column)) {
         const existing = found.get(column.key);
         if (existing) existing.categories.add(category);
-        else found.set(column.key, { path: column.key, label: column.label, fieldType: column.field_type, categories: new Set([category]) });
+        else found.set(column.key, { path: column.key, label: column.label, fieldType: column.field_type, dateTime: column.db_type === 'TIMESTAMPTZ', categories: new Set([category]) });
       }
     }
   }
@@ -348,13 +349,23 @@ function formatBookingEditCell(booking: Booking, field: BookingEditCsvField): st
   const format = (item: unknown) => {
     if (item === undefined || item === null) return '';
     if (typeof item === 'boolean') return item ? 'true' : 'false';
+    if (field.dateTime && typeof item === 'string') {
+      const date = new Date(item);
+      if (!Number.isNaN(date.getTime())) {
+        const day = String(date.getDate()).padStart(2, '0');
+        const month = String(date.getMonth() + 1).padStart(2, '0');
+        const hour = String(date.getHours()).padStart(2, '0');
+        const minute = String(date.getMinutes()).padStart(2, '0');
+        return `${day}-${month}-${date.getFullYear()} ${hour}:${minute}`;
+      }
+    }
     if (typeof item === 'object') return JSON.stringify(item);
     return String(item);
   };
   return Array.isArray(value) ? value.map(format).join(' | ') : format(value);
 }
 
-function normalizeEditValue(value: unknown, type: BookingEditCsvField['fieldType']): unknown {
+function normalizeEditValue(value: unknown, type: BookingEditCsvField['fieldType'], dateTime = false): unknown {
   if (value === undefined || value === null || value === '') return null;
   if (type === 'boolean') return value === true || ['true', 'yes', '1'].includes(String(value).toLowerCase());
   if (type === 'number') {
@@ -362,7 +373,12 @@ function normalizeEditValue(value: unknown, type: BookingEditCsvField['fieldType
     return Number.isFinite(number) ? number : value;
   }
   if (type === 'date') {
-    const date = new Date(String(value));
+    const raw = String(value);
+    const dateTimeMatch = dateTime && /^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})$/.exec(raw);
+    const date = dateTimeMatch
+      ? new Date(Number(dateTimeMatch[3]), Number(dateTimeMatch[2]) - 1, Number(dateTimeMatch[1]), Number(dateTimeMatch[4]), Number(dateTimeMatch[5]))
+      : new Date(raw);
+    if (dateTimeMatch && (date.getFullYear() !== Number(dateTimeMatch[3]) || date.getMonth() !== Number(dateTimeMatch[2]) - 1 || date.getDate() !== Number(dateTimeMatch[1]) || date.getHours() !== Number(dateTimeMatch[4]) || date.getMinutes() !== Number(dateTimeMatch[5]))) return value;
     return Number.isNaN(date.getTime()) ? value : date.toISOString();
   }
   return value;
@@ -372,7 +388,7 @@ function getCurrentComparableEditValue(booking: Booking, field: BookingEditCsvFi
   const raw = formatBookingEditCell(booking, field);
   const arrayField = field.path.includes('[].');
   if (!raw && !arrayField) return null;
-  const normalizePart = (part: string) => part === '' && arrayField ? null : normalizeEditValue(part, field.fieldType);
+  const normalizePart = (part: string) => part === '' && arrayField ? null : normalizeEditValue(part, field.fieldType, field.dateTime);
   return arrayField ? raw.split(/\s*\|\s*/).map(normalizePart) : normalizePart(raw);
 }
 
@@ -485,6 +501,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const [editRangeFrom, setEditRangeFrom] = useState('');
   const [editRangeTo, setEditRangeTo] = useState('');
   const [editRangeServiceCode, setEditRangeServiceCode] = useState('');
+  const [editExportTemplateId, setEditExportTemplateId] = useState('');
   const [bulkEditCsvRows, setBulkEditCsvRows] = useState<BulkEditCsvRow[]>([]);
   const [bulkEditCsvError, setBulkEditCsvError] = useState('');
   const [bulkEditNoChangeCount, setBulkEditNoChangeCount] = useState(0);
@@ -1204,6 +1221,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       setEditRangeFrom('');
       setEditRangeTo('');
       setEditRangeServiceCode('');
+      setEditExportTemplateId('');
       setBulkEditCsvRows([]);
       setBulkEditCsvError('');
       setBulkEditNoChangeCount(0);
@@ -1282,7 +1300,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   });
 
   const selectedExportService = exportServices.find((service) => service.code === exportServiceCode);
-  const selectedExportTemplate = exportTemplates.find((template) => template.id === exportTemplateId && template.service_id === selectedExportService?.id);
+  const selectedExportTemplate = exportTemplates.find((template) => template.id === exportTemplateId && template.template_type === 'MIS' && template.service_id === selectedExportService?.id);
   const exportFromIso = parseExportDate(exportDateFrom);
   const exportToIso = parseExportDate(exportDateTo);
   const hasInvalidExportDate = exportFromIso === null || exportToIso === null;
@@ -1325,10 +1343,23 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       Number.isFinite(start) && start >= editRangeStart && start <= editRangeEnd;
   });
   const editTargetBookings = selectedEditableBookings.length ? selectedEditableBookings : rangeEditableBookings;
-  const editTargetCsvFields = getBookingEditCsvFields(
+  const editServiceCodes = Array.from(new Set(editTargetBookings.map((booking) => booking.booking_type)));
+  const editTemplateService = editServiceCodes.length === 1
+    ? exportServices.find((service) => service.code === editServiceCodes[0])
+    : undefined;
+  const selectedEditTemplate = exportTemplates.find((template) =>
+    template.id === editExportTemplateId && template.template_type === 'EDIT' && template.service_id === editTemplateService?.id,
+  );
+  const allEditTargetCsvFields = getBookingEditCsvFields(
     { PASSENGER: passengerMasterSheet, CARGO: cargoMasterSheet },
     editTargetBookings,
   );
+  const editTargetCsvFields = selectedEditTemplate
+    ? selectedEditTemplate.included_columns.flatMap((path) => {
+      const field = allEditTargetCsvFields.find((item) => item.path === path);
+      return field ? [field] : [];
+    })
+    : allEditTargetCsvFields;
   const exportEditTargetBookings = () => {
     const headers = ['booking_id', 'booking_number', 'status', ...editTargetCsvFields.map((field) => field.path)];
     downloadCsv(
@@ -1351,7 +1382,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           readonlyFields: ['booking_number', 'status'],
           booleanFields: editTargetCsvFields.filter((field) => field.fieldType === 'boolean').map((field) => field.path),
           numberFields: editTargetCsvFields.filter((field) => field.fieldType === 'number').map((field) => field.path),
-          dateFields: editTargetCsvFields.filter((field) => field.fieldType === 'date').map((field) => field.path),
+          dateFields: editTargetCsvFields.filter((field) => field.fieldType === 'date' && !field.dateTime).map((field) => field.path),
+          dateTimeFields: editTargetCsvFields.filter((field) => field.dateTime).map((field) => field.path),
           arrayFields: editTargetCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
           clearableFields: editTargetCsvFields.filter((field) => field.fieldType === 'text').map((field) => field.path),
         });
@@ -1538,7 +1570,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                       className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-2 text-xs text-slate-200"
                     >
                       <option value="">Master Sheet defaults</option>
-                      {exportTemplates.filter((template) => template.service_id === selectedExportService.id).map((template) => (
+                      {exportTemplates.filter((template) => template.template_type === 'MIS' && template.service_id === selectedExportService.id).map((template) => (
                         <option key={template.id} value={template.id}>{template.name}</option>
                       ))}
                     </SearchableSelect>
@@ -1588,6 +1620,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                     disabled={selectedEditableBookingIds.length === 0}
                     onClick={() => {
                       setShowImportMenu(false);
+                      setEditExportTemplateId('');
                       setBulkEditCsvRows([]);
                       setBulkEditCsvError('');
                       setBulkEditNoChangeCount(0);
@@ -4138,11 +4171,18 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
             {selectedEditableBookings.length === 0 && <div className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
               <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-slate-300">Select booking date and time range</span><DateTimeRangePicker from={editRangeFrom} to={editRangeTo} onApply={(from, to) => { setEditRangeFrom(from); setEditRangeTo(to); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} /></div>
               <label className="block text-xs font-medium text-slate-400">Service
-                <select value={editRangeServiceCode} onChange={(event) => { setEditRangeServiceCode(event.target.value); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-sm text-white">
+                <select value={editRangeServiceCode} onChange={(event) => { setEditRangeServiceCode(event.target.value); setEditExportTemplateId(''); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-sm text-white">
                   <option value="">All services</option>{exportServices.map((service) => <option key={service.id} value={service.code}>{service.name}</option>)}
                 </select>
               </label>
             </div>}
+            {editTemplateService && <label className="block text-xs font-medium text-slate-400">Edit export template
+              <select value={editExportTemplateId} onChange={(event) => { setEditExportTemplateId(event.target.value); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} className="mt-1 h-9 w-full rounded-lg border border-slate-700 bg-slate-900 px-2.5 text-sm text-white">
+                <option value="">All editable fields</option>
+                {exportTemplates.filter((template) => template.template_type === 'EDIT' && template.service_id === editTemplateService.id).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              </select>
+            </label>}
+            {editTargetBookings.length > 0 && editServiceCodes.length > 1 && <p className="text-xs text-slate-500">Edit export templates are service-specific. Select bookings from one service to use a template; this selection includes multiple services.</p>}
             <div className="rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-3 py-2 text-xs text-[var(--muted)]">
               {selectedEditableBookings.length > 0
                 ? `${selectedEditableBookings.length} manually selected editable booking${selectedEditableBookings.length === 1 ? '' : 's'}`

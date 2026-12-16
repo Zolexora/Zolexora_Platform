@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
-from app.auth.dependencies import OrgContext, get_org_context, require_org_permission
+from app.auth.dependencies import OrgContext, require_org_permission
 from app.core.audit import record_audit
 from app.core.time_engine import IST, TimeWindow, assert_no_duty_conflicts, resolve_window
 from app.modules.fleet.drivers.models import Driver

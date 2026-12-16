@@ -794,3 +794,92 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
     assert added_duties[0].vehicle_id == veh_id
     assert added_duties[0].driver_id == paired_driver_id
     assert added_duties[0].status == DutyStatus.ASSIGNED
+
+
+@pytest.mark.asyncio
+async def test_update_export_template_validates_existing_columns_when_service_changes(monkeypatch):
+    from app.modules.operations.bookings import export_templates
+
+    org_id = uuid.uuid4()
+    old_service_id = uuid.uuid4()
+    new_service_id = uuid.uuid4()
+    template_id = uuid.uuid4()
+
+    template = SimpleNamespace(
+        id=template_id,
+        organisation_id=org_id,
+        service_id=old_service_id,
+        template_type="MIS",
+        name="Monthly Export",
+        included_columns=["custom_fields.old_only_field"],
+    )
+    new_service = SimpleNamespace(
+        id=new_service_id,
+        organisation_id=org_id,
+        name="New Service",
+        code="NEW_SVC",
+        service_category="PASSENGER",
+        standard_fields={},
+        custom_fields=[],
+    )
+
+    class _FakeScalarResult:
+        def __init__(self, first_val=None):
+            self._first_val = first_val
+
+        def first(self):
+            return self._first_val
+
+    class _FakeExecResult:
+        def __init__(self, first_val=None):
+            self._first_val = first_val
+
+        def scalars(self):
+            return _FakeScalarResult(self._first_val)
+
+        def scalar_one_or_none(self):
+            return self._first_val
+
+    class _FakeDb:
+        def __init__(self):
+            self.committed = False
+
+        async def execute(self, stmt):
+            sql = str(stmt)
+            if "booking_export_templates.id !=" in sql:
+                return _FakeExecResult(None)
+            if "FROM booking_export_templates" in sql:
+                return _FakeExecResult(template)
+            return _FakeExecResult(None)
+
+        async def commit(self):
+            self.committed = True
+
+        async def refresh(self, _obj):
+            pass
+
+    async def fake_get_service(_ctx, service_id):
+        assert service_id == new_service_id
+        return new_service
+
+    async def fake_validate_columns(_ctx, service, columns, template_type="MIS"):
+        assert service.id == new_service_id
+        assert columns == ["custom_fields.old_only_field"]
+        assert template_type == "MIS"
+        raise HTTPException(status_code=422, detail="Unknown or unavailable export column(s): custom_fields.old_only_field")
+
+    monkeypatch.setattr(export_templates, "_get_service", fake_get_service)
+    monkeypatch.setattr(export_templates, "_validate_columns", fake_validate_columns)
+
+    db = _FakeDb()
+    ctx = SimpleNamespace(organisation_id=org_id, db=db)
+
+    with pytest.raises(HTTPException) as exc:
+        await export_templates.update_export_template(
+            template_id,
+            export_templates.ExportTemplateUpdate(service_id=new_service_id),
+            ctx,
+        )
+    assert exc.value.status_code == 422
+    assert template.service_id == old_service_id
+    assert db.committed is False

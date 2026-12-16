@@ -4,13 +4,12 @@ import uuid
 from typing import Any, Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, or_, select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
 from app.core.time_engine import (
     DEFAULT_DUTY_DURATION,
-    TimeWindow,
     assert_no_duty_conflicts,
     assert_no_pairing_overlaps,
     normalize_utc,

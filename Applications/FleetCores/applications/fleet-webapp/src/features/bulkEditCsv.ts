@@ -65,6 +65,7 @@ export function parseBulkEditCsv(
     booleanFields?: string[];
     numberFields?: string[];
     dateFields?: string[];
+    dateTimeFields?: string[];
     arrayFields?: string[];
     clearableFields?: string[];
   },
@@ -115,6 +116,17 @@ export function parseBulkEditCsv(
             const value = Number(part);
             if (!Number.isFinite(value)) throw new Error(`Row ${rowOffset + 2}: ${header} must contain a valid number.`);
             return value;
+          }
+          if (options.dateTimeFields?.includes(header)) {
+            const match = /^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2})$/.exec(part);
+            const date = match
+              ? new Date(Number(match[3]), Number(match[2]) - 1, Number(match[1]), Number(match[4]), Number(match[5]))
+              : new Date(part);
+            if (match && (date.getFullYear() !== Number(match[3]) || date.getMonth() !== Number(match[2]) - 1 || date.getDate() !== Number(match[1]) || date.getHours() !== Number(match[4]) || date.getMinutes() !== Number(match[5]))) {
+              throw new Error(`Row ${rowOffset + 2}: invalid date/time in ${header}. Use dd-mm-yyyy HH:mm.`);
+            }
+            if (Number.isNaN(date.getTime())) throw new Error(`Row ${rowOffset + 2}: invalid date/time in ${header}. Use dd-mm-yyyy HH:mm.`);
+            return date.toISOString();
           }
           if (options.dateFields?.includes(header)) {
             const date = new Date(part);
