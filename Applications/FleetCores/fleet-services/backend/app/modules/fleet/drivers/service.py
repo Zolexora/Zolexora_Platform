@@ -33,8 +33,11 @@ def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
 async def _hydrate_drivers(drivers: list[Driver], db: AsyncSession) -> list[DriverResponse]:
     vendor_ids = {d.vendor_id for d in drivers if d.vendor_id}
     vendor_map: dict[uuid.UUID, Vendor] = {}
-    if vendor_ids:
-        res = await db.execute(select(Vendor).where(Vendor.id.in_(vendor_ids)))
+    if vendor_ids and drivers:
+        org_id = drivers[0].organisation_id
+        res = await db.execute(
+            select(Vendor).where(Vendor.organisation_id == org_id, Vendor.id.in_(vendor_ids))
+        )
         vendor_map = {v.id: v for v in res.scalars().all()}
 
     out: list[DriverResponse] = []
@@ -58,7 +61,17 @@ async def _resolve_vendor_id(
     db: AsyncSession,
 ) -> Optional[uuid.UUID]:
     if vendor_id:
-        return vendor_id
+        exists_id = (
+            await db.execute(
+                select(Vendor.id).where(Vendor.organisation_id == org_id, Vendor.id == vendor_id)
+            )
+        ).scalar_one_or_none()
+        if not exists_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Vendor not found in your organisation",
+            )
+        return exists_id
     if vendor_zolexora_id and vendor_zolexora_id.strip():
         public_id = _normalize_public_id(vendor_zolexora_id)
         vnd = (
@@ -263,6 +276,9 @@ async def bulk_create_drivers(
         )
     )
     vendor_by_zolexora_id = {_normalize_public_id(zxid): vid for zxid, vid in vendor_res.all() if zxid}
+    valid_vendor_ids = set(
+        (await db.execute(select(Vendor.id).where(Vendor.organisation_id == org_id))).scalars().all()
+    )
 
     seen_phones: set[str] = set()
     seen_licenses: set[str] = set()
@@ -284,6 +300,9 @@ async def bulk_create_drivers(
             continue
 
         vendor_id = req.vendor_id
+        if vendor_id and vendor_id not in valid_vendor_ids:
+            errors.append(DriverBulkItemError(row=idx, full_name=req.full_name, error="Vendor not found in your organisation"))
+            continue
         if not vendor_id and req.vendor_zolexora_id and req.vendor_zolexora_id.strip():
             vendor_id = vendor_by_zolexora_id.get(_normalize_public_id(req.vendor_zolexora_id))
             if not vendor_id:
@@ -362,8 +381,11 @@ async def list_drivers(
     search: Optional[str] = None,
     skip: int = 0,
     limit: int = 50,
+    scope_clause: Any = None,
 ) -> list[DriverResponse]:
     stmt = select(Driver).where(Driver.organisation_id == org_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
 
     if status_filter:
         stmt = stmt.where(Driver.status == status_filter)
@@ -433,6 +455,9 @@ async def update_driver(
             driver.vendor_id = await _resolve_vendor_id(org_id, None, str(vcode), None, db)
         elif "vendor_id" not in update_data:
             driver.vendor_id = None
+
+    if update_data.get("vendor_id") is not None:
+        update_data["vendor_id"] = await _resolve_vendor_id(org_id, update_data["vendor_id"], None, None, db)
 
     if "zolexora_id" in update_data:
         update_data["zolexora_id"] = _normalize_public_id(update_data["zolexora_id"])

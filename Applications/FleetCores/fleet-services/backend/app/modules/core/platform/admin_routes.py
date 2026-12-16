@@ -7,7 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 
 from app.db.session import get_db, rls_bypass
-from app.auth.dependencies import AuthenticatedIdentity, require_platform_admin
+from app.auth.dependencies import AuthenticatedIdentity, invalidate_auth_caches, require_platform_admin
+from app.core.websocket import ws_manager
 from app.modules.identity.organisations.models import Organisation, OrganisationStatus
 from app.modules.identity.organisations.membership_models import OrganisationMember
 from app.modules.identity.organisations.schemas import ZOLEXORA_ORG_ID_PATTERN
@@ -223,6 +224,7 @@ async def link_zolexora_org(
         ))
         await db.flush()
     await db.commit()
+    invalidate_auth_caches(org_id=organisation_id)
     return {"id": str(org.id), "zolexora_org_id": org.zolexora_org_id}
 
 
@@ -251,6 +253,8 @@ async def suspend_organisation(
         db.add(audit)
         await db.flush()
     await db.commit()
+    invalidate_auth_caches(org_id=organisation_id)
+    await ws_manager.disconnect_org(organisation_id)
 
     return {"message": f"Organisation '{org.name}' has been suspended successfully."}
 
@@ -280,6 +284,7 @@ async def activate_organisation(
         db.add(audit)
         await db.flush()
     await db.commit()
+    invalidate_auth_caches(org_id=organisation_id)
 
     return {"message": f"Organisation '{org.name}' has been activated successfully."}
 

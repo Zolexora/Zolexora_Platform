@@ -1,12 +1,19 @@
 import asyncio
 import logging
+import time
 import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import CurrentUserContext, identity_from_token, require_permission, resolve_membership
+from app.auth.dependencies import (
+    CurrentUserContext,
+    build_authenticated_user,
+    identity_from_token,
+    require_permission,
+    resolve_membership,
+)
 from app.core.websocket import ws_manager
 from app.db.session import AsyncSessionLocal, get_db
 from app.modules.operations.access_scope import duty_scope_clause, resolve_operational_scope
@@ -69,9 +76,11 @@ async def websocket_ops_endpoint(websocket: WebSocket, org_id: uuid.UUID):
     """
     Real-time operations channel. The client's first message must be
     {"type": "auth", "token": "<session token>"} within 5 seconds (tokens never go in URLs,
-    which end up in proxy logs). The caller must be an active member of org_id.
+    which end up in proxy logs). The caller must be an active member of org_id with ops view access.
     """
     await websocket.accept()
+    token: Optional[str] = None
+    is_privileged_ops = False
     try:
         msg = await asyncio.wait_for(websocket.receive_json(), timeout=5)
         token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
@@ -80,20 +89,54 @@ async def websocket_ops_endpoint(websocket: WebSocket, org_id: uuid.UUID):
         identity = await identity_from_token(token)
         async with AsyncSessionLocal() as db, db.begin():
             row = await resolve_membership(db, identity, org_id)
-        if not row or row["organisation_id"] != org_id:
-            raise ValueError("not a member of this organisation")
+            if not row or row["organisation_id"] != org_id:
+                raise ValueError("not a member of this organisation")
+            auth_user = await build_authenticated_user(db, identity, row)
+            ops_perms = (
+                "operations.dispatch.view",
+                "operations.tracking.view",
+                "operations.duties.view",
+                "operations.bookings.view",
+            )
+            if not any(auth_user.has_permission(perm) for perm in ops_perms):
+                raise ValueError("insufficient permissions for operations channel")
+            scope = await resolve_operational_scope(auth_user, db)
+            is_privileged_ops = scope.is_unrestricted or (
+                not scope.is_ou_restricted
+                and scope.driver_id is None
+                and scope.vendor_id is None
+                and scope.client_id is None
+                and (
+                    auth_user.has_permission("operations.dispatch.view")
+                    or auth_user.has_permission("operations.tracking.view")
+                )
+            )
     except Exception as e:
         logger.warning(f"WebSocket auth rejected: {e}")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
     await websocket.send_json({"type": "auth_ok"})
 
-    await ws_manager.connect(websocket, org_id)
+    await ws_manager.connect(websocket, org_id, privileged_ops=is_privileged_ops)
+    last_revalidated = time.monotonic()
     try:
         while True:
-            # Keep socket alive and respond to client pings
+            # Keep socket alive and respond to client pings; periodically re-verify session/membership.
             data = await websocket.receive_text()
             if data == "ping":
+                now = time.monotonic()
+                if token and now - last_revalidated >= 60.0:
+                    last_revalidated = now
+                    try:
+                        refreshed_identity = await identity_from_token(token)
+                        async with AsyncSessionLocal() as db, db.begin():
+                            refreshed_row = await resolve_membership(db, refreshed_identity, org_id)
+                        if not refreshed_row or refreshed_row["organisation_id"] != org_id:
+                            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                            break
+                    except Exception:
+                        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                        break
                 await websocket.send_text("pong")
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket, org_id)

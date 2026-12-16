@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
 from app.core.config import settings
+from app.db.session import rls_bypass
 from app.core.websocket import ws_manager
 from app.core.push import send_passenger_boarding_pin_push
 from app.modules.core.devices.models import DeviceToken
@@ -86,16 +87,17 @@ async def _resolve_passenger_push_tokens(
         return {}
     last10 = {d[-10:] for d in target_digits}
     try:
-        rows = (
-            await db.execute(
-                select(Profile.phone, DeviceToken.token)
-                .join(DeviceToken, DeviceToken.user_id == Profile.id)
-                .where(
-                    Profile.phone.is_not(None),
-                    func.right(func.regexp_replace(Profile.phone, r"\D", "", "g"), 10).in_(last10),
+        async with rls_bypass(db):
+            rows = (
+                await db.execute(
+                    select(Profile.phone, DeviceToken.token)
+                    .join(DeviceToken, DeviceToken.user_id == Profile.id)
+                    .where(
+                        Profile.phone.is_not(None),
+                        func.right(func.regexp_replace(Profile.phone, r"\D", "", "g"), 10).in_(last10),
+                    )
                 )
-            )
-        ).all()
+            ).all()
     except Exception as exc:
         logger.warning("Passenger push token lookup failed: %s", exc)
         return {}

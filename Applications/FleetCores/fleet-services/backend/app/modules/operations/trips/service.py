@@ -323,7 +323,6 @@ async def start_trip(
             "trip_number": trip.trip_number,
             "duty_id": str(duty.id),
             "duty_status": duty.status.value,
-            "share_token": trip.share_token,
         },
     )
     if is_passenger:
@@ -366,10 +365,7 @@ async def complete_trip(
     duty_res = await db.execute(duty_stmt)
     duty = duty_res.scalars().first()
     if duty:
-        from app.modules.operations.duties.service import (
-            ensure_safe_drop_satisfied,
-            sync_booking_status_for_duty,
-        )
+        from app.modules.operations.duties.service import ensure_safe_drop_satisfied
         await ensure_safe_drop_satisfied(db, org_id, duty.booking_id)
 
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -404,11 +400,8 @@ async def complete_trip(
     )
     db.add(event)
 
-    # Sync duty & parent booking
+    # Persist final odometer values on the booking for configured completion checks.
     if duty:
-        duty.status = DutyStatus.DUTY_COMPLETED
-        duty.actual_end_time = now
-        await sync_booking_status_for_duty(db, org_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED)
         if duty.booking_id and req.end_odometer is not None:
             booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
             if booking:
@@ -448,11 +441,6 @@ async def complete_trip(
             "duty_id": str(trip.duty_id),
         },
     )
-
-    # Auto-generate BillingRecord + DRAFT Invoice on trip completion (best-effort)
-    if duty:
-        from app.modules.finance.invoices.routes import auto_generate_trip_invoice
-        await auto_generate_trip_invoice(db, org_id, duty, trip, actor_id)
 
     return TripResponse.model_validate(trip)
 

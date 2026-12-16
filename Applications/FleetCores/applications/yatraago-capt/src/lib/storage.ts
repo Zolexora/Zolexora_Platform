@@ -10,6 +10,14 @@ const LEGACY_TOKEN_KEY = 'zolexora_fleetcores_session_token';
 const TRACKING_TRIP_KEY = 'zolexora_fleetcores_tracking_trip_id';
 const TRACKING_QUEUE_KEY = 'zolexora_fleetcores_gps_queue';
 
+const WEB_SESSION_AUTH_KEYS = new Set([
+  BUSINESS_SESSION_KEY,
+  ACTIVE_ORG_ID_KEY,
+  PERSONAL_TOKEN_KEY,
+  ACTIVE_MODE_KEY,
+  LEGACY_TOKEN_KEY,
+]);
+
 export interface QueuedGpsPing {
   tripId: string;
   latitude: number;
@@ -17,10 +25,25 @@ export interface QueuedGpsPing {
   timestamp: string;
 }
 
+function getWebStorage(key: string): Storage | null {
+  if (typeof window === 'undefined') return null;
+  return WEB_SESSION_AUTH_KEYS.has(key) ? window.sessionStorage : window.localStorage;
+}
+
+export function purgeLegacyLocalSessions(): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  try {
+    WEB_SESSION_AUTH_KEYS.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    // ignore
+  }
+}
+
 async function getItem(key: string): Promise<string | null> {
   if (Platform.OS === 'web') {
+    purgeLegacyLocalSessions();
     try {
-      return typeof window !== 'undefined' ? window.localStorage.getItem(key) : null;
+      return getWebStorage(key)?.getItem(key) ?? null;
     } catch {
       return null;
     }
@@ -31,7 +54,7 @@ async function getItem(key: string): Promise<string | null> {
 async function setItem(key: string, value: string): Promise<void> {
   if (Platform.OS === 'web') {
     try {
-      if (typeof window !== 'undefined') window.localStorage.setItem(key, value);
+      getWebStorage(key)?.setItem(key, value);
     } catch {
       // ignore storage quota errors
     }
@@ -43,7 +66,7 @@ async function setItem(key: string, value: string): Promise<void> {
 async function deleteItem(key: string): Promise<void> {
   if (Platform.OS === 'web') {
     try {
-      if (typeof window !== 'undefined') window.localStorage.removeItem(key);
+      getWebStorage(key)?.removeItem(key);
     } catch {
       // ignore
     }

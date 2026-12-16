@@ -52,7 +52,7 @@ export function App() {
   }
   return (
     <QueryClientProvider client={queryClient}>
-      <ZolexoraAuthProvider authUrl={authUrl} product="fleetcores" optimisticHydration>
+      <ZolexoraAuthProvider authUrl={authUrl} product="fleetcores" storageMode="session" optimisticHydration>
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<AdminPortal />} />

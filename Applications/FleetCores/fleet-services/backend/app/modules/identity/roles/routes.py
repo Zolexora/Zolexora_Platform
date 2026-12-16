@@ -7,10 +7,13 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
+    AuthenticatedIdentity,
     AuthenticatedUser,
     get_current_active_organisation,
     invalidate_auth_caches,
+    require_any_permission,
     require_permission,
+    require_platform_admin,
 )
 from app.db.session import get_db
 from app.modules.core.platform.capabilities import FLEETCORES_CAPABILITY_REGISTRY
@@ -57,7 +60,7 @@ async def get_capability_registry(
 
 @router.post("/capabilities/sync")
 async def sync_capability_registry(
-    _: AuthenticatedUser = Depends(require_permission("users.manage")),
+    _: AuthenticatedIdentity = Depends(require_platform_admin),
 ):
     """Pushes the canonical FleetCores capability list to AuthGuard's permission catalog."""
     from app.auth.catalog import register_catalog
@@ -98,7 +101,7 @@ async def list_platform_role_templates(
 
 @router.get("/organisations/roles", response_model=list[RoleResponse])
 async def list_organisation_roles(
-    user: AuthenticatedUser = Depends(get_current_active_organisation),
+    user: AuthenticatedUser = Depends(require_any_permission("users.manage", "identity.users.manage", "identity.users.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await list_roles(user.organisation_id, db)
@@ -116,7 +119,7 @@ async def create_organisation_role(
 @router.get("/organisations/roles/{role_id}", response_model=RoleResponse)
 async def get_organisation_role(
     role_id: uuid.UUID,
-    user: AuthenticatedUser = Depends(get_current_active_organisation),
+    user: AuthenticatedUser = Depends(require_any_permission("users.manage", "identity.users.manage", "identity.users.view")),
     db: AsyncSession = Depends(get_db),
 ):
     role = await get_role(role_id, user.organisation_id, db)
@@ -171,7 +174,7 @@ async def archive_organisation_role(
 
 @router.get("/organisations/members-with-roles", response_model=list[MemberWithRoleResponse])
 async def list_members_roles(
-    user: AuthenticatedUser = Depends(get_current_active_organisation),
+    user: AuthenticatedUser = Depends(require_any_permission("users.manage", "identity.users.manage", "identity.users.view")),
     db: AsyncSession = Depends(get_db),
 ):
     return await list_members_with_roles(user.organisation_id, db)

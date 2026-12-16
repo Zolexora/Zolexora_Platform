@@ -16,6 +16,7 @@ from app.core.tenant import TenantContext
 from app.modules.operations.access_scope import (
     client_scope_clause,
     ensure_client_access,
+    ensure_operating_unit_access,
     resolve_operational_scope,
 )
 from app.modules.crm.clients.schemas import (
@@ -68,44 +69,112 @@ async def get_client(
     return client
 
 @router.patch("/{client_id}", response_model=ClientResponse, dependencies=[Depends(require_any_permission("crm.clients.edit", "compliance.verify", "identity.users.manage"))])
-async def update_client(client_id: uuid.UUID, data: ClientUpdate, service: ClientService = Depends(get_client_service)):
+async def update_client(
+    client_id: uuid.UUID,
+    data: ClientUpdate,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    await ensure_client_access(ctx, ctx.db, client_id)
     return await service.update_client(client_id, data)
 
 # Client Locations
 @router.get("/{client_id}/locations", response_model=List[ClientLocationResponse], dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view"))])
-async def list_locations(client_id: uuid.UUID, service: ClientService = Depends(get_client_service)):
+async def list_locations(
+    client_id: uuid.UUID,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    await ensure_client_access(ctx, ctx.db, client_id)
     return await service.list_locations(client_id)
 
 @router.post("/{client_id}/locations", response_model=ClientLocationResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_permission("crm.clients.create", "crm.clients.edit", "identity.users.manage"))])
-async def create_location(client_id: uuid.UUID, data: ClientLocationCreate, service: ClientService = Depends(get_client_service)):
+async def create_location(
+    client_id: uuid.UUID,
+    data: ClientLocationCreate,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    scope = await ensure_client_access(ctx, ctx.db, client_id)
+    if scope.is_ou_restricted and data.operating_unit_id is not None:
+        await ensure_operating_unit_access(scope, data.operating_unit_id)
     return await service.create_location(client_id, data)
 
 @router.get("/{client_id}/locations/{location_id}", response_model=ClientLocationResponse, dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view"))])
-async def get_location(client_id: uuid.UUID, location_id: uuid.UUID, service: ClientService = Depends(get_client_service)):
+async def get_location(
+    client_id: uuid.UUID,
+    location_id: uuid.UUID,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    await ensure_client_access(ctx, ctx.db, client_id)
     return await service.get_location(client_id, location_id)
 
 @router.patch("/{client_id}/locations/{location_id}", response_model=ClientLocationResponse, dependencies=[Depends(require_any_permission("crm.clients.edit", "compliance.verify"))])
-async def update_location(client_id: uuid.UUID, location_id: uuid.UUID, data: ClientLocationUpdate, service: ClientService = Depends(get_client_service)):
+async def update_location(
+    client_id: uuid.UUID,
+    location_id: uuid.UUID,
+    data: ClientLocationUpdate,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    await ensure_client_access(ctx, ctx.db, client_id)
     return await service.update_location(client_id, location_id, data)
 
 # Transfers & History
 @router.post("/{client_id}/locations/{location_id}/transfer", response_model=ClientLocationResponse, dependencies=[Depends(require_any_permission("crm.clients.edit", "identity.users.manage"))])
-async def transfer_location(client_id: uuid.UUID, location_id: uuid.UUID, data: ClientLocationTransferRequest, service: ClientService = Depends(get_client_service)):
+async def transfer_location(
+    client_id: uuid.UUID,
+    location_id: uuid.UUID,
+    data: ClientLocationTransferRequest,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    scope = await ensure_client_access(ctx, ctx.db, client_id)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, data.new_operating_unit_id)
     return await service.transfer_location(client_id, location_id, data)
 
 @router.get("/{client_id}/locations/{location_id}/history", response_model=List[ClientLocationOUHistoryResponse], dependencies=[Depends(require_permission("crm.clients.view"))])
-async def get_location_history(client_id: uuid.UUID, location_id: uuid.UUID, service: ClientService = Depends(get_client_service)):
+async def get_location_history(
+    client_id: uuid.UUID,
+    location_id: uuid.UUID,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    await ensure_client_access(ctx, ctx.db, client_id)
     return await service.list_location_history(client_id, location_id)
 
 # Relationships
 @router.get("/{client_id}/operating-units", response_model=List[ClientOURelationshipResponse], dependencies=[Depends(require_permission("crm.clients.view"))])
-async def list_ou_relationships(client_id: uuid.UUID, service: ClientService = Depends(get_client_service)):
+async def list_ou_relationships(
+    client_id: uuid.UUID,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    await ensure_client_access(ctx, ctx.db, client_id)
     return await service.list_ou_relationships(client_id)
 
 @router.post("/{client_id}/operating-units", response_model=ClientOURelationshipResponse, dependencies=[Depends(require_any_permission("crm.clients.edit", "identity.users.manage"))])
-async def add_ou_relationship(client_id: uuid.UUID, data: ClientOURelationshipRequest, service: ClientService = Depends(get_client_service)):
+async def add_ou_relationship(
+    client_id: uuid.UUID,
+    data: ClientOURelationshipRequest,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    scope = await ensure_client_access(ctx, ctx.db, client_id)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, data.operating_unit_id)
     return await service.add_ou_relationship(client_id, data)
 
 @router.delete("/{client_id}/operating-units/{ou_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_any_permission("crm.clients.edit", "identity.users.manage"))])
-async def remove_ou_relationship(client_id: uuid.UUID, ou_id: uuid.UUID, service: ClientService = Depends(get_client_service)):
+async def remove_ou_relationship(
+    client_id: uuid.UUID,
+    ou_id: uuid.UUID,
+    service: ClientService = Depends(get_client_service),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    scope = await ensure_client_access(ctx, ctx.db, client_id)
+    if scope.is_ou_restricted:
+        await ensure_operating_unit_access(scope, ou_id)
     await service.remove_ou_relationship(client_id, ou_id)

@@ -117,8 +117,11 @@ async def _hydrate_vehicles(
 ) -> list[VehicleResponse]:
     vendor_ids = {v.vendor_id for v in vehicles if v.vendor_id}
     vendor_map: dict[uuid.UUID, Vendor] = {}
-    if vendor_ids:
-        res = await db.execute(select(Vendor).where(Vendor.id.in_(vendor_ids)))
+    if vendor_ids and vehicles:
+        org_id = vehicles[0].organisation_id
+        res = await db.execute(
+            select(Vendor).where(Vendor.organisation_id == org_id, Vendor.id.in_(vendor_ids))
+        )
         vendor_map = {vnd.id: vnd for vnd in res.scalars().all()}
 
     ou_ids = {v.operating_unit_id for v in vehicles if v.operating_unit_id}
@@ -191,7 +194,17 @@ async def _resolve_vendor_id(
     db: AsyncSession,
 ) -> Optional[uuid.UUID]:
     if vendor_id:
-        return vendor_id
+        exists_id = (
+            await db.execute(
+                select(Vendor.id).where(Vendor.organisation_id == org_id, Vendor.id == vendor_id)
+            )
+        ).scalar_one_or_none()
+        if not exists_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Vendor not found in your organisation",
+            )
+        return exists_id
     if vendor_zolexora_id and vendor_zolexora_id.strip():
         public_id = vendor_zolexora_id.strip().lower() if "@" in vendor_zolexora_id else vendor_zolexora_id.strip().upper()
         vnd = (
@@ -1124,6 +1137,9 @@ async def update_vehicle(
             vehicle.vendor_id = await _resolve_vendor_id(org_id, None, None, str(public_id), db)
         elif "vendor_id" not in update_data and "vendor_code" not in update_data:
             vehicle.vendor_id = None
+
+    if update_data.get("vendor_id") is not None:
+        update_data["vendor_id"] = await _resolve_vendor_id(org_id, update_data["vendor_id"], None, None, db)
 
     for field, val in update_data.items():
         if field == "registration_number":

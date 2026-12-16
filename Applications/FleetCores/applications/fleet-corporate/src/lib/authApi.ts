@@ -20,8 +20,8 @@ interface SessionResponse {
 }
 
 const FLEETCORES_PRODUCT = 'fleetcores';
-// Keep pending PKCE state valid up to 24h so an idle MyAccount tab can still complete sign-in.
-const PKCE_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+// Keep pending PKCE state bounded to 30 minutes.
+const PKCE_PENDING_TTL_MS = 30 * 60 * 1000;
 let refreshPromise: Promise<BusinessSession | null> | null = null;
 
 function toSession(res: SessionResponse): BusinessSession {
@@ -133,7 +133,6 @@ export const authApi = {
     }
 
     const pending = await storage.getOAuthPkce();
-    await storage.clearOAuthPkce();
 
     if (!pending) {
       throw new AuthApiError('Missing PKCE session state. Please start sign-in again.', 'OAUTH_NO_STATE', 400);
@@ -141,13 +140,14 @@ export const authApi = {
     if (!state || pending.state !== state) {
       throw new AuthApiError('OAuth state mismatch. Please start sign-in again.', 'OAUTH_STATE_MISMATCH', 400);
     }
-    const stateAge = Date.now() - pending.createdAt;
-    if (!Number.isFinite(pending.createdAt) || stateAge < 0 || stateAge > PKCE_PENDING_TTL_MS) {
-      throw new AuthApiError('OAuth sign-in expired. Please start sign-in again.', 'OAUTH_STATE_EXPIRED', 400);
-    }
     const redirectUri = expectedRedirectUri || pending.redirectUri;
     if (redirectUri !== pending.redirectUri) {
       throw new AuthApiError('OAuth redirect URI mismatch. Please start sign-in again.', 'OAUTH_REDIRECT_MISMATCH', 400);
+    }
+    await storage.clearOAuthPkce();
+    const stateAge = Date.now() - pending.createdAt;
+    if (!Number.isFinite(pending.createdAt) || stateAge < 0 || stateAge > PKCE_PENDING_TTL_MS) {
+      throw new AuthApiError('OAuth sign-in expired. Please start sign-in again.', 'OAUTH_STATE_EXPIRED', 400);
     }
 
     const raw = await authFetch<SessionResponse>('/api/v1/oauth/token', {

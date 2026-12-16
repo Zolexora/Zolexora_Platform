@@ -238,7 +238,7 @@ export function OurServicesPage() {
         <div>
           <h1 className="text-2xl font-bold text-white">Create Services</h1>
           <p className="text-sm text-slate-400">
-            Select which Master Sheet columns each service needs for its bookings.
+            Required booking columns are checked again when a member completes a duty for finance.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 self-start">

@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status, Query, Body, Path, UploadFile, File, Form
 from fastapi.responses import Response
+from sqlalchemy import and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 from sqlalchemy.orm import selectinload
@@ -32,6 +33,22 @@ from app.modules.core.compliance.schemas import (
     ComplianceEvaluation,
 )
 from app.modules.core.compliance.engine import ComplianceEngine
+from app.modules.crm.clients.models import Client
+from app.modules.crm.vendors.models import Vendor
+from app.modules.fleet.drivers.models import Driver
+from app.modules.fleet.vehicles.models import Vehicle
+from app.modules.operations.access_scope import (
+    OperationalScope,
+    client_scope_clause,
+    driver_scope_clause,
+    ensure_client_access,
+    ensure_driver_access,
+    ensure_vehicle_access,
+    ensure_vendor_access,
+    resolve_operational_scope,
+    vehicle_scope_clause,
+    vendor_scope_clause,
+)
 
 router = APIRouter(prefix="/api/v1/compliance", tags=["Compliance"])
 
@@ -84,6 +101,80 @@ async def create_requirement(
     await db.refresh(requirement)
     return requirement
 
+async def _ensure_compliance_entity_access(
+    ctx: AuthenticatedUser,
+    db: AsyncSession,
+    entity_type: ComplianceEntityType,
+    entity_id: uuid.UUID,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    org_id = ctx.organisation_id
+    if entity_type == ComplianceEntityType.ORGANISATION:
+        if entity_id != org_id:
+            raise HTTPException(status_code=404, detail="Organisation not found")
+        if resolved.is_persona_scoped:
+            raise HTTPException(status_code=403, detail="Access denied for organisation compliance records")
+        return resolved
+    model_cls = {
+        ComplianceEntityType.VEHICLE: Vehicle,
+        ComplianceEntityType.DRIVER: Driver,
+        ComplianceEntityType.VENDOR: Vendor,
+        ComplianceEntityType.CUSTOMER: Client,
+    }[entity_type]
+    exists_id = (
+        await db.execute(select(model_cls.id).where(model_cls.organisation_id == org_id, model_cls.id == entity_id))
+    ).scalar_one_or_none()
+    if not exists_id:
+        raise HTTPException(status_code=404, detail=f"{entity_type.value.title()} not found in this organisation")
+    if entity_type == ComplianceEntityType.VEHICLE:
+        return await ensure_vehicle_access(ctx, db, entity_id, scope=resolved)
+    if entity_type == ComplianceEntityType.DRIVER:
+        return await ensure_driver_access(ctx, db, entity_id, scope=resolved)
+    if entity_type == ComplianceEntityType.VENDOR:
+        return await ensure_vendor_access(ctx, db, entity_id, scope=resolved)
+    return await ensure_client_access(ctx, db, entity_id, scope=resolved)
+
+
+def _compliance_record_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    clauses = []
+    if not scope.is_persona_scoped and not scope.is_ou_restricted:
+        clauses.append(
+            and_(
+                ComplianceRecord.entity_type == ComplianceEntityType.ORGANISATION,
+                ComplianceRecord.entity_id == org_id,
+            )
+        )
+    v_clause = vehicle_scope_clause(scope, org_id)
+    v_subq = select(Vehicle.id).where(Vehicle.organisation_id == org_id)
+    if v_clause is not None:
+        v_subq = v_subq.where(v_clause)
+    clauses.append(and_(ComplianceRecord.entity_type == ComplianceEntityType.VEHICLE, ComplianceRecord.entity_id.in_(v_subq)))
+
+    d_clause = driver_scope_clause(scope, org_id)
+    d_subq = select(Driver.id).where(Driver.organisation_id == org_id)
+    if d_clause is not None:
+        d_subq = d_subq.where(d_clause)
+    clauses.append(and_(ComplianceRecord.entity_type == ComplianceEntityType.DRIVER, ComplianceRecord.entity_id.in_(d_subq)))
+
+    c_clause = client_scope_clause(scope, org_id)
+    c_subq = select(Client.id).where(Client.organisation_id == org_id)
+    if c_clause is not None:
+        c_subq = c_subq.where(c_clause)
+    clauses.append(and_(ComplianceRecord.entity_type == ComplianceEntityType.CUSTOMER, ComplianceRecord.entity_id.in_(c_subq)))
+
+    vnd_clause = vendor_scope_clause(scope, org_id)
+    vnd_subq = select(Vendor.id).where(Vendor.organisation_id == org_id)
+    if vnd_clause is not None:
+        vnd_subq = vnd_subq.where(vnd_clause)
+    clauses.append(and_(ComplianceRecord.entity_type == ComplianceEntityType.VENDOR, ComplianceRecord.entity_id.in_(vnd_subq)))
+
+    return or_(*clauses)
+
+
 @router.get("/records", response_model=List[ComplianceRecordResponse])
 async def list_records(
     entity_type: Optional[ComplianceEntityType] = None,
@@ -94,7 +185,13 @@ async def list_records(
     current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
+    scope = await resolve_operational_scope(current_user, db)
+    if entity_type and entity_id:
+        await _ensure_compliance_entity_access(current_user, db, entity_type, entity_id, scope=scope)
     stmt = select(ComplianceRecord).where(ComplianceRecord.organisation_id == current_user.organisation_id)
+    scope_clause = _compliance_record_scope_clause(scope, current_user.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if entity_type:
         stmt = stmt.where(ComplianceRecord.entity_type == entity_type)
     if entity_id:
@@ -143,6 +240,7 @@ async def create_or_update_record(
     current_user: AuthenticatedUser = Depends(_COMPLIANCE_EDIT_DEP),
     db: AsyncSession = Depends(get_db),
 ):
+    await _ensure_compliance_entity_access(current_user, db, req.entity_type, req.entity_id)
     return await _upsert_record(req, current_user.organisation_id, db)
 
 
@@ -162,6 +260,7 @@ async def upload_record_document(
     db: AsyncSession = Depends(get_db),
 ):
     """Stores the document in R2 and attaches it to the entity's compliance record."""
+    await _ensure_compliance_entity_access(current_user, db, entity_type, entity_id)
     if file.content_type not in UPLOAD_TYPES:
         raise HTTPException(status_code=415, detail="Only PDF, JPEG, PNG or WebP documents are accepted")
     data = await file.read(UPLOAD_MAX_BYTES + 1)
@@ -236,6 +335,15 @@ async def evaluate_compliance(
     current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):
+    scope = await resolve_operational_scope(current_user, db)
+    if vehicle_id is not None:
+        await _ensure_compliance_entity_access(current_user, db, ComplianceEntityType.VEHICLE, vehicle_id, scope=scope)
+    if driver_id is not None:
+        await _ensure_compliance_entity_access(current_user, db, ComplianceEntityType.DRIVER, driver_id, scope=scope)
+    if vendor_id is not None:
+        await _ensure_compliance_entity_access(current_user, db, ComplianceEntityType.VENDOR, vendor_id, scope=scope)
+    if customer_id is not None:
+        await _ensure_compliance_entity_access(current_user, db, ComplianceEntityType.CUSTOMER, customer_id, scope=scope)
     return await ComplianceEngine.evaluate(
         db=db,
         organisation_id=current_user.organisation_id,
@@ -297,6 +405,9 @@ async def export_compliance_docs(
     """Exports uploaded compliance documents as a ZIP grouped into folders by
     registration number (VEHICLE), vendor name (VENDOR), or client name (CUSTOMER)."""
     org_id = current_user.organisation_id
+    scope = await resolve_operational_scope(current_user, db)
+    if entity_id is not None:
+        await _ensure_compliance_entity_access(current_user, db, entity_type, entity_id, scope=scope)
     stmt = (
         select(ComplianceRecord)
         .options(selectinload(ComplianceRecord.requirement))
@@ -307,6 +418,9 @@ async def export_compliance_docs(
             ComplianceRecord.document_url != "",
         )
     )
+    scope_clause = _compliance_record_scope_clause(scope, org_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     if entity_id is not None:
         stmt = stmt.where(ComplianceRecord.entity_id == entity_id)
 
@@ -321,24 +435,44 @@ async def export_compliance_docs(
     folder_map: dict[uuid.UUID, str] = {}
 
     if entity_type == ComplianceEntityType.VEHICLE:
-        from app.modules.fleet.vehicles.models import Vehicle
-
-        rows = (await db.execute(select(Vehicle.id, Vehicle.registration_number).where(Vehicle.id.in_(entity_ids)))).all()
+        rows = (
+            await db.execute(
+                select(Vehicle.id, Vehicle.registration_number).where(
+                    Vehicle.organisation_id == org_id,
+                    Vehicle.id.in_(entity_ids),
+                )
+            )
+        ).all()
         folder_map = {eid: _safe_zip_segment(reg, str(eid)) for eid, reg in rows}
     elif entity_type == ComplianceEntityType.VENDOR:
-        from app.modules.crm.vendors.models import Vendor
-
-        rows = (await db.execute(select(Vendor.id, Vendor.name).where(Vendor.id.in_(entity_ids)))).all()
+        rows = (
+            await db.execute(
+                select(Vendor.id, Vendor.name).where(
+                    Vendor.organisation_id == org_id,
+                    Vendor.id.in_(entity_ids),
+                )
+            )
+        ).all()
         folder_map = {eid: _safe_zip_segment(name, str(eid)) for eid, name in rows}
     elif entity_type == ComplianceEntityType.CUSTOMER:
-        from app.modules.crm.clients.models import Client
-
-        rows = (await db.execute(select(Client.id, Client.name).where(Client.id.in_(entity_ids)))).all()
+        rows = (
+            await db.execute(
+                select(Client.id, Client.name).where(
+                    Client.organisation_id == org_id,
+                    Client.id.in_(entity_ids),
+                )
+            )
+        ).all()
         folder_map = {eid: _safe_zip_segment(name, str(eid)) for eid, name in rows}
     elif entity_type == ComplianceEntityType.DRIVER:
-        from app.modules.fleet.drivers.models import Driver
-
-        rows = (await db.execute(select(Driver.id, Driver.full_name).where(Driver.id.in_(entity_ids)))).all()
+        rows = (
+            await db.execute(
+                select(Driver.id, Driver.full_name).where(
+                    Driver.organisation_id == org_id,
+                    Driver.id.in_(entity_ids),
+                )
+            )
+        ).all()
         folder_map = {eid: _safe_zip_segment(name, str(eid)) for eid, name in rows}
 
     downloads = await asyncio.gather(

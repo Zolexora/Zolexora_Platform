@@ -19,6 +19,11 @@ from app.modules.crm.vendors.schemas import (
     VendorUpdate,
 )
 from app.modules.crm.vendors import service
+from app.modules.operations.access_scope import (
+    ensure_vendor_access,
+    resolve_operational_scope,
+    vendor_scope_clause,
+)
 
 router = APIRouter(prefix="/api/v1/vendors", tags=["Vendors"])
 
@@ -113,6 +118,8 @@ async def list_vendors(
     ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.view", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
+    scope = await resolve_operational_scope(ctx, db)
+    clause = vendor_scope_clause(scope, ctx.organisation_id)
     return await service.list_vendors(
         org_id=ctx.organisation_id,
         db=db,
@@ -121,6 +128,7 @@ async def list_vendors(
         search=search,
         skip=skip,
         limit=limit,
+        scope_clause=clause,
     )
 
 
@@ -129,10 +137,10 @@ async def get_my_vendor(
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    """The vendor record linked to the signed-in caller (matched on email or phone)."""
-    if not ctx.email and not ctx.phone_number:
-        raise HTTPException(status_code=404, detail="Your account has no email or phone to match a vendor record")
-    vendor = await find_vendor_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number)
+    """The vendor record linked to the signed-in caller (matched on Zolexora ID, email, or phone)."""
+    if not ctx.email and not ctx.phone_number and not ctx.zolexora_id:
+        raise HTTPException(status_code=404, detail="Your account has no Zolexora ID, email, or phone to match a vendor record")
+    vendor = await find_vendor_for_caller(db, ctx.organisation_id, ctx.email, ctx.phone_number, ctx.zolexora_id)
     if not vendor:
         raise HTTPException(status_code=404, detail="No vendor record in this organisation matches your account")
     return vendor
@@ -144,11 +152,13 @@ async def get_vendor(
     ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.view", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.get_vendor(
+    res = await service.get_vendor(
         org_id=ctx.organisation_id,
         vendor_id=vendor_id,
         db=db,
     )
+    await ensure_vendor_access(ctx, db, vendor_id)
+    return res
 
 
 @router.patch("/{vendor_id}", response_model=VendorResponse)
@@ -158,6 +168,7 @@ async def update_vendor(
     ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_vendor_access(ctx, db, vendor_id)
     return await service.update_vendor(
         org_id=ctx.organisation_id,
         vendor_id=vendor_id,
@@ -173,6 +184,7 @@ async def delete_vendor(
     ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.edit", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_vendor_access(ctx, db, vendor_id)
     await service.delete_vendor(
         org_id=ctx.organisation_id,
         vendor_id=vendor_id,

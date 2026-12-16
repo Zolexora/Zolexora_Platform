@@ -20,6 +20,11 @@ from app.modules.fleet.drivers.schemas import (
     DriverUpdate,
 )
 from app.modules.fleet.drivers import service
+from app.modules.operations.access_scope import (
+    driver_scope_clause,
+    ensure_driver_access,
+    resolve_operational_scope,
+)
 
 router = APIRouter(prefix="/api/v1/drivers", tags=["Drivers"])
 
@@ -110,6 +115,8 @@ async def list_drivers(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
+    scope = await resolve_operational_scope(ctx, db)
+    scope_clause = driver_scope_clause(scope, ctx.organisation_id)
     return await service.list_drivers(
         org_id=ctx.organisation_id,
         db=db,
@@ -118,6 +125,7 @@ async def list_drivers(
         search=search,
         skip=skip,
         limit=limit,
+        scope_clause=scope_clause,
     )
 
 
@@ -147,11 +155,13 @@ async def get_driver(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "operations.dispatch.view", "operations.dispatch.assign", "operations.bookings.create", "operations.bookings.edit", "operations.duties.create", "operations.duties.edit", "identity.users.manage", "compliance.view")),
     db: AsyncSession = Depends(get_db),
 ):
-    return await service.get_driver(
+    res = await service.get_driver(
         org_id=ctx.organisation_id,
         driver_id=driver_id,
         db=db,
     )
+    await ensure_driver_access(ctx, db, driver_id)
+    return res
 
 
 @router.patch("/{driver_id}", response_model=DriverResponse)
@@ -161,6 +171,7 @@ async def update_driver(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_driver_access(ctx, db, driver_id)
     return await service.update_driver(
         org_id=ctx.organisation_id,
         driver_id=driver_id,
@@ -176,6 +187,7 @@ async def delete_driver(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_driver_access(ctx, db, driver_id)
     await service.delete_driver(
         org_id=ctx.organisation_id,
         driver_id=driver_id,
@@ -191,6 +203,7 @@ async def upload_avatar(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_driver_access(ctx, db, driver_id)
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Avatar exceeds the 10 MB limit")
@@ -211,6 +224,7 @@ async def upload_document(
     ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.edit", "compliance.verify", "identity.users.manage")),
     db: AsyncSession = Depends(get_db),
 ):
+    await ensure_driver_access(ctx, db, driver_id)
     content = await file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="Document exceeds the 10 MB limit")

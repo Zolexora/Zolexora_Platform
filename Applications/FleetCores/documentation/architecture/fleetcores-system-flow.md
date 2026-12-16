@@ -95,8 +95,9 @@ flowchart TD
     T2 --> P1["6a. Passenger Tracking\n(Web: /t/:token | Mobile: /duty/passenger-trip?id=...)"]
     T2 --> T3["7. Receipts & POD Upload\n(POST /trips/{trip_id}/receipts & /pod\nMobile: /expense/log)"]
     T3 --> T4["8. Trip Completed\n(POST /trips/{trip_id}/complete\nMobile: /duty/complete-trip/[trip_id])"]
-    T4 --> F1["9. Auto-Invoicing (Best-Effort)\n(auto_generate_trip_invoice -> BillingRecord +\nFinancialSnapshot + DRAFT Invoice)"]
-    F1 --> F2["10. Billing, Payments & P&L\n(/sp/invoices, /sp/payments, /sp/vendor-settlements, /sp/reports/pnl)"]
+    T4 --> F1["9. Authorized Duty Completion\n(operations.duties.complete; validate service fields)"]
+    F1 --> F1A["10. Finance Drafts\n(BillingRecord + DRAFT Invoice + vendor Payable when applicable)"]
+    F1A --> F2["11. Billing, Payments & P&L\n(/sp/invoices, /sp/payments, /sp/vendor-settlements, /sp/reports/pnl)"]
 ```
 
 ### Key Real-Time & Automated Flows
@@ -111,8 +112,8 @@ flowchart TD
    - **Mobile (`fleet-corporate`):** Tapping the push notification deep-links directly into `/duty/passenger-trip` (`src/lib/usePushNotifications.ts`), and client users tapping `PASSENGER` duties in `(tabs)/workspace.tsx` route to `/duty/passenger-trip?id=...` showing live trip progress, `share_token`, timestamps, and boarding PIN.
    - **Web (`fleet-webapp`):** Public tracking page at `/t/:token` (`PublicTrackingPage`).
 
-3. **Auto-Invoicing on Trip Completion:**
-   - When `POST /trips/{trip_id}/complete` runs (`app/modules/operations/trips/service.py` → `complete_trip`), it invokes `auto_generate_trip_invoice` (`app/modules/finance/invoices/routes.py`) in a best-effort block (never blocking trip completion if rate card setup is incomplete).
+3. **Finance Drafts on Duty Completion:**
+   - `POST /trips/{trip_id}/complete` records Trip closeout only. A member with `operations.duties.complete` finalizes the duty after service-required booking fields pass validation. Finance draft generation runs in the same transaction; missing customer pricing or a required vendor schedule prevents duty completion.
    - `FinancialEngine.calculate_snapshot` computes the `FinancialSnapshot` (converting `Decimal` inputs to `str` for JSONB compatibility in `app/modules/finance/billing/engine.py`), creates a `BillingRecord`, and uses `build_invoice_from_records` to generate a `DRAFT` invoice linked to `Booking.customer_id`.
 
 ---

@@ -8,11 +8,12 @@ All web (`fleet-webapp`) and mobile (`fleet-corporate`, `yatraago-capt`, `yatraa
 2. **Arrived at Pickup** (`STARTED` → `ARRIVED_PICKUP`): marks arrival at the pickup point (with 350m geofence prompt on mobile) and alerts passengers.
 3. **Start Transit** (`ARRIVED_PICKUP` → `IN_TRANSIT`): passenger boarded / cargo loaded; cab departs pickup for drop.
 4. **Arrived at Drop** (`IN_TRANSIT` → `ARRIVED_DROP`): stops live GPS background tracking and marks drop arrival.
-5. **Complete Trip & POD** (`ARRIVED_DROP` → Trip `TRIP_COMPLETED` → Duty `DUTY_COMPLETED`): enforces `NIGHT_SHIFT_SAFE_DROP_REQUIRED` (`400`) when `escort_required=True`, completes the `Trip` (`end_odometer >= start_odometer`), marks the parent `Booking` `COMPLETED` once all non-cancelled duties finish, and auto-generates the `BillingRecord` + `DRAFT` invoice.
+5. **Trip closeout** (`ARRIVED_DROP` → Trip `TRIP_COMPLETED`): records the ending odometer, end location, POD, and expenses. It does not complete the Duty or Booking.
+6. **Member duty completion** (Trip `TRIP_COMPLETED` → Duty `DUTY_COMPLETED`): requires `operations.duties.complete`, safe-drop confirmation when applicable, and all booking fields configured as required for that service. This marks the booking `COMPLETED` after all active duties finish and triggers finance draft generation.
 
 ### Dispatch force-completion
 
-- Members with the dedicated `operations.duties.complete` permission can force-complete a duty from Dispatch, individually or in bulk. It only applies at `ARRIVED_DROP`, requires safe-drop confirmation when applicable, and skips duties with a Trip so trip closeout still records odometer, POD, and expenses.
+- Members with `operations.duties.complete` can finalize duties individually or in bulk after required service fields are present. When a Trip exists, it must first be `TRIP_COMPLETED`; trip closeout itself does not mark the Duty complete.
 
 Toll statements are managed separately in the Finance **Toll Statements** board. Uploaded documents remain unlinked with `PENDING` status; toll matching and trip amount calculations are reserved for a later reconciliation engine.
 
@@ -53,14 +54,18 @@ ARRIVED_DROP
    ├──► Standard path (Trip exists):
    │       POST /api/v1/trips/{trip_id}/complete (end_odometer >= start_odometer, POD/expenses)
    │       ──► Enforces safe-drop guard (`400 NIGHT_SHIFT_SAFE_DROP_REQUIRED` if missing)
-   │       ──► Marks Trip TRIP_COMPLETED, syncs Duty DUTY_COMPLETED
+   │       ──► Marks Trip TRIP_COMPLETED and records closeout data
+   │       ──► Authorized member completes Duty: POST /api/v1/duties/{id}/complete
+   │       ──► Revalidates service-required booking fields and safe-drop
+   │       ──► Marks Duty DUTY_COMPLETED
    │       ──► Transitions Booking -> COMPLETED if all non-cancelled duties are DUTY_COMPLETED
-   │       ──► Auto-generates BillingRecord + DRAFT invoice
+   │       ──► Generates finance drafts
    │
    └──► Fallback path (no Trip record created):
-           POST /api/v1/duties/{id}/complete
+           POST /api/v1/duties/{id}/complete (member with operations.duties.complete)
            ──► Enforces safe-drop guard (`400 NIGHT_SHIFT_SAFE_DROP_REQUIRED` if missing)
-           ──► Marks Duty DUTY_COMPLETED, syncs Booking -> COMPLETED, auto-generates DRAFT invoice
+           ──► Revalidates service-required booking fields
+           ──► Marks Duty DUTY_COMPLETED, syncs Booking -> COMPLETED, generates finance drafts
 ```
 
 ---

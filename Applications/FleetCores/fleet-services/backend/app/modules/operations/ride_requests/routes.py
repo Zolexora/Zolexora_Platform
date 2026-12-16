@@ -1,6 +1,8 @@
+from collections import OrderedDict
 import datetime
 from decimal import Decimal
 import secrets
+import time
 import uuid
 from typing import Optional
 
@@ -15,7 +17,7 @@ from app.auth.dependencies import (
     require_org_any_permission,
     require_org_permission,
 )
-from app.db.session import get_db, rls_bypass
+from app.db.session import clear_tenant_context, get_db, rls_bypass, set_tenant_context
 from app.modules.crm.clients.models import Client, ClientStatus
 from app.modules.identity.organisations.models import Organisation
 from app.modules.finance.payables.enums import PayableStatus
@@ -38,6 +40,42 @@ from app.modules.operations.ride_requests.schemas import (
 
 router = APIRouter(tags=["YatraaGo & Captain Market"])
 IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+_PIN_FAILURES: OrderedDict[tuple[uuid.UUID, uuid.UUID], tuple[int, float]] = OrderedDict()
+_PIN_MAX_ATTEMPTS = 5
+_PIN_LOCKOUT_SECONDS = 900.0
+
+
+def _check_pin_rate_limit(request_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    key = (request_id, user_id)
+    hit = _PIN_FAILURES.get(key)
+    if not hit:
+        return
+    count, expires_at = hit
+    now = time.monotonic()
+    if expires_at <= now:
+        _PIN_FAILURES.pop(key, None)
+        return
+    if count >= _PIN_MAX_ATTEMPTS:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many failed boarding PIN attempts. Try again later.",
+        )
+
+
+def _record_pin_failure(request_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    key = (request_id, user_id)
+    now = time.monotonic()
+    hit = _PIN_FAILURES.get(key)
+    count = (hit[0] + 1) if hit and hit[1] > now else 1
+    while _PIN_FAILURES and next(iter(_PIN_FAILURES.values()))[1] <= now:
+        _PIN_FAILURES.popitem(last=False)
+    while len(_PIN_FAILURES) >= 10_000:
+        _PIN_FAILURES.popitem(last=False)
+    _PIN_FAILURES[key] = (count, now + _PIN_LOCKOUT_SECONDS)
+
+
+def _clear_pin_failures(request_id: uuid.UUID, user_id: uuid.UUID) -> None:
+    _PIN_FAILURES.pop((request_id, user_id), None)
 
 
 async def _next_request_number(db: AsyncSession, prefix: str) -> str:
@@ -52,6 +90,7 @@ def _serialize(
     rr: RideRequest,
     *,
     expose_pin: bool = False,
+    mask_contact: bool = False,
     booking: Optional[Booking] = None,
     duty: Optional[Duty] = None,
 ) -> RideRequestResponse:
@@ -62,8 +101,8 @@ def _serialize(
         status=rr.status,
         requester_user_id=rr.requester_user_id,
         requester_name=rr.requester_name,
-        requester_phone=rr.requester_phone,
-        requester_email=rr.requester_email,
+        requester_phone=None if mask_contact else rr.requester_phone,
+        requester_email=None if mask_contact else rr.requester_email,
         organisation_id=rr.organisation_id,
         source_organisation_name=rr.source_organisation_name,
         booking_id=rr.booking_id,
@@ -93,7 +132,11 @@ def _serialize(
 
 
 async def _enrich_rides(
-    db: AsyncSession, rows: list[RideRequest], *, expose_pin: bool
+    db: AsyncSession,
+    rows: list[RideRequest],
+    *,
+    expose_pin: bool,
+    mask_open_contact_for: Optional[uuid.UUID] = None,
 ) -> list[RideRequestResponse]:
     booking_ids = [r.booking_id for r in rows if r.booking_id]
     bookings_by_id: dict[uuid.UUID, Booking] = {}
@@ -110,6 +153,12 @@ async def _enrich_rides(
         _serialize(
             r,
             expose_pin=expose_pin,
+            mask_contact=(
+                mask_open_contact_for is not None
+                and r.status == "OPEN"
+                and r.requester_user_id != mask_open_contact_for
+                and r.captain_user_id != mask_open_contact_for
+            ),
             booking=bookings_by_id.get(r.booking_id) if r.booking_id else None,
             duty=duties_by_booking.get(r.booking_id) if r.booking_id else None,
         )
@@ -234,7 +283,8 @@ async def list_yatraago_requests_for_corporate(
             )
         res = await ctx.db.execute(q.order_by(RideRequest.created_at.desc()).limit(50))
         rows = list(res.scalars().all())
-        return await _enrich_rides(ctx.db, rows, expose_pin=False)
+    # Run booking/duty enrichment strictly inside the caller's tenant RLS context (no bypass).
+    return await _enrich_rides(ctx.db, rows, expose_pin=False, mask_open_contact_for=ctx.user_id)
 
 
 @router.post("/api/v1/bookings/yatraago-requests/{request_id}/take", response_model=ClaimYatraagoResponse)
@@ -443,7 +493,7 @@ async def list_captain_market_requests(
             q = q.where(RideRequest.kind == kind.strip().upper())
         res = await db.execute(q.order_by(RideRequest.created_at.desc()).limit(50))
         rows = list(res.scalars().all())
-        return await _enrich_rides(db, rows, expose_pin=False)
+        return await _enrich_rides(db, rows, expose_pin=False, mask_open_contact_for=identity.id)
 
 
 @router.post("/api/v1/captain-market/requests/{request_id}/accept", response_model=RideRequestResponse)
@@ -460,6 +510,8 @@ async def accept_captain_request(
         ).scalars().first()
         if not ride:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Captain request not found")
+        if ride.requester_user_id == identity.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Requesters cannot accept their own ride request")
         if ride.status != "OPEN":
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Request already {ride.status}")
         ride.status = "ACCEPTED_BY_CAPTAIN"
@@ -482,10 +534,12 @@ async def _sync_corporate_captain_progress(
         return
     booking = (
         await db.execute(
-            select(Booking).where(Booking.id == ride.booking_id).with_for_update()
+            select(Booking)
+            .where(Booking.id == ride.booking_id, Booking.service_provider_id == ride.organisation_id)
+            .with_for_update()
         )
     ).scalars().first()
-    if not booking:
+    if not booking or booking.status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED):
         return
 
     meta = dict(booking.metadata_ or {})
@@ -557,8 +611,11 @@ async def update_captain_request_status(
         if req.status == "IN_PROGRESS":
             if ride.status != "ACCEPTED_BY_CAPTAIN":
                 raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Cannot start from {ride.status}")
+            _check_pin_rate_limit(request_id, identity.id)
             if ride.boarding_pin and (req.boarding_pin or "").strip() != ride.boarding_pin:
+                _record_pin_failure(request_id, identity.id)
                 raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid boarding PIN")
+            _clear_pin_failures(request_id, identity.id)
             ride.status = "IN_PROGRESS"
             ride.started_at = now
         elif req.status == "COMPLETED":
@@ -572,7 +629,18 @@ async def update_captain_request_status(
             ride.status = "CANCELLED"
             ride.cancelled_at = now
 
-        await _sync_corporate_captain_progress(db, ride, identity.id)
         await db.flush()
         await db.refresh(ride)
+
+    # Sync corporate booking/payable strictly inside the target tenant's RLS context (outside bypass).
+    if ride.kind == "CORPORATE_CAPTAIN_REQUEST" and ride.booking_id and ride.organisation_id:
+        await set_tenant_context(db, ride.organisation_id)
+        try:
+            await _sync_corporate_captain_progress(db, ride, identity.id)
+            await db.flush()
+            return (await _enrich_rides(db, [ride], expose_pin=False))[0]
+        finally:
+            await clear_tenant_context(db)
+
+    async with rls_bypass(db):
         return (await _enrich_rides(db, [ride], expose_pin=False))[0]

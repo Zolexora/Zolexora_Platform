@@ -243,21 +243,24 @@ async def resolve_membership(
             query, params = (
                 f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "
-                "WHERE m.user_id = :u AND m.organisation_id = :o AND m.status = 'ACTIVE'",
+                "WHERE m.user_id = :u AND m.organisation_id = :o "
+                "AND o.status = 'ACTIVE' AND m.status = 'ACTIVE'",
                 {"u": identity.id, "o": org},
             )
         elif requested_org_id:
             query, params = (
                 f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "
-                "WHERE m.user_id = :u AND m.organisation_id = :o AND m.status = 'ACTIVE'",
+                "WHERE m.user_id = :u AND m.organisation_id = :o "
+                "AND o.status = 'ACTIVE' AND m.status = 'ACTIVE'",
                 {"u": identity.id, "o": requested_org_id},
             )
         else:
             query, params = (
                 f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "
-                "WHERE m.user_id = :u AND m.status = 'ACTIVE' ORDER BY m.created_at ASC LIMIT 1",
+                "WHERE m.user_id = :u AND o.status = 'ACTIVE' AND m.status = 'ACTIVE' "
+                "ORDER BY m.created_at ASC LIMIT 1",
                 {"u": identity.id},
             )
         row = (await db.execute(text(query), params)).mappings().first()
@@ -279,6 +282,38 @@ def requested_org(request: Request) -> Optional[uuid.UUID]:
         raise HTTPException(status_code=400, detail="Invalid X-Organization-Id header format")
 
 
+async def build_authenticated_user(
+    db: AsyncSession,
+    identity: AuthenticatedIdentity,
+    row: Dict[str, Any],
+) -> AuthenticatedUser:
+    """Builds `AuthenticatedUser` from a resolved membership row and loads member RBAC permissions."""
+    await set_tenant_context(db, row["organisation_id"], user_id=identity.id)
+    is_commander = bool(row["is_commander"]) or (
+        identity.is_business_session and identity.auth_role == "owner"
+    )
+    permissions = (
+        set(expand_auth_permissions(identity.auth_permissions))
+        if identity.is_business_session
+        else set()
+    )
+    user = AuthenticatedUser(
+        **identity.model_dump(),
+        organisation_id=row["organisation_id"],
+        member_id=row.get("member_id"),
+        workspace_type=row.get("workspace_type"),
+        is_creator=row["is_creator"],
+        is_commander=is_commander,
+        role_code=identity.auth_role if identity.is_business_session else None,
+        permissions=permissions,
+    )
+    if not user.is_business_session and not user.is_commander and not user.permissions and user.member_id:
+        role_name, caps = await _resolve_member_permissions(db, user.organisation_id, user.member_id)
+        user.role_code = role_name
+        user.permissions = caps
+    return user
+
+
 async def get_current_active_organisation(
     request: Request,
     identity: AuthenticatedIdentity = Depends(get_current_identity),
@@ -295,25 +330,7 @@ async def get_current_active_organisation(
             detail = "Access denied: no active membership in the requested organisation. Onboarding required."
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=detail)
 
-    await set_tenant_context(db, row["organisation_id"])
-    is_commander = bool(row["is_commander"]) or (
-        identity.is_business_session and identity.auth_role == "owner"
-    )
-    permissions = (
-        set(expand_auth_permissions(identity.auth_permissions))
-        if identity.is_business_session
-        else set()
-    )
-    return AuthenticatedUser(
-        **identity.model_dump(),
-        organisation_id=row["organisation_id"],
-        member_id=row.get("member_id"),
-        workspace_type=row.get("workspace_type"),
-        is_creator=row["is_creator"],
-        is_commander=is_commander,
-        role_code=identity.auth_role if identity.is_business_session else None,
-        permissions=permissions,
-    )
+    return await build_authenticated_user(db, identity, row)
 
 @dataclass
 class OrgContext:

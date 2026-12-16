@@ -135,25 +135,62 @@ async def auto_generate_trip_invoice(
     duty,
     trip,
     actor_id: uuid.UUID,
+    *,
+    strict: bool = False,
+    commit: bool = True,
 ) -> None:
-    """Create a BillingRecord and (if an active rate card exists) a DRAFT Invoice for a completed trip.
-
-    Best-effort: never raises so trip completion cannot be blocked by missing finance setup.
-    """
+    """Create finance drafts for a completed duty; optionally require success before completion."""
     import logging
     log = logging.getLogger("zolexora.invoices")
     target_id = str(trip.id if trip else duty.id)
     try:
         existing = (
-            await db.execute(select(BillingRecord.id).where(BillingRecord.duty_id == duty.id))
-        ).scalar_one_or_none()
+            await db.execute(
+                select(BillingRecord).where(
+                    BillingRecord.duty_id == duty.id,
+                    BillingRecord.organisation_id == org_id,
+                )
+            )
+        ).scalars().first()
         if existing:
+            if strict:
+                if not existing.invoice_id:
+                    raise HTTPException(status_code=422, detail="The duty has a billing record without an invoice.")
+                vehicle_vendor_id = None
+                if duty.vehicle_id:
+                    vehicle_vendor_id = (await db.execute(
+                        select(Vehicle.vendor_id).where(
+                            Vehicle.id == duty.vehicle_id,
+                            Vehicle.organisation_id == org_id,
+                        )
+                    )).scalar_one_or_none()
+                driver_vendor_id = None
+                if duty.driver_id:
+                    driver_vendor_id = (await db.execute(
+                        select(Driver.vendor_id).where(
+                            Driver.id == duty.driver_id,
+                            Driver.organisation_id == org_id,
+                        )
+                    )).scalar_one_or_none()
+                vendor_id = vehicle_vendor_id or driver_vendor_id
+                if vendor_id:
+                    payable = (await db.execute(
+                        select(Payable.id).where(
+                            Payable.duty_id == duty.id,
+                            Payable.organisation_id == org_id,
+                            Payable.vendor_id == vendor_id,
+                        )
+                    )).scalar_one_or_none()
+                    if not payable:
+                        raise HTTPException(status_code=422, detail="A vendor payable is required before completing this vendor duty.")
             return
 
         booking = (
             await db.execute(select(Booking).where(Booking.id == duty.booking_id))
         ).scalars().first()
         if not booking or not booking.customer_id:
+            if strict:
+                raise HTTPException(status_code=422, detail="A customer booking is required before finance can be prepared.")
             return
 
         rate_card = None
@@ -174,6 +211,8 @@ async def auto_generate_trip_invoice(
 
         if not rate_version:
             log.warning("No paired rate card found for completed booking %s", booking.booking_number)
+            if strict:
+                raise HTTPException(status_code=422, detail="The booking's locked rate card is unavailable for finance.")
             return
 
         vehicle_vendor_id = None
@@ -240,6 +279,11 @@ async def auto_generate_trip_invoice(
             except HTTPException as exc:
                 if exc.status_code != status.HTTP_422_UNPROCESSABLE_CONTENT:
                     raise
+                if strict:
+                    raise HTTPException(
+                        status_code=422,
+                        detail="A vendor rate schedule is required before completing this vendor duty.",
+                    ) from exc
                 log.warning("No vendor rate schedule for vendor %s on rate card %s", vendor_id, rate_card.id)
             else:
                 existing_payable = await db.execute(
@@ -287,7 +331,7 @@ async def auto_generate_trip_invoice(
             if pairs:
                 schema_tag = f"[{booking.schema_name}] " if getattr(booking, "schema_name", None) else ""
                 custom_summary = f" | {schema_tag}{pairs}"
-        trip_label = trip.trip_number if trip else duty.duty_number
+        trip_label = f" after trip {trip.trip_number}" if trip else " without a trip record"
         await build_invoice_from_records(
             db,
             organisation_id=org_id,
@@ -296,12 +340,22 @@ async def auto_generate_trip_invoice(
             invoice_date=now,
             due_date=now + datetime.timedelta(days=14),
             created_by_user_id=actor_id,
-            notes=f"Auto-generated on completion of {'trip' if trip else 'duty'} {trip_label}; pricing run {pricing_run_id}{custom_summary}",
+            notes=f"Auto-generated on completion of duty {duty.duty_number}{trip_label}; pricing run {pricing_run_id}{custom_summary}",
         )
 
-        await db.commit()
+        await db.flush()
+        if commit:
+            await db.commit()
     except Exception as exc:
-        await db.rollback()
+        if commit:
+            await db.rollback()
+        if strict:
+            if isinstance(exc, HTTPException):
+                raise
+            raise HTTPException(
+                status_code=503,
+                detail="Finance drafts could not be prepared. The duty remains incomplete; retry after resolving finance setup.",
+            ) from exc
         log.warning("Auto invoice generation skipped for %s: %s", target_id, exc)
 
 

@@ -1,6 +1,6 @@
 const PKCE_STORAGE_KEY = "zolexora_oauth_pkce_v2";
-// Client-side verifier stays in tab-scoped sessionStorage; allow idle login tabs up to 24h before failing PKCE age.
-const PKCE_PENDING_TTL_MS = 24 * 60 * 60 * 1000;
+// Client-side verifier stays in tab-scoped sessionStorage; bound pending OAuth flow to 30 minutes.
+const PKCE_PENDING_TTL_MS = 30 * 60 * 1000;
 
 export interface PKCEPendingState {
   verifier: string;
@@ -147,11 +147,12 @@ async function completeOAuthGrant<T>(opts: CompleteOAuthOptions, path: string, e
     if (!raw) {
       throw new Error("Missing PKCE session state. Please start sign-in again.");
     }
+    const parsed = JSON.parse(raw) as PKCEPendingState;
+    // Do not consume legitimate pending PKCE state if a forged callback arrives with a wrong state.
+    if (!opts.state || parsed.state !== opts.state) {
+      throw new Error("OAuth state mismatch. Please start sign-in again.");
+    }
     try {
-      const parsed = JSON.parse(raw) as PKCEPendingState;
-      if (!opts.state || parsed.state !== opts.state) {
-        throw new Error("OAuth state mismatch. Please start sign-in again.");
-      }
       const stateAge = Date.now() - parsed.createdAt;
       if (!Number.isFinite(parsed.createdAt) || stateAge < 0 || stateAge > PKCE_PENDING_TTL_MS) {
         throw new Error("OAuth sign-in expired. Please start sign-in again.");

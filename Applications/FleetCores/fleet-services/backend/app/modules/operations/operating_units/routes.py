@@ -128,6 +128,8 @@ async def update_operating_unit(
     scope = await resolve_operational_scope(ctx, ctx.db)
     if scope.is_ou_restricted:
         await ensure_operating_unit_access(scope, ou_id)
+        if data.parent_operating_unit_id is not None:
+            await ensure_operating_unit_access(scope, data.parent_operating_unit_id)
     return await service.update_operating_unit(ou_id, data)
 
 @router.get("/{ou_id}/locations", response_model=List[OperatingUnitLocationResponse], dependencies=[Depends(require_any_permission("crm.operating_units.view", "org:profile:edit", "org:security:manage"))])

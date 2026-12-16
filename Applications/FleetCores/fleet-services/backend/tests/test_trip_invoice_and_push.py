@@ -1,4 +1,4 @@
-"""Unit tests for auto-invoice generation on trip completion and passenger push notifications."""
+"""Unit tests for finance draft generation and passenger push notifications."""
 from __future__ import annotations
 
 import datetime
@@ -151,7 +151,7 @@ async def test_financial_engine_operational_inputs_json_serializable():
 async def test_auto_generate_trip_invoice_skips_when_already_billed():
     db = MagicMock()
     existing_result = MagicMock()
-    existing_result.scalar_one_or_none.return_value = uuid.uuid4()
+    existing_result.scalars.return_value.first.return_value = SimpleNamespace(invoice_id=uuid.uuid4())
     db.execute = AsyncMock(return_value=existing_result)
     db.commit = AsyncMock()
 

@@ -182,11 +182,17 @@ async function authFetch<T>(
     return fetch(`${baseUrl}${path}`, { ...init, headers });
   };
 
-  let res = await makeReq(await getToken());
+  const sentToken = await getToken();
+  let res = await makeReq(sentToken);
   if (res.status === 401 && tokenMode === 'business' && !explicitToken && loadBusinessSession()) {
-    const refreshed = await refreshBusinessSession(baseUrl).catch(() => null);
-    if (refreshed?.access_token) {
-      res = await makeReq(refreshed.access_token);
+    const latest = loadBusinessSession();
+    if (latest?.access_token && latest.access_token !== sentToken) {
+      res = await makeReq(latest.access_token);
+    } else {
+      const refreshed = await refreshBusinessSession(baseUrl).catch(() => null);
+      if (refreshed?.access_token) {
+        res = await makeReq(refreshed.access_token);
+      }
     }
   }
   if (res.status === 401 && tokenMode !== 'none' && !explicitToken) {

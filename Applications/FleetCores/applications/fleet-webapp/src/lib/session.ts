@@ -61,10 +61,24 @@ export function getPersonalToken(): string | null {
 }
 
 export interface BootstrapCacheEntry<T> {
-  token?: string;
+  tokenHash?: string;
   orgId?: string | null;
   data: T;
   savedAt?: number;
+}
+
+function hashTokenFingerprint(token: string): string {
+  // Non-reversible 64-bit FNV-1a fingerprint so raw bearer tokens are not duplicated in cache.
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < token.length; i += 1) {
+    const code = token.charCodeAt(i);
+    h1 ^= code;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= code;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}:${token.length}`;
 }
 
 export function loadBootstrapCacheEntry<T>(token: string | null, orgId: string | null): BootstrapCacheEntry<T> | undefined {
@@ -73,7 +87,7 @@ export function loadBootstrapCacheEntry<T>(token: string | null, orgId: string |
     const raw = sessionStorage.getItem(BOOTSTRAP_CACHE_KEY);
     if (!raw) return undefined;
     const parsed = JSON.parse(raw) as BootstrapCacheEntry<T>;
-    if (parsed.token !== token || !parsed.data) return undefined;
+    if (parsed.tokenHash !== hashTokenFingerprint(token) || !parsed.data) return undefined;
     if (orgId && parsed.orgId && parsed.orgId !== orgId) return undefined;
     return parsed;
   } catch {
@@ -88,7 +102,10 @@ export function loadBootstrapCache<T>(token: string | null, orgId: string | null
 export function saveBootstrapCache(token: string | null, orgId: string | null, data: unknown): void {
   if (!token || typeof window === 'undefined') return;
   try {
-    sessionStorage.setItem(BOOTSTRAP_CACHE_KEY, JSON.stringify({ token, orgId, data, savedAt: Date.now() }));
+    sessionStorage.setItem(
+      BOOTSTRAP_CACHE_KEY,
+      JSON.stringify({ tokenHash: hashTokenFingerprint(token), orgId, data, savedAt: Date.now() }),
+    );
   } catch {
     // Ignore storage quota / private mode errors
   }

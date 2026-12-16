@@ -241,8 +241,11 @@ async def list_vendors(
     search: Optional[str] = None,
     skip: int = 0,
     limit: int = 50,
+    scope_clause=None,
 ) -> list[VendorResponse]:
     stmt = select(Vendor).where(Vendor.organisation_id == org_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
 
     if vendor_type:
         stmt = stmt.where(Vendor.vendor_type == vendor_type)

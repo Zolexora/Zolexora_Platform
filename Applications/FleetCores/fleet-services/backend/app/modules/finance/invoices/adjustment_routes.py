@@ -23,6 +23,7 @@ from app.modules.finance.invoices.models import (
     NoteType,
 )
 from app.modules.finance.invoices.adjustment_schemas import AdjustmentNoteCreateRequest, AdjustmentNoteResponse
+from app.modules.operations.access_scope import invoice_scope_clause, resolve_operational_scope
 
 router = APIRouter(prefix="/adjustments", tags=["Adjustments"])
 
@@ -40,13 +41,18 @@ async def create_adjustment_note(
     current_org_user: AuthenticatedUser = Depends(_ADJUSTMENT_WRITE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    # Verify invoice
-    invoice_query = await db.execute(
-        select(Invoice).where(
-            Invoice.id == request.invoice_id, 
-            Invoice.organisation_id == current_org_user.organisation_id
-        )
+    # Verify invoice & enforce caller scope
+    scope = await resolve_operational_scope(current_org_user, db)
+    if scope.is_persona_scoped:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Adjustment notes are restricted to internal staff")
+    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+    inv_stmt = select(Invoice).where(
+        Invoice.id == request.invoice_id,
+        Invoice.organisation_id == current_org_user.organisation_id,
     )
+    if inv_clause is not None:
+        inv_stmt = inv_stmt.where(inv_clause)
+    invoice_query = await db.execute(inv_stmt)
     invoice = invoice_query.scalar_one_or_none()
     if not invoice:
         raise HTTPException(status_code=404, detail="Invoice not found")
@@ -103,6 +109,14 @@ async def list_adjustment_notes(
     current_org_user: AuthenticatedUser = Depends(_ADJUSTMENT_VIEW_DEP),
 ):
     stmt = select(FinancialAdjustmentNote).where(FinancialAdjustmentNote.organisation_id == current_org_user.organisation_id)
+    scope = await resolve_operational_scope(current_org_user, db)
+    inv_clause = invoice_scope_clause(scope, current_org_user.organisation_id)
+    if inv_clause is not None:
+        scoped_invoices = select(Invoice.id).where(
+            Invoice.organisation_id == current_org_user.organisation_id,
+            inv_clause,
+        )
+        stmt = stmt.where(FinancialAdjustmentNote.invoice_id.in_(scoped_invoices))
     if note_type:
         stmt = stmt.where(FinancialAdjustmentNote.note_type == note_type)
         

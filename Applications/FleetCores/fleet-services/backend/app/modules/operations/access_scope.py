@@ -241,32 +241,6 @@ async def resolve_operational_scope(ctx: object, db: AsyncSession) -> Operationa
     vendor = await _find_matching_vendor(db, org_id, email, phone_number, zolexora_id)
     client = await find_client_for_caller(db, org_id, email, phone_number, zolexora_id)
 
-    # Drivers, Vendors, and Clients are exempt from Operating Unit restrictions.
-    if driver or vendor or client:
-        driver_vehicle_ids: set[uuid.UUID] = set()
-        if driver:
-            driver_vehicle_ids = set(
-                (
-                    await db.execute(
-                        select(VehicleDriverAssignment.vehicle_id).where(
-                            VehicleDriverAssignment.organisation_id == org_id,
-                            VehicleDriverAssignment.driver_id == driver.id,
-                            VehicleDriverAssignment.unassigned_at.is_(None),
-                        )
-                    )
-                )
-                .scalars()
-                .all()
-            )
-        return OperationalScope(
-            is_unrestricted=False,
-            is_ou_restricted=False,
-            driver_id=driver.id if driver else None,
-            driver_vehicle_ids=frozenset(driver_vehicle_ids),
-            vendor_id=vendor.id if vendor else None,
-            client_id=client.id if client else None,
-        )
-
     candidate_ids = {
         cid
         for cid in (getattr(ctx, "user_id", None), getattr(ctx, "member_id", None))
@@ -294,6 +268,32 @@ async def resolve_operational_scope(ctx: object, db: AsyncSession) -> Operationa
             )
             .scalars()
             .all()
+        )
+
+    # Drivers, Vendors, and Clients without explicit staff OU assignments follow persona scoping.
+    if (driver or vendor or client) and not assigned_ou_ids:
+        driver_vehicle_ids: set[uuid.UUID] = set()
+        if driver:
+            driver_vehicle_ids = set(
+                (
+                    await db.execute(
+                        select(VehicleDriverAssignment.vehicle_id).where(
+                            VehicleDriverAssignment.organisation_id == org_id,
+                            VehicleDriverAssignment.driver_id == driver.id,
+                            VehicleDriverAssignment.unassigned_at.is_(None),
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+        return OperationalScope(
+            is_unrestricted=False,
+            is_ou_restricted=False,
+            driver_id=driver.id if driver else None,
+            driver_vehicle_ids=frozenset(driver_vehicle_ids),
+            vendor_id=vendor.id if vendor else None,
+            client_id=client.id if client else None,
         )
 
     if not assigned_ou_ids:
@@ -726,6 +726,75 @@ def driver_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
     if not clauses:
         return None
     return clauses[0] if len(clauses) == 1 else or_(*clauses)
+
+
+async def ensure_driver_access(
+    ctx: object,
+    db: AsyncSession,
+    driver_id: uuid.UUID,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    """Raise 403 if the caller cannot access the specified driver within their scope."""
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    clause = driver_scope_clause(resolved, ctx.organisation_id)
+    if clause is None:
+        return resolved
+    row = (
+        await db.execute(
+            select(Driver.id)
+            .where(Driver.organisation_id == ctx.organisation_id, Driver.id == driver_id, clause)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied for this driver outside your assigned Operating Unit or persona scope.",
+        )
+    return resolved
+
+
+def vendor_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
+    """Return SQLAlchemy filter for Vendor visibility by persona or Operating Unit."""
+    if scope.is_unrestricted and not scope.is_persona_scoped:
+        return None
+    if scope.vendor_id is not None:
+        return Vendor.id == scope.vendor_id
+    if scope.is_persona_scoped:
+        return Vendor.id.is_(None)
+    if scope.is_ou_restricted:
+        if not scope.operating_unit_ids:
+            return Vendor.id.is_(None)
+        return Vendor.id.in_(_scoped_vendor_ids_subquery(scope, org_id))
+    return None
+
+
+async def ensure_vendor_access(
+    ctx: object,
+    db: AsyncSession,
+    vendor_id: uuid.UUID,
+    *,
+    scope: Optional[OperationalScope] = None,
+) -> OperationalScope:
+    """Raise 403 if the caller cannot access the specified vendor within their scope."""
+    resolved = scope or await resolve_operational_scope(ctx, db)
+    clause = vendor_scope_clause(resolved, ctx.organisation_id)
+    if clause is None:
+        return resolved
+    row = (
+        await db.execute(
+            select(Vendor.id)
+            .where(Vendor.organisation_id == ctx.organisation_id, Vendor.id == vendor_id, clause)
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access denied for this vendor outside your assigned Operating Unit or persona scope.",
+        )
+    return resolved
 
 
 async def ensure_client_access(

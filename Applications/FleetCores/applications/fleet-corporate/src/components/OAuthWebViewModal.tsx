@@ -43,18 +43,44 @@ export function OAuthWebViewModal({ target, busy, onBusyChange, onClose, onCallb
 
   const { WebView } = require('react-native-webview') as { WebView: typeof WebViewType };
 
+  const isCallbackUrl = (candidateUrl: string, expectedRedirectUri: string): boolean => {
+    try {
+      const actual = new URL(candidateUrl);
+      const expected = new URL(expectedRedirectUri);
+      if (actual.protocol === expected.protocol && actual.origin === expected.origin && actual.pathname === expected.pathname) {
+        return true;
+      }
+      // Support custom app-scheme callbacks such as fleetcorporate://auth/callback
+      return expected.protocol !== 'http:' && expected.protocol !== 'https:' && candidateUrl.startsWith(expectedRedirectUri);
+    } catch {
+      return false;
+    }
+  };
+
+  const isAllowedAuthNavigation = (candidateUrl: string, authUrl: string, redirectUri: string): boolean => {
+    if (isCallbackUrl(candidateUrl, redirectUri)) return true;
+    try {
+      const targetUrl = new URL(authUrl);
+      const navUrl = new URL(candidateUrl);
+      if (navUrl.protocol !== 'https:' && navUrl.protocol !== targetUrl.protocol) return false;
+      return navUrl.hostname === targetUrl.hostname || navUrl.hostname.endsWith('.zolexora.com');
+    } catch {
+      return false;
+    }
+  };
+
   const handleShouldStartLoad = (request: { url: string }): boolean => {
     if (!target) return true;
-    if (request.url.startsWith(target.redirectUri)) {
+    if (isCallbackUrl(request.url, target.redirectUri)) {
       onCallbackUrl(request.url, target.redirectUri);
       return false;
     }
-    return true;
+    return isAllowedAuthNavigation(request.url, target.url, target.redirectUri);
   };
 
   const handleNavigationStateChange = (navState: WebViewNavigation) => {
     if (!target) return;
-    if (navState.url.startsWith(target.redirectUri)) {
+    if (isCallbackUrl(navState.url, target.redirectUri)) {
       onCallbackUrl(navState.url, target.redirectUri);
     }
   };

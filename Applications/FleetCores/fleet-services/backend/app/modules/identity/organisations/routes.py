@@ -66,6 +66,32 @@ async def update_booking_automation_settings(
     )
 
 
+async def _verify_zolexora_org_owner(request: Request, zx_org_id: str) -> Optional[str]:
+    """Verify via auth-service that the caller is owner/admin of `zx_org_id`; returns org name."""
+    if settings.ENVIRONMENT == "test":
+        return None
+    base = auth_service_url()
+    auth_header = request.headers.get("Authorization")
+    if not base or not auth_header:
+        raise HTTPException(status_code=503, detail="Auth service unavailable")
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            res = await client.get(
+                f"{base}/api/v1/organizations/{zx_org_id}",
+                headers={"Authorization": auth_header},
+            )
+    except httpx.HTTPError:
+        raise HTTPException(status_code=503, detail="Auth service unreachable")
+    if res.status_code in (401, 403, 404):
+        raise HTTPException(status_code=403, detail="You do not have access to that Zolexora business.")
+    if res.status_code != 200:
+        raise HTTPException(status_code=503, detail="Could not verify Zolexora business.")
+    payload = res.json() or {}
+    if payload.get("role") not in ("owner", "admin"):
+        raise HTTPException(status_code=403, detail="Only a business owner or admin can link this workspace.")
+    return (payload.get("organization") or {}).get("name")
+
+
 @router.post("/onboarding", response_model=OnboardingResponse, status_code=status.HTTP_201_CREATED)
 async def create_organisation_and_commander(
     request: Request,
@@ -73,6 +99,7 @@ async def create_organisation_and_commander(
     user: AuthenticatedIdentity = Depends(get_current_identity),
     db: AsyncSession = Depends(get_db),
 ):
+    verified_zx_org: Optional[str] = None
     if user.zolexora_org_id:
         if not user.is_business_session:
             raise HTTPException(
@@ -84,6 +111,22 @@ async def create_organisation_and_commander(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only a business owner or admin can initialize the FleetCores workspace.",
             )
+        if req.zolexora_org_id and req.zolexora_org_id.strip().upper() != user.zolexora_org_id.strip().upper():
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Requested zolexora_org_id does not match the signed-in Zolexora organisation.",
+            )
+        verified_zx_org = user.zolexora_org_id.strip().upper()
+    elif req.zolexora_org_id:
+        candidate = req.zolexora_org_id.strip().upper()
+        if settings.ENVIRONMENT == "test" and not user.is_platform_admin:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Cannot claim a zolexora_org_id without an active business session or owner verification.",
+            )
+        await _verify_zolexora_org_owner(request, candidate)
+        verified_zx_org = candidate
+
     await ensure_profile(user)
     ip_addr = request.client.host if request.client else None
     user_agent = request.headers.get("User-Agent")
@@ -93,7 +136,7 @@ async def create_organisation_and_commander(
         db=db,
         ip_address=ip_addr,
         user_agent=user_agent,
-        zolexora_org_id=user.zolexora_org_id,
+        zolexora_org_id=verified_zx_org,
     )
 
 
@@ -107,28 +150,8 @@ async def link_my_zolexora_org(
     """Links an existing FleetCores workspace to its centralised auth-service business (verified via caller token)."""
     zx_org_id = body.zolexora_org_id.strip().upper()
     org_name = body.name.strip() if body.name else None
-
-    if settings.ENVIRONMENT != "test":
-        base = auth_service_url()
-        auth_header = request.headers.get("Authorization")
-        if not base or not auth_header:
-            raise HTTPException(status_code=503, detail="Auth service unavailable")
-        try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                res = await client.get(
-                    f"{base}/api/v1/organizations/{zx_org_id}",
-                    headers={"Authorization": auth_header},
-                )
-        except httpx.HTTPError:
-            raise HTTPException(status_code=503, detail="Auth service unreachable")
-        if res.status_code in (401, 403, 404):
-            raise HTTPException(status_code=403, detail="You do not have access to that Zolexora business.")
-        if res.status_code != 200:
-            raise HTTPException(status_code=503, detail="Could not verify Zolexora business.")
-        payload = res.json() or {}
-        if payload.get("role") not in ("owner", "admin"):
-            raise HTTPException(status_code=403, detail="Only a business owner or admin can link this workspace.")
-        org_name = org_name or (payload.get("organization") or {}).get("name")
+    verified_name = await _verify_zolexora_org_owner(request, zx_org_id)
+    org_name = org_name or verified_name
 
     async with rls_bypass(db):
         clash = (

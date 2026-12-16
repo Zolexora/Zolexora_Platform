@@ -45,11 +45,12 @@ async def complete_onboarding(
 ) -> OnboardingResponse:
     # A public (Track 1) user may own several organisations: every call creates a new one.
     # For centralised ADR 0004/0005 business sessions, one FleetCores workspace links 1:1 to an org handle (e.g. org@zolexora.com).
-    target_zx_org = zolexora_org_id or req.zolexora_org_id
+    target_zx_org = zolexora_org_id
     if target_zx_org:
-        existing = (
-            await db.execute(select(Organisation).where(Organisation.zolexora_org_id == target_zx_org))
-        ).scalars().first()
+        async with rls_bypass(db):
+            existing = (
+                await db.execute(select(Organisation).where(Organisation.zolexora_org_id == target_zx_org))
+            ).scalars().first()
         if existing:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,

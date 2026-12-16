@@ -297,5 +297,6 @@ async def delete_export_template(template_id: uuid.UUID, ctx: OrgContext = Depen
     ))).scalars().first()
     if not template:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export template not found")
+    await _get_service(ctx, template.service_id)
     await ctx.db.delete(template)
     await ctx.db.commit()

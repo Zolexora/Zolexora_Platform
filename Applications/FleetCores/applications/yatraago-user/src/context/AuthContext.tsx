@@ -217,20 +217,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const switchBusiness = async () => {
-    openMyAccountPortal('/profile');
-  };
-
-  const refreshContext = async () => {
-    await loadContext();
-  };
-
   const logout = async () => {
     await authApi.logout();
     setBootstrap(null);
     setPersonalMe(null);
     setSession(null);
     setActiveModeState(null);
+  };
+
+  const switchBusiness = async () => {
+    await logout();
+    openMyAccountPortal('/profile');
+  };
+
+  const refreshContext = async () => {
+    await loadContext();
   };
 
   const driver = useMemo(() => toDriverProfile(bootstrap?.driver), [bootstrap]);

@@ -28,6 +28,7 @@ from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.enums import BookingStatus
 from app.modules.operations.bookings.schemas import BookingStop
 from app.modules.operations.bookings.service import (
+    _standard_field_validation_payload,
     _normalize_route_info,
     append_booking_audit,
     extract_primary_route_summary,
@@ -39,6 +40,7 @@ from app.modules.operations.booking_field_schemas.service import (
 )
 from app.modules.operations.duties.models import Duty
 from app.modules.operations.operating_units.models import OperatingUnit
+from app.modules.operations.trips.enums import TripStatus
 from app.modules.operations.trips.models import Trip, TripEvent
 from app.modules.operations.vehicle_driver_assignments.service import resolve_driver_for_vehicle
 from app.modules.operations.duties.schemas import (
@@ -786,6 +788,54 @@ async def ensure_safe_drop_satisfied(
     return booking
 
 
+async def validate_booking_completion_requirements(ctx: OrgContext, duty: Duty) -> None:
+    """Recheck service-configured booking requirements before finance-ready completion."""
+    if not duty.booking_id:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="A booking is required before completing this duty.",
+        )
+    booking = (
+        await ctx.db.execute(
+            select(Booking).where(
+                Booking.id == duty.booking_id,
+                Booking.service_provider_id == ctx.organisation_id,
+            )
+        )
+    ).scalars().first()
+    if not booking:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found for duty")
+
+    service_code = str(getattr(booking.booking_type, "value", booking.booking_type))
+    resolved_schema = await resolve_effective_schema(
+        ctx.db,
+        ctx.organisation_id,
+        customer_id=booking.customer_id,
+        service_code=service_code,
+    )
+    standard_values, _ = _standard_field_validation_payload(
+        rate_card_version_id=booking.rate_card_version_id,
+        duty_start_time=booking.duty_start_time,
+        duty_end_time=booking.duty_end_time,
+        route_info=booking.route_info if isinstance(booking.route_info, dict) else {},
+        stops=booking.stops if isinstance(booking.stops, list) else [],
+        vehicle_requirements=booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+        driver_requirements=booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+        operational_instructions=booking.operational_instructions,
+        eway_bill_number=booking.eway_bill_number,
+        eway_bill_valid_until=booking.eway_bill_valid_until,
+        escort_required=booking.escort_required,
+        escort_guard_name=booking.escort_guard_name,
+        boarding_pin=booking.boarding_pin,
+        source=booking.source,
+    )
+    validate_booking_standard_fields(resolved_schema, standard_values)
+    validate_booking_custom_fields(
+        resolved_schema,
+        booking.custom_fields if isinstance(booking.custom_fields, dict) else {},
+    )
+
+
 async def sync_booking_status_for_duty(
     db: AsyncSession,
     org_id: uuid.UUID,
@@ -856,14 +906,21 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
         )
     previous = duty.status
     now = datetime.datetime.now(datetime.timezone.utc)
+    trip_for_finance = None
     if target == DutyStatus.DUTY_COMPLETED:
-        trip_id = (await ctx.db.execute(select(Trip.id).where(Trip.duty_id == duty.id))).scalar_one_or_none()
-        if trip_id:
+        trip_for_finance = (await ctx.db.execute(
+            select(Trip).where(
+                Trip.duty_id == duty.id,
+                Trip.organisation_id == ctx.organisation_id,
+            )
+        )).scalars().first()
+        if trip_for_finance and trip_for_finance.status != TripStatus.TRIP_COMPLETED:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="This duty has a trip. Complete the trip closeout so its odometer and expenses are recorded.",
+                detail="Complete the trip closeout before marking this duty complete.",
             )
         await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
+        await validate_booking_completion_requirements(ctx, duty)
     duty.status = target
     if target == DutyStatus.DISPATCHED:
         duty.dispatched_at = now
@@ -886,12 +943,19 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
         previous,
         {"direct_from_dispatch": True} if target == DutyStatus.DUTY_COMPLETED and previous == DutyStatus.DISPATCHED else None,
     )
-    resp = await _commit_and_broadcast(ctx, duty, f"duty.{target.value.lower()}")
     if target == DutyStatus.DUTY_COMPLETED:
         from app.modules.finance.invoices.routes import auto_generate_trip_invoice
 
-        trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
-        await auto_generate_trip_invoice(ctx.db, ctx.organisation_id, duty, trip, ctx.user_id)
+        await auto_generate_trip_invoice(
+            ctx.db,
+            ctx.organisation_id,
+            duty,
+            trip_for_finance,
+            ctx.user_id,
+            strict=True,
+            commit=False,
+        )
+    resp = await _commit_and_broadcast(ctx, duty, f"duty.{target.value.lower()}")
     if target in (DutyStatus.DISPATCHED, DutyStatus.STARTED, DutyStatus.ARRIVED_PICKUP):
         await notify_passengers_for_duty(
             ctx.db,
@@ -1035,29 +1099,48 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         if duty.status not in (DutyStatus.DISPATCHED, DutyStatus.ARRIVED_DROP):
             skipped_reasons.append(f"{duty.duty_number}: duty must be DISPATCHED or ARRIVED_DROP")
             continue
-        trip = (await ctx.db.execute(select(Trip.id).where(Trip.duty_id == duty.id))).scalar_one_or_none()
-        if trip:
-            skipped_reasons.append(f"{duty.duty_number}: complete the trip closeout instead")
+        trip = (await ctx.db.execute(
+            select(Trip).where(
+                Trip.duty_id == duty.id,
+                Trip.organisation_id == ctx.organisation_id,
+            )
+        )).scalars().first()
+        if trip and trip.status != TripStatus.TRIP_COMPLETED:
+            skipped_reasons.append(f"{duty.duty_number}: complete the trip closeout first")
             continue
         try:
-            await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
+            async with ctx.db.begin_nested():
+                await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
+                await validate_booking_completion_requirements(ctx, duty)
+                previous = duty.status
+                duty.status = DutyStatus.DUTY_COMPLETED
+                duty.actual_end_time = datetime.datetime.now(datetime.timezone.utc)
+                await sync_booking_status_for_duty(
+                    ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
+                )
+                _audit(
+                    ctx,
+                    duty,
+                    "DUTY_DUTY_COMPLETED",
+                    previous,
+                    {"bulk": True, "direct_from_dispatch": previous == DutyStatus.DISPATCHED},
+                )
+                from app.modules.finance.invoices.routes import auto_generate_trip_invoice
+
+                await auto_generate_trip_invoice(
+                    ctx.db,
+                    ctx.organisation_id,
+                    duty,
+                    trip,
+                    ctx.user_id,
+                    strict=True,
+                    commit=False,
+                )
+            completed.append(duty)
         except HTTPException as exc:
             skipped_reasons.append(f"{duty.duty_number}: {exc.detail}")
-            continue
-        previous = duty.status
-        duty.status = DutyStatus.DUTY_COMPLETED
-        duty.actual_end_time = datetime.datetime.now(datetime.timezone.utc)
-        await sync_booking_status_for_duty(
-            ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
-        )
-        _audit(
-            ctx,
-            duty,
-            "DUTY_DUTY_COMPLETED",
-            previous,
-            {"bulk": True, "direct_from_dispatch": previous == DutyStatus.DISPATCHED},
-        )
-        completed.append(duty)
+        except Exception as exc:
+            skipped_reasons.append(f"{duty.duty_number}: finance preparation failed ({exc})")
 
     if completed:
         await ctx.db.commit()
@@ -1066,9 +1149,6 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
             "duties.bulk_completed",
             {"count": len(completed), "duty_ids": [str(duty.id) for duty in completed]},
         )
-        from app.modules.finance.invoices.routes import auto_generate_trip_invoice
-        for duty in completed:
-            await auto_generate_trip_invoice(ctx.db, ctx.organisation_id, duty, None, ctx.user_id)
 
     return DutyBulkCompleteResponse(
         completed_count=len(completed),
@@ -1119,11 +1199,12 @@ async def update_duty_stop(
     updated_stop = dict(stops[target_idx])
     if req.status == "BOARDED":
         expected_pin = updated_stop.get("boarding_pin") or booking.boarding_pin
-        if expected_pin and req.pin and str(req.pin).strip() != str(expected_pin).strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="BOARDING_PIN_INVALID: Entered passenger boarding PIN does not match.",
-            )
+        if expected_pin and (scope.driver_id is not None or req.pin is not None):
+            if str(req.pin or "").strip() != str(expected_pin).strip():
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="BOARDING_PIN_INVALID: Entered passenger boarding PIN does not match.",
+                )
     updated_stop["status"] = req.status
     if req.status == "ARRIVED":
         updated_stop["arrived_at"] = now.isoformat()
@@ -1216,11 +1297,12 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
-    if booking.boarding_pin and req.pin and str(req.pin).strip() != str(booking.boarding_pin).strip():
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="BOARDING_PIN_INVALID: Entered confirmation PIN does not match.",
-        )
+    if booking.boarding_pin and (scope.driver_id is not None or req.pin is not None):
+        if str(req.pin or "").strip() != str(booking.boarding_pin).strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="BOARDING_PIN_INVALID: Entered confirmation PIN does not match.",
+            )
 
     now = datetime.datetime.now(datetime.timezone.utc)
     booking.safe_drop_confirmed_at = now

@@ -136,7 +136,29 @@ class OperatingUnitService:
         ou_id: uuid.UUID,
         data: OperatingUnitMemberAdd,
     ) -> OperatingUnitMember:
+        from app.modules.identity.organisations.membership_models import MemberStatus, OrganisationMember
+
         await self.get_operating_unit(ou_id)
+        org_member = (
+            await self.db.execute(
+                select(OrganisationMember).where(
+                    OrganisationMember.organisation_id == self.tenant.organisation_id,
+                    OrganisationMember.id == data.member_id,
+                    OrganisationMember.status == MemberStatus.ACTIVE,
+                )
+            )
+        ).scalars().first()
+        if not org_member:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Organisation member not found in this workspace",
+            )
+        if data.user_id is not None and org_member.user_id != data.user_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="user_id does not match the specified organisation member",
+            )
+        resolved_user_id = data.user_id if data.user_id is not None else org_member.user_id
         existing = (
             await self.db.execute(
                 select(OperatingUnitMember).where(
@@ -147,8 +169,7 @@ class OperatingUnitService:
             )
         ).scalars().first()
         if existing:
-            if data.user_id is not None:
-                existing.user_id = data.user_id
+            existing.user_id = resolved_user_id
             if data.zolexora_id is not None:
                 existing.zolexora_id = data.zolexora_id.strip() or None
             if data.member_name is not None:
@@ -162,7 +183,7 @@ class OperatingUnitService:
             organisation_id=self.tenant.organisation_id,
             operating_unit_id=ou_id,
             member_id=data.member_id,
-            user_id=data.user_id,
+            user_id=resolved_user_id,
             zolexora_id=data.zolexora_id.strip() if data.zolexora_id else None,
             member_name=data.member_name.strip() if data.member_name else None,
             member_email=data.member_email.strip() if data.member_email else None,

@@ -22,6 +22,7 @@ import { config } from './config';
 const PING_INTERVAL_MS = 30_000;
 const BASE_BACKOFF_MS = 2_000;
 const MAX_BACKOFF_MS = 30_000;
+const MAX_CONSECUTIVE_AUTH_CLOSES = 3;
 
 /** Converts an http(s) base URL to a ws(s) URL for the ops channel. */
 function wsUrl(apiBaseUrl: string, orgId: string): string {
@@ -35,6 +36,8 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
   const pingRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const reconnectRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const backoffRef = useRef(BASE_BACKOFF_MS);
+  const authCloseCountRef = useRef(0);
+  const epochRef = useRef(0);
   const unmountedRef = useRef(false);
 
   const clearTimers = useCallback(() => {
@@ -43,6 +46,7 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
   }, []);
 
   const closeSocket = useCallback(() => {
+    epochRef.current += 1;
     clearTimers();
     if (wsRef.current) {
       // Prevent the onclose handler from triggering a reconnect on intentional close
@@ -53,6 +57,7 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
   }, [clearTimers]);
 
   const connect = useCallback(async () => {
+    const epoch = epochRef.current;
     if (unmountedRef.current || !orgId) return;
 
     let token: string | null = null;
@@ -62,7 +67,7 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
       // Not authenticated – don't connect
       return;
     }
-    if (!token) return;
+    if (!token || unmountedRef.current || epoch !== epochRef.current) return;
 
     let url: string;
     try {
@@ -72,12 +77,16 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
     }
 
     closeSocket();
+    const socketEpoch = epochRef.current;
 
     const ws = new WebSocket(url);
     wsRef.current = ws;
 
     ws.onopen = () => {
-      if (unmountedRef.current) { ws.close(); return; }
+      if (unmountedRef.current || socketEpoch !== epochRef.current) {
+        ws.close();
+        return;
+      }
       backoffRef.current = BASE_BACKOFF_MS; // reset on successful connect
       ws.send(JSON.stringify({ type: 'auth', token }));
 
@@ -94,7 +103,10 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
       let msg: { event?: string; type?: string; data?: unknown };
       try { msg = JSON.parse(event.data); } catch { return; }
 
-      if (msg.type === 'auth_ok') return; // connected, nothing to do
+      if (msg.type === 'auth_ok') {
+        authCloseCountRef.current = 0;
+        return; // connected
+      }
 
       // Invalidate relevant React Query keys on operational events
       const ev = msg.event ?? '';
@@ -151,10 +163,16 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
       // onerror is always followed by onclose; let onclose handle reconnect
     };
 
-    ws.onclose = () => {
+    ws.onclose = (ev) => {
       clearTimers();
       wsRef.current = null;
-      if (unmountedRef.current) return;
+      if (unmountedRef.current || socketEpoch !== epochRef.current) return;
+      if (ev.code === 1008) {
+        authCloseCountRef.current += 1;
+        if (authCloseCountRef.current >= MAX_CONSECUTIVE_AUTH_CLOSES) return;
+      } else {
+        authCloseCountRef.current = 0;
+      }
       // Exponential backoff reconnect
       const delay = backoffRef.current;
       backoffRef.current = Math.min(delay * 2, MAX_BACKOFF_MS);

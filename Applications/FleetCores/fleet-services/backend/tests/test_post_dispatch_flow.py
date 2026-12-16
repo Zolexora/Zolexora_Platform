@@ -103,7 +103,7 @@ async def test_complete_trip_blocks_missing_night_shift_safe_drop():
 
 
 @pytest.mark.asyncio
-async def test_complete_trip_succeeds_after_safe_drop_and_completes_booking():
+async def test_complete_trip_records_closeout_without_completing_duty_or_booking():
     org_id = uuid.uuid4()
     actor_id = uuid.uuid4()
     booking_id = uuid.uuid4()
@@ -163,8 +163,6 @@ async def test_complete_trip_succeeds_after_safe_drop_and_completes_booking():
             _make_scalar_result(first=duty),
             _make_scalar_result(first=booking),
             _make_scalar_result(first=booking),
-            _make_scalar_result(all_items=[DutyStatus.DUTY_COMPLETED]),
-            _make_scalar_result(first=booking),
         ]
     )
 
@@ -175,17 +173,15 @@ async def test_complete_trip_succeeds_after_safe_drop_and_completes_booking():
     )
     with (
         patch("app.modules.operations.trips.service.ws_manager.broadcast_to_org", new_callable=AsyncMock),
-        patch("app.modules.finance.invoices.routes.auto_generate_trip_invoice", new_callable=AsyncMock) as mock_inv,
     ):
         res = await complete_trip(org_id, trip_id, actor_id, req, db)
 
     assert res.status == TripStatus.TRIP_COMPLETED
     assert res.total_distance_km == Decimal("42.50")
-    assert duty.status == DutyStatus.DUTY_COMPLETED
-    assert booking.status == BookingStatus.COMPLETED
+    assert duty.status == DutyStatus.ARRIVED_DROP
+    assert booking.status == BookingStatus.IN_PROGRESS
     assert booking.route_info["end_odometer"] == 542.5
     db.commit.assert_awaited_once()
-    mock_inv.assert_awaited_once()
 
 
 @pytest.mark.asyncio

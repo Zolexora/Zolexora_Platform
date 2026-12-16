@@ -34,17 +34,28 @@ async function send(path: string, options: RequestInit, token: string | null): P
 /** Calls the Fleetcores backend with a fresh ES256 business session token (retrying once on 401 via refresh). */
 export async function apiClient<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const path = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-  let token = await authApi.getValidAccessToken();
+  const token = await authApi.getValidAccessToken();
+  if (!token) {
+    onUnauthorized?.();
+    throw new ApiError('Session expired. Please sign in again.', 401);
+  }
+
   let response = await send(path, options, token);
 
   if (response.status === 401) {
-    const refreshed = await authApi.refreshSession().catch(() => null);
-    if (refreshed?.access_token) {
-      response = await send(path, options, refreshed.access_token);
+    const latest = await storage.getBusinessSession();
+    if (latest?.access_token && latest.access_token !== token) {
+      response = await send(path, options, latest.access_token);
+    } else {
+      const refreshed = await authApi.refreshSession().catch(() => null);
+      if (refreshed?.access_token) {
+        response = await send(path, options, refreshed.access_token);
+      }
     }
   }
 
   if (response.status === 401) {
+    await storage.clearSession();
     onUnauthorized?.();
   }
 

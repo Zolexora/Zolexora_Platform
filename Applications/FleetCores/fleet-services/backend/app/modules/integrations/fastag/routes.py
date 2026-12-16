@@ -24,10 +24,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import desc, or_, select
 
-from app.auth.dependencies import OrgContext, get_org_context
+from app.auth.dependencies import OrgContext, require_org_any_permission
 from app.core.websocket import ws_manager
 from app.modules.fleet.vehicles.models import Vehicle
 from app.modules.integrations.fastag.models import FastagTransaction
+from app.modules.operations.access_scope import ensure_duty_access, resolve_operational_scope, vehicle_scope_clause
 from app.modules.operations.trips.models import Trip
 
 router = APIRouter(prefix="/api/v1/integrations/fastag", tags=["FASTag"])
@@ -67,10 +68,25 @@ class FastagReconciliationResponse(BaseModel):
     transactions: List[FastagTransactionResponse]
 
 
+_FASTAG_SYNC_DEP = require_org_any_permission(
+    "finance.toll_statements.upload",
+    "finance.expenses.create",
+    "operations.trips.complete",
+    "finance.billing.adjust",
+)
+_FASTAG_VIEW_DEP = require_org_any_permission(
+    "finance.toll_statements.view",
+    "finance.expenses.view",
+    "finance.billing.view",
+    "operations.trips.view",
+    "reports.finance.view",
+)
+
+
 @router.post("/sync", response_model=FastagTransactionResponse, status_code=status.HTTP_201_CREATED)
 async def sync_fastag_transaction(
     req: FastagSyncItem,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(_FASTAG_SYNC_DEP),
 ):
     existing = (
         await ctx.db.execute(
@@ -167,9 +183,14 @@ async def list_fastag_transactions(
     trip_id: Optional[uuid.UUID] = None,
     vehicle_id: Optional[uuid.UUID] = None,
     limit: int = Query(50, ge=1, le=200),
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(_FASTAG_VIEW_DEP),
 ):
     stmt = select(FastagTransaction).where(FastagTransaction.organisation_id == ctx.organisation_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    v_clause = vehicle_scope_clause(scope, ctx.organisation_id)
+    if v_clause is not None:
+        scoped_vids = select(Vehicle.id).where(Vehicle.organisation_id == ctx.organisation_id, v_clause)
+        stmt = stmt.where(FastagTransaction.vehicle_id.in_(scoped_vids))
     if trip_id:
         stmt = stmt.where(FastagTransaction.trip_id == trip_id)
     if vehicle_id:
@@ -181,13 +202,14 @@ async def list_fastag_transactions(
 @router.get("/trips/{trip_id}/reconciliation", response_model=FastagReconciliationResponse)
 async def get_trip_fastag_reconciliation(
     trip_id: uuid.UUID,
-    ctx: OrgContext = Depends(get_org_context),
+    ctx: OrgContext = Depends(_FASTAG_VIEW_DEP),
 ):
     trip = (
         await ctx.db.execute(select(Trip).where(Trip.id == trip_id, Trip.organisation_id == ctx.organisation_id))
     ).scalars().first()
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
+    await ensure_duty_access(ctx, ctx.db, trip.duty_id)
 
     txs = (
         await ctx.db.execute(

@@ -18,6 +18,8 @@ export class ApiError extends Error {
   }
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function getApiBaseUrl(): string {
   return runtimeEnv('VITE_API_BASE_URL');
 }
@@ -31,36 +33,56 @@ async function resolveBearerToken(): Promise<{ token: string | null; isBusiness:
   return { token: getPersonalToken(), isBusiness: false };
 }
 
+async function resolveRetryTokenAfter401(
+  sentToken: string | null,
+  isBusiness: boolean,
+): Promise<string | null> {
+  if (!isBusiness) return null;
+  const current = loadBusinessSession();
+  if (!current) return null;
+  // Another in-flight request or proactive timer may have already rotated the token.
+  if (current.access_token && current.access_token !== sentToken) {
+    return current.access_token;
+  }
+  const refreshed = await refreshBusinessSession(AUTH_SERVICE_PUBLIC_URL()).catch(() => null);
+  return refreshed?.access_token ?? null;
+}
+
+function applyTenantHeader(headers: Headers, isBusiness: boolean, endpoint: string): void {
+  if (isBusiness && endpoint.startsWith('/api/v1/auth/bootstrap')) return;
+  const activeOrgId = getActiveOrgId();
+  if (activeOrgId && UUID_REGEX.test(activeOrgId) && !headers.has('X-Organization-Id')) {
+    headers.set('X-Organization-Id', activeOrgId);
+  }
+}
+
 export async function apiClient<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
   const baseUrl = getApiBaseUrl();
-  const buildHeaders = (token: string | null) => {
+  const { token, isBusiness } = await resolveBearerToken();
+  const buildHeaders = (bearer: string | null) => {
     const headers = new Headers(options.headers || {});
     // Let the browser set the multipart boundary for uploads
     if (!(options.body instanceof FormData)) {
       headers.set('Content-Type', 'application/json');
     }
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
+    if (bearer) {
+      headers.set('Authorization', `Bearer ${bearer}`);
     }
-    const activeOrgId = getActiveOrgId();
-    if (activeOrgId) {
-      headers.set('X-Organization-Id', activeOrgId);
-    }
+    applyTenantHeader(headers, isBusiness, endpoint);
     return headers;
   };
 
-  const { token, isBusiness } = await resolveBearerToken();
   let response = await fetch(`${baseUrl}${endpoint}`, {
     ...options,
     headers: buildHeaders(token),
   });
 
-  if (response.status === 401 && isBusiness && loadBusinessSession()) {
-    const refreshed = await refreshBusinessSession(AUTH_SERVICE_PUBLIC_URL()).catch(() => null);
-    if (refreshed?.access_token) {
+  if (response.status === 401) {
+    const retryToken = await resolveRetryTokenAfter401(token, isBusiness);
+    if (retryToken) {
       response = await fetch(`${baseUrl}${endpoint}`, {
         ...options,
-        headers: buildHeaders(refreshed.access_token),
+        headers: buildHeaders(retryToken),
       });
     }
   }
@@ -100,22 +122,25 @@ export async function fetchAllPages<T>(endpoint: string, pageSize = 1000, maxPag
 
 export async function downloadApiBlob(endpoint: string, fallbackFilename: string): Promise<void> {
   const baseUrl = getApiBaseUrl();
-  const buildHeaders = (token: string | null) => {
+  const { token, isBusiness } = await resolveBearerToken();
+  const buildHeaders = (bearer: string | null) => {
     const headers = new Headers();
-    if (token) headers.set('Authorization', `Bearer ${token}`);
-    const activeOrgId = getActiveOrgId();
-    if (activeOrgId) headers.set('X-Organization-Id', activeOrgId);
+    if (bearer) headers.set('Authorization', `Bearer ${bearer}`);
+    applyTenantHeader(headers, isBusiness, endpoint);
     return headers;
   };
 
-  const { token, isBusiness } = await resolveBearerToken();
   let response = await fetch(`${baseUrl}${endpoint}`, { headers: buildHeaders(token) });
 
-  if (response.status === 401 && isBusiness && loadBusinessSession()) {
-    const refreshed = await refreshBusinessSession(AUTH_SERVICE_PUBLIC_URL()).catch(() => null);
-    if (refreshed?.access_token) {
-      response = await fetch(`${baseUrl}${endpoint}`, { headers: buildHeaders(refreshed.access_token) });
+  if (response.status === 401) {
+    const retryToken = await resolveRetryTokenAfter401(token, isBusiness);
+    if (retryToken) {
+      response = await fetch(`${baseUrl}${endpoint}`, { headers: buildHeaders(retryToken) });
     }
+  }
+
+  if (response.status === 401) {
+    expireSession('all');
   }
 
   if (!response.ok) {

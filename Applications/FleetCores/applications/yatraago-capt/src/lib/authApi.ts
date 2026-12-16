@@ -137,7 +137,7 @@ export const authApi = {
     if (!session) return (await storage.getPersonalToken()) ?? (await storage.getToken());
     if (session.expires_at - Date.now() > 60_000) return session.access_token;
     const refreshed = await this.refreshSession().catch(() => null);
-    return refreshed?.access_token ?? session.access_token;
+    return refreshed?.access_token ?? null;
   },
 
   async logout(): Promise<void> {

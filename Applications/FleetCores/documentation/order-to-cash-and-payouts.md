@@ -32,7 +32,8 @@ Manual Booking    Bulk CSV          Recurring Roster       YatraaGo Intake
   Dispatch & Execution:
   DISPATCHED -> POST /trips/duties/{id}/start (STARTED + Trip IN_TRANSIT)
              -> ARRIVED_PICKUP -> IN_TRANSIT -> ARRIVED_DROP
-             -> POST /trips/{id}/complete (or /duties/{id}/complete -> DUTY_COMPLETED)
+             -> POST /trips/{id}/complete -> Trip TRIP_COMPLETED
+             -> permitted member POST /duties/{id}/complete -> Duty DUTY_COMPLETED
                                           │
                                           ▼
                          auto_generate_trip_invoice()
@@ -103,10 +104,11 @@ Manual Booking    Bulk CSV          Recurring Roster       YatraaGo Intake
 - `POST /api/v1/duties/{id}/arrived-pickup` → `ARRIVED_PICKUP`
 - `POST /api/v1/duties/{id}/in-transit` → `IN_TRANSIT`
 - `POST /api/v1/duties/{id}/arrived-drop` → `ARRIVED_DROP`
-- `POST /api/v1/trips/{id}/complete` (or `POST /api/v1/duties/{id}/complete`) → enforces `NIGHT_SHIFT_SAFE_DROP_REQUIRED` when `escort_required=True`, marks the Trip `TRIP_COMPLETED` and Duty `DUTY_COMPLETED`, transitions `Booking.status → COMPLETED` when all active duties finish, and triggers `auto_generate_trip_invoice()`.
+- `POST /api/v1/trips/{id}/complete` records Trip `TRIP_COMPLETED` and closeout data. A member with `operations.duties.complete` then calls `POST /api/v1/duties/{id}/complete`; the system checks safe-drop and service-required booking fields, marks the Duty `DUTY_COMPLETED`, transitions `Booking.status → COMPLETED` when all active duties finish, and triggers finance draft generation.
 
 ### Stage 4 — Billing, Invoices, Adjustments & Customer Payments
 - **`auto_generate_trip_invoice()`**:
+  - Runs in the authorized duty-completion transaction; required finance setup errors leave the duty incomplete.
   - Evaluates `CUSTOMER` rules via `FinancialEngine.calculate_snapshot()` → `FinancialSnapshot` + `BillingRecord`.
   - Builds a `DRAFT` `Invoice` (`INV-XXXXXXXX`) with `InvoiceLine`s and `InvoiceTaxLine`s and marks `BillingRecord.status = INVOICED`.
   - Evaluates `VENDOR` rules (if `vehicle.vendor_id or driver.vendor_id` has a matching schedule on the pinned `RateCardVersion`) → creates `FinancialSnapshot (side="VENDOR")` and `Payable (PAY-<duty_number>, status="DRAFT")`.
@@ -148,7 +150,7 @@ Manual Booking    Bulk CSV          Recurring Roster       YatraaGo Intake
    - Added `GET /api/v1/payables/settlements/history` and `GET/POST /api/v1/payables/statements` (`VendorSettlementStatement`).
    - Updated [PayablesPage.tsx](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/billing/PayablesPage.tsx) (payee, duty, settled column, per-payable settlement history modal), [VendorSettlementsPage.tsx](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/billing/VendorSettlementsPage.tsx) (statement list + generator), and [VendorPaymentHistoryPage.tsx](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/billing/VendorPaymentHistoryPage.tsx) (settlement payout ledger).
 6. **Invoice Tax Lines & Client Billing Address in PDF** — **DONE**: `build_invoice_from_records()` in [invoices/routes.py](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/finance/invoices/routes.py) now creates `InvoiceTaxLine` records for tax snapshot lines, and [pdf_service.py](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/finance/invoices/pdf_service.py) checks `customer.billing_address`.
-7. **Duty Completion Auto-Billing** — **DONE**: `_update_duty_status()` in [duties/service.py](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/fleet-services/backend/app/modules/operations/duties/service.py) now invokes `auto_generate_trip_invoice()` on `DutyStatus.DUTY_COMPLETED`, and `auto_generate_trip_invoice()` safely supports `trip=None`.
+7. **Duty Completion Finance Gate** — `_update_duty_status()` and bulk completion invoke `auto_generate_trip_invoice()` before commit. Customer invoice drafts and vendor payables (when a vendor is assigned) must be prepared for the duty to reach `DUTY_COMPLETED`; the helper also supports duties without a Trip.
 8. **Recurring Roster Schedules, CSV Import & Duty Generation in `BookingsPage.tsx`** — **DONE**: Added [RecurringRostersModal.tsx](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/bookings/RecurringRostersModal.tsx) launched from a "Recurring Schedules" button in [BookingsPage.tsx](file:///home/chickenman/Documents/projects/Zolexora/Zolexora_Platform/Applications/FleetCores/applications/fleet-webapp/src/features/bookings/BookingsPage.tsx) (keeping no separate `/rosters` page or tab) with active toggle, `POST /api/v1/rosters/import-csv`, and `POST /api/v1/rosters/{id}/generate-duties`.
 
 ### 2026-12-10 — Operating Unit Scoping, Vehicle Enforcement & Finance Scope Fixes
