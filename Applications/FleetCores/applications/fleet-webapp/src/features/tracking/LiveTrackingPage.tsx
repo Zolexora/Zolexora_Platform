@@ -47,7 +47,7 @@ function statusPillClass(status: string): string {
     case 'ARRIVED_PICKUP':
     case 'ARRIVED_DROP':
       return 'border-indigo-500/40 bg-indigo-500/15 text-indigo-300';
-    case 'COMPLETED':
+    case 'TRIP_COMPLETED':
     case 'DUTY_COMPLETED':
       return 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300';
     default:
@@ -82,8 +82,11 @@ export function LiveTrackingPage() {
   });
 
   const { data: trips = [], refetch: refetchTrips, isFetching: tripsFetching } = useQuery({
-    queryKey: ['trips', 'tracking'],
-    queryFn: () => apiClient<Trip[]>('/api/v1/trips?limit=100'),
+    queryKey: ['trips', 'tracking', filterMode],
+    queryFn: () =>
+      apiClient<Trip[]>(
+        filterMode === 'all' ? '/api/v1/trips?limit=500' : '/api/v1/trips?status=IN_TRANSIT&limit=500',
+      ),
     refetchInterval: wsPollInterval,
   });
 
@@ -119,7 +122,7 @@ export function LiveTrackingPage() {
     const q = search.trim().toLowerCase();
     return enrichedTrips.filter(({ trip, duty, vehicle }) => {
       if (filterMode === 'in_transit' && trip.status !== 'IN_TRANSIT') return false;
-      if (filterMode === 'active' && (trip.status === 'COMPLETED' || trip.status === 'CANCELLED')) return false;
+      if (filterMode === 'active' && (trip.status === 'TRIP_COMPLETED' || trip.status === 'CANCELLED')) return false;
       if (!q) return true;
       return [
         trip.trip_number,
@@ -237,7 +240,7 @@ export function LiveTrackingPage() {
   };
 
   const inTransitCount = trips.filter((t) => t.status === 'IN_TRANSIT').length;
-  const completedCount = trips.filter((t) => t.status === 'COMPLETED').length;
+  const completedCount = trips.filter((t) => t.status === 'TRIP_COMPLETED').length;
   const gpsFittedCount = vehicles.filter((v) => Boolean(v.gps_device_id?.trim())).length;
 
   return (

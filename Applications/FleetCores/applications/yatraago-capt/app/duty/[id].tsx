@@ -144,7 +144,7 @@ export default function DutyDetailScreen() {
     } else if (
       duty?.status === DutyStatus.ARRIVED_DROP ||
       duty?.status === DutyStatus.DUTY_COMPLETED ||
-      trip?.status === 'COMPLETED' ||
+      trip?.status === 'TRIP_COMPLETED' ||
       trip?.status === 'CANCELLED'
     ) {
       stopTracking().catch(() => {});
@@ -174,12 +174,12 @@ export default function DutyDetailScreen() {
       const distM = distanceMeters(currentLocation.latitude, currentLocation.longitude, duty.booking.pickup_lat, duty.booking.pickup_lng);
       if (distM <= 350) return { label: 'You are within 350m of Pickup', milestone: 'arrived-pickup', distM };
     }
-    if (duty.status === DutyStatus.IN_TRANSIT && !trip && duty.booking.drop_lat != null && duty.booking.drop_lng != null) {
+    if (duty.status === DutyStatus.IN_TRANSIT && duty.booking.drop_lat != null && duty.booking.drop_lng != null) {
       const distM = distanceMeters(currentLocation.latitude, currentLocation.longitude, duty.booking.drop_lat, duty.booking.drop_lng);
       if (distM <= 350) return { label: 'You are within 350m of Drop', milestone: 'arrived-drop', distM };
     }
     return null;
-  }, [canExecuteDriverActions, currentLocation, duty, isAssignedDriver, trip]);
+  }, [canExecuteDriverActions, currentLocation, duty, isAssignedDriver]);
 
   const exceptionMutation = useMutation({
     mutationFn: async ({ code, label }: { code: string; label: string }) => {
@@ -231,6 +231,8 @@ export default function DutyDetailScreen() {
       setPinPrompt(null);
       setPinValue('');
       qc.invalidateQueries({ queryKey: ['duty', id] });
+      qc.invalidateQueries({ queryKey: ['duties'] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       qc.invalidateQueries({ queryKey: ['trip-events', trip?.id] });
     },
     onError: (err: Error) => Alert.alert('Stop Update Failed', err.message),
@@ -241,6 +243,8 @@ export default function DutyDetailScreen() {
     onSuccess: () => {
       setGuardName('');
       qc.invalidateQueries({ queryKey: ['duty', id] });
+      qc.invalidateQueries({ queryKey: ['duties'] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
     },
     onError: (err: Error) => Alert.alert('Escort Check Failed', err.message),
   });
@@ -258,6 +262,8 @@ export default function DutyDetailScreen() {
       setPinPrompt(null);
       setPinValue('');
       qc.invalidateQueries({ queryKey: ['duty', id] });
+      qc.invalidateQueries({ queryKey: ['duties'] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       Alert.alert('✅ Safe Drop Confirmed', 'Night-shift employee safe drop has been logged.');
     },
     onError: (err: Error) => Alert.alert('Safe Drop Failed', err.message),
@@ -282,15 +288,21 @@ export default function DutyDetailScreen() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['duties'] });
       qc.invalidateQueries({ queryKey: ['duty', id] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
     },
+    onError: (err: Error) => Alert.alert('Accept Failed', err.message),
   });
 
   const rejectMutation = useMutation({
     mutationFn: (reason: string) => dutiesService.rejectDuty(id!, reason),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['duties'] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
       router.back();
     },
+    onError: (err: Error) => Alert.alert('Reject Failed', err.message),
   });
 
   const milestoneMutation = useMutation({
@@ -299,6 +311,8 @@ export default function DutyDetailScreen() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['duties'] });
       qc.invalidateQueries({ queryKey: ['duty', id] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
     },
     onError: (err: Error) => Alert.alert('Action Failed', err.message),
   });
@@ -1106,7 +1120,7 @@ export default function DutyDetailScreen() {
 
             {duty.status === DutyStatus.ARRIVED_DROP && (
               <View style={styles.footerCol}>
-                {trip && trip.status !== 'COMPLETED' ? (
+                {trip && trip.status !== 'TRIP_COMPLETED' ? (
                   <View style={styles.footerRow}>
                     <Button
                       title="✅  Complete Trip & POD"

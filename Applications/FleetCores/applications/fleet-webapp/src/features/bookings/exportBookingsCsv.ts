@@ -2,7 +2,32 @@ import type {
   MasterSheetMergedColumn,
   MasterSheetResponse,
 } from '../booking-field-schemas/api';
-import type { Booking, BookingExportTemplate, Duty, OrganisationService } from '../../types';
+import type {
+  Booking,
+  BookingExportTemplate,
+  BookingServiceType,
+  Duty,
+  OrganisationService,
+} from '../../types';
+
+export function getRouteAddresses(b: {
+  service_type?: BookingServiceType | string;
+  route_info?: {
+    passengers?: Array<{ pickup_address?: string; drop_address?: string }>;
+    cargo_items?: Array<{ pickup_address?: string; drop_address?: string }>;
+  } | null;
+}): { pickup: string; drop: string } {
+  const pax = b.route_info?.passengers;
+  const cargo = b.route_info?.cargo_items;
+  const items = b.service_type === 'CARGO'
+    ? (Array.isArray(cargo) && cargo.length ? cargo : pax)
+    : (Array.isArray(pax) && pax.length ? pax : cargo);
+  const first = Array.isArray(items) && items.length ? items[0] : undefined;
+  return {
+    pickup: String(first?.pickup_address || ''),
+    drop: String(first?.drop_address || ''),
+  };
+}
 
 interface ExportColumnSpec {
   key?: string;
@@ -60,8 +85,9 @@ const DATE_LEAF_KEYS = new Set([
 ]);
 
 function escapeCsvField(val: string | number | boolean | undefined): string {
-  const s = val !== undefined && val !== null ? String(val) : '';
-  if (s.includes(',') || s.includes('"') || s.includes('\n')) return `"${s.replace(/"/g, '""')}"`;
+  const raw = val !== undefined && val !== null ? String(val) : '';
+  const s = /^[=@]/.test(raw) ? `'${raw}` : raw;
+  if (s.includes(',') || s.includes('"') || s.includes('\n') || s.includes('\r')) return `"${s.replace(/"/g, '""')}"`;
   return s;
 }
 
@@ -74,7 +100,7 @@ function formatCellValue(
   if (leafKey === 'customer_id') {
     const idStr = String(val);
     const clientName = customerMap[idStr];
-    if (!clientName) return '';
+    if (!clientName) return idStr;
     return clientName.includes(' · ') ? clientName.slice(clientName.indexOf(' · ') + 3) : clientName;
   }
   if (typeof val === 'boolean') return val ? 'Yes' : 'No';
@@ -190,10 +216,11 @@ function buildColumnsFromSheets(
   const seenMergeKeys = new Set<string>();
   const hiddenSourcePaths = new Set<string>();
 
+  const requiredColumns = new Set(service?.export_required_columns ?? []);
   for (const sheet of sheets) {
     for (const m of sheet.merged_columns || []) {
       const templatePath = `merged:${m.first_path}|${m.separator}|${m.second_path}`;
-      if (template ? !template.included_columns.includes(templatePath) : !m.use_in_export) continue;
+      if (template ? !template.included_columns.includes(templatePath) : (!m.use_in_export && !requiredColumns.has(templatePath))) continue;
       if (m.hide_source_columns && !template) {
         hiddenSourcePaths.add(m.first_path);
         hiddenSourcePaths.add(m.second_path);
@@ -216,7 +243,6 @@ function buildColumnsFromSheets(
 
   const out: ExportColumnSpec[] = [];
   const seenPaths = new Set<string>();
-  const requiredColumns = new Set(service?.export_required_columns ?? []);
   const isIncluded = (path: string, defaultIncluded: boolean) => template
     ? template.included_columns.includes(path)
     : defaultIncluded || requiredColumns.has(path);

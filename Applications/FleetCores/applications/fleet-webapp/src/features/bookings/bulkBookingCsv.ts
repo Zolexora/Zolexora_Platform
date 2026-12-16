@@ -183,9 +183,10 @@ const CORE_ROUTE_ADDR_PATHS = new Set([
   'route_info.cargo_items[].drop_address',
 ]);
 
-export function getRequiredBulkFields(
+function collectBulkFields(
   schema?: ResolvedBookingFieldSchema,
   masterSheet?: MasterSheetResponse,
+  includeOptional = false,
 ): BulkCsvFieldSpec[] {
   if (!schema || !masterSheet) return [];
   const standardFields = schema.standard_fields ?? {};
@@ -202,9 +203,10 @@ export function getRequiredBulkFields(
       for (const jf of col.json_fields ?? []) {
         if (jf.system_managed || jf.service_configurable === false) continue;
         const explicitSubRule = standardFields[jf.path];
+        if (explicitSubRule === 'HIDDEN') continue;
         const subRule =
           explicitSubRule ?? (parentRule === 'REQUIRED' && CORE_ROUTE_ADDR_PATHS.has(jf.path) ? 'REQUIRED' : 'OPTIONAL');
-        if (subRule !== 'REQUIRED') continue;
+        if (!includeOptional && subRule !== 'REQUIRED') continue;
         specs.push({
           key: jf.path,
           label: jf.label,
@@ -216,7 +218,10 @@ export function getRequiredBulkFields(
       continue;
     }
 
-    if (col.service_configurable && standardFields[serviceKey] === 'REQUIRED') {
+    if (col.service_configurable) {
+      const rule = standardFields[serviceKey];
+      if (rule === 'HIDDEN') continue;
+      if (!includeOptional && rule !== 'REQUIRED') continue;
       specs.push({
         key: serviceKey,
         label: col.label,
@@ -228,7 +233,8 @@ export function getRequiredBulkFields(
   }
 
   for (const cf of schema.custom_fields) {
-    if (isAutoComputedField(cf) || getFieldMode(cf) !== 'REQUIRED') continue;
+    if (isAutoComputedField(cf)) continue;
+    if (!includeOptional && getFieldMode(cf) !== 'REQUIRED') continue;
     const key = `custom_fields.${cf.key}`;
     specs.push({
       key,
@@ -252,6 +258,20 @@ export function getRequiredBulkFields(
       header: count > 1 ? `${spec.label} (${spec.key})` : spec.label,
     };
   });
+}
+
+export function getRequiredBulkFields(
+  schema?: ResolvedBookingFieldSchema,
+  masterSheet?: MasterSheetResponse,
+): BulkCsvFieldSpec[] {
+  return collectBulkFields(schema, masterSheet, false);
+}
+
+export function getAllBulkFields(
+  schema?: ResolvedBookingFieldSchema,
+  masterSheet?: MasterSheetResponse,
+): BulkCsvFieldSpec[] {
+  return collectBulkFields(schema, masterSheet, true);
 }
 
 export function downloadDynamicBookingTemplate(
@@ -318,6 +338,7 @@ export function parseDynamicBookingCsv(
     serviceType: BookingServiceType;
     rateCardVersionId: string;
   },
+  allSpecs?: BulkCsvFieldSpec[],
 ): { rows: BookingBulkRow[]; error?: string } {
   const cleaned = text.replace(/^\uFEFF/, '');
   const { records, unclosedQuote } = splitCsvRecordsWithLines(cleaned);
@@ -328,8 +349,9 @@ export function parseDynamicBookingCsv(
     return { rows: [], error: 'CSV rejected: file must have a header row and at least one data row.' };
   }
 
+  const mappingSpecs = allSpecs && allSpecs.length > 0 ? allSpecs : specs;
   const specByToken = new Map<string, BulkCsvFieldSpec>();
-  for (const spec of specs) {
+  for (const spec of mappingSpecs) {
     specByToken.set(spec.header.trim().toLowerCase(), spec);
     specByToken.set(spec.label.trim().toLowerCase(), spec);
     specByToken.set(spec.key.trim().toLowerCase(), spec);
@@ -344,19 +366,33 @@ export function parseDynamicBookingCsv(
     const matched = specByToken.get(norm);
     if (matched) return matched.key;
     if (norm === 'pickup_address' || norm === 'pickup address' || norm === 'pickup') {
-      const routeAddrSpec = specs.find(
+      const routeAddrSpec = mappingSpecs.find(
         (s) => s.key === 'route_info.passengers[].pickup_address' || s.key === 'route_info.cargo_items[].pickup_address',
       );
       if (routeAddrSpec) return routeAddrSpec.key;
     }
     if (norm === 'drop_address' || norm === 'drop address' || norm === 'drop') {
-      const routeAddrSpec = specs.find(
+      const routeAddrSpec = mappingSpecs.find(
         (s) => s.key === 'route_info.passengers[].drop_address' || s.key === 'route_info.cargo_items[].drop_address',
       );
       if (routeAddrSpec) return routeAddrSpec.key;
     }
     return LEGACY_HEADER_ALIASES[norm] ?? norm;
   });
+
+  const seenHeaders = new Set<string>();
+  const duplicateHeaders = new Set<string>();
+  for (const h of mappedHeaders) {
+    if (!h) continue;
+    if (seenHeaders.has(h)) duplicateHeaders.add(h);
+    seenHeaders.add(h);
+  }
+  if (duplicateHeaders.size > 0) {
+    return {
+      rows: [],
+      error: `CSV rejected: duplicate column mapping found for ${[...duplicateHeaders].join(', ')}.`,
+    };
+  }
 
   const missingHeaders = specs.filter((spec) => !mappedHeaders.includes(spec.key)).map((s) => s.header);
   if (missingHeaders.length > 0) {

@@ -129,9 +129,16 @@ export function parseBulkEditCsv(
             return date.toISOString();
           }
           if (options.dateFields?.includes(header)) {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(part)) {
+              const date = new Date(`${part}T00:00:00Z`);
+              if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== part) {
+                throw new Error(`Row ${rowOffset + 2}: invalid date in ${header}.`);
+              }
+              return part;
+            }
             const date = new Date(part);
             if (Number.isNaN(date.getTime())) throw new Error(`Row ${rowOffset + 2}: invalid date in ${header}.`);
-            return date.toISOString();
+            return date.toISOString().slice(0, 10);
           }
           return part;
         });

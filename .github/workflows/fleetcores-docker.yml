@@ -70,8 +70,8 @@ jobs:
         run: uv run pytest -q tests
       - name: Build web applications
         run: |
-          pnpm --filter @zolexora/fleet-webapp run build
-          pnpm --filter @zolexora/fleet-admin run build
+          pnpm --filter "@zolexora/fleet-webapp..." run build
+          pnpm --filter "@zolexora/fleet-admin..." run build
       - name: Type-check mobile applications
         run: |
           pnpm --filter @zolexora/fleet-corporate run typecheck

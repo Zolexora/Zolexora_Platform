@@ -23,7 +23,7 @@ from sqlalchemy.future import select
 from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
 from app.core.audit import record_audit
 from app.db.session import get_db, rls_bypass, set_tenant_context
-from app.modules.operations.trips.models import Trip
+from app.modules.operations.trips.models import Trip, TripStatus
 from app.modules.operations.trips.service import ensure_trip_share_access
 
 share_router = APIRouter(tags=["Tracking"])
@@ -128,7 +128,12 @@ async def public_tracking(
         trip = res.scalars().first()
 
     now = datetime.datetime.now(datetime.timezone.utc)
-    if not trip or not trip.share_token_expires_at or trip.share_token_expires_at < now:
+    if (
+        not trip
+        or trip.status == TripStatus.CANCELLED
+        or not trip.share_token_expires_at
+        or trip.share_token_expires_at < now
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Tracking link not found or expired",
@@ -137,10 +142,10 @@ async def public_tracking(
     await set_tenant_context(db, trip.organisation_id)
 
     # Pull latest GPS event from trip_events (most recent location_update)
-    from app.modules.operations.trips.models import TripEvent  # local import avoids circular
+    from app.modules.operations.trips.models import Trip, TripStatusEvent  # local import avoids circular
     evt_stmt = (
         select(TripEvent)
-        .where(TripEvent.trip_id == trip.id, TripEvent.event_type == "location_update")
+        .where(TripEvent.trip_id == trip.id, TripEvent.event_type.in_(["location_update", "GPS_PING"]))
         .order_by(TripEvent.timestamp.desc())
         .limit(1)
     )

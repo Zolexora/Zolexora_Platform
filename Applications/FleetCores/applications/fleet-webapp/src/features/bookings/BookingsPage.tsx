@@ -25,7 +25,7 @@ import {
   Check,
   Loader2,
 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { BookingCustomFieldsSection } from '../../components/BookingCustomFieldsSection';
 import { CsvImportProgressOverlay, useCsvImportProgress } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
@@ -38,12 +38,13 @@ import {
   validateCustomFieldValues,
 } from '../booking-field-schemas/api';
 import type { MasterSheetColumn, MasterSheetJsonField, MasterSheetResponse } from '../booking-field-schemas/api';
-import { downloadBookingsCSV } from './exportBookingsCsv';
+import { downloadBookingsCSV, getRouteAddresses } from './exportBookingsCsv';
 import { DateTimeRangePicker } from '../operations/DateTimeRangePicker';
 import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
 import {
   downloadDynamicBookingTemplate,
   formatBulkRowRejectionLines,
+  getAllBulkFields,
   getDynamicBulkRowMissing,
   getRequiredBulkFields,
   parseDynamicBookingCsv,
@@ -73,19 +74,6 @@ import type {
 import { SearchableSelect } from '../../components/SearchableSelect';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function getRouteAddresses(b: Booking): { pickup: string; drop: string } {
-  const pax = b.route_info?.passengers;
-  const cargo = b.route_info?.cargo_items;
-  const items = b.service_type === 'CARGO'
-    ? (Array.isArray(cargo) && cargo.length ? cargo : pax)
-    : (Array.isArray(pax) && pax.length ? pax : cargo);
-  const first = Array.isArray(items) && items.length ? items[0] : undefined;
-  return {
-    pickup: String(first?.pickup_address || ''),
-    drop: String(first?.drop_address || ''),
-  };
-}
 
 function toLocalDateTimeInput(value?: string): string {
   if (!value) return '';
@@ -131,10 +119,13 @@ function getCargoSummary(b: Booking): { label?: string; totalWeight: number; ite
 
 function bookingStatusClass(status: BookingOperationalStatus): string {
   switch (status) {
+    case 'DRAFT':       return 'bg-slate-800 text-slate-400 border border-slate-700';
+    case 'REQUESTED':   return 'bg-amber-500/10 text-amber-300 border border-amber-500/30';
     case 'CONFIRMED':   return 'bg-silver-900/60 text-silver-300 border border-silver-700/30';
     case 'IN_PROGRESS': return 'bg-navy-900/40 text-silver-400 border border-navy-600/20';
     case 'COMPLETED':   return 'bg-blue-500/10 text-blue-400 border border-blue-500/20';
     case 'CANCELLED':   return 'bg-rose-500/10 text-rose-400 border border-rose-500/20';
+    case 'TEMPLATE':    return 'bg-indigo-500/10 text-indigo-300 border border-indigo-500/30';
     default:            return 'bg-slate-700/20 text-slate-400';
   }
 }
@@ -301,27 +292,36 @@ function isEditableMasterField(field: {
 function getBookingEditCsvFields(
   sheets: { PASSENGER?: MasterSheetResponse; CARGO?: MasterSheetResponse },
   rows: Booking[],
+  service?: OrganisationService,
 ): BookingEditCsvField[] {
   const found = new Map<string, BookingEditCsvField>();
+  const stdFields = service?.standard_fields ?? {};
+  const serviceCustomKeys = service ? new Set(service.custom_fields.map((cf) => cf.key)) : null;
   for (const category of ['PASSENGER', 'CARGO'] as const) {
     if (!rows.some((booking) => booking.service_type === category)) continue;
     const sheet = sheets[category];
     for (const column of sheet?.columns ?? []) {
       if (column.json_fields?.length) {
+        const parentKey = column.service_field_key;
+        if (service && parentKey && stdFields[parentKey] === 'HIDDEN') continue;
         for (const field of column.json_fields) {
           if (!isEditableMasterField(field)) continue;
           const root = field.path.split('.')[0].split('[')[0];
           if (!BOOKING_EDIT_JSON_ROOTS.has(root)) continue;
+          if (service && (stdFields[root] === 'HIDDEN' || stdFields[field.path] === 'HIDDEN')) continue;
           const existing = found.get(field.path);
           if (existing) existing.categories.add(category);
           else found.set(field.path, { path: field.path, label: field.label, fieldType: field.field_type, dateTime: field.data_type === 'TIMESTAMPTZ', categories: new Set([category]) });
         }
       } else if (column.source === 'CUSTOM' && isEditableMasterField(column)) {
+        if (serviceCustomKeys && !serviceCustomKeys.has(column.key)) continue;
         const path = `custom_fields.${column.key}`;
         const existing = found.get(path);
         if (existing) existing.categories.add(category);
         else found.set(path, { path, label: column.label, fieldType: column.field_type, categories: new Set([category]) });
       } else if (BOOKING_EDIT_DIRECT_FIELDS.has(column.key) && isEditableMasterField(column)) {
+        const svcKey = column.service_field_key ?? column.key;
+        if (service && stdFields[svcKey] === 'HIDDEN') continue;
         const existing = found.get(column.key);
         if (existing) existing.categories.add(category);
         else found.set(column.key, { path: column.key, label: column.label, fieldType: column.field_type, dateTime: column.db_type === 'TIMESTAMPTZ', categories: new Set([category]) });
@@ -398,9 +398,10 @@ function setBookingUpdatePath(target: Record<string, unknown>, path: string, val
     const prefix = path.slice(0, arrayAt);
     const itemPath = path.slice(arrayAt + 3);
     const values = Array.isArray(value) ? value : [];
-    const patch = values.map((item) => {
+    const patch = values.map((item, index) => {
       const row: Record<string, unknown> = {};
       setBookingUpdatePath(row, itemPath, item);
+      if (prefix === 'stops' && row.seq === undefined) row.seq = index + 1;
       return row;
     });
     const existing = readBookingPath(target, prefix);
@@ -448,6 +449,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     hasPermission('operations', 'dispatch', 'assign') || canEditBookings
   );
   const canConfirmBookings = isCommander || hasPermission('operations', 'bookings', 'confirm');
+  const canBulkCreateDuties = isCommander || hasPermission('operations', 'dispatch', 'assign') || canEditBookings;
   const runtime = useApplicationRuntime();
   const serviceConfig = resolveServiceConfig(runtime, authMe?.workspace_type);
   const defaultServiceType: BookingServiceType = serviceConfig.passenger ? 'PASSENGER' : 'CARGO';
@@ -654,13 +656,13 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
 
   const { data: bookings, isLoading: isBookingsLoading } = useQuery({
     queryKey: ['bookings'],
-    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=1000'),
+    queryFn: () => fetchAllPages<Booking>('/api/v1/bookings'),
     enabled: true,
   });
 
   const { data: exportDuties = [], isLoading: isExportDutiesLoading } = useQuery({
     queryKey: ['duties', 'booking-export'],
-    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
+    queryFn: () => fetchAllPages<Duty>('/api/v1/duties'),
     enabled: canViewDuties,
   });
   const exportDutiesByBooking: Record<string, Duty[]> = {};
@@ -670,7 +672,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
 
   const { data: bookingDuties = [], isLoading: isBookingDutiesLoading } = useQuery({
     queryKey: ['duties', 'booking', selectedBooking?.id],
-    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
+    queryFn: () => fetchAllPages<Duty>('/api/v1/duties'),
     enabled: Boolean(selectedBooking),
     select: (duties) => duties.filter((duty) => duty.booking_id === selectedBooking?.id),
   });
@@ -867,8 +869,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
             shift_time: rosterFields.shift_time.trim(),
             duration_minutes: 120,
             weekdays: rosterFields.weekdays,
-            pickup_address: cleanPassengers[0]?.pickup_address || '',
-            drop_address: cleanPassengers[0]?.drop_address || '',
+            pickup_address: cleanPassengers[0]?.pickup_address || cleanCargo[0]?.pickup_address || '',
+            drop_address: cleanPassengers[0]?.drop_address || cleanCargo[0]?.drop_address || '',
             default_driver_id: rosterFields.default_driver_id || null,
             default_vehicle_id: rosterFields.default_vehicle_id,
             escort_required: Boolean(data.escort_required),
@@ -970,8 +972,14 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const submitRequestMutation = useMutation({
     mutationFn: (bookingId: string) =>
       apiClient<Booking>(`/api/v1/bookings/${bookingId}/submit`, { method: 'POST' }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['bookings'] }),
-    onError: (err: Error) => setFormError(err.message),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+    },
+    onError: (err: Error) => {
+      setFormError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const cancelBookingMutation = useMutation({
@@ -982,10 +990,14 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       }),
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
       setCancelConfirm(null);
       if (selectedBooking?.id === updated.id) setSelectedBooking(updated);
     },
-    onError: (err: Error) => setFormError(err.message),
+    onError: (err: Error) => {
+      setFormError(err.message);
+      toast.error(err.message);
+    },
   });
 
   const bulkConfirmMutation = useMutation({
@@ -1022,9 +1034,31 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       if (res.skipped_reasons && res.skipped_reasons.length > 0) {
         const preview = res.skipped_reasons.slice(0, 5).join(', ');
         const extra = res.skipped_reasons.length > 5 ? ` +${res.skipped_reasons.length - 5} more` : '';
-        toast.warning(`Skipped booking(s) without a registered vehicle in Fleet: ${preview}${extra}`);
+        toast.warning(`Skipped booking(s): ${preview}${extra}`);
       }
       if (activeTab === 'requests' && res.confirmed_count > 0) setActiveTab('bookings');
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const bulkCreateDutiesMutation = useMutation({
+    mutationFn: (bookingIds: string[]) =>
+      apiClient<{
+        confirmed_count: number;
+        created_duties_count: number;
+        skipped_count: number;
+      }>('/api/v1/bookings/bulk-create-duties', {
+        method: 'POST',
+        body: JSON.stringify({ booking_ids: bookingIds }),
+      }),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
+      setSelectedBookingIds([]);
+      toast.success(
+        `Created ${res.created_duties_count} duty/duties` +
+          (res.skipped_count ? ` (${res.skipped_count} already had duties)` : ''),
+      );
     },
     onError: (err: Error) => toast.error(err.message),
   });
@@ -1044,7 +1078,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       setBulkEditNoChangeCount(0);
       if (bulkEditFileRef.current) bulkEditFileRef.current.value = '';
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
-      queryClient.invalidateQueries({ queryKey: ['booking-requests'] });
+      queryClient.invalidateQueries({ queryKey: ['duties'] });
       if (res.skipped_count) {
         toast.warning(`Updated ${res.updated_count}; skipped ${res.skipped_count}.`, {
           description: res.skipped_reasons?.slice(0, 3).join(' • '),
@@ -1058,6 +1092,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
 
   const bulkMasterSheet = selectedBulkService?.service_category === 'CARGO' ? cargoMasterSheet : passengerMasterSheet;
   const bulkRequiredSpecs = getRequiredBulkFields(resolvedBulkSchema, bulkMasterSheet);
+  const bulkAllSpecs = getAllBulkFields(resolvedBulkSchema, bulkMasterSheet);
 
   const bulkMutation = useMutation({
     mutationFn: (rows: BookingBulkRow[]) =>
@@ -1097,7 +1132,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
         bookingType: selectedBulkService.code as BookingType,
         serviceType: selectedBulkService.service_category,
         rateCardVersionId: bulkRateCardVersionId,
-      });
+      }, bulkAllSpecs);
       setBulkParseError(error || '');
       setBulkRows(rows);
       setBulkResult(null);
@@ -1185,21 +1220,27 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       customer_id: booking.customer_id,
       booking_type: booking.booking_type as BookingType,
       service_type: booking.service_type,
-      duty_start_time: booking.duty_start_time ? new Date(booking.duty_start_time).toISOString().slice(0, 16) : '',
-      duty_end_time: booking.duty_end_time ? new Date(booking.duty_end_time).toISOString().slice(0, 16) : '',
+      duty_start_time: booking.duty_start_time ? toLocalDateTimeInput(booking.duty_start_time) : '',
+      duty_end_time: booking.duty_end_time ? toLocalDateTimeInput(booking.duty_end_time) : '',
       route_info: { ...booking.route_info, passengers: existingPassengers },
       vehicle_requirements: { ...booking.vehicle_requirements },
       driver_requirements: { ...booking.driver_requirements },
       stops: booking.stops ?? [],
       eway_bill_number: booking.eway_bill_number ?? '',
-      eway_bill_valid_until: booking.eway_bill_valid_until ? new Date(booking.eway_bill_valid_until).toISOString().slice(0, 16) : '',
+      eway_bill_valid_until: booking.eway_bill_valid_until ? toLocalDateTimeInput(booking.eway_bill_valid_until) : '',
       escort_required: booking.escort_required,
       escort_guard_name: booking.escort_guard_name ?? '',
       boarding_pin: booking.boarding_pin ?? '',
       operational_instructions: booking.operational_instructions ?? '',
       status: 'DRAFT',
     });
-    setRequestCustomValues(booking.custom_fields ?? {});
+    setRequestCustomValues(
+      Object.fromEntries(
+        Object.entries(booking.custom_fields ?? {})
+          .filter(([, val]) => val !== null && val !== undefined)
+          .map(([key, val]) => [key, String(val)]),
+      ),
+    );
     setShowRequirements(false);
     setShowStops(Boolean(booking.stops?.length));
     setSelectedBooking(null);
@@ -1241,7 +1282,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     const booking = bookings.find((item) => item.id === initialBookingId);
     if (!booking) return;
     handledInitialBookingId.current = initialBookingId;
-    if (canEditBookings) openAmendment(booking);
+    if (canEditBookings && booking.status === 'CONFIRMED') openAmendment(booking);
     else openProfile(booking);
   }, [initialBookingId, bookings]);
 
@@ -1304,7 +1345,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const exportFromIso = parseExportDate(exportDateFrom);
   const exportToIso = parseExportDate(exportDateTo);
   const hasInvalidExportDate = exportFromIso === null || exportToIso === null;
-  const exportBookings = (filteredBookings ?? []).filter((booking) => {
+  const exportBookings = (bookings ?? []).filter((booking) => {
     if (exportServiceCode && booking.booking_type !== exportServiceCode) return false;
     const date = new Date(booking.duty_start_time);
     if (Number.isNaN(date.getTime())) return !exportFromIso && !exportToIso;
@@ -1353,6 +1394,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const allEditTargetCsvFields = getBookingEditCsvFields(
     { PASSENGER: passengerMasterSheet, CARGO: cargoMasterSheet },
     editTargetBookings,
+    editTemplateService,
   );
   const editTargetCsvFields = selectedEditTemplate
     ? selectedEditTemplate.included_columns.flatMap((path) => {
@@ -1385,7 +1427,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           dateFields: editTargetCsvFields.filter((field) => field.fieldType === 'date' && !field.dateTime).map((field) => field.path),
           dateTimeFields: editTargetCsvFields.filter((field) => field.dateTime).map((field) => field.path),
           arrayFields: editTargetCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
-          clearableFields: editTargetCsvFields.filter((field) => field.fieldType === 'text').map((field) => field.path),
+          clearableFields: editTargetCsvFields.filter((field) => !field.path.includes('[].')).map((field) => field.path),
         });
         const selectedStatuses = new Map(editTargetBookings.map((booking) => [booking.id, booking.status]));
         const selectedBookingsById = new Map(editTargetBookings.map((booking) => [booking.id, booking]));
@@ -1427,7 +1469,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     .filter((b) => b.status === 'CONFIRMED')
     .map((b) => b.id);
   const selectedRequestIds = visibleRequestsList.filter((r) => selectedIdSet.has(r.id)).map((r) => r.id);
-  const bulkActionPending = bulkConfirmMutation.isPending;
+  const bulkActionPending = bulkConfirmMutation.isPending || bulkCreateDutiesMutation.isPending;
 
   const nightShiftAuto = isIstNightShift(requestForm.duty_start_time);
   const escortChecked = requestForm.escort_required ?? nightShiftAuto;
@@ -1782,13 +1824,30 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                     type="button"
                     disabled={bulkActionPending}
                     onClick={() =>
-                      bulkConfirmMutation.mutate({ bookingIds: [...selectedDraftOrReqIds, ...selectedConfirmedIds], createDuties: true })
+                      bulkConfirmMutation.mutate({ bookingIds: selectedDraftOrReqIds, createDuties: true })
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
                   >
                     {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5" />}
                     Confirm Selected ({selectedDraftOrReqIds.length})
                   </button>
+                    </section>
+                  )}
+                  {canBulkCreateDuties && selectedConfirmedIds.length > 0 && (
+                    <section className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-3">
+                      <div>
+                        <h2 className="text-xs font-semibold text-emerald-200">Create duties</h2>
+                        <p className="mt-1 text-xs text-slate-400">{selectedConfirmedIds.length} selected confirmed bookings can be converted into duties.</p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={bulkActionPending}
+                        onClick={() => bulkCreateDutiesMutation.mutate(selectedConfirmedIds)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                      >
+                        {bulkActionPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CalendarCheck className="h-3.5 w-3.5" />}
+                        Create Duties ({selectedConfirmedIds.length})
+                      </button>
                     </section>
                   )}
                 </div>
@@ -2660,6 +2719,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       <FormModal
         isOpen={isCreateSetupOpen}
         onClose={closeCreationFlow}
+        locked={bulkMutation.isPending}
         size="compact"
         title="Create booking"
         subtitle="Choose the booking category and creation method."
@@ -2743,12 +2803,12 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           {creationMethod === 'csv' && <section className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
             <div className="flex items-center justify-between gap-3">
               <div><h3 className="text-sm font-semibold text-white">Bulk import bookings</h3><p className="mt-0.5 text-[11px] text-slate-400">Download this service’s CSV template, fill it in, then upload it here.</p></div>
-              <button type="button" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkRequiredSpecs.length === 0}
-                onClick={() => downloadDynamicBookingTemplate(bulkRequiredSpecs, selectedBulkService?.code || 'booking', selectedBulkService?.service_category === 'PASSENGER')}
+              <button type="button" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkAllSpecs.length === 0}
+                onClick={() => downloadDynamicBookingTemplate(bulkRequiredSpecs.length > 0 ? bulkRequiredSpecs : bulkAllSpecs, selectedBulkService?.code || 'booking', selectedBulkService?.service_category === 'PASSENGER')}
                 className="shrink-0 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40">Download CSV template</button>
             </div>
             {selectedBulkService && !isBulkSchemaLoading && <p className="text-[11px] text-slate-500">Required columns: {bulkRequiredSpecs.map((spec) => spec.header).join(', ') || 'No required fields configured'}</p>}
-            <input ref={fileRef} type="file" accept=".csv,text/csv" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkRequiredSpecs.length === 0}
+            <input ref={fileRef} type="file" accept=".csv,text/csv" disabled={!bulkCustomerId || !selectedBulkService || !bulkRateCardVersionId || isBulkSchemaLoading || bulkAllSpecs.length === 0}
               onChange={handleBulkFileChange} className="block w-full rounded-lg border border-slate-700 bg-slate-900 p-2 text-xs text-slate-300 file:mr-3 file:rounded-md file:border-0 file:bg-slate-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white disabled:opacity-40" />
             {bulkParseError && <div className="whitespace-pre-line rounded-lg border border-rose-500/30 bg-rose-500/10 p-2.5 text-xs text-rose-300">{bulkParseError}</div>}
             {bulkRows.length > 0 && <div className={`rounded-lg border p-2.5 text-xs ${bulkRejectionMessages.length ? 'border-rose-500/30 bg-rose-500/10 text-rose-300' : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'}`}>

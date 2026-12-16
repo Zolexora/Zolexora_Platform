@@ -17,19 +17,26 @@ import type { Duty, VehicleDetails } from '../../src/types/fleetcores';
 interface BookingSummary {
   id: string;
   booking_number: string;
-  pickup_address?: string;
-  drop_address?: string;
+  service_type?: string;
   status: string;
   duty_start_time?: string;
+  route_info?: {
+    passengers?: Array<{ pickup_address?: string; drop_address?: string }>;
+    cargo_items?: Array<{ pickup_address?: string; drop_address?: string }>;
+    pickup_address?: string;
+    drop_address?: string;
+  };
 }
 
-interface BookingRequestSummary {
-  id: string;
-  request_number: string;
-  pickup_address: string;
-  drop_address: string;
-  status: string;
-  duty_start_time: string;
+function getBookingRoute(b: BookingSummary): { pickup: string; drop: string } {
+  const items = b.service_type === 'CARGO'
+    ? (b.route_info?.cargo_items?.length ? b.route_info.cargo_items : b.route_info?.passengers)
+    : (b.route_info?.passengers?.length ? b.route_info.passengers : b.route_info?.cargo_items);
+  const first = items?.[0];
+  return {
+    pickup: String(first?.pickup_address || b.route_info?.pickup_address || ''),
+    drop: String(first?.drop_address || b.route_info?.drop_address || ''),
+  };
 }
 
 interface PayableSummary {
@@ -125,11 +132,14 @@ export default function WorkspaceScreen() {
     enabled: isBookingView,
   });
 
-  const bookingRequestsQuery = useQuery({
-    queryKey: ['mobile-booking-requests', activeOrg?.organisation_id],
-    queryFn: () => apiClient<BookingRequestSummary[]>('/api/v1/booking-requests?limit=20'),
-    enabled: isBookingView,
-  });
+  const pendingBookings = useMemo(
+    () => (bookingsQuery.data ?? []).filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED'),
+    [bookingsQuery.data],
+  );
+  const recentBookings = useMemo(
+    () => (bookingsQuery.data ?? []).filter((b) => b.status !== 'DRAFT' && b.status !== 'REQUESTED' && b.status !== 'TEMPLATE'),
+    [bookingsQuery.data],
+  );
 
   const payablesQuery = useQuery({
     queryKey: ['mobile-payables', activeOrg?.organisation_id],
@@ -160,9 +170,8 @@ export default function WorkspaceScreen() {
 
   const confirmReqMutation = useMutation({
     mutationFn: (requestId: string) =>
-      apiClient(`/api/v1/booking-requests/${requestId}/confirm`, { method: 'POST' }),
+      apiClient(`/api/v1/bookings/${requestId}/confirm`, { method: 'POST' }),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['mobile-booking-requests'] });
       qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
     },
     onError: (err: Error) => Alert.alert('Confirm Failed', err.message),
@@ -236,7 +245,6 @@ export default function WorkspaceScreen() {
     dispatchQuery.isFetching ||
     clientDutiesQuery.isFetching ||
     bookingsQuery.isFetching ||
-    bookingRequestsQuery.isFetching ||
     payablesQuery.isFetching ||
     invoicesQuery.isFetching ||
     expensesQuery.isFetching;
@@ -248,7 +256,6 @@ export default function WorkspaceScreen() {
     if (activeMode === 'client') clientDutiesQuery.refetch();
     if (isBookingView) {
       bookingsQuery.refetch();
-      bookingRequestsQuery.refetch();
     }
     if (isFinanceView) payablesQuery.refetch();
     if (isInvoiceView) invoicesQuery.refetch();
@@ -491,19 +498,23 @@ export default function WorkspaceScreen() {
         )}
 
         {/* Booking Requests */}
-        {isBookingView && (bookingRequestsQuery.data?.length ?? 0) > 0 && (
+        {isBookingView && pendingBookings.length > 0 && (
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>Booking Requests ({bookingRequestsQuery.data?.length ?? 0})</Text>
-            {(bookingRequestsQuery.data ?? []).slice(0, 6).map((req) => (
+            <Text style={styles.sectionTitle}>Booking Requests ({pendingBookings.length})</Text>
+            {pendingBookings.slice(0, 6).map((req) => {
+              const route = getBookingRoute(req);
+              return (
               <View key={req.id} style={styles.dispatchCard}>
                 <View style={styles.rowHeader}>
-                  <Text style={styles.itemTitle}>{req.request_number}</Text>
+                  <Text style={styles.itemTitle}>{req.booking_number}</Text>
                   <StatusBadge status={req.status} />
                 </View>
-                <Text style={styles.itemSub} numberOfLines={1}>
-                  {req.pickup_address} → {req.drop_address}
-                </Text>
-                {activeMode === 'owner_ops' && req.status === 'SUBMITTED' && (
+                {(route.pickup || route.drop) && (
+                  <Text style={styles.itemSub} numberOfLines={1}>
+                    {route.pickup || '—'} → {route.drop || '—'}
+                  </Text>
+                )}
+                {activeMode === 'owner_ops' && (req.status === 'DRAFT' || req.status === 'REQUESTED') && (
                   <View style={styles.inlineActions}>
                     <TouchableOpacity
                       style={[styles.smallBtn, styles.smallBtnPrimary]}
@@ -514,7 +525,8 @@ export default function WorkspaceScreen() {
                   </View>
                 )}
               </View>
-            ))}
+              );
+            })}
           </Card>
         )}
 
@@ -522,20 +534,22 @@ export default function WorkspaceScreen() {
         {isBookingView && (
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>
-              {activeMode === 'client' ? `My Bookings (${bookingsQuery.data?.length ?? 0})` : `Recent Bookings (${bookingsQuery.data?.length ?? 0})`}
+              {activeMode === 'client' ? `My Bookings (${recentBookings.length})` : `Recent Bookings (${recentBookings.length})`}
             </Text>
-            {(bookingsQuery.data ?? []).length === 0 ? (
+            {recentBookings.length === 0 ? (
               <Text style={styles.emptyText}>No bookings found.</Text>
             ) : (
-              (bookingsQuery.data ?? []).slice(0, 6).map((b) => (
+              recentBookings.slice(0, 6).map((b) => {
+                const route = getBookingRoute(b);
+                return (
                 <View key={b.id} style={styles.dispatchCard}>
                   <View style={styles.rowHeader}>
                     <Text style={styles.itemTitle}>{b.booking_number}</Text>
                     <StatusBadge status={b.status} />
                   </View>
-                  {(b.pickup_address || b.drop_address) && (
+                  {(route.pickup || route.drop) && (
                     <Text style={styles.itemSub} numberOfLines={1}>
-                      {b.pickup_address || '—'} → {b.drop_address || '—'}
+                      {route.pickup || '—'} → {route.drop || '—'}
                     </Text>
                   )}
                   {activeMode === 'owner_ops' && b.status === 'CONFIRMED' && (
@@ -549,7 +563,8 @@ export default function WorkspaceScreen() {
                     </View>
                   )}
                 </View>
-              ))
+                );
+              })
             )}
           </Card>
         )}

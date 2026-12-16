@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { apiClient } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { hasAnyPermission } from '../../lib/permissions';
+import { getRouteAddresses } from '../bookings/exportBookingsCsv';
 import type { Booking, Duty } from '../../types';
 
 interface ClientInvoice {
@@ -195,19 +196,22 @@ export function ClientDashboardPage() {
               </div>
             ) : (
               <div className="divide-y divide-slate-800/70">
-                {bookings.slice(0, 5).map((b) => (
+                {bookings.slice(0, 5).map((b) => {
+                  const route = getRouteAddresses(b);
+                  return (
                   <div key={b.id} className="flex items-center justify-between px-5 py-3.5 text-sm">
                     <div className="min-w-0">
                       <p className="font-mono font-medium text-white truncate">{b.booking_number}</p>
                       <p className="text-xs text-slate-400 truncate">
-                        {b.route_info?.pickup_address || 'Pickup'} → {b.route_info?.drop_address || 'Drop'}
+                        {route.pickup || 'Pickup'} → {route.drop || 'Drop'}
                       </p>
                     </div>
                     <span className="shrink-0 rounded-full border border-slate-700 bg-slate-800 px-2.5 py-0.5 text-[11px] font-medium text-slate-300">
                       {b.status}
                     </span>
                   </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </div>

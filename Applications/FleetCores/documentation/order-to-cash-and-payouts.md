@@ -103,7 +103,7 @@ Manual Booking    Bulk CSV          Recurring Roster       YatraaGo Intake
 - `POST /api/v1/duties/{id}/arrived-pickup` → `ARRIVED_PICKUP`
 - `POST /api/v1/duties/{id}/in-transit` → `IN_TRANSIT`
 - `POST /api/v1/duties/{id}/arrived-drop` → `ARRIVED_DROP`
-- `POST /api/v1/trips/{id}/complete` (or `POST /api/v1/duties/{id}/complete`) → enforces `NIGHT_SHIFT_SAFE_DROP_REQUIRED` when `escort_required=True`, marks `Trip`/`Duty` `DUTY_COMPLETED`, transitions `Booking.status → COMPLETED` when all active duties finish, and triggers `auto_generate_trip_invoice()`.
+- `POST /api/v1/trips/{id}/complete` (or `POST /api/v1/duties/{id}/complete`) → enforces `NIGHT_SHIFT_SAFE_DROP_REQUIRED` when `escort_required=True`, marks the Trip `TRIP_COMPLETED` and Duty `DUTY_COMPLETED`, transitions `Booking.status → COMPLETED` when all active duties finish, and triggers `auto_generate_trip_invoice()`.
 
 ### Stage 4 — Billing, Invoices, Adjustments & Customer Payments
 - **`auto_generate_trip_invoice()`**:

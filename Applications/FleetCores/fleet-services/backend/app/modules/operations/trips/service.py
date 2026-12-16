@@ -17,9 +17,15 @@ from app.modules.crm.vendors.routes import find_vendor_for_caller
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.drivers.routes import find_driver_for_caller
 from app.modules.fleet.vehicles.models import Vehicle
-from app.modules.operations.access_scope import duty_scope_clause, ensure_duty_access, resolve_operational_scope
+from app.modules.operations.access_scope import (
+    duty_scope_clause,
+    ensure_duty_access,
+    ensure_staff_duty_permission,
+    resolve_operational_scope,
+)
 from app.modules.operations.bookings.enums import BookingServiceType
 from app.modules.operations.bookings.models import Booking
+from app.modules.operations.bookings.service import append_booking_audit
 from app.modules.operations.duties.models import Duty, DutyStatus
 from app.modules.operations.trips.models import Trip, TripEvent, TripStatus
 from app.modules.operations.trips.schemas import (
@@ -161,7 +167,11 @@ async def ensure_trip_operator_access(
 
     if ctx.has_permission("operations.duties.edit") or ctx.has_permission("operations.dispatch.assign"):
         if resolved_duty_id and scope.is_ou_restricted:
-            duty = (await db.execute(select(Duty).where(Duty.id == resolved_duty_id))).scalars().first()
+            duty = (
+                await db.execute(
+                    select(Duty).where(Duty.id == resolved_duty_id, Duty.organisation_id == ctx.organisation_id)
+                )
+            ).scalars().first()
             if duty:
                 await ensure_duty_access(ctx, db, duty, scope=scope)
         return
@@ -205,7 +215,7 @@ async def start_trip(
     db: AsyncSession,
 ) -> TripResponse:
     # 1. Fetch duty
-    stmt = select(Duty).where(Duty.id == duty_id, Duty.organisation_id == org_id)
+    stmt = select(Duty).where(Duty.id == duty_id, Duty.organisation_id == org_id).with_for_update()
     res = await db.execute(stmt)
     duty = res.scalars().first()
     if not duty:
@@ -289,6 +299,7 @@ async def start_trip(
             ri["start_odometer"] = float(req.start_odometer)
             booking.route_info = ri
             flag_modified(booking, "route_info")
+            append_booking_audit(booking, "TRIP_STARTED", actor_id)
 
     audit = AuditLog(
         id=uuid.uuid4(),
@@ -335,13 +346,13 @@ async def complete_trip(
     req: TripCompleteRequest,
     db: AsyncSession,
 ) -> TripResponse:
-    stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id)
+    stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id).with_for_update()
     res = await db.execute(stmt)
     trip = res.scalars().first()
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
 
-    if trip.status == TripStatus.COMPLETED:
+    if trip.status == TripStatus.TRIP_COMPLETED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Trip is already completed")
 
     # Authoritative Odometer validation
@@ -378,7 +389,7 @@ async def complete_trip(
     if req.notes:
         trip.notes = req.notes
 
-    trip.status = TripStatus.COMPLETED
+    trip.status = TripStatus.TRIP_COMPLETED
 
     # Record completion milestone
     end_lat, end_lng = _extract_coords(req.end_location)
@@ -407,6 +418,7 @@ async def complete_trip(
                 ri["end_odometer"] = float(req.end_odometer)
                 booking.route_info = ri
                 flag_modified(booking, "route_info")
+                append_booking_audit(booking, "TRIP_COMPLETED", actor_id)
 
     audit = AuditLog(
         id=uuid.uuid4(),
@@ -452,7 +464,7 @@ async def add_trip_receipt(
     req: TripReceiptAddRequest,
     db: AsyncSession,
 ) -> TripResponse:
-    stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id)
+    stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id).with_for_update()
     res = await db.execute(stmt)
     trip = res.scalars().first()
     if not trip:
@@ -519,6 +531,15 @@ async def get_trip(
     if ctx is not None:
         await _ensure_loaded_permissions(ctx, db)
         scope = await resolve_operational_scope(ctx, db)
+        ensure_staff_duty_permission(
+            ctx,
+            scope,
+            "operations.duties.view",
+            "operations.dispatch.view",
+            "operations.tracking.view",
+            "operations.bookings.view",
+            allow_persona=True,
+        )
         if trip.duty_id and (scope.is_ou_restricted or scope.is_persona_scoped):
             duty = (await db.execute(select(Duty).where(Duty.id == trip.duty_id))).scalars().first()
             if duty:
@@ -668,6 +689,15 @@ async def list_trips(
     if ctx is not None:
         await _ensure_loaded_permissions(ctx, db)
         scope = await resolve_operational_scope(ctx, db)
+        ensure_staff_duty_permission(
+            ctx,
+            scope,
+            "operations.duties.view",
+            "operations.dispatch.view",
+            "operations.tracking.view",
+            "operations.bookings.view",
+            allow_persona=True,
+        )
         d_clause = duty_scope_clause(scope, org_id)
         if d_clause is not None:
             stmt = stmt.where(Trip.duty_id.in_(select(Duty.id).where(Duty.organisation_id == org_id, d_clause)))

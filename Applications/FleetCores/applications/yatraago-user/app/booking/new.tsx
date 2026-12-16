@@ -30,7 +30,13 @@ interface StopDraft {
   address: string;
 }
 
-const BOOKING_TYPES = ['ETS', 'FIXED', 'SPOT', 'AIRPORT', 'RENTAL', 'CORPORATE'] as const;
+interface ServiceItem {
+  id: string;
+  name: string;
+  code: string;
+  service_category: 'PASSENGER' | 'CARGO';
+}
+
 const VEHICLE_CATEGORIES = ['AUTO', 'MOTO', 'SEDAN', 'SUV', 'MINI_BUS'] as const;
 
 export default function NewPassengerBookingScreen() {
@@ -44,8 +50,15 @@ export default function NewPassengerBookingScreen() {
     enabled: !!activeOrg?.organisation_id,
   });
 
+  const { data: services = [] } = useQuery({
+    queryKey: ['mobile-services', activeOrg?.organisation_id],
+    queryFn: () => apiClient<ServiceItem[]>('/api/v1/services?active_only=true&service_category=PASSENGER'),
+    enabled: !!activeOrg?.organisation_id,
+  });
+
+  const [bookingMode, setBookingMode] = useState<'personal' | 'corporate'>('personal');
   const [customerId, setCustomerId] = useState('');
-  const [bookingType, setBookingType] = useState<(typeof BOOKING_TYPES)[number]>('SPOT');
+  const [bookingType, setBookingType] = useState('');
   const [vehicleCategory, setVehicleCategory] = useState<(typeof VEHICLE_CATEGORIES)[number]>('SEDAN');
   const [offeredFare, setOfferedFare] = useState('');
   const [pickupAddress, setPickupAddress] = useState('');
@@ -59,10 +72,16 @@ export default function NewPassengerBookingScreen() {
   const [instructions, setInstructions] = useState('');
 
   useEffect(() => {
-    if (!customerId && clients.length > 0) {
+    if (clients.length > 0 && bookingMode === 'corporate' && !customerId) {
       setCustomerId(clients[0].id);
     }
-  }, [clients, customerId]);
+  }, [clients, customerId, bookingMode]);
+
+  useEffect(() => {
+    if (services.length > 0 && !services.some((s) => s.code === bookingType)) {
+      setBookingType(services[0].code);
+    }
+  }, [services, bookingType]);
 
   const addStop = () => {
     setStops((prev) => [...prev, { stop_type: 'PICKUP', address: '' }]);
@@ -101,7 +120,8 @@ export default function NewPassengerBookingScreen() {
           ]
         : undefined;
 
-      const isCorporateBooking = !!activeOrg?.organisation_id && !!customerId;
+      const isCorporateBooking = bookingMode === 'corporate' && !!activeOrg?.organisation_id && !!customerId;
+      const combinedNotes = [shiftLabel.trim(), instructions.trim()].filter(Boolean).join(' · ') || undefined;
       if (!isCorporateBooking) {
         const yatraaStops = extraStops.map((s) => ({
           seq: s.seq - 1,
@@ -119,10 +139,14 @@ export default function NewPassengerBookingScreen() {
             offered_fare: offeredFare.trim() ? Number(offeredFare) : undefined,
             requester_name: passengerName.trim() || undefined,
             requester_phone: passengerPhone.trim() || undefined,
-            notes: instructions.trim() || undefined,
+            notes: combinedNotes,
           }),
         });
         return { mode: 'yatraago' as const, number: createdRide.request_number, pin: createdRide.boarding_pin };
+      }
+
+      if (!bookingType) {
+        throw new Error('No active passenger service is configured for this organisation.');
       }
 
       const created = await apiClient<{ id: string; booking_number: string }>('/api/v1/bookings', {
@@ -142,12 +166,11 @@ export default function NewPassengerBookingScreen() {
             ...(passengerCount ? { count: parseInt(passengerCount, 10) || 1 } : {}),
           },
           ...(payloadStops ? { stops: payloadStops } : {}),
-          operational_instructions: instructions.trim() || undefined,
-          status: 'DRAFT',
+          operational_instructions: combinedNotes,
+          status: 'REQUESTED',
           source: 'MOBILE',
         }),
       });
-      await apiClient(`/api/v1/bookings/${created.id}/submit`, { method: 'POST' });
       return { mode: 'corporate' as const, number: created.booking_number, pin: undefined };
     },
     onSuccess: (res) => {
@@ -182,7 +205,26 @@ export default function NewPassengerBookingScreen() {
           <Text style={styles.heading}>🚖 Book a Ride</Text>
           <Text style={styles.sub}>Request a YatraaGo ride, airport transfer, or corporate shuttle.</Text>
 
-          {clients.length > 1 && (
+          {activeOrg?.organisation_id && clients.length > 0 && (
+            <Card style={styles.section}>
+              <Text style={styles.sectionTitle}>Booking Mode</Text>
+              <View style={styles.chipRow}>
+                {(['personal', 'corporate'] as const).map((m) => (
+                  <TouchableOpacity
+                    key={m}
+                    style={[styles.chip, bookingMode === m && styles.chipActive]}
+                    onPress={() => setBookingMode(m)}
+                  >
+                    <Text style={[styles.chipText, bookingMode === m && styles.chipTextActive]}>
+                      {m === 'personal' ? 'Personal YatraaGo' : 'Corporate Account'}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            </Card>
+          )}
+
+          {bookingMode === 'corporate' && clients.length > 1 && (
             <Card style={styles.section}>
               <Text style={styles.sectionTitle}>Corporate / Account</Text>
               <View style={styles.chipWrap}>
@@ -203,26 +245,41 @@ export default function NewPassengerBookingScreen() {
           )}
 
           <Card style={styles.section}>
-            <Text style={styles.sectionTitle}>{customerId ? 'Ride Type' : 'Vehicle Category'}</Text>
+            <Text style={styles.sectionTitle}>{bookingMode === 'corporate' ? 'Ride Type' : 'Vehicle Category'}</Text>
             <View style={styles.chipRow}>
-              {(customerId ? BOOKING_TYPES : VEHICLE_CATEGORIES).map((b) => {
-                const active = customerId ? bookingType === b : vehicleCategory === b;
-                return (
-                  <TouchableOpacity
-                    key={b}
-                    style={[styles.chip, active && styles.chipActive]}
-                    onPress={() =>
-                      customerId
-                        ? setBookingType(b as (typeof BOOKING_TYPES)[number])
-                        : setVehicleCategory(b as (typeof VEHICLE_CATEGORIES)[number])
-                    }
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>{b}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+              {bookingMode === 'corporate' ? (
+                services.length === 0 ? (
+                  <Text style={styles.label}>No active passenger services found.</Text>
+                ) : (
+                  services.map((s) => {
+                    const active = bookingType === s.code;
+                    return (
+                      <TouchableOpacity
+                        key={s.id}
+                        style={[styles.chip, active && styles.chipActive]}
+                        onPress={() => setBookingType(s.code)}
+                      >
+                        <Text style={[styles.chipText, active && styles.chipTextActive]}>{s.name}</Text>
+                      </TouchableOpacity>
+                    );
+                  })
+                )
+              ) : (
+                VEHICLE_CATEGORIES.map((b) => {
+                  const active = vehicleCategory === b;
+                  return (
+                    <TouchableOpacity
+                      key={b}
+                      style={[styles.chip, active && styles.chipActive]}
+                      onPress={() => setVehicleCategory(b)}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>{b}</Text>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
             </View>
-            {!customerId && (
+            {bookingMode === 'personal' && (
               <>
                 <Text style={[styles.label, { marginTop: 12 }]}>Offered Fare (Rs, optional)</Text>
                 <TextInput

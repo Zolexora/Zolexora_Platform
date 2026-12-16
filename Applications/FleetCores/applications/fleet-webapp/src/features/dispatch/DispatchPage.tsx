@@ -270,6 +270,8 @@ export function DispatchPage() {
       setSelectedCompletionIds([]);
       queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      queryClient.invalidateQueries({ queryKey: ['trips'] });
       if (res.skipped_count) {
         toast.warning(`Completed ${res.completed_count}; skipped ${res.skipped_count}.`, {
           description: res.skipped_reasons?.slice(0, 3).join(' • '),

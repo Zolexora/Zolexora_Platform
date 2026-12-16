@@ -45,7 +45,11 @@ export function RecurringRostersModal({
 }) {
   const queryClient = useQueryClient();
   const [daysAhead, setDaysAhead] = useState(7);
-  const [startDate, setStartDate] = useState(new Date().toISOString().split('T')[0]);
+  const [startDate, setStartDate] = useState(() => {
+    const now = new Date();
+    const local = new Date(now.getTime() - now.getTimezoneOffset() * 60_000);
+    return local.toISOString().split('T')[0];
+  });
   const [overrideVehicleId, setOverrideVehicleId] = useState('');
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [csvCustomerId, setCsvCustomerId] = useState('');

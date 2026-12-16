@@ -278,6 +278,7 @@ export function EditDutyModal({ duty, vehicles, onClose, onUpdated }: Props) {
     },
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       toast.success('Duty updated');
       onUpdated?.(updated);

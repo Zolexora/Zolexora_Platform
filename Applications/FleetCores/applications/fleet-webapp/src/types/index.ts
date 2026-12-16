@@ -423,7 +423,7 @@ export type DutyLifecycleStatus =
   | 'DUTY_COMPLETED'
   | 'CANCELLED';
 
-export type TripLifecycleStatus = 'NOT_STARTED' | 'IN_TRANSIT' | 'COMPLETED' | 'CANCELLED';
+export type TripLifecycleStatus = 'NOT_STARTED' | 'IN_TRANSIT' | 'TRIP_COMPLETED' | 'CANCELLED';
 
 export interface BookingAuditEntry {
   event: string;

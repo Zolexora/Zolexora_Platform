@@ -154,7 +154,8 @@ export function ExportSettingsPage() {
     event.preventDefault();
     if (!selectedService) { setError('Choose a service for this export template.'); return; }
     if (!templateName.trim()) { setError('Enter an export template name.'); return; }
-    saveMutation.mutate({ id: editing?.id, name: templateName.trim(), service_id: selectedService.id, template_type: formTemplateType, array_row_modes: formTemplateType === 'MIS' ? arrayRowModes : {}, included_columns: includedColumns });
+    const cleanedColumns = includedColumns.filter((path) => optionMap.has(path));
+    saveMutation.mutate({ id: editing?.id, name: templateName.trim(), service_id: selectedService.id, template_type: formTemplateType, array_row_modes: formTemplateType === 'MIS' ? arrayRowModes : {}, included_columns: cleanedColumns });
   };
 
   const rows = (masterSheet?.columns ?? []).flatMap((column) => {

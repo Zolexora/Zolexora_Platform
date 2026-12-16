@@ -5,6 +5,7 @@ import { Navigation, Send, X } from 'lucide-react';
 import { apiClient } from '../../lib/api';
 import type { Booking } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
+import { getRouteAddresses } from './exportBookingsCsv';
 
 export interface RideRequestRow {
   id: string;
@@ -159,8 +160,9 @@ export function RequestCaptainModal({
   });
 
   if (!booking) return null;
-  const pickup = (booking.route_info as any)?.pickup_address || 'Pickup';
-  const drop = (booking.route_info as any)?.drop_address || 'Drop';
+  const { pickup: rawPickup, drop: rawDrop } = getRouteAddresses(booking);
+  const pickup = rawPickup || 'Pickup';
+  const drop = rawDrop || 'Drop';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">

@@ -179,7 +179,7 @@ async def test_complete_trip_succeeds_after_safe_drop_and_completes_booking():
     ):
         res = await complete_trip(org_id, trip_id, actor_id, req, db)
 
-    assert res.status == TripStatus.COMPLETED
+    assert res.status == TripStatus.TRIP_COMPLETED
     assert res.total_distance_km == Decimal("42.50")
     assert duty.status == DutyStatus.DUTY_COMPLETED
     assert booking.status == BookingStatus.COMPLETED

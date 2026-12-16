@@ -1,4 +1,4 @@
-import { apiClient } from './api';
+import { ApiError, apiClient } from './api';
 import { QueuedGpsPing, storage } from './storage';
 
 async function sendPing(ping: QueuedGpsPing): Promise<void> {
@@ -22,7 +22,18 @@ export async function deliverWithQueue(freshPings: QueuedGpsPing[]): Promise<voi
   for (let i = 0; i < pending.length; i += 1) {
     try {
       await sendPing(pending[i]);
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 401 &&
+        err.status !== 408 &&
+        err.status !== 429
+      ) {
+        // Drop permanently rejected client pings instead of blocking newer pings.
+        continue;
+      }
       remaining.push(...pending.slice(i));
       break;
     }

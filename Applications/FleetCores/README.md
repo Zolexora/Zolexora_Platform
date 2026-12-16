@@ -59,7 +59,7 @@ FleetCores has no auth of its own: every app signs in through `Applications/Auth
 
 ```bash
 pnpm start:fleetcores       # local dev (backend + web + admin) via CmdHelper/local-start.sh
-pnpm docker:fleetcores:start       # Docker stack via CmdHelper/docker-start.sh
+pnpm docker:fleetcores:start       # Docker stack via CmdHelper/docker-run.sh
 pnpm dev:fleetcores:api:infisical  # backend only
 pnpm dev:fleetcores:mobile:c      # Corporate mobile app
 pnpm dev:fleetcores:mobile:u      # User mobile app

@@ -13,7 +13,7 @@
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import { Platform } from 'react-native';
-import { apiClient } from './api';
+import { ApiError, apiClient } from './api';
 import { QueuedGpsPing, storage } from './storage';
 
 export const DRIVER_LOCATION_TASK = 'zolexora-driver-trip-location';
@@ -39,7 +39,18 @@ async function deliverWithQueue(freshPings: QueuedGpsPing[]): Promise<void> {
   for (let i = 0; i < pending.length; i += 1) {
     try {
       await sendPing(pending[i]);
-    } catch {
+    } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 401 &&
+        err.status !== 408 &&
+        err.status !== 429
+      ) {
+        // Drop permanently rejected client pings instead of blocking newer pings.
+        continue;
+      }
       // Stop on first transient error and preserve ordering of remaining pings
       remaining.push(...pending.slice(i));
       break;

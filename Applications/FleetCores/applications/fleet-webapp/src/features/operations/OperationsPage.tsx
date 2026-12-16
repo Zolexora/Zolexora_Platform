@@ -3,12 +3,12 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { CalendarDays, CircleAlert, ClipboardList, Download, Plus, Search, Upload, X } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { useAuth } from '../auth/useAuth';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { getMasterSheet } from '../booking-field-schemas/api';
-import { downloadBookingsXLSX } from '../bookings/exportBookingsCsv';
+import { downloadBookingsXLSX, getRouteAddresses } from '../bookings/exportBookingsCsv';
 import { DateTimeRangePicker } from './DateTimeRangePicker';
 import type { MasterSheetResponse } from '../booking-field-schemas/api';
 import type { Booking, BookingExportTemplate, Customer, Duty, OrganisationService } from '../../types';
@@ -23,7 +23,7 @@ function formatDate(value?: string | null) {
 }
 
 function statusClass(status?: string) {
-  if (status === 'COMPLETED') return 'bg-emerald-500/10 text-emerald-300';
+  if (status === 'COMPLETED' || status === 'TRIP_COMPLETED') return 'bg-emerald-500/10 text-emerald-300';
   if (status === 'CANCELLED') return 'bg-rose-500/10 text-rose-300';
   if (status === 'IN_PROGRESS' || status === 'STARTED' || status === 'IN_TRANSIT' || status === 'AT_PICKUP' || status === 'AT_DESTINATION') return 'bg-sky-500/10 text-sky-300';
   if (status === 'DISPATCHED') return 'bg-violet-500/10 text-violet-300';
@@ -48,12 +48,12 @@ export function OperationsPage() {
 
   const bookingsQuery = useQuery({
     queryKey: ['bookings'],
-    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=1000'),
+    queryFn: () => fetchAllPages<Booking>('/api/v1/bookings'),
     enabled: canViewBookings,
   });
   const dutiesQuery = useQuery({
     queryKey: ['duties'],
-    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=1000'),
+    queryFn: () => fetchAllPages<Duty>('/api/v1/duties'),
     enabled: canViewDuties,
   });
   const customersQuery = useQuery({
@@ -112,8 +112,9 @@ export function OperationsPage() {
     const needle = search.trim().toLowerCase();
     if (!needle) return tabRows;
     return tabRows.filter(({ booking, duties }) => {
+      const bookingRoute = booking ? getRouteAddresses(booking) : { pickup: '', drop: '' };
       const values = [booking?.booking_number, booking?.customer_id, booking?.service_type, booking?.booking_type,
-        booking?.status, booking?.route_info?.pickup_address, booking?.route_info?.drop_address,
+        booking?.status, bookingRoute.pickup, bookingRoute.drop,
         ...duties.flatMap((duty) => [duty.duty_number, duty.status, duty.driver?.full_name, duty.driver_zolexora_id,
           duty.vehicle?.registration_number, duty.booking?.customer_name, duty.booking?.passenger_name])];
       return values.some((value) => String(value ?? '').toLowerCase().includes(needle));
@@ -164,7 +165,7 @@ export function OperationsPage() {
         <div className="ml-auto flex shrink-0 items-center gap-px">
           {canCreateBookings && <Link to="/bookings?view=bookings&action=create" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--accent)] px-2.5 text-xs font-semibold text-white hover:opacity-90"><Plus className="h-3.5 w-3.5" />Create booking</Link>}
           {canViewBookings && <button type="button" onClick={() => { setExportFrom(''); setExportTo(''); setExportServiceCode(''); setExportTemplateId(''); setIsExportOpen(true); }} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)]"><Download className="h-3.5 w-3.5" />Export bookings</button>}
-          {canEditBookings && <Link to="/bookings?view=bookings&action=edit" className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)]"><Upload className="h-3.5 w-3.5" />Edit bookings</Link>}
+          {canEditBookings && <Link to={`/bookings?view=bookings&action=edit${selectedBookingIds.length ? `&bookingIds=${encodeURIComponent(selectedBookingIds.join(','))}` : ''}`} className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface)]"><Upload className="h-3.5 w-3.5" />Edit bookings</Link>}
         </div>
       </div>
       </div>
@@ -184,12 +185,14 @@ export function OperationsPage() {
             <tbody className="divide-y divide-[var(--border)]">
               {!loading && filteredRows.length === 0 && <tr><td colSpan={7} className="px-4 py-12 text-center text-[var(--muted)]">No bookings or duties match this search.</td></tr>}
               {filteredRows.map(({ booking, duties, key }) => {
-                const summary = booking?.route_info ?? duties[0]?.booking?.route_info;
+                const route = booking ? getRouteAddresses(booking) : { pickup: '', drop: '' };
+                const pickupDisplay = route.pickup || duties[0]?.booking?.pickup_address || 'Pickup not set';
+                const dropDisplay = route.drop || duties[0]?.booking?.drop_address || 'Drop not set';
                 return <Fragment key={key}>
                   <tr className="align-top hover:bg-[var(--page-bg)]/60">
                     <td className="px-2 py-4">{booking && canEditBookings && <input type="checkbox" aria-label={`Select booking ${booking.booking_number} for editing`} checked={selectedBookingIds.includes(booking.id)} onChange={() => toggleBookingSelection(booking.id)} className="h-4 w-4 rounded border-[var(--border)]" />}</td>
                     <td className="px-3 py-4"><button onClick={() => setSelectedRow({ booking, duties, key })} className="text-left font-semibold text-[var(--accent)] hover:underline">{booking?.booking_number ?? duties[0]?.booking?.booking_number ?? 'Booking unavailable'}</button><div className="mt-1 text-xs text-[var(--muted)]">{duties[0]?.booking?.customer_name ?? booking?.customer_id ?? '—'}</div></td>
-                    <td className="px-4 py-4"><div className="text-[var(--ink)]">{booking?.service_type ?? duties[0]?.booking?.service_type ?? '—'} <span className="text-[var(--muted)]">· {booking?.booking_type ?? duties[0]?.booking?.booking_type ?? '—'}</span></div><div className="mt-1 max-w-sm truncate text-xs text-[var(--muted)]">{summary?.pickup_address ?? 'Pickup not set'} → {summary?.drop_address ?? 'Drop not set'}</div></td>
+                    <td className="px-4 py-4"><div className="text-[var(--ink)]">{booking?.service_type ?? duties[0]?.booking?.service_type ?? '—'} <span className="text-[var(--muted)]">· {booking?.booking_type ?? duties[0]?.booking?.booking_type ?? '—'}</span></div><div className="mt-1 max-w-sm truncate text-xs text-[var(--muted)]">{pickupDisplay} → {dropDisplay}</div></td>
                     <td className="whitespace-nowrap px-4 py-4 text-[var(--muted)]">{formatDate(booking?.duty_start_time ?? duties[0]?.scheduled_start_time)}</td>
                     <td className="px-4 py-4"><span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusClass(booking?.status)}`}>{booking?.status ?? '—'}</span></td>
                     <td className="px-4 py-4 text-xs text-[var(--muted)]">{duties.length ? `${duties.length} ${duties.length === 1 ? 'duty' : 'duties'}` : 'No duties yet'}</td>
@@ -278,7 +281,7 @@ export function OperationsPage() {
               <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Booking start</p><p className="mt-1 text-sm font-medium text-[var(--ink)]">{formatDate(selectedRow.booking?.duty_start_time ?? selectedRow.duties[0]?.scheduled_start_time)}</p></div>
               <div className="rounded-xl border border-[var(--border)] p-3"><p className="text-xs text-[var(--muted)]">Booking end</p><p className="mt-1 text-sm font-medium text-[var(--ink)]">{formatDate(selectedRow.booking?.duty_end_time ?? selectedRow.duties[0]?.scheduled_end_time)}</p></div>
             </section>
-            <section><h3 className="mb-2 text-sm font-semibold text-[var(--ink)]">Route</h3><div className="rounded-xl border border-[var(--border)] p-4 text-sm"><p className="text-[var(--ink)]">{selectedRow.booking?.route_info?.pickup_address ?? selectedRow.duties[0]?.booking?.pickup_address ?? 'Pickup not set'}</p><p className="my-2 text-xs text-[var(--muted)]">to</p><p className="text-[var(--ink)]">{selectedRow.booking?.route_info?.drop_address ?? selectedRow.duties[0]?.booking?.drop_address ?? 'Drop not set'}</p></div></section>
+            <section><h3 className="mb-2 text-sm font-semibold text-[var(--ink)]">Route</h3><div className="rounded-xl border border-[var(--border)] p-4 text-sm">{(() => { const route = selectedRow.booking ? getRouteAddresses(selectedRow.booking) : { pickup: '', drop: '' }; return <><p className="text-[var(--ink)]">{route.pickup || selectedRow.duties[0]?.booking?.pickup_address || 'Pickup not set'}</p><p className="my-2 text-xs text-[var(--muted)]">to</p><p className="text-[var(--ink)]">{route.drop || selectedRow.duties[0]?.booking?.drop_address || 'Drop not set'}</p></>; })()}</div></section>
             <section><div className="mb-2 flex items-center justify-between"><h3 className="text-sm font-semibold text-[var(--ink)]">Duties</h3><span className="text-xs text-[var(--muted)]">{selectedRow.duties.length} total</span></div>
               {selectedRow.duties.length === 0 ? <div className="rounded-xl border border-dashed border-[var(--border)] p-5 text-center text-sm text-[var(--muted)]">No duties have been created for this booking yet.</div> : <div className="space-y-2">{selectedRow.duties.map((duty) => <article key={duty.id} className="rounded-xl border border-[var(--border)] p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3"><div><h4 className="text-sm font-semibold text-[var(--ink)]">{duty.duty_number}</h4><p className="mt-1 text-xs text-[var(--muted)]">{formatDate(duty.scheduled_start_time)}{duty.scheduled_end_time ? ` – ${formatDate(duty.scheduled_end_time)}` : ''}</p></div><span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${statusClass(duty.status)}`}>{duty.status.replaceAll('_', ' ')}</span></div>

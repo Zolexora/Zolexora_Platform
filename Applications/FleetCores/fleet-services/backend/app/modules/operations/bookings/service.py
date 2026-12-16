@@ -546,6 +546,68 @@ def validate_booking_standard_fields(resolved_schema: Any, values: dict[str, Any
             )
 
 
+def _standard_field_validation_payload(
+    *,
+    rate_card_version_id: Optional[uuid.UUID],
+    duty_start_time: Optional[datetime.datetime],
+    duty_end_time: Optional[datetime.datetime],
+    route_info: dict[str, Any],
+    stops: list[Any],
+    vehicle_requirements: dict[str, Any],
+    driver_requirements: dict[str, Any],
+    operational_instructions: Optional[str],
+    eway_bill_number: Optional[str],
+    eway_bill_valid_until: Optional[datetime.datetime],
+    escort_required: Optional[bool],
+    escort_guard_name: Optional[str],
+    boarding_pin: Optional[str],
+    source: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    standard_values = {
+        "rate_card_version": rate_card_version_id,
+        "duty_start_time": duty_start_time,
+        "duty_end_time": duty_end_time,
+        "route_info": route_info,
+        "intermediate_stops": stops,
+        "vehicle_requirements": vehicle_requirements,
+        "driver_requirements": driver_requirements,
+        "operational_instructions": operational_instructions,
+        "eway_bill_number": eway_bill_number,
+        "eway_bill_valid_until": eway_bill_valid_until,
+        "escort_required": escort_required,
+        "escort_guard_name": escort_guard_name,
+        "boarding_pin": boarding_pin,
+    }
+    master_values = {
+        "route_info": route_info,
+        "vehicle_requirements": vehicle_requirements,
+        "driver_requirements": driver_requirements,
+        "operational_instructions": operational_instructions,
+        "eway_bill_number": eway_bill_number,
+        "escort_guard_name": escort_guard_name,
+        "boarding_pin": boarding_pin,
+        "source": source,
+    }
+    return standard_values, master_values
+
+
+async def _geocode_route_items(ri: dict[str, Any]) -> None:
+    for array_key in ("passengers", "cargo_items"):
+        for item in ri.get(array_key) or []:
+            if not isinstance(item, dict):
+                continue
+            p_addr = str(item.get("pickup_address") or "").strip()
+            if p_addr and (item.get("pickup_lat") is None or item.get("pickup_lng") is None):
+                p_geo = await geocoding_service.geocode(p_addr)
+                if p_geo:
+                    item["pickup_lat"], item["pickup_lng"] = p_geo.latitude, p_geo.longitude
+            d_addr = str(item.get("drop_address") or "").strip()
+            if d_addr and (item.get("drop_lat") is None or item.get("drop_lng") is None):
+                d_geo = await geocoding_service.geocode(d_addr)
+                if d_geo:
+                    item["drop_lat"], item["drop_lng"] = d_geo.latitude, d_geo.longitude
+
+
 async def create_booking(
     ctx: OrgContext,
     req: BookingCreate,
@@ -603,46 +665,26 @@ async def create_booking(
     validated_custom = validate_booking_custom_fields(resolved_schema, req.custom_fields)
 
     ri = _normalize_route_info(req.service_type.value, req.route_info)
-    validate_booking_standard_fields(resolved_schema, {
-        "rate_card_version": req.rate_card_version_id,
-        "duty_start_time": req.duty_start_time,
-        "duty_end_time": req.duty_end_time,
-        "route_info": ri,
-        "intermediate_stops": req.stops,
-        "vehicle_requirements": req.vehicle_requirements,
-        "driver_requirements": req.driver_requirements,
-        "operational_instructions": req.operational_instructions,
-        "eway_bill_number": req.eway_bill_number,
-        "eway_bill_valid_until": req.eway_bill_valid_until,
-        "escort_required": req.escort_required,
-        "escort_guard_name": req.escort_guard_name,
-        "boarding_pin": req.boarding_pin,
-    })
+    standard_values, master_values = _standard_field_validation_payload(
+        rate_card_version_id=req.rate_card_version_id,
+        duty_start_time=req.duty_start_time,
+        duty_end_time=req.duty_end_time,
+        route_info=ri,
+        stops=req.stops,
+        vehicle_requirements=req.vehicle_requirements,
+        driver_requirements=req.driver_requirements,
+        operational_instructions=req.operational_instructions,
+        eway_bill_number=req.eway_bill_number,
+        eway_bill_valid_until=req.eway_bill_valid_until,
+        escort_required=req.escort_required,
+        escort_guard_name=req.escort_guard_name,
+        boarding_pin=req.boarding_pin,
+        source=req.source,
+    )
+    validate_booking_standard_fields(resolved_schema, standard_values)
     from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
-    await validate_master_db_column_rules(ctx.db, ctx.organisation_id, {
-        "route_info": ri,
-        "vehicle_requirements": req.vehicle_requirements,
-        "driver_requirements": req.driver_requirements,
-        "operational_instructions": req.operational_instructions,
-        "eway_bill_number": req.eway_bill_number,
-        "escort_guard_name": req.escort_guard_name,
-        "boarding_pin": req.boarding_pin,
-        "source": req.source,
-    }, category=req.service_type.value)
-    for array_key in ("passengers", "cargo_items"):
-        for item in ri.get(array_key) or []:
-            if not isinstance(item, dict):
-                continue
-            p_addr = str(item.get("pickup_address") or "").strip()
-            if p_addr and (item.get("pickup_lat") is None or item.get("pickup_lng") is None):
-                p_geo = await geocoding_service.geocode(p_addr)
-                if p_geo:
-                    item["pickup_lat"], item["pickup_lng"] = p_geo.latitude, p_geo.longitude
-            d_addr = str(item.get("drop_address") or "").strip()
-            if d_addr and (item.get("drop_lat") is None or item.get("drop_lng") is None):
-                d_geo = await geocoding_service.geocode(d_addr)
-                if d_geo:
-                    item["drop_lat"], item["drop_lng"] = d_geo.latitude, d_geo.longitude
+    await validate_master_db_column_rules(ctx.db, ctx.organisation_id, master_values, category=req.service_type.value)
+    await _geocode_route_items(ri)
 
     data = req.model_dump(exclude={"status"})
     data["duty_start_time"] = normalize_utc(data.get("duty_start_time"))
@@ -715,8 +757,10 @@ async def create_booking(
         append_booking_audit(booking, "RATE_CARD_SELECTED", ctx.user_id)
     ctx.db.add(booking)
     await ctx.db.flush()
+    auto_duties: list[Duty] = []
     if booking.status == BookingStatus.REQUESTED and await _auto_confirm_requested_bookings(ctx):
         await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
+        auto_duties = await _auto_create_duty_on_confirm(ctx, booking)
     record_audit(
         ctx.db, ctx.organisation_id, ctx.user_id,
         "BOOKING_AMENDMENT_CREATED" if parent_booking_id else "BOOKING_CREATED",
@@ -741,6 +785,8 @@ async def create_booking(
             "customer_id": str(customer_id) if customer_id else None,
         },
     )
+    if auto_duties:
+        await ws_manager.broadcast_to_org(ctx.organisation_id, "duty.created", {"duty_id": str(auto_duties[0].id)})
     return BookingResponse.model_validate(booking)
 
 
@@ -811,16 +857,29 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Use the booking submit, confirm, or cancel action to change status.",
         )
+    if booking.status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot edit booking in status '{booking.status.value}'.",
+        )
     if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED) and set(data) - {"escort_guard_name"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Confirmed booking pricing inputs are locked. Create an amendment instead of editing this booking.",
         )
+    booking_type = booking.booking_type.value if hasattr(booking.booking_type, "value") else str(booking.booking_type)
+    resolved_schema = None
+    if booking.status in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
+        resolved_schema = await resolve_effective_schema(
+            ctx.db, ctx.organisation_id, customer_id=booking.customer_id, service_code=booking_type
+        )
     if "route_info" in data and data["route_info"] is not None:
         merged_route = _merge_booking_edit_patch(
             booking.route_info if isinstance(booking.route_info, dict) else {}, data["route_info"]
         )
-        data["route_info"] = _normalize_route_info(booking.service_type.value, merged_route)
+        normalized_route = _normalize_route_info(booking.service_type.value, merged_route)
+        await _geocode_route_items(normalized_route)
+        data["route_info"] = normalized_route
     for json_key in ("vehicle_requirements", "driver_requirements"):
         if json_key in data and data[json_key] is not None:
             current = getattr(booking, json_key, None)
@@ -832,16 +891,49 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
         merged_custom = _merge_booking_edit_patch(
             booking.custom_fields if isinstance(booking.custom_fields, dict) else {}, data["custom_fields"]
         )
-        booking_type = booking.booking_type.value if hasattr(booking.booking_type, "value") else str(booking.booking_type)
-        resolved_schema = await resolve_effective_schema(
-            ctx.db, ctx.organisation_id, customer_id=booking.customer_id, service_code=booking_type
-        )
+        if resolved_schema is None:
+            resolved_schema = await resolve_effective_schema(
+                ctx.db, ctx.organisation_id, customer_id=booking.customer_id, service_code=booking_type
+            )
         data["custom_fields"] = validate_booking_custom_fields(resolved_schema, merged_custom)
     for ts_key in ("duty_start_time", "duty_end_time", "eway_bill_valid_until"):
         if ts_key in data:
             data[ts_key] = normalize_utc(data[ts_key])
     for k, v in data.items():
         setattr(booking, k, v)
+    if "vehicle_requirements" in data:
+        raw_reg = _extract_booking_vehicle_reg(booking.vehicle_requirements)
+        norm_reg = _norm_vehicle_reg(raw_reg)
+        if norm_reg and norm_reg not in _UNSET_VEHICLE_TOKENS:
+            _, veh_by_reg = await _load_org_vehicles_maps(ctx)
+            matched_veh = veh_by_reg.get(norm_reg)
+            if matched_veh:
+                await ensure_vehicle_access(ctx, ctx.db, matched_veh)
+                booking.default_vehicle_id = matched_veh.id
+            else:
+                booking.default_vehicle_id = None
+        else:
+            booking.default_vehicle_id = None
+    if resolved_schema is not None:
+        standard_values, master_values = _standard_field_validation_payload(
+            rate_card_version_id=booking.rate_card_version_id,
+            duty_start_time=booking.duty_start_time,
+            duty_end_time=booking.duty_end_time,
+            route_info=booking.route_info if isinstance(booking.route_info, dict) else {},
+            stops=booking.stops if isinstance(booking.stops, list) else [],
+            vehicle_requirements=booking.vehicle_requirements if isinstance(booking.vehicle_requirements, dict) else {},
+            driver_requirements=booking.driver_requirements if isinstance(booking.driver_requirements, dict) else {},
+            operational_instructions=booking.operational_instructions,
+            eway_bill_number=booking.eway_bill_number,
+            eway_bill_valid_until=booking.eway_bill_valid_until,
+            escort_required=booking.escort_required,
+            escort_guard_name=booking.escort_guard_name,
+            boarding_pin=booking.boarding_pin,
+            source=booking.source,
+        )
+        validate_booking_standard_fields(resolved_schema, standard_values)
+        from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
+        await validate_master_db_column_rules(ctx.db, ctx.organisation_id, master_values, category=booking.service_type.value)
     if booking.duty_start_time is not None and booking.duty_end_time is not None:
         resolve_window(
             booking.duty_start_time,
@@ -881,6 +973,7 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
     )
     await ctx.db.commit()
     await ctx.db.refresh(booking)
+    await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.updated", {"booking_id": str(booking.id)})
     return BookingResponse.model_validate(booking)
 
 
@@ -901,7 +994,12 @@ async def bulk_update_bookings(ctx: OrgContext, req: BookingBulkUpdateRequest) -
             await update_booking(ctx, booking_id, item.updates)
             updated_ids.append(booking_id)
         except HTTPException as exc:
+            await ctx.db.rollback()
             skipped_reasons.append(f"{booking_id}: {exc.detail}")
+        except ValidationError as exc:
+            await ctx.db.rollback()
+            msg = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
+            skipped_reasons.append(f"{booking_id}: {msg}")
     return BookingBulkUpdateResponse(
         updated_count=len(updated_ids),
         skipped_count=len(skipped_reasons),
@@ -1117,8 +1215,21 @@ def _prepare_bulk_items(items: list[dict[str, Any]]) -> list[tuple[int, Optional
         merged_stops: list[dict[str, Any]] = []
         conflict_err: Optional[str] = None
 
+        explicit_group_svc_types = {
+            str(entry["service_type"]).strip().upper()
+            for _, entry in entries
+            if entry.get("service_type")
+        }
+        group_svc_type = (
+            next(iter(explicit_group_svc_types))
+            if len(explicit_group_svc_types) == 1
+            else "PASSENGER"
+        )
         for row_idx, entry in entries:
-            svc_type = str(entry.get("service_type") or merged.get("service_type") or "PASSENGER").upper()
+            if len(explicit_group_svc_types) > 1:
+                conflict_err = f"Booking group '{group_id}' (row {row_idx}) has conflicting 'service_type'"
+                break
+            svc_type = str(entry.get("service_type") or group_svc_type).upper()
             extracted = _extract_bulk_row_fields(entry, svc_type)
             entry_ri = dict(extracted["route_info"])
             pax_list = entry_ri.pop("passengers", None)
@@ -1584,32 +1695,8 @@ async def get_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse
     return BookingResponse.model_validate(await _get(ctx, booking_id))
 
 
-async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
-    booking = await _get(ctx, booking_id)
-    if booking.status != BookingStatus.DRAFT:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT bookings can be submitted")
-    booking.status = BookingStatus.REQUESTED
-    append_booking_audit(booking, "SUBMITTED", ctx.user_id)
-    if await _auto_confirm_requested_bookings(ctx):
-        await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
-    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_SUBMITTED", "booking", booking.id,
-                 {"booking_number": booking.booking_number, "status": booking.status.value})
-    await ctx.db.commit()
-    await ws_manager.broadcast_to_org(
-        ctx.organisation_id,
-        "booking.confirmed" if booking.status == BookingStatus.CONFIRMED else "booking.submitted",
-        {"booking_id": str(booking.id)},
-    )
-    return BookingResponse.model_validate(booking)
-
-
-async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
-    booking = await _get(ctx, booking_id)
-    if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot confirm booking from this status")
-    await _confirm_booking(ctx, booking)
-
-    # Auto-create the operational Duty when a booking already carries a registered vehicle.
+async def _auto_create_duty_on_confirm(ctx: OrgContext, booking: Booking) -> list[Duty]:
+    """Create the operational Duty automatically when a confirmed booking has a registered vehicle."""
     auto_vehicle_id: Optional[uuid.UUID] = None
     b_default_vid = getattr(booking, "default_vehicle_id", None)
     raw_reg = _extract_booking_vehicle_reg(getattr(booking, "vehicle_requirements", None))
@@ -1657,6 +1744,38 @@ async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResp
                     duty.id,
                     {"duty_number": duty.duty_number, "booking_id": str(duty.booking_id), "auto_on_confirm": True},
                 )
+    return created_duties
+
+
+async def submit_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
+    booking = await _get(ctx, booking_id)
+    if booking.status != BookingStatus.DRAFT:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only DRAFT bookings can be submitted")
+    booking.status = BookingStatus.REQUESTED
+    append_booking_audit(booking, "SUBMITTED", ctx.user_id)
+    auto_duties: list[Duty] = []
+    if await _auto_confirm_requested_bookings(ctx):
+        await _confirm_booking(ctx, booking, event="AUTO_CONFIRMED")
+        auto_duties = await _auto_create_duty_on_confirm(ctx, booking)
+    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_SUBMITTED", "booking", booking.id,
+                 {"booking_number": booking.booking_number, "status": booking.status.value})
+    await ctx.db.commit()
+    await ws_manager.broadcast_to_org(
+        ctx.organisation_id,
+        "booking.confirmed" if booking.status == BookingStatus.CONFIRMED else "booking.submitted",
+        {"booking_id": str(booking.id)},
+    )
+    if auto_duties:
+        await ws_manager.broadcast_to_org(ctx.organisation_id, "duty.created", {"duty_id": str(auto_duties[0].id)})
+    return BookingResponse.model_validate(booking)
+
+
+async def confirm_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:
+    booking = await _get(ctx, booking_id)
+    if booking.status not in (BookingStatus.DRAFT, BookingStatus.REQUESTED):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Cannot confirm booking from this status")
+    await _confirm_booking(ctx, booking)
+    created_duties = await _auto_create_duty_on_confirm(ctx, booking)
 
     await ctx.db.commit()
     await ws_manager.broadcast_to_org(ctx.organisation_id, "booking.confirmed", {"booking_id": str(booking.id)})
@@ -2029,10 +2148,7 @@ async def bulk_confirm_bookings(
             if not eligible:
                 raise HTTPException(
                     status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                    detail=(
-                        f"Vehicle not found in fleet database for booking(s): {', '.join(skipped_reasons[:10])}. "
-                        "Register the vehicle(s) in Fleet -> Vehicles first."
-                    ),
+                    detail=f"No selected bookings could be confirmed with duties: {', '.join(skipped_reasons[:10])}",
                 )
             confirm_targets = eligible
             duty_targets = eligible
@@ -2327,6 +2443,10 @@ async def check_expiring_eway_bills(ctx: OrgContext, warn_hours: int = 24) -> di
         Booking.eway_bill_valid_until <= cutoff,
         Booking.status.notin_([BookingStatus.COMPLETED, BookingStatus.CANCELLED]),
     )
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    scope_clause = booking_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        stmt = stmt.where(scope_clause)
     rows = (await ctx.db.execute(stmt)).scalars().all()
     tokens = await _org_device_tokens(ctx) if rows else []
     expiring_soon = 0

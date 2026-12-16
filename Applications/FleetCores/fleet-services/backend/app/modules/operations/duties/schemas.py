@@ -262,6 +262,10 @@ class DutyResponse(DutyBase):
     supervisor_phone: Optional[str] = None
     start_time: Optional[datetime.datetime] = None
     end_time: Optional[datetime.datetime] = None
+    actual_start_time: Optional[datetime.datetime] = None
+    actual_end_time: Optional[datetime.datetime] = None
+    dispatched_at: Optional[datetime.datetime] = None
+    dispatched_by_user_id: Optional[uuid.UUID] = None
     start_km: Optional[float] = None
     end_km: Optional[float] = None
     status: DutyStatus

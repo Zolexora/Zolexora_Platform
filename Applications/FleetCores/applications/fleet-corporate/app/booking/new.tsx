@@ -25,7 +25,13 @@ interface ClientItem {
   phone?: string | null;
 }
 
-const BOOKING_TYPES = ['ETS', 'FIXED', 'SPOT', 'AIRPORT', 'RENTAL', 'CORPORATE'] as const;
+interface ServiceItem {
+  id: string;
+  name: string;
+  code: string;
+  service_category: 'PASSENGER' | 'CARGO';
+}
+
 const SERVICE_TYPES = ['PASSENGER', 'CARGO'] as const;
 
 export default function NewBookingScreen() {
@@ -40,8 +46,15 @@ export default function NewBookingScreen() {
   });
 
   const [customerId, setCustomerId] = useState('');
-  const [bookingType, setBookingType] = useState<(typeof BOOKING_TYPES)[number]>('ETS');
+  const [bookingType, setBookingType] = useState('');
   const [serviceType, setServiceType] = useState<(typeof SERVICE_TYPES)[number]>('PASSENGER');
+
+  const { data: services = [] } = useQuery({
+    queryKey: ['mobile-services', activeOrg?.organisation_id],
+    queryFn: () => apiClient<ServiceItem[]>('/api/v1/services?active_only=true'),
+    enabled: !!activeOrg?.organisation_id,
+  });
+  const matchingServices = services.filter((s) => s.service_category === serviceType);
   const [pickupAddress, setPickupAddress] = useState('');
   const [dropAddress, setDropAddress] = useState('');
   const [pickupHoursAhead, setPickupHoursAhead] = useState<number>(2);
@@ -59,9 +72,16 @@ export default function NewBookingScreen() {
     }
   }, [clients, customerId]);
 
+  useEffect(() => {
+    if (matchingServices.length > 0 && !matchingServices.some((s) => s.code === bookingType)) {
+      setBookingType(matchingServices[0].code);
+    }
+  }, [matchingServices, bookingType]);
+
   const createMutation = useMutation({
     mutationFn: async () => {
       const pickupDt = new Date(Date.now() + pickupHoursAhead * 3600 * 1000).toISOString();
+      const combinedInstructions = [shiftLabel.trim(), instructions.trim()].filter(Boolean).join(' · ') || undefined;
       const created = await apiClient<{ id: string; booking_number: string }>('/api/v1/bookings', {
         method: 'POST',
         body: JSON.stringify({
@@ -91,16 +111,14 @@ export default function NewBookingScreen() {
                   ...(weightKg ? { weight_kg: parseFloat(weightKg) } : {}),
                 }),
           },
-          operational_instructions: instructions.trim() || undefined,
-          status: 'DRAFT',
+          operational_instructions: combinedInstructions,
+          status: 'REQUESTED',
           source: 'MOBILE',
         }),
       });
-      await apiClient(`/api/v1/bookings/${created.id}/submit`, { method: 'POST' });
       return created;
     },
     onSuccess: (created) => {
-      qc.invalidateQueries({ queryKey: ['mobile-booking-requests'] });
       qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
       Alert.alert(
         'Trip Request Submitted',
@@ -116,6 +134,10 @@ export default function NewBookingScreen() {
   const handleSubmit = () => {
     if (!customerId) {
       Alert.alert('Client Required', 'No client organisation found in this workspace.');
+      return;
+    }
+    if (!bookingType) {
+      Alert.alert('Service Required', 'No active service configured for this category.');
       return;
     }
     if (pickupAddress.trim().length < 3 || dropAddress.trim().length < 3) {
@@ -155,15 +177,19 @@ export default function NewBookingScreen() {
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Trip Type & Service</Text>
             <View style={styles.chipRow}>
-              {BOOKING_TYPES.map((b) => (
-                <TouchableOpacity
-                  key={b}
-                  style={[styles.chip, bookingType === b && styles.chipActive]}
-                  onPress={() => setBookingType(b)}
-                >
-                  <Text style={[styles.chipText, bookingType === b && styles.chipTextActive]}>{b}</Text>
-                </TouchableOpacity>
-              ))}
+              {matchingServices.length === 0 ? (
+                <Text style={styles.label}>No active services found for {serviceType.toLowerCase()}.</Text>
+              ) : (
+                matchingServices.map((s) => (
+                  <TouchableOpacity
+                    key={s.id}
+                    style={[styles.chip, bookingType === s.code && styles.chipActive]}
+                    onPress={() => setBookingType(s.code)}
+                  >
+                    <Text style={[styles.chipText, bookingType === s.code && styles.chipTextActive]}>{s.name}</Text>
+                  </TouchableOpacity>
+                ))
+              )}
             </View>
             <View style={[styles.chipRow, { marginTop: 10 }]}>
               {SERVICE_TYPES.map((s) => (

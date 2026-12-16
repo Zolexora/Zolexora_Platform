@@ -35,6 +35,7 @@ import { RowActionsMenu, type RowActionItem } from '../../components/RowActionsM
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
 import { EditDutyModal } from './EditDutyModal';
 import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
+import { getRouteAddresses } from '../bookings/exportBookingsCsv';
 import {
   CompleteTripModal,
   StartTripModal,
@@ -73,10 +74,11 @@ function formatMasterBookingValue(d: Duty, col: MasterSheetColumn): string {
   if (col.key === 'customer_id') return String(b.customer_zolexora_id || b.customer_name || b.customer_id || '');
   if (col.key === 'booking_number') return String(b.booking_number || d.booking_id || '');
   if (col.key === 'route_info') {
-    const ri = (b.route_info as Record<string, unknown> | undefined) ?? {};
-    const pickup = String(ri.pickup_address || '');
-    const drop = String(ri.drop_address || '');
-    return pickup || drop ? `${pickup} -> ${drop}` : '';
+    const route = getRouteAddresses({
+      service_type: String(b.service_type || ''),
+      route_info: b.route_info as Record<string, unknown> | undefined,
+    });
+    return route.pickup || route.drop ? `${route.pickup} -> ${route.drop}` : '';
   }
   const raw = b[col.key];
   if (raw === undefined || raw === null) return '';
@@ -343,6 +345,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       }),
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['duties'] });
+      queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
       setIsAssignModalOpen(false);
       setSelectedDuty(null);
       setFormError('');
@@ -380,6 +383,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       setActionError('');
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
       if (res.skipped_count > 0) {
         toast.warning(`Completed ${res.completed_count}; skipped ${res.skipped_count}.`, {
           description: res.skipped_reasons?.slice(0, 3).join(' • '),
@@ -406,6 +410,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       setActionError('');
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
       if (res.skipped_count) {
         toast.warning(`Updated ${res.updated_count}; skipped ${res.skipped_count}.`, {
           description: res.skipped_reasons?.slice(0, 3).join(' • '),
@@ -649,7 +654,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           idColumn: 'duty_id',
           editableFields: ['scheduled_start_time', 'scheduled_end_time', 'supervisor_name', 'supervisor_phone', 'notes'],
           readonlyFields: ['duty_number', 'status'],
-          dateFields: ['scheduled_start_time', 'scheduled_end_time'],
+          dateTimeFields: ['scheduled_start_time', 'scheduled_end_time'],
           clearableFields: ['supervisor_name', 'supervisor_phone', 'notes'],
         });
         const selected = new Set(selectedEditableIds);

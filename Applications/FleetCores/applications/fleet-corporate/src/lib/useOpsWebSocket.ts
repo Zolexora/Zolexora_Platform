@@ -120,12 +120,15 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
           );
         }
       }
-      if (ev.startsWith('booking.')) {
+      if (ev.startsWith('booking.') || ev.startsWith('bookings.')) {
         qc.invalidateQueries({ queryKey: ['bookings'] });
+        qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
+        qc.invalidateQueries({ queryKey: ['passenger-bookings'] });
       }
       if (ev === 'eway_bill.expiring') {
         qc.invalidateQueries({ queryKey: ['duties'] });
         qc.invalidateQueries({ queryKey: ['bookings'] });
+        qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
         const d = msg.data as { booking_number?: string; expired?: boolean; hours_left?: number } | undefined;
         emitToast(
           d?.expired

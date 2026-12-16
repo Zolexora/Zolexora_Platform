@@ -291,6 +291,8 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
     enriched: list[DutyResponse] = []
     for d in duties:
         base = DutyResponse.model_validate(d)
+        base.start_time = d.actual_start_time
+        base.end_time = d.actual_end_time
         b = bookings_map.get(d.booking_id)
         if b:
             c = clients_map.get(b.customer_id) if b.customer_id else None
@@ -329,7 +331,7 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
                 passenger_name=summary["name"],
                 passenger_phone=summary["phone"],
                 passenger_count=pax_count,
-                shift_label=ri.get("flight_no"),
+                shift_label=b.shift_label or ri.get("flight_no"),
                 pickup_address=summary["pickup_address"],
                 pickup_lat=summary["pickup_lat"],
                 pickup_lng=summary["pickup_lng"],
@@ -381,6 +383,8 @@ async def enrich_duties(db: AsyncSession, duties: list[Duty]) -> list[DutyRespon
 
         tr = trips_map.get(d.id)
         if tr:
+            base.start_km = float(tr.start_odometer)
+            base.end_km = float(tr.end_odometer) if tr.end_odometer is not None else None
             base.trip = DutyTripSummary(
                 id=tr.id,
                 trip_number=tr.trip_number,
@@ -687,6 +691,7 @@ async def bulk_update_duties(ctx: OrgContext, req: DutyBulkUpdateRequest) -> Dut
             await update_duty(ctx, duty_id, item.updates)
             updated_ids.append(duty_id)
         except HTTPException as exc:
+            await ctx.db.rollback()
             skipped_reasons.append(f"{duty_id}: {exc.detail}")
     return DutyBulkUpdateResponse(
         updated_count=len(updated_ids),
@@ -821,11 +826,29 @@ async def sync_booking_status_for_duty(
                 booking.status = BookingStatus.COMPLETED
 
 
+def _ensure_driver_or_staff_duty_write(
+    ctx: object,
+    scope,
+    duty: Duty,
+    *staff_permissions: str,
+) -> None:
+    if scope.driver_id and (
+        duty.driver_id == scope.driver_id
+        or (duty.vehicle_id is not None and duty.vehicle_id in scope.driver_vehicle_ids)
+    ):
+        return
+    ensure_staff_duty_permission(ctx, scope, *staff_permissions)
+
+
 async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyStatus, allowed: list[DutyStatus]) -> DutyResponse:
     scope = await resolve_operational_scope(ctx, ctx.db)
+    duty = await _get(ctx, duty_id, scope=scope)
     if target == DutyStatus.DUTY_COMPLETED:
         ensure_staff_duty_permission(ctx, scope, "operations.duties.complete")
-    duty = await _get(ctx, duty_id, scope=scope)
+    elif target == DutyStatus.DISPATCHED:
+        ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
+    else:
+        _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     if duty.status not in allowed:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1056,7 +1079,9 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
 
 
 async def driver_reject_duty(ctx: OrgContext, duty_id: uuid.UUID, reason: Optional[str]) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    duty = await _get(ctx, duty_id, scope=scope)
+    _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     if duty.status not in (DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING, DutyStatus.DISPATCHED):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot reject at this stage.")
     previous = duty.status
@@ -1074,7 +1099,9 @@ async def update_duty_stop(
     seq: int,
     req: DutyStopUpdateRequest,
 ) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    duty = await _get(ctx, duty_id, scope=scope)
+    _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     booking = (
         await ctx.db.execute(
             select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
@@ -1113,6 +1140,7 @@ async def update_duty_stop(
 
     stops[target_idx] = updated_stop
     booking.stops = stops
+    append_booking_audit(booking, f"STOP_{req.status}", ctx.user_id)
 
     # Record a TripEvent if an active trip exists for this duty
     trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
@@ -1155,6 +1183,7 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
     booking.escort_guard_name = req.escort_guard_name.strip()
+    append_booking_audit(booking, "ESCORT_VERIFIED", ctx.user_id)
     now = datetime.datetime.now(datetime.timezone.utc)
     trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
     if trip:
@@ -1176,7 +1205,9 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
 
 
 async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropConfirmRequest) -> DutyResponse:
-    duty = await _get(ctx, duty_id)
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    duty = await _get(ctx, duty_id, scope=scope)
+    _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     booking = (
         await ctx.db.execute(
             select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
@@ -1193,6 +1224,7 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
 
     now = datetime.datetime.now(datetime.timezone.utc)
     booking.safe_drop_confirmed_at = now
+    append_booking_audit(booking, "SAFE_DROP_CONFIRMED", ctx.user_id)
     trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
     if trip:
         ctx.db.add(
@@ -1250,6 +1282,7 @@ async def get_sla_safety_report(
     ensure_staff_duty_permission(
         ctx,
         scope,
+        "reports.sla_safety.view",
         "reports.operations.view",
         "operations.dispatch.view",
         "operations.duties.edit",

@@ -16,7 +16,7 @@ export interface TripRecord {
   fuel_amount: number;
   parking_amount: number;
   waiting_minutes: number;
-  status: 'NOT_STARTED' | 'IN_TRANSIT' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+  status: 'NOT_STARTED' | 'IN_TRANSIT' | 'TRIP_COMPLETED' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
   share_token?: string | null;
   pod_attachment_url?: string | null;
   pod_notes?: string | null;

@@ -26,7 +26,7 @@ export function BookingsWorkspacePage() {
   const initialAction = action === 'create' || action === 'export' || action === 'import' || action === 'rosters' || action === 'edit' ? action : undefined;
   const initialBookingId = searchParams.get('bookingId');
   const initialBookingIds = (searchParams.get('bookingIds') ?? '').split(',').filter(Boolean);
-  const showBookingModal = view === 'bookings' && (['create', 'import', 'rosters', 'edit'].includes(action ?? '') || Boolean(initialBookingId));
+  const showBookingModal = view === 'bookings' && (['create', 'export', 'import', 'rosters', 'edit'].includes(action ?? '') || Boolean(initialBookingId));
   const closeActionModal = () => setSearchParams((current) => {
     const next = new URLSearchParams(current);
     next.delete('action');

@@ -39,6 +39,8 @@ export function useDutyExecutionActions() {
     queryClient.invalidateQueries({ queryKey: ['duties'] });
     queryClient.invalidateQueries({ queryKey: ['dispatch-board'] });
     queryClient.invalidateQueries({ queryKey: ['trips'] });
+    queryClient.invalidateQueries({ queryKey: ['bookings'] });
+    queryClient.invalidateQueries({ queryKey: ['invoices'] });
   };
 
   const acceptMutation = useMutation({

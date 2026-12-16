@@ -22,9 +22,12 @@ import { DutyStatus } from '../../src/types/fleetcores';
 interface BookingSummary {
   id: string;
   booking_number: string;
+  service_type?: string;
   status: string;
   duty_start_time?: string | null;
   route_info?: {
+    passengers?: Array<{ pickup_address?: string; drop_address?: string }>;
+    cargo_items?: Array<{ pickup_address?: string; drop_address?: string }>;
     pickup_address?: string;
     drop_address?: string;
   };
@@ -278,19 +281,25 @@ export default function PassengerHomeScreen() {
         {bookings.length > 0 && (
           <View style={{ marginBottom: theme.spacing.lg }}>
             <Text style={styles.sectionTitle}>Recent Ride Requests</Text>
-            {bookings.slice(0, 4).map((b) => (
+            {bookings.slice(0, 4).map((b) => {
+              const items = b.service_type === 'CARGO' ? b.route_info?.cargo_items : b.route_info?.passengers;
+              const first = items?.[0];
+              const pickup = first?.pickup_address || b.route_info?.pickup_address || 'Pickup';
+              const drop = first?.drop_address || b.route_info?.drop_address || 'Drop';
+              return (
               <Card key={b.id} style={styles.bookingCard}>
                 <View style={styles.bookingRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.bookingNum}>{b.booking_number}</Text>
                     <Text style={styles.bookingRoute} numberOfLines={1}>
-                      {b.route_info?.pickup_address || 'Pickup'} → {b.route_info?.drop_address || 'Drop'}
+                      {pickup} → {drop}
                     </Text>
                   </View>
                   <StatusBadge status={b.status} />
                 </View>
               </Card>
-            ))}
+              );
+            })}
           </View>
         )}
 

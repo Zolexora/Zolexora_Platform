@@ -210,3 +210,11 @@ class BookingBulkActionResponse(BaseModel):
     booking_ids: list[uuid.UUID] = Field(default_factory=list)
     duty_ids: list[uuid.UUID] = Field(default_factory=list)
     skipped_reasons: list[str] = Field(default_factory=list)
+
+
+class BookingCreateDutyRequest(BaseModel):
+    scheduled_start_time: datetime.datetime
+    scheduled_end_time: datetime.datetime
+    driver_id: Optional[uuid.UUID] = None
+    vehicle_id: Optional[uuid.UUID] = None
+    notes: Optional[str] = None

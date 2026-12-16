@@ -86,6 +86,18 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
   return response.json();
 }
 
+export async function fetchAllPages<T>(endpoint: string, pageSize = 1000, maxPages = 20): Promise<T[]> {
+  const results: T[] = [];
+  const sep = endpoint.includes('?') ? '&' : '?';
+  for (let page = 0; page < maxPages; page += 1) {
+    const skip = page * pageSize;
+    const batch = await apiClient<T[]>(`${endpoint}${sep}skip=${skip}&limit=${pageSize}`);
+    results.push(...batch);
+    if (batch.length < pageSize) break;
+  }
+  return results;
+}
+
 export async function downloadApiBlob(endpoint: string, fallbackFilename: string): Promise<void> {
   const baseUrl = getApiBaseUrl();
   const buildHeaders = (token: string | null) => {
