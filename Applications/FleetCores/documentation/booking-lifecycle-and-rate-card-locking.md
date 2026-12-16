@@ -4,6 +4,11 @@
 
 ```text
 DRAFT or REQUESTED → CONFIRMED → Duty → Assignment → Dispatch → Trip → Completion → Finance
+                                                                                     │
+         ┌───────────────────────────────────────────────────────────────────────────┴───────────────────────────────────┐
+         ▼                                                                                                               ▼
+   Client Receivables                                                                                             Vendor Payouts & P&L
+   BillingRecord → Draft Invoice → Finalized → Adjustments (CN/DN) & Payments → Reconciled                       Draft Payable → Approved → Settlements & Statement (VSS) → P&L & Period Close
 ```
 
 The booking is created in one of two initial states. Both paths join at
@@ -233,6 +238,181 @@ Client sell rate − Vendor cost = Gross margin
 ₹1,800 − ₹1,250 = ₹550
 ```
 
+> See [order-to-cash-and-payouts.md](./order-to-cash-and-payouts.md) for endpoint-by-endpoint API details.
+
+## 11. Client billing records and invoice consolidation
+
+Auto-invoicing creates one `BillingRecord` per completed duty (linked to the
+client financial snapshot), attaches it to a 14-day `DRAFT` invoice (`INV-*`),
+and moves the billing record from `PENDING` to `INVOICED`. Service charge lines
+become `InvoiceLine` items and tax snapshot lines become `InvoiceTaxLine` items.
+
+If an organisation prefers consolidated periodic billing (or needs to regroup
+trips onto another invoice), cancelling a `DRAFT` or `FINALIZED` invoice:
+
+1. Marks that invoice `CANCELLED` with a cancellation reason.
+2. Resets every linked `BillingRecord` back to `PENDING` with `invoice_id = NULL`.
+3. Unlocks each linked `FinancialSnapshot` (`is_finalized = false`).
+
+Finance staff can then select multiple `PENDING` billing records for the same
+client and generate a single consolidated `DRAFT` invoice without re-running
+or altering the locked rate-card calculation.
+
+## 12. Invoice finalization and PDF issue
+
+A `DRAFT` invoice stays open for internal review before it counts toward
+recognized revenue or customer receivables:
+
+```text
+DRAFT → FINALIZED → PARTIALLY_PAID / PAID   (or CANCELLED / VOID)
+```
+
+- **Finalizing** moves the invoice from `DRAFT` to `FINALIZED`, records
+  `finalized_at`, and permanently locks every linked client `FinancialSnapshot`
+  (`is_finalized = true`). Only `DRAFT` invoices can be finalized.
+- **PDF generation** is blocked while an invoice is `DRAFT`. Once finalized (or
+  partially/fully paid), generating a PDF renders the invoice (including tax
+  breakdown and client `billing_address`) and stores it in R2 (`pdf_url`).
+
+## 13. Post-invoice adjustments (Credit & Debit Notes)
+
+Once an invoice leaves `DRAFT`, its billed totals must not be silently edited.
+Discounts, rate disputes, billing corrections, or extra post-trip charges are
+issued as Credit Notes (`CN-*`) or Debit Notes (`DN-*`):
+
+- Adjustments are allowed only on `FINALIZED`, `PARTIALLY_PAID`, or `PAID`
+  invoices (never `DRAFT`, `CANCELLED`, or `VOID`) and must belong to the same
+  client.
+- Each note stores explicit line items and tax lines, is recorded as
+  `FINALIZED`, and updates the invoice's `amount_due` and `status` immediately:
+  - **Credit Note (`CN-*`)**: reduces `amount_due` (floored at `₹0`). If
+    `amount_due` reaches `₹0` on a `FINALIZED` or `PARTIALLY_PAID` invoice, the
+    invoice transitions to `PAID`.
+  - **Debit Note (`DN-*`)**: increases `amount_due`. If a `PAID` invoice now
+    has `amount_due > 0`, it reopens to `PARTIALLY_PAID` (when `amount_paid > 0`)
+    or `FINALIZED`.
+
+Example continuing the completed trip (`₹1,800` client sell):
+
+```text
+Finalized Invoice INV-A   = ₹1,800 due
+Credit Note CN-1 (wait-time waiver) = −₹150
+Updated amount_due        = ₹1,650
+```
+
+## 14. Customer payments, allocations, and bank reconciliation
+
+Incoming client collections are recorded as `Payment` records (`SUCCESS` on
+manual entry) and distributed via `PaymentAllocation`s:
+
+1. One payment can be split across multiple `FINALIZED` or `PARTIALLY_PAID`
+   invoices belonging to the same client, provided each invoice appears at most
+   once, no allocation exceeds that invoice's `amount_due`, and total allocated
+   amount does not exceed the payment amount.
+2. Any remainder stays on the payment as `unallocated_amount` for future
+   allocation.
+3. Each allocated invoice increments `amount_paid`, decrements `amount_due`,
+   and transitions to `PARTIALLY_PAID` (`amount_paid > 0`) or `PAID`
+   (`amount_due == 0`).
+
+For bank verification, uploading a UTF-8 CSV bank statement
+(`date, amount, reference_number`) matches unreconciled payments by
+`provider_transaction_id` within the organisation and stamps `reconciled_at`
+once per reference. Outstanding invoices (`FINALIZED`, `PARTIALLY_PAID`,
+`OVERDUE` with `amount_due > 0`) are tracked by overdue age in the receivables
+ageing report.
+
+## 15. Vendor payables and approval
+
+On the supplier side, auto-generated `PAY-<duty_number>` records start in
+`DRAFT` from the locked `VENDOR` financial snapshot (keeping vendor cost lines
+separate from client sell lines). Completed Captain Market dispatches bypass
+duties and directly create `APPROVED` payables (`CAP-<request_number>`), and
+manual payables can also be created in `DRAFT`.
+
+```text
+DRAFT → APPROVED → SETTLED   (or CANCELLED)
+```
+
+A `DRAFT` payable must be reviewed and moved to `APPROVED` before payouts can
+be recorded against it.
+
+## 16. Vendor settlements and settlement statements
+
+Once a payable is `APPROVED`, finance records payouts (`Settlement` rows with
+`amount`, `settlement_date`, and `payment_reference`):
+
+- Partial payouts are supported; multiple `Settlement` records can be logged
+  against an `APPROVED` payable.
+- Once cumulative `sum(Settlement.amount) >= grand_total`, the payable moves to
+  `SETTLED`.
+- Individual payable settlement PDFs can be generated and stored in R2.
+
+For periodic vendor or driver payouts, finance can generate a consolidated
+**Vendor Settlement Statement (`VSS-*`)** for one vendor or one driver over a
+non-overlapping date range across all `APPROVED` and `SETTLED` payables in that
+window, totalling `gross_payable`, `total_deductions`, `total_advances`, and
+`net_payable`.
+
+## 17. Operational expenses, toll statements, and Profit & Loss
+
+Alongside vendor payables, finance tracks direct operating outflows:
+
+- **Operational expenses**: recorded with date, category, amount, and optional
+  R2 receipt upload (scoped by Operating Unit when attached to a booking/duty).
+- **Toll statements**: uploaded (PDF, CSV, PNG, or JPEG up to 10 MB) to R2 with
+  `reconciliation_status = PENDING` for toll verification alongside FASTag
+  transaction records.
+
+The **Profit & Loss summary** computes recognized profitability across the
+filtered date range and caller Operating Unit scope:
+
+| Metric | Source in Finance |
+|---|---|
+| `total_revenue_gross` | `sum(Invoice.grand_total)` for `FINALIZED`, `PARTIALLY_PAID`, `PAID` invoices |
+| `total_revenue_net` | `sum(Invoice.taxable_amount)` for those recognized invoices |
+| `total_taxes_collected` | `sum(Invoice.tax_amount)` for those recognized invoices |
+| `total_vendor_driver_payables` | `sum(Payable.grand_total)` for `APPROVED` and `SETTLED` payables |
+| `total_operational_expenses` | `sum(Expense.amount)` across captured expenses |
+| `total_direct_costs` | `total_vendor_driver_payables + total_operational_expenses` |
+| `gross_profit` | `total_revenue_net − total_direct_costs` |
+| `gross_margin_percentage` | `(gross_profit / total_revenue_net) × 100` |
+
+Example (ignoring taxes, adding `₹100` operational fuel/toll expense):
+
+```text
+Net revenue (FINALIZED invoice) = ₹1,800
+Approved vendor payable         = ₹1,250
+Operational expense             = ₹100
+Total direct costs              = ₹1,350
+Gross profit                    = ₹1,800 − ₹1,350 = ₹450 (25.00% margin)
+```
+
+*Note: `DRAFT` and `CANCELLED` invoices and `DRAFT` / `CANCELLED` payables are
+excluded from recognized P&L totals until finalized/approved.*
+
+## 18. Financial periods and Operating Unit scoping
+
+- **Financial periods**: Periods are opened (`OPEN`) for an accounting date range
+  and closed (`CLOSED`) once reconciliation, invoicing, and payable settlement
+  review finish, capturing `closed_at` and `closed_by_user_id`.
+- **Operating Unit & persona scoping**: Staff assigned to specific Operating
+  Units see only billing records, invoices, adjustments, payments, payables,
+  expenses, and P&L figures for duties/clients/vehicles in their Operating Unit
+  subtree. Unassigned staff are denied access; drivers, vendors, and clients see
+  only their own linked records.
+
+## Finance document statuses
+
+| Entity | States |
+|---|---|
+| `BillingRecord` | `ELIGIBLE` / `PENDING` → `INVOICED` (or `CANCELLED`; returns to `PENDING` if its invoice is cancelled) |
+| `Invoice` | `DRAFT` → `FINALIZED` → `PARTIALLY_PAID` / `PAID` / `OVERDUE` (or `CANCELLED` / `VOID`) |
+| `FinancialAdjustmentNote` | `DRAFT` → `FINALIZED` / `CANCELLED` (notes created via adjustments API are auto-finalized) |
+| `Payment` | `INITIATED` → `PENDING` → `SUCCESS` / `FAILED` / `REFUNDED` / `REVERSED` (reconciled via `reconciled_at`) |
+| `Payable` | `DRAFT` → `APPROVED` → `SETTLED` (or `CANCELLED`) |
+| `FinancialPeriod` | `OPEN` → `CLOSED` |
+
 ## Immutability rules
 
 - `DRAFT` and `REQUESTED` bookings remain editable and have no locked rate card.
@@ -242,6 +422,13 @@ Client sell rate − Vendor cost = Gross margin
   flow. It must not silently replace the locked version.
 - A completed trip always uses the version locked at confirmation, not the
   version active on the completion or invoicing date.
+- Finalizing an invoice locks all linked client `FinancialSnapshot`s
+  (`is_finalized = true`); post-finalization value changes must be issued as
+  Credit Notes (`CN-*`) or Debit Notes (`DN-*`), or handled by cancelling the
+  invoice to return `BillingRecord`s to `PENDING`.
+- Vendor payables can only be settled after approval (`APPROVED`), and
+  consolidated settlement statement (`VSS-*`) windows cannot overlap for the
+  same vendor or driver.
 
 ## Bulk import
 
