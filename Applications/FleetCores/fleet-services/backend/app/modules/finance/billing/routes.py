@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, List, Literal, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import OrgContext, require_org_any_permission, require_org_permission
@@ -191,7 +191,12 @@ def _validate_output_field_schedule_ownership(groups: list[tuple[str, list["Rule
             owners[field_key] = schedule_name
 
 
-async def _cards_response(ctx: OrgContext, card_rows: list[tuple[RateCard, Optional[str]]]) -> list[dict]:
+async def _cards_response(
+    ctx: OrgContext,
+    card_rows: list[tuple[RateCard, Optional[str]]],
+    *,
+    effective_versions_only: bool = False,
+) -> list[dict]:
     if not card_rows:
         return []
     booking_types = {card.booking_type for card, _ in card_rows}
@@ -205,10 +210,15 @@ async def _cards_response(ctx: OrgContext, card_rows: list[tuple[RateCard, Optio
     )).scalars().all()
     service_by_code = {s.code: s for s in svc_rows}
 
+    version_query = select(RateCardVersion).where(RateCardVersion.rate_card_id.in_(card_ids))
+    if effective_versions_only:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        version_query = version_query.where(
+            RateCardVersion.effective_from <= now,
+            or_(RateCardVersion.effective_to.is_(None), RateCardVersion.effective_to > now),
+        )
     ver_rows = (await ctx.db.execute(
-        select(RateCardVersion)
-        .where(RateCardVersion.rate_card_id.in_(card_ids))
-        .order_by(RateCardVersion.version_number.desc())
+        version_query.order_by(RateCardVersion.version_number.desc())
     )).scalars().all()
     versions_by_card: dict[uuid.UUID, list[RateCardVersion]] = {}
     for v in ver_rows:
@@ -278,7 +288,11 @@ async def _card_response(ctx: OrgContext, card: RateCard, customer_name: Optiona
 
 
 @router.get("/rate-cards")
-async def list_rate_cards(ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "finance.billing.view"))):
+async def list_rate_cards(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=200),
+    ctx: OrgContext = Depends(require_org_any_permission("finance.rate_cards.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "finance.billing.view")),
+):
     scope = await resolve_operational_scope(ctx, ctx.db)
     scope_clause = rate_card_scope_clause(scope, ctx.organisation_id)
     filters = [RateCard.organisation_id == ctx.organisation_id]
@@ -289,8 +303,10 @@ async def list_rate_cards(ctx: OrgContext = Depends(require_org_any_permission("
         .outerjoin(Client, Client.id == RateCard.customer_id)
         .where(*filters)
         .order_by(RateCard.created_at.desc())
+        .offset(skip)
+        .limit(limit)
     )
-    return await _cards_response(ctx, res.all())
+    return await _cards_response(ctx, res.all(), effective_versions_only=True)
 
 
 class RateQuoteRequest(BaseModel):

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileText, Link2, Plus, Search, ShieldCheck, Edit2, Upload } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { fetchAllPages } from '../../lib/api';
 import { RateCardForm } from './RateCardForm';
 import { VendorRateCardForm } from './VendorRateCardForm';
 import { EditRatesModal } from './EditRatesModal';
@@ -42,7 +42,7 @@ export function RateCardsPage() {
 
   const { data: rateCards = [], isLoading } = useQuery({
     queryKey: ['rate-cards'],
-    queryFn: () => apiClient<RateCardRow[]>('/api/v1/rate-cards'),
+    queryFn: () => fetchAllPages<RateCardRow>('/api/v1/rate-cards'),
   });
 
   const filteredCards = rateCards.filter((card) =>

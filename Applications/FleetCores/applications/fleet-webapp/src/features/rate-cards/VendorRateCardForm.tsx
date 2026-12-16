@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Link2 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { useCreateVendorRateCard } from './hooks';
 import {
@@ -48,7 +48,7 @@ export function VendorRateCardForm({
 
   const { data: rateCards = [] } = useQuery({
     queryKey: ['rate-cards'],
-    queryFn: () => apiClient<LinkedRateCard[]>('/api/v1/rate-cards'),
+    queryFn: () => fetchAllPages<LinkedRateCard>('/api/v1/rate-cards'),
   });
   const { data: vendors = [] } = useQuery({
     queryKey: ['rate-card-vendors'],

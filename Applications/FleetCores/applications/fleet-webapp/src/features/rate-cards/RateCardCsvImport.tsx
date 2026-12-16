@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, FileUp, Link2 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
 import { FormModal } from '../../components/FormModal';
 import { resolveBookingFieldSchema, type CustomFieldDefinition } from '../booking-field-schemas/api';
@@ -33,9 +33,9 @@ function csvCell(value: string | number) {
 function buildFactorCombinations(
   fields: CustomFieldDefinition[],
   maxRows = 250,
-): { rows: Record<string, string>[]; totalCount: number } {
-  if (!fields.length) return { rows: [{}], totalCount: 1 };
-  const totalCount = fields.reduce((acc, field) => acc * Math.max(1, field.allowed.length), 1);
+): { rows: Record<string, string>[]; totalCount: bigint } {
+  if (!fields.length) return { rows: [{}], totalCount: 1n };
+  const totalCount = fields.reduce((acc, field) => acc * BigInt(Math.max(1, field.allowed.length)), 1n);
   let combinations: Record<string, string>[] = [{}];
   for (const field of fields) {
     const candidates = field.allowed.length ? field.allowed : [''];
@@ -67,7 +67,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
 
   const { data: rateCards = [] } = useQuery({
     queryKey: ['rate-cards'],
-    queryFn: () => apiClient<LinkedRateCard[]>('/api/v1/rate-cards'),
+    queryFn: () => fetchAllPages<LinkedRateCard>('/api/v1/rate-cards'),
   });
   const { data: clients = [] } = useQuery({
     queryKey: ['rate-card-clients'],
@@ -172,9 +172,9 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
         selectedPricingFields,
         Math.max(1, Math.floor(250 / Math.max(1, targetOutputFields.length))),
       )
-    : { rows: [], totalCount: 0 };
+    : { rows: [], totalCount: 0n };
   const plannedTemplateRowCount = targetOutputFields.length * previewCombinations.rows.length;
-  const totalPlannedCombinations = targetOutputFields.length * previewCombinations.totalCount;
+  const totalPlannedCombinations = BigInt(targetOutputFields.length) * previewCombinations.totalCount;
 
   const downloadTemplate = () => {
     setError('');
@@ -373,7 +373,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
               </div>
               {totalPlannedCombinations > 250 && (
                 <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-200">
-                  Combinations total {totalPlannedCombinations} rows; template downloads the first {plannedTemplateRowCount} rows (CSV upload accepts up to 500 rows per file).
+                  Combinations total {totalPlannedCombinations.toLocaleString()} rows; template downloads the first {plannedTemplateRowCount} rows (CSV upload accepts up to 500 rows per file).
                 </p>
               )}
               <p className="text-[11px] text-slate-400">

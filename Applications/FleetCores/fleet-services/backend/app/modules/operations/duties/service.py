@@ -771,11 +771,13 @@ async def ensure_safe_drop_satisfied(
     db: AsyncSession,
     org_id: uuid.UUID,
     booking_id: Optional[uuid.UUID],
+    *,
+    booking: Optional[Booking] = None,
 ) -> Optional[Booking]:
     """Blocks completion of escorted night-shift duties until safe drop is confirmed."""
     if not booking_id:
         return None
-    booking = (
+    booking = booking or (
         await db.execute(
             select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
         )
@@ -788,14 +790,20 @@ async def ensure_safe_drop_satisfied(
     return booking
 
 
-async def validate_booking_completion_requirements(ctx: OrgContext, duty: Duty) -> None:
+async def validate_booking_completion_requirements(
+    ctx: OrgContext,
+    duty: Duty,
+    *,
+    booking: Optional[Booking] = None,
+    schema_cache: Optional[dict[tuple[Optional[uuid.UUID], str], object]] = None,
+) -> None:
     """Recheck service-configured booking requirements before finance-ready completion."""
     if not duty.booking_id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A booking is required before completing this duty.",
         )
-    booking = (
+    booking = booking or (
         await ctx.db.execute(
             select(Booking).where(
                 Booking.id == duty.booking_id,
@@ -807,12 +815,17 @@ async def validate_booking_completion_requirements(ctx: OrgContext, duty: Duty) 
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found for duty")
 
     service_code = str(getattr(booking.booking_type, "value", booking.booking_type))
-    resolved_schema = await resolve_effective_schema(
-        ctx.db,
-        ctx.organisation_id,
-        customer_id=booking.customer_id,
-        service_code=service_code,
-    )
+    schema_key = (booking.customer_id, service_code)
+    resolved_schema = schema_cache.get(schema_key) if schema_cache is not None else None
+    if resolved_schema is None:
+        resolved_schema = await resolve_effective_schema(
+            ctx.db,
+            ctx.organisation_id,
+            customer_id=booking.customer_id,
+            service_code=service_code,
+        )
+        if schema_cache is not None:
+            schema_cache[schema_key] = resolved_schema
     standard_values, _ = _standard_field_validation_payload(
         rate_card_version_id=booking.rate_card_version_id,
         duty_start_time=booking.duty_start_time,
@@ -1091,6 +1104,25 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
     if missing:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Duty(s) not found: {', '.join(missing[:5])}")
 
+    booking_ids = {duty.booking_id for duty in rows if duty.booking_id}
+    trip_rows = list((await ctx.db.execute(
+        select(Trip).where(
+            Trip.organisation_id == ctx.organisation_id,
+            Trip.duty_id.in_(unique_ids),
+        )
+    )).scalars().all()) if unique_ids else []
+    trips_by_duty = {trip.duty_id: trip for trip in trip_rows}
+    bookings = {
+        booking.id: booking
+        for booking in (await ctx.db.execute(
+            select(Booking).where(
+                Booking.service_provider_id == ctx.organisation_id,
+                Booking.id.in_(booking_ids),
+            )
+        )).scalars().all()
+    } if booking_ids else {}
+    schema_cache: dict[tuple[Optional[uuid.UUID], str], object] = {}
+
     completed: list[Duty] = []
     skipped_reasons: list[str] = []
     for duty_id in unique_ids:
@@ -1099,25 +1131,25 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         if duty.status not in (DutyStatus.DISPATCHED, DutyStatus.ARRIVED_DROP):
             skipped_reasons.append(f"{duty.duty_number}: duty must be DISPATCHED or ARRIVED_DROP")
             continue
-        trip = (await ctx.db.execute(
-            select(Trip).where(
-                Trip.duty_id == duty.id,
-                Trip.organisation_id == ctx.organisation_id,
-            )
-        )).scalars().first()
+        trip = trips_by_duty.get(duty.id)
         if trip and trip.status != TripStatus.TRIP_COMPLETED:
             skipped_reasons.append(f"{duty.duty_number}: complete the trip closeout first")
             continue
+        if duty.booking_id and duty.booking_id not in bookings:
+            skipped_reasons.append(f"{duty.duty_number}: Booking not found for duty")
+            continue
         try:
             async with ctx.db.begin_nested():
-                await ensure_safe_drop_satisfied(ctx.db, ctx.organisation_id, duty.booking_id)
-                await validate_booking_completion_requirements(ctx, duty)
+                booking = bookings.get(duty.booking_id)
+                await ensure_safe_drop_satisfied(
+                    ctx.db, ctx.organisation_id, duty.booking_id, booking=booking
+                )
+                await validate_booking_completion_requirements(
+                    ctx, duty, booking=booking, schema_cache=schema_cache
+                )
                 previous = duty.status
                 duty.status = DutyStatus.DUTY_COMPLETED
                 duty.actual_end_time = datetime.datetime.now(datetime.timezone.utc)
-                await sync_booking_status_for_duty(
-                    ctx.db, ctx.organisation_id, duty.booking_id, target_duty_status=DutyStatus.DUTY_COMPLETED
-                )
                 _audit(
                     ctx,
                     duty,
@@ -1143,6 +1175,23 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
             skipped_reasons.append(f"{duty.duty_number}: finance preparation failed ({exc})")
 
     if completed:
+        completed_booking_ids = {duty.booking_id for duty in completed if duty.booking_id}
+        if completed_booking_ids:
+            status_rows = await ctx.db.execute(
+                select(Duty.booking_id, Duty.status).where(
+                    Duty.organisation_id == ctx.organisation_id,
+                    Duty.booking_id.in_(completed_booking_ids),
+                    Duty.status != DutyStatus.CANCELLED,
+                )
+            )
+            statuses_by_booking: dict[uuid.UUID, list[DutyStatus]] = {}
+            for booking_id, duty_status in status_rows.all():
+                statuses_by_booking.setdefault(booking_id, []).append(duty_status)
+            for booking_id, statuses in statuses_by_booking.items():
+                booking = bookings.get(booking_id)
+                if booking and statuses and all(value == DutyStatus.DUTY_COMPLETED for value in statuses):
+                    if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.REQUESTED):
+                        booking.status = BookingStatus.COMPLETED
         await ctx.db.commit()
         await ws_manager.broadcast_to_org(
             ctx.organisation_id,

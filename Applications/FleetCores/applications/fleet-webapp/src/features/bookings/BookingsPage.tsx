@@ -554,7 +554,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const selectedRequestService = orgServices.find((service) => service.code === requestForm.booking_type);
   const { data: rateCards = [], isLoading: isRateCardsLoading } = useQuery({
     queryKey: ['rate-cards', 'booking-selector'],
-    queryFn: () => apiClient<BookingRateCard[]>('/api/v1/rate-cards'),
+    queryFn: () => fetchAllPages<BookingRateCard>('/api/v1/rate-cards'),
     enabled:
       (isRequestModalOpen && Boolean(requestForm.customer_id && requestForm.booking_type)) ||
       (isBulkOpen && Boolean(bulkCustomerId && bulkServiceCode)),

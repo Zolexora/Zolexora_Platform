@@ -4,7 +4,7 @@ import uuid
 from typing import Any, Optional
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.audit import record_audit
@@ -644,24 +644,76 @@ async def bulk_create_assignments(
 ) -> VehicleDriverBulkResult:
     """Bulk-assigns vehicles to drivers using the same handover, conflict, and OU rules as single entry."""
     scope = await resolve_operational_scope(caller_ctx, db) if caller_ctx is not None else None
-    all_vehicles = list(
-        (await db.execute(select(Vehicle).where(Vehicle.organisation_id == org_id))).scalars().all()
-    )
-    all_drivers = list(
-        (await db.execute(select(Driver).where(Driver.organisation_id == org_id))).scalars().all()
-    )
-    active_rows = list(
-        (
-            await db.execute(
-                select(VehicleDriverAssignment).where(
-                    VehicleDriverAssignment.organisation_id == org_id,
-                    VehicleDriverAssignment.unassigned_at.is_(None),
-                )
-            )
+    vehicle_ids = {item.vehicle_id for item in items if item.vehicle_id}
+    vehicle_regs = {_norm_reg(item.vehicle_registration) for item in items if item.vehicle_registration}
+    vehicle_filters = []
+    if vehicle_ids:
+        vehicle_filters.append(Vehicle.id.in_(vehicle_ids))
+    if vehicle_regs:
+        normalized_registration = func.upper(func.regexp_replace(Vehicle.registration_number, r"[\s-]+", "", "g"))
+        vehicle_filters.append(normalized_registration.in_(vehicle_regs))
+    all_vehicles = list((await db.execute(
+        select(Vehicle).where(Vehicle.organisation_id == org_id, or_(*vehicle_filters))
+    )).scalars().all()) if vehicle_filters else []
+
+    driver_ids = {item.driver_id for item in items if item.driver_id}
+    driver_zids: set[str] = set()
+    driver_codes: set[str] = set()
+    driver_emails: set[str] = set()
+    phone_exact: set[str] = set()
+    phone_last10: set[str] = set()
+    for item in items:
+        identifiers = [item.driver_identifier]
+        for identifier in identifiers:
+            try:
+                if identifier:
+                    driver_ids.add(uuid.UUID(identifier.strip()))
+            except ValueError:
+                pass
+        if item.driver_zolexora_id:
+            driver_zids.add(item.driver_zolexora_id.strip().lower())
+        if item.driver_code:
+            driver_codes.add(item.driver_code.strip().lower())
+        if item.driver_email:
+            driver_emails.add(item.driver_email.strip().lower())
+        for raw_phone in (item.driver_phone, item.driver_identifier):
+            digits = _digits_only(raw_phone)
+            if digits:
+                phone_exact.add(digits)
+                if len(digits) >= 10:
+                    phone_last10.add(digits[-10:])
+    driver_filters = []
+    if driver_ids:
+        driver_filters.append(Driver.id.in_(driver_ids))
+    if driver_zids:
+        driver_filters.append(func.lower(Driver.zolexora_id).in_(driver_zids))
+    if driver_codes:
+        driver_filters.append(func.lower(Driver.driver_code).in_(driver_codes))
+    if driver_emails:
+        driver_filters.append(func.lower(Driver.email).in_(driver_emails))
+    normalized_phone = func.regexp_replace(Driver.phone, r"[^0-9]", "", "g")
+    if phone_exact:
+        driver_filters.append(normalized_phone.in_(phone_exact))
+    if phone_last10:
+        driver_filters.append(func.right(normalized_phone, 10).in_(phone_last10))
+    all_drivers = list((await db.execute(
+        select(Driver).where(Driver.organisation_id == org_id, or_(*driver_filters))
+    )).scalars().all()) if driver_filters else []
+
+    candidate_vehicle_ids = {vehicle.id for vehicle in all_vehicles}
+    candidate_driver_ids = {driver.id for driver in all_drivers}
+    assignment_filters = []
+    if candidate_vehicle_ids:
+        assignment_filters.append(VehicleDriverAssignment.vehicle_id.in_(candidate_vehicle_ids))
+    if candidate_driver_ids:
+        assignment_filters.append(VehicleDriverAssignment.driver_id.in_(candidate_driver_ids))
+    active_rows = list((await db.execute(
+        select(VehicleDriverAssignment).where(
+            VehicleDriverAssignment.organisation_id == org_id,
+            VehicleDriverAssignment.unassigned_at.is_(None),
+            or_(*assignment_filters),
         )
-        .scalars()
-        .all()
-    )
+    )).scalars().all()) if assignment_filters else []
 
     veh_by_id = {v.id: v for v in all_vehicles}
     veh_by_reg: dict[str, Vehicle] = {}

@@ -378,15 +378,21 @@ async def test_pairing_auto_syncs_open_unassigned_duties():
             sql = str(stmt)
             params = stmt.compile().params
             if "FROM vehicles" in sql:
-                vids = next((v for v in params.values() if isinstance(v, (list, tuple, set))), None)
-                if vids is not None:
-                    return _ScalarResult([vehicles[i] for i in vids if i in vehicles])
+                values = {item for value in params.values() if isinstance(value, (list, tuple, set)) for item in value}
+                if values:
+                    return _ScalarResult([
+                        vehicle for vehicle in vehicles.values()
+                        if vehicle.id in values or vehicle.registration_number.replace("-", "").replace(" ", "").upper() in values
+                    ])
                 vid = next((v for v in params.values() if isinstance(v, uuid.UUID) and v in vehicles), None)
                 return _ScalarResult([vehicles[vid]] if vid else list(vehicles.values()))
             if "FROM drivers" in sql:
-                dids = next((v for v in params.values() if isinstance(v, (list, tuple, set))), None)
-                if dids is not None:
-                    return _ScalarResult([drivers[i] for i in dids if i in drivers])
+                values = {item for value in params.values() if isinstance(value, (list, tuple, set)) for item in value}
+                if values:
+                    return _ScalarResult([
+                        driver for driver in drivers.values()
+                        if driver.id in values or getattr(driver, "zolexora_id", "").lower() in values
+                    ])
                 did = next((v for v in params.values() if isinstance(v, uuid.UUID) and v in drivers), None)
                 return _ScalarResult([drivers[did]] if did else list(drivers.values()))
             if "FROM duties" in sql:
