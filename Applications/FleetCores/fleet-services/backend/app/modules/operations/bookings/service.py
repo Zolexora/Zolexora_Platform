@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,8 +15,10 @@ from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
 from app.core.geocoding import geocoding_service
 from app.core.time_engine import (
+    DEFAULT_DUTY_DURATION,
     IST,
     TimeWindow,
+    WindowIntervalIndex,
     assert_no_booking_vehicle_conflicts,
     assert_no_duty_conflicts,
     normalize_utc,
@@ -68,6 +70,73 @@ _UNSET_VEHICLE_TOKENS = {"", "NA", "N/A", "NONE", "NULL", "TBD", "-"}
 
 def _norm_vehicle_reg(val: Any) -> str:
     return re.sub(r"[\s-]+", "", str(val or "").strip()).upper()
+
+
+async def _preload_booking_vehicle_conflicts(
+    db: AsyncSession,
+    org_id: uuid.UUID,
+    vehicle_ids: set[uuid.UUID],
+    windows: list[TimeWindow],
+) -> tuple[dict[uuid.UUID, WindowIntervalIndex], dict[uuid.UUID, WindowIntervalIndex]]:
+    """Load existing duty/booking conflicts once and index their intervals by vehicle."""
+    duty_indexes: dict[uuid.UUID, WindowIntervalIndex] = {}
+    booking_indexes: dict[uuid.UUID, WindowIntervalIndex] = {}
+    if not vehicle_ids or not windows:
+        return duty_indexes, booking_indexes
+
+    range_start = min(window.start for window in windows)
+    range_end = None if any(window.end is None for window in windows) else max(
+        window.end for window in windows if window.end is not None
+    )
+    batch_range = TimeWindow(start=range_start, end=range_end)
+
+    duty_stmt = select(Duty).where(
+        Duty.organisation_id == org_id,
+        Duty.vehicle_id.in_(vehicle_ids),
+        Duty.status.not_in([DutyStatus.CANCELLED, DutyStatus.DUTY_COMPLETED]),
+        Duty.scheduled_end_time > range_start,
+    )
+    if range_end is not None:
+        duty_stmt = duty_stmt.where(Duty.scheduled_start_time < range_end)
+    duties = (await db.execute(duty_stmt)).scalars().all()
+    for duty in duties:
+        window = TimeWindow(start=duty.scheduled_start_time, end=duty.scheduled_end_time)
+        duty_indexes.setdefault(duty.vehicle_id, WindowIntervalIndex()).add(
+            f"Duty {duty.duty_number}", window
+        )
+
+    booking_end_may_overlap = or_(
+        Booking.duty_end_time.is_(None),
+        Booking.duty_end_time > range_start,
+        and_(
+            Booking.duty_end_time <= Booking.duty_start_time,
+            Booking.duty_start_time > range_start - DEFAULT_DUTY_DURATION,
+        ),
+    )
+    booking_stmt = select(Booking).where(
+        Booking.service_provider_id == org_id,
+        Booking.is_template.is_(False),
+        Booking.status != BookingStatus.CANCELLED,
+        Booking.default_vehicle_id.in_(vehicle_ids),
+        Booking.duty_start_time.is_not(None),
+        booking_end_may_overlap,
+    )
+    if range_end is not None:
+        booking_stmt = booking_stmt.where(Booking.duty_start_time < range_end)
+    bookings = (await db.execute(booking_stmt)).scalars().all()
+    for booking in bookings:
+        start = normalize_utc(booking.duty_start_time)
+        if start is None:
+            continue
+        raw_end = normalize_utc(booking.duty_end_time)
+        end = raw_end if raw_end and raw_end > start else start + DEFAULT_DUTY_DURATION
+        window = TimeWindow(start=start, end=end)
+        if not window.overlaps(batch_range):
+            continue
+        booking_indexes.setdefault(booking.default_vehicle_id, WindowIntervalIndex()).add(
+            f"Booking {booking.booking_number}", window
+        )
+    return duty_indexes, booking_indexes
 
 
 def _extract_booking_vehicle_reg(vehicle_requirements: Any) -> str:
@@ -1571,7 +1640,8 @@ async def bulk_create_bookings(
     if has_booking_vehicles:
         _, veh_by_reg_cache = await _load_org_vehicles_maps(ctx)
         veh_scope_errors: list[BookingBulkItemError] = []
-        planned_csv_vehicle_windows: list[tuple[str, uuid.UUID, TimeWindow]] = []
+        vehicle_access_cache: dict[uuid.UUID, bool] = {}
+        candidate_vehicle_windows: list[tuple[int, Optional[str], uuid.UUID, TimeWindow]] = []
         for row_idx, row_ref, data, _ in validated_entries:
             if not data.get("default_vehicle_id"):
                 raw_reg = _extract_booking_vehicle_reg(data.get("vehicle_requirements"))
@@ -1579,9 +1649,13 @@ async def bulk_create_bookings(
                 if norm_reg and norm_reg not in _UNSET_VEHICLE_TOKENS:
                     matched_veh = veh_by_reg_cache.get(norm_reg)
                     if matched_veh:
-                        try:
-                            await ensure_vehicle_access(ctx, ctx.db, matched_veh, scope=scope)
-                        except HTTPException:
+                        if matched_veh.id not in vehicle_access_cache:
+                            try:
+                                await ensure_vehicle_access(ctx, ctx.db, matched_veh, scope=scope)
+                                vehicle_access_cache[matched_veh.id] = True
+                            except HTTPException:
+                                vehicle_access_cache[matched_veh.id] = False
+                        if not vehicle_access_cache[matched_veh.id]:
                             veh_scope_errors.append(
                                 BookingBulkItemError(
                                     row=row_idx,
@@ -1597,13 +1671,33 @@ async def bulk_create_bookings(
                     data.get("duty_end_time"),
                     label="booking schedule",
                 )
-                conflict_msg = await assert_no_booking_vehicle_conflicts(
-                    ctx.db,
-                    ctx.organisation_id,
-                    vehicle_id=data["default_vehicle_id"],
-                    window=row_win,
-                    planned_bookings=planned_csv_vehicle_windows,
-                    raise_on_conflict=False,
+                candidate_vehicle_windows.append(
+                    (row_idx, row_ref, data["default_vehicle_id"], row_win)
+                )
+
+        candidate_vehicle_ids = {vehicle_id for _, _, vehicle_id, _ in candidate_vehicle_windows}
+        candidate_windows = [window for _, _, _, window in candidate_vehicle_windows]
+        duty_conflicts, booking_conflicts = await _preload_booking_vehicle_conflicts(
+            ctx.db,
+            ctx.organisation_id,
+            candidate_vehicle_ids,
+            candidate_windows,
+        )
+        planned_conflicts: dict[uuid.UUID, WindowIntervalIndex] = {}
+        for row_idx, row_ref, vehicle_id, row_win in candidate_vehicle_windows:
+            planned_index = planned_conflicts.get(vehicle_id)
+            conflict = planned_index.find_overlap(row_win) if planned_index else None
+            if conflict is None:
+                conflict_index = duty_conflicts.get(vehicle_id)
+                conflict = conflict_index.find_overlap(row_win) if conflict_index else None
+            if conflict is None:
+                conflict_index = booking_conflicts.get(vehicle_id)
+                conflict = conflict_index.find_overlap(row_win) if conflict_index else None
+            if conflict:
+                conflict_label, conflict_window = conflict
+                conflict_msg = (
+                    f"Time overlap conflict for vehicle: requested window ({row_win.format_ist()}) "
+                    f"overlaps with {conflict_label} ({conflict_window.format_ist()})."
                 )
                 if conflict_msg:
                     veh_scope_errors.append(
@@ -1614,7 +1708,9 @@ async def bulk_create_bookings(
                         )
                     )
                     continue
-                planned_csv_vehicle_windows.append((f"CSV row {row_idx}", data["default_vehicle_id"], row_win))
+            planned_conflicts.setdefault(vehicle_id, WindowIntervalIndex()).add(
+                f"CSV row {row_idx}", row_win
+            )
         if veh_scope_errors:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

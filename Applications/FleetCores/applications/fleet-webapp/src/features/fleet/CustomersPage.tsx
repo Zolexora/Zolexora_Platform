@@ -2,7 +2,7 @@ import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
@@ -408,7 +408,7 @@ export function CustomersPage({
     queryKey: ['customers', debouncedSearch],
     queryFn: () => {
       const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
-      return apiClient<Customer[]>(`/api/v1/crm/clients${q}`);
+      return fetchAllPages<Customer>(`/api/v1/crm/clients${q}`, 500);
     },
   });
   const { data: roleMembers = [] } = useComplianceRoleMembers('client', complianceOnly);

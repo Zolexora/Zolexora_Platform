@@ -186,7 +186,7 @@ class BookingBulkItemError(BaseModel):
 
 
 class BookingBulkCreateRequest(BaseModel):
-    bookings: list[Dict[str, Any]] = Field(..., min_length=1, max_length=5000)
+    bookings: list[Dict[str, Any]] = Field(..., min_length=1, max_length=50000)
 
 
 class BookingBulkCreateResponse(BaseModel):

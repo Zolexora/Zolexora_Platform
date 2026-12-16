@@ -4,7 +4,7 @@ import time
 import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -27,6 +27,8 @@ router = APIRouter(tags=["Dispatch"])
 @router.get("/api/v1/dispatch/board")
 async def get_dispatch_board(
     search: Optional[str] = Query(None, max_length=100),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=500),
     ctx: CurrentUserContext = Depends(require_permission("operations.dispatch.view")),
     db: AsyncSession = Depends(get_db),
 ):
@@ -34,16 +36,24 @@ async def get_dispatch_board(
     Returns live duties grouped into the operational dispatch lanes:
     ALLOCATED, DISPATCHED, STARTED, ARRIVED_PICKUP, IN_TRANSIT, ARRIVED_DROP, DUTY_COMPLETED
     """
-    stmt = select(Duty).where(
+    base_filters = [
         Duty.organisation_id == ctx.organisation_id,
         Duty.status != DutyStatus.CANCELLED,
-    )
+    ]
     scope = await resolve_operational_scope(ctx, db)
     scope_clause = duty_scope_clause(scope, ctx.organisation_id)
     if scope_clause is not None:
-        stmt = stmt.where(scope_clause)
-    stmt = apply_duty_search_filter(stmt, ctx.organisation_id, search)
-    stmt = stmt.order_by(desc(Duty.scheduled_start_time)).limit(200)
+        base_filters.append(scope_clause)
+
+    count_stmt = apply_duty_search_filter(
+        select(func.count(Duty.id)).where(*base_filters), ctx.organisation_id, search
+    )
+    total_active = (await db.execute(count_stmt)).scalar_one()
+
+    stmt = apply_duty_search_filter(
+        select(Duty).where(*base_filters), ctx.organisation_id, search
+    )
+    stmt = stmt.order_by(desc(Duty.scheduled_start_time), desc(Duty.id)).offset(skip).limit(limit)
     res = await db.execute(stmt)
     all_duties = await enrich_duties(db, list(res.scalars().all()))
 
@@ -66,7 +76,8 @@ async def get_dispatch_board(
 
     return {
         "organisation_id": ctx.organisation_id,
-        "total_active": len(all_duties),
+        "total_active": total_active,
+        "page_count": len(all_duties),
         "lanes": board,
     }
 

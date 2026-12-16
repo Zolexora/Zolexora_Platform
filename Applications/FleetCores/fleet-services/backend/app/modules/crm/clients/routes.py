@@ -43,12 +43,14 @@ def get_client_service(
 @router.get("", response_model=List[ClientResponse], dependencies=[Depends(require_any_permission("crm.clients.view", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit", "operations.duties.view", "operations.duties.create", "operations.dispatch.view", "finance.rate_cards.view", "finance.rate_cards.create", "finance.rate_cards.edit", "identity.users.manage", "compliance.view"))])
 async def list_clients(
     search: Optional[str] = Query(None, min_length=1, max_length=100),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     service: ClientService = Depends(get_client_service),
     ctx: OrgContext = Depends(get_org_context),
 ):
     scope = await resolve_operational_scope(ctx, ctx.db)
     clause = client_scope_clause(scope, ctx.organisation_id)
-    return await service.list_clients(search=search, scope_clause=clause)
+    return await service.list_clients(search=search, scope_clause=clause, skip=skip, limit=limit)
 
 @router.post("", response_model=ClientResponse, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_any_permission("crm.clients.create", "identity.users.manage"))])
 async def create_client(data: ClientCreate, service: ClientService = Depends(get_client_service)):

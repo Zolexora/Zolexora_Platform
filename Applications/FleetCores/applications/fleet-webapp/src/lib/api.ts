@@ -108,7 +108,11 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
   return response.json();
 }
 
-export async function fetchAllPages<T>(endpoint: string, pageSize = 1000, maxPages = 20): Promise<T[]> {
+export async function fetchAllPages<T>(
+  endpoint: string,
+  pageSize = 1000,
+  maxPages = Number.POSITIVE_INFINITY,
+): Promise<T[]> {
   const results: T[] = [];
   const sep = endpoint.includes('?') ? '&' : '?';
   for (let page = 0; page < maxPages; page += 1) {

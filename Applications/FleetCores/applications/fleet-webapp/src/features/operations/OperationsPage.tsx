@@ -58,7 +58,7 @@ export function OperationsPage() {
   });
   const customersQuery = useQuery({
     queryKey: ['customers'],
-    queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
+    queryFn: () => fetchAllPages<Customer>('/api/v1/crm/clients', 500),
     enabled: canViewBookings,
   });
   const servicesQuery = useQuery({

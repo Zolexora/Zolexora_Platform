@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Receipt, Plus, IndianRupee } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { fetchAllPages } from '../../lib/api';
 import { ExpenseForm } from './ExpenseForm';
 
 export function ExpensesPage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const { data: expenses, isLoading } = useQuery({
     queryKey: ['expenses'],
-    queryFn: () => apiClient<any[]>('/api/v1/expenses')
+    queryFn: () => fetchAllPages<any>('/api/v1/expenses', 500)
   });
 
   return (

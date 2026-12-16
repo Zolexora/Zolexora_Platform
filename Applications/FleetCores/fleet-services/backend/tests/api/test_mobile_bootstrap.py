@@ -273,8 +273,14 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         # Enriched dispatch board (+ search filter)
         board_res = await client.get("/api/v1/dispatch/board", headers=owner_headers)
         assert board_res.status_code == 200
+        assert board_res.json()["page_count"] <= 200
+        assert board_res.json()["total_active"] >= board_res.json()["page_count"]
         allocated = board_res.json()["lanes"]["ALLOCATED"]
         assert any(item["id"] == duty_id and item["driver"]["id"] == combo_driver_id for item in allocated)
+
+        board_page = await client.get("/api/v1/dispatch/board?limit=1", headers=owner_headers)
+        assert board_page.status_code == 200
+        assert board_page.json()["page_count"] <= 1
 
         board_match = await client.get("/api/v1/dispatch/board?search=Combo%20Operator", headers=owner_headers)
         assert board_match.status_code == 200

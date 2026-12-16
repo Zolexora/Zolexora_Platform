@@ -1,4 +1,4 @@
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import type { CentralMember } from '../../lib/authServiceApi';
 
 type ProfileRole = 'client' | 'driver' | 'vendor';
@@ -66,7 +66,9 @@ export async function syncFleetProfile(input: ProfileInput): Promise<FleetProfil
   }
 
   const endpoint = role === 'client' ? '/api/v1/crm/clients' : `/api/v1/${role}s`;
-  const existing = await apiClient<LocalProfile[]>(`${endpoint}?search=${search}`);
+  const existing = role === 'client'
+    ? await fetchAllPages<LocalProfile>(`${endpoint}?search=${search}`, 500)
+    : await apiClient<LocalProfile[]>(`${endpoint}?search=${search}`);
   const match = existing.find((profile) => profile.zolexora_id && normalizedId(profile.zolexora_id) === zolexoraId);
   if (match) return { status: 'existing', role, id: match.id };
 

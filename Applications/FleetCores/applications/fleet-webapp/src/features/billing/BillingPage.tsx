@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { FileText, IndianRupee, AlertCircle } from 'lucide-react';
 import { toast } from 'sonner';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 
 export function BillingPage() {
@@ -16,7 +16,7 @@ export function BillingPage() {
 
   const { data: billingRecords, isLoading } = useQuery({
     queryKey: ['billing'],
-    queryFn: () => apiClient<any[]>('/api/v1/billing')
+    queryFn: () => fetchAllPages<any>('/api/v1/billing', 500)
   });
 
   const pendingRecords = billingRecords?.filter(r => r.status === 'PENDING') || [];

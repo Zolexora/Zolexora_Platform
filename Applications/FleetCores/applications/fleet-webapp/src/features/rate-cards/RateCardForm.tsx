@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { useCreateRateCard } from './hooks';
 import {
@@ -27,7 +27,7 @@ export function RateCardForm({ onClose }: { onClose: () => void }) {
 
   const { data: clients = [] } = useQuery({
     queryKey: ['rate-card-clients'],
-    queryFn: () => apiClient<Party[]>('/api/v1/crm/clients'),
+    queryFn: () => fetchAllPages<Party>('/api/v1/crm/clients', 500),
   });
   const { data: services = [] } = useQuery({
     queryKey: ['rate-card-services', customerId],

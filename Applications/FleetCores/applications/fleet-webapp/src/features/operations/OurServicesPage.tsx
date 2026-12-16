@@ -14,7 +14,7 @@ import {
   Package,
   Users,
 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { useApplicationRuntime } from '../../providers/ApplicationRuntimeProvider';
 import { resolveServiceConfig } from '../../lib/serviceConfig';
@@ -76,7 +76,7 @@ export function OurServicesPage() {
   });
   const { data: clients = [] } = useQuery({
     queryKey: ['service-clients'],
-    queryFn: () => apiClient<{ id: string; name: string }[]>('/api/v1/crm/clients'),
+    queryFn: () => fetchAllPages<{ id: string; name: string }>('/api/v1/crm/clients', 500),
   });
   const masterSheetCategory = form.service_category === 'CARGO' ? 'CARGO' : 'PASSENGER';
   const { data: masterSheet } = useQuery({

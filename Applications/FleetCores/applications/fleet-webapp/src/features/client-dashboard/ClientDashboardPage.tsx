@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { CalendarCheck, MapPin, FileText, TrendingUp, ArrowRight, CreditCard } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { apiClient } from '../../lib/api';
+import { fetchAllPages } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { hasAnyPermission } from '../../lib/permissions';
 import { getRouteAddresses } from '../bookings/exportBookingsCsv';
@@ -72,19 +72,19 @@ export function ClientDashboardPage() {
 
   const { data: bookings = [], isLoading: bookingsLoading } = useQuery({
     queryKey: ['client-dashboard-bookings'],
-    queryFn: () => apiClient<Booking[]>('/api/v1/bookings?limit=100'),
+    queryFn: () => fetchAllPages<Booking>('/api/v1/bookings', 500),
     enabled: canBookings,
   });
 
   const { data: duties = [], isLoading: dutiesLoading } = useQuery({
     queryKey: ['client-dashboard-duties'],
-    queryFn: () => apiClient<Duty[]>('/api/v1/duties?limit=100'),
+    queryFn: () => fetchAllPages<Duty>('/api/v1/duties', 500),
     enabled: canDuties,
   });
 
   const { data: invoices = [], isLoading: invoicesLoading } = useQuery({
     queryKey: ['client-dashboard-invoices'],
-    queryFn: () => apiClient<ClientInvoice[]>('/api/v1/invoices'),
+    queryFn: () => fetchAllPages<ClientInvoice>('/api/v1/invoices', 500),
     enabled: canBilling,
   });
 

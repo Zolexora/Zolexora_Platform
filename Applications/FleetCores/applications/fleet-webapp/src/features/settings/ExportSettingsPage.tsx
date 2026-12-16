@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, ArrowUp, Download, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useAuth } from '../auth/useAuth';
 import { FormModal } from '../../components/FormModal';
 import { getMasterSheet, type MasterSheetColumn, type MasterSheetResponse } from '../booking-field-schemas/api';
@@ -82,7 +82,7 @@ export function ExportSettingsPage() {
   const { data: services = [], isLoading: servicesLoading } = useQuery({ queryKey: ['organisation-services'], queryFn: () => apiClient<OrganisationService[]>('/api/v1/services') });
   const { data: templates = [], isLoading: templatesLoading, error: templatesError } = useQuery({ queryKey: ['booking-export-templates'], queryFn: () => apiClient<BookingExportTemplate[]>('/api/v1/booking-export-templates') });
   const { data: operatingUnits = [] } = useQuery({ queryKey: ['operating-units'], queryFn: () => apiClient<OperatingUnitOption[]>('/api/v1/operations/operating-units') });
-  const { data: clients = [] } = useQuery({ queryKey: ['service-clients'], queryFn: () => apiClient<{ id: string; name: string }[]>('/api/v1/crm/clients') });
+  const { data: clients = [] } = useQuery({ queryKey: ['service-clients'], queryFn: () => fetchAllPages<{ id: string; name: string }>('/api/v1/crm/clients', 500) });
   const selectedService = services.find((item) => item.id === serviceId);
   const category = selectedService?.service_category === 'CARGO' ? 'CARGO' : 'PASSENGER';
   const { data: masterSheet, isLoading: sheetLoading } = useQuery({ queryKey: ['master-sheet', 'export-settings', category], queryFn: () => getMasterSheet(category), enabled: Boolean(selectedService) });

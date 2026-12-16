@@ -8,6 +8,7 @@ from fastapi import HTTPException
 from app.core.time_engine import (
     IST,
     TimeWindow,
+    WindowIntervalIndex,
     assert_no_batch_overlaps,
     intervals_overlap,
     normalize_utc,
@@ -41,6 +42,63 @@ class _ScalarResult:
 
     def all(self):
         return list(self._rows)
+
+
+def test_window_interval_index_finds_half_open_conflicts():
+    start = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    index = WindowIntervalIndex()
+    index.add("first", TimeWindow(start, start + datetime.timedelta(hours=1)))
+    index.add("open", TimeWindow(start + datetime.timedelta(hours=2), None))
+
+    assert index.find_overlap(TimeWindow(start + datetime.timedelta(minutes=30), start + datetime.timedelta(minutes=45)))[0] == "first"
+    assert index.find_overlap(TimeWindow(start + datetime.timedelta(hours=1), start + datetime.timedelta(hours=2))) is None
+    assert index.find_overlap(TimeWindow(start + datetime.timedelta(hours=3), start + datetime.timedelta(hours=4)))[0] == "open"
+
+
+@pytest.mark.asyncio
+async def test_bulk_booking_conflicts_are_preloaded_once_per_table_and_indexed():
+    org_id = uuid.uuid4()
+    vehicle_id = uuid.uuid4()
+    start = datetime.datetime(2026, 1, 1, 11, 0, tzinfo=datetime.timezone.utc)
+    duty = SimpleNamespace(
+        vehicle_id=vehicle_id,
+        duty_number="DTY-1",
+        scheduled_start_time=start - datetime.timedelta(minutes=15),
+        scheduled_end_time=start + datetime.timedelta(minutes=15),
+    )
+    booking = SimpleNamespace(
+        default_vehicle_id=vehicle_id,
+        booking_number="BK-1",
+        duty_start_time=start - datetime.timedelta(hours=1),
+        duty_end_time=None,
+    )
+
+    class _FakeDb:
+        def __init__(self):
+            self.calls = {"duties": 0, "bookings": 0}
+
+        async def execute(self, stmt):
+            sql = str(stmt).lower()
+            if "from duties" in sql:
+                self.calls["duties"] += 1
+                return _ScalarResult([duty])
+            if "from bookings" in sql:
+                self.calls["bookings"] += 1
+                return _ScalarResult([booking])
+            raise AssertionError(f"Unexpected query: {sql}")
+
+    db = _FakeDb()
+    duty_indexes, booking_indexes = await bookings_service._preload_booking_vehicle_conflicts(
+        db,
+        org_id,
+        {vehicle_id},
+        [TimeWindow(start, start + datetime.timedelta(hours=1))],
+    )
+
+    assert db.calls == {"duties": 1, "bookings": 1}
+    candidate = TimeWindow(start, start + datetime.timedelta(minutes=10))
+    assert duty_indexes[vehicle_id].find_overlap(candidate)[0] == "Duty DTY-1"
+    assert booking_indexes[vehicle_id].find_overlap(candidate)[0] == "Booking BK-1"
 
 
 def test_time_engine_normalization_parsing_and_half_open_overlap():

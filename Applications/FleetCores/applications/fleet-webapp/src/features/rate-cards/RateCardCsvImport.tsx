@@ -71,7 +71,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
   });
   const { data: clients = [] } = useQuery({
     queryKey: ['rate-card-clients'],
-    queryFn: () => apiClient<Party[]>('/api/v1/crm/clients'),
+    queryFn: () => fetchAllPages<Party>('/api/v1/crm/clients', 500),
   });
   const { data: services = [] } = useQuery({
     queryKey: ['rate-card-services', clientId],

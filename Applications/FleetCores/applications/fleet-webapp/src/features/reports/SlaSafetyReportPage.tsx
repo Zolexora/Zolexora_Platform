@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Clock, Download, ShieldAlert, ShieldCheck, Users } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import type { Customer } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { useAuth } from '../auth/useAuth';
@@ -55,7 +55,7 @@ export function SlaSafetyReportPage() {
 
   const { data: clients = [] } = useQuery({
     queryKey: ['clients'],
-    queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
+    queryFn: () => fetchAllPages<Customer>('/api/v1/crm/clients', 500),
   });
 
   const params = new URLSearchParams();

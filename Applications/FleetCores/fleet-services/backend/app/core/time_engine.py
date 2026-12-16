@@ -150,6 +150,105 @@ class TimeWindow:
         return f"{s_ist} -> {e_ist}"
 
 
+_MAX_WINDOW_END = datetime.datetime.max.replace(tzinfo=datetime.timezone.utc)
+_MIN_WINDOW_END = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+
+
+@dataclass(slots=True)
+class _WindowIndexNode:
+    label: str
+    window: TimeWindow
+    key: tuple[datetime.datetime, int]
+    priority: int
+    max_end: datetime.datetime
+    left: Optional["_WindowIndexNode"] = None
+    right: Optional["_WindowIndexNode"] = None
+
+
+class WindowIntervalIndex:
+    """Expected O(log n) insert and overlap lookup for a resource's time windows."""
+
+    def __init__(self) -> None:
+        self._root: Optional[_WindowIndexNode] = None
+        self._sequence = 0
+
+    @staticmethod
+    def _end(window: TimeWindow) -> datetime.datetime:
+        return window.end or _MAX_WINDOW_END
+
+    @staticmethod
+    def _refresh(node: _WindowIndexNode) -> None:
+        node.max_end = max(
+            WindowIntervalIndex._end(node.window),
+            node.left.max_end if node.left else _MIN_WINDOW_END,
+            node.right.max_end if node.right else _MIN_WINDOW_END,
+        )
+
+    @classmethod
+    def _rotate_right(cls, node: _WindowIndexNode) -> _WindowIndexNode:
+        root = node.left
+        assert root is not None
+        node.left = root.right
+        root.right = node
+        cls._refresh(node)
+        cls._refresh(root)
+        return root
+
+    @classmethod
+    def _rotate_left(cls, node: _WindowIndexNode) -> _WindowIndexNode:
+        root = node.right
+        assert root is not None
+        node.right = root.left
+        root.left = node
+        cls._refresh(node)
+        cls._refresh(root)
+        return root
+
+    @classmethod
+    def _insert(cls, root: Optional[_WindowIndexNode], node: _WindowIndexNode) -> _WindowIndexNode:
+        if root is None:
+            return node
+        if node.key < root.key:
+            root.left = cls._insert(root.left, node)
+            if root.left.priority < root.priority:
+                root = cls._rotate_right(root)
+        else:
+            root.right = cls._insert(root.right, node)
+            if root.right.priority < root.priority:
+                root = cls._rotate_left(root)
+        cls._refresh(root)
+        return root
+
+    def add(self, label: str, window: TimeWindow) -> None:
+        self._sequence += 1
+        end = self._end(window)
+        node = _WindowIndexNode(
+            label=label,
+            window=window,
+            key=(window.start, self._sequence),
+            priority=uuid.uuid4().int,
+            max_end=end,
+        )
+        self._root = self._insert(self._root, node)
+
+    def find_overlap(self, window: TimeWindow) -> Optional[tuple[str, TimeWindow]]:
+        query_end = self._end(window)
+
+        def search(node: Optional[_WindowIndexNode]) -> Optional[tuple[str, TimeWindow]]:
+            if node is None or node.max_end <= window.start:
+                return None
+            found = search(node.left)
+            if found is not None:
+                return found
+            if node.window.start < query_end and self._end(node.window) > window.start:
+                return node.label, node.window
+            if node.window.start >= query_end:
+                return None
+            return search(node.right)
+
+        return search(self._root)
+
+
 def resolve_window(
     start: Optional[datetime.datetime],
     end: Optional[datetime.datetime],

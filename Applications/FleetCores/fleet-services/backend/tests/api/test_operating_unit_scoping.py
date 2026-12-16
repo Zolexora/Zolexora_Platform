@@ -357,7 +357,13 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=parent_headers)).json()} == {duty_a_id, duty_b_id}
         assert {v["id"] for v in (await client.get("/api/v1/vehicles", headers=parent_headers)).json()} == {vehicle_a_id, vehicle_b_id}
         assert {a["vehicle_id"] for a in (await client.get("/api/v1/operations/vehicle-driver-assignments", headers=parent_headers)).json()} == {vehicle_a_id, vehicle_b_id}
-        assert {c["id"] for c in (await client.get("/api/v1/crm/clients", headers=parent_headers)).json()} == {client_id, beta_client_id}
+        parent_clients = (await client.get("/api/v1/crm/clients", headers=parent_headers)).json()
+        assert {c["id"] for c in parent_clients} == {client_id, beta_client_id}
+        first_client_page = await client.get("/api/v1/crm/clients?skip=0&limit=1", headers=parent_headers)
+        second_client_page = await client.get("/api/v1/crm/clients?skip=1&limit=1", headers=parent_headers)
+        assert first_client_page.status_code == second_client_page.status_code == 200
+        assert len(first_client_page.json()) == len(second_client_page.json()) == 1
+        assert {c["id"] for c in first_client_page.json() + second_client_page.json()} == {client_id, beta_client_id}
         assert {r["name"] for r in (await client.get("/api/v1/rate-cards", headers=parent_headers)).json()} == {
             f"RC-{svc_a_code}",
             f"RC-{svc_b_code}",

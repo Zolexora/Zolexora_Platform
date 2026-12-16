@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { CreditCard, IndianRupee } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { fetchAllPages } from '../../lib/api';
 
 interface SettlementHistoryItem {
   id: string;
@@ -17,7 +17,7 @@ interface SettlementHistoryItem {
 export function VendorPaymentHistoryPage() {
   const { data: settlements = [], isLoading } = useQuery({
     queryKey: ['settlement-history'],
-    queryFn: () => apiClient<SettlementHistoryItem[]>('/api/v1/payables/settlements/history'),
+    queryFn: () => fetchAllPages<SettlementHistoryItem>('/api/v1/payables/settlements/history', 500),
   });
 
   return (

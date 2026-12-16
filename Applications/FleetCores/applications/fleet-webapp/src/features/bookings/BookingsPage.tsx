@@ -525,7 +525,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   // Queries
   const { data: customers } = useQuery({
     queryKey: ['customers'],
-    queryFn: () => apiClient<Customer[]>('/api/v1/crm/clients'),
+    queryFn: () => fetchAllPages<Customer>('/api/v1/crm/clients', 500),
   });
   const { data: exportServices = [] } = useQuery({
     queryKey: ['organisation-services', 'booking-export-settings'],
@@ -3887,7 +3887,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
         locked={bulkMutation.isPending}
         size="wide"
         title="Bulk Import Bookings"
-        subtitle="Select Customer, Service, and Rate-Card Version to download the dynamic CSV template of required fields and upload up to 5,000 bookings."
+        subtitle="Select Customer, Service, and Rate-Card Version to download the dynamic CSV template of required fields and upload up to 50,000 bookings."
         footer={
           <>
             <button

@@ -153,7 +153,39 @@ function playSOSBeep() {
 interface DispatchBoardResponse {
   organisation_id: string;
   total_active: number;
+  page_count: number;
   lanes: Partial<Record<DutyLifecycleStatus, DispatchBoardItem[]>>;
+}
+
+const DISPATCH_BOARD_PAGE_SIZE = 200;
+
+async function fetchDispatchBoard(): Promise<DispatchBoardResponse> {
+  const lanes: Partial<Record<DutyLifecycleStatus, DispatchBoardItem[]>> = {};
+  const seenDutyIds = new Set<string>();
+  let organisationId = '';
+  let totalActive = 0;
+  let skip = 0;
+
+  do {
+    const page = await apiClient<DispatchBoardResponse>(
+      `/api/v1/dispatch/board?skip=${skip}&limit=${DISPATCH_BOARD_PAGE_SIZE}`,
+    );
+    organisationId = page.organisation_id;
+    totalActive = page.total_active;
+    for (const lane of Object.keys(page.lanes) as DutyLifecycleStatus[]) {
+      const target = (lanes[lane] ??= []);
+      for (const duty of page.lanes[lane] ?? []) {
+        if (!seenDutyIds.has(duty.id)) {
+          seenDutyIds.add(duty.id);
+          target.push(duty);
+        }
+      }
+    }
+    if (page.page_count === 0) break;
+    skip += page.page_count;
+  } while (skip < totalActive);
+
+  return { organisation_id: organisationId, total_active: totalActive, page_count: seenDutyIds.size, lanes };
 }
 
 export function DispatchPage() {
@@ -177,7 +209,7 @@ export function DispatchPage() {
   // Query dispatch board items (backend returns `{ organisation_id, total_active, lanes }`)
   const { data: boardData, refetch, isFetching } = useQuery({
     queryKey: ['dispatch-board'],
-    queryFn: () => apiClient<DispatchBoardResponse | DispatchBoardItem[]>('/api/v1/dispatch/board'),
+    queryFn: fetchDispatchBoard,
     refetchInterval: wsPollInterval, // Disabled when WebSocket is connected
   });
 

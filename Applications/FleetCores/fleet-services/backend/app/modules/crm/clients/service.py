@@ -100,9 +100,9 @@ class ClientService:
         self,
         search: Optional[str] = None,
         scope_clause: Optional[Any] = None,
+        skip: int = 0,
+        limit: int = 100,
     ) -> List[Client]:
-        if scope_clause is None and (not search or not search.strip()):
-            return await self.client_repo.list_all()
         filters: list[Any] = [Client.organisation_id == self.tenant.organisation_id]
         if scope_clause is not None:
             filters.append(scope_clause)
@@ -119,7 +119,13 @@ class ClientService:
                     Client.zolexora_id.ilike(term),
                 )
             )
-        stmt = select(Client).where(*filters).order_by(desc(Client.created_at))
+        stmt = (
+            select(Client)
+            .where(*filters)
+            .order_by(desc(Client.created_at), desc(Client.id))
+            .offset(max(skip, 0))
+            .limit(min(max(limit, 1), 500))
+        )
         res = await self.db.execute(stmt)
         return list(res.scalars().all())
 

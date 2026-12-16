@@ -5,8 +5,16 @@ from pydantic import ValidationError
 from types import SimpleNamespace
 
 from app.modules.operations.booking_field_schemas.master_sheet import get_service_configurable_jsonb_paths
+from app.modules.operations.bookings.schemas import BookingBulkCreateRequest
 from app.modules.operations.bookings.service import validate_booking_standard_fields
 from app.modules.operations.bookings.services_catalog import ServiceCatalogCreate, _validate_standard_fields
+
+
+def test_booking_bulk_create_accepts_up_to_50000_rows_and_rejects_more():
+    rows = [{}] * 50000
+    assert len(BookingBulkCreateRequest(bookings=rows).bookings) == 50000
+    with pytest.raises(ValidationError):
+        BookingBulkCreateRequest(bookings=[*rows, {}])
 
 
 def test_service_code_is_not_a_client_input_field():
