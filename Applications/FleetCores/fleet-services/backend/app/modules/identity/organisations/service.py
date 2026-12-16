@@ -6,7 +6,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from app.core.config import settings
 from app.auth.dependencies import invalidate_auth_caches
-from app.db.session import set_tenant_context
+from app.db.session import rls_bypass, set_tenant_context
 
 from app.modules.core.platform.models import (
     TenantDatabaseRegistry,
@@ -72,57 +72,58 @@ async def complete_onboarding(
     db.add(org)
     await db.flush()
 
-    # 2. Infrastructure Assignment
-    # Find an AVAILABLE D1/Postgres database
-    d1_stmt = (
-        select(TenantDatabaseRegistry)
-        .where(TenantDatabaseRegistry.status == RegistryStatus.AVAILABLE)
-        .with_for_update(skip_locked=True)
-        .limit(1)
-    )
-    d1_res = await db.execute(d1_stmt)
-    d1_db = d1_res.scalars().first()
-    if not d1_db:
-        d1_db = TenantDatabaseRegistry(
-            id=uuid.uuid4(),
-            provider=ProviderType.POSTGRESQL,
-            database_identifier=f"zolexora-fleetcores-tenant-{org_id.hex[:8]}",
-            database_name=f"fleetcores_tenant_{org_id.hex[:8]}",
-            region="auto",
-            status=RegistryStatus.AVAILABLE,
-            schema_version=1,
-            capacity_status="OPTIMAL",
+    # 2. Infrastructure Assignment (control-plane pool rows start unassigned -> use rls_bypass)
+    async with rls_bypass(db):
+        # Find an AVAILABLE D1/Postgres database
+        d1_stmt = (
+            select(TenantDatabaseRegistry)
+            .where(TenantDatabaseRegistry.status == RegistryStatus.AVAILABLE)
+            .with_for_update(skip_locked=True)
+            .limit(1)
         )
-        db.add(d1_db)
-        await db.flush()
-        
-    # Find an AVAILABLE MongoDB database
-    mongo_stmt = (
-        select(TenantMongodbRegistry)
-        .where(TenantMongodbRegistry.status == RegistryStatus.AVAILABLE)
-        .with_for_update(skip_locked=True)
-        .limit(1)
-    )
-    mongo_res = await db.execute(mongo_stmt)
-    mongo_db = mongo_res.scalars().first()
-    if not mongo_db:
-        mongo_db = TenantMongodbRegistry(
-            id=uuid.uuid4(),
-            provider=ProviderType.MONGODB,
-            cluster_identifier="Zolexora-fleetcores",
-            database_name=f"zolexora_fleetcores_tenant_{org_id.hex[:8]}",
-            status=RegistryStatus.AVAILABLE,
-            schema_version=1,
+        d1_res = await db.execute(d1_stmt)
+        d1_db = d1_res.scalars().first()
+        if not d1_db:
+            d1_db = TenantDatabaseRegistry(
+                id=uuid.uuid4(),
+                provider=ProviderType.POSTGRESQL,
+                database_identifier=f"zolexora-fleetcores-tenant-{org_id.hex[:8]}",
+                database_name=f"fleetcores_tenant_{org_id.hex[:8]}",
+                region="auto",
+                status=RegistryStatus.AVAILABLE,
+                schema_version=1,
+                capacity_status="OPTIMAL",
+            )
+            db.add(d1_db)
+            await db.flush()
+
+        # Find an AVAILABLE MongoDB database
+        mongo_stmt = (
+            select(TenantMongodbRegistry)
+            .where(TenantMongodbRegistry.status == RegistryStatus.AVAILABLE)
+            .with_for_update(skip_locked=True)
+            .limit(1)
         )
-        db.add(mongo_db)
+        mongo_res = await db.execute(mongo_stmt)
+        mongo_db = mongo_res.scalars().first()
+        if not mongo_db:
+            mongo_db = TenantMongodbRegistry(
+                id=uuid.uuid4(),
+                provider=ProviderType.MONGODB,
+                cluster_identifier="Zolexora-fleetcores",
+                database_name=f"zolexora_fleetcores_tenant_{org_id.hex[:8]}",
+                status=RegistryStatus.AVAILABLE,
+                schema_version=1,
+            )
+            db.add(mongo_db)
+            await db.flush()
+
+        # Mark databases as assigned (now safe since org exists in organisations table)
+        d1_db.status = RegistryStatus.ASSIGNED
+        d1_db.assigned_organisation_id = org_id
+
+        mongo_db.status = RegistryStatus.ASSIGNED
         await db.flush()
-    
-    # Mark databases as assigned (now safe since org exists in organisations table)
-    d1_db.status = RegistryStatus.ASSIGNED
-    d1_db.assigned_organisation_id = org_id
-    
-    mongo_db.status = RegistryStatus.ASSIGNED
-    await db.flush()
 
     # 4. Assign initial creator
     member = OrganisationMember(

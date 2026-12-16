@@ -7,7 +7,7 @@ import asyncio
 import logging
 import uuid
 from sqlalchemy.orm import selectinload
-from app.db.session import AsyncSessionLocal
+from app.db.session import AsyncSessionLocal, rls_bypass
 from app.modules.identity.roles.models import PlatformRoleTemplate, PlatformRoleTemplatePermission
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,7 @@ PLATFORM_TEMPLATES = [
 
 
 async def seed():
-    async with AsyncSessionLocal() as db:
+    async with AsyncSessionLocal() as db, rls_bypass(db):
         for tpl_data in PLATFORM_TEMPLATES:
             # Check if already exists
             from sqlalchemy import select

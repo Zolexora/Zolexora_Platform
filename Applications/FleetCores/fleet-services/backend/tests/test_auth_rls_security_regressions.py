@@ -400,8 +400,17 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert not uncovered, f"Tenant-child tables missing from RLS hardening migration: {sorted(uncovered)}"
 
 
-def test_migration_database_url_precedence_and_validation():
+def test_migration_database_url_precedence_and_validation(monkeypatch):
     from app.core.config import Settings
+
+    for env_key in (
+        "DATABASE_URL",
+        "DATABASE_MIGRATION_URL",
+        "MIGRATION_DATABASE_URL",
+        "DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER",
+        "DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
 
     base_kwargs = {
         "DATABASE_ZOLEXORA_FLEETCORES_HOST": "pooler.example",
