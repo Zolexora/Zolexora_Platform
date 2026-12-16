@@ -55,8 +55,28 @@ class Settings(BaseSettings):
         default=None, validation_alias="DATABASE_ZOLEXORA_FLEETCORES_INTERNAL_DATABASE_URL"
     )
 
-    # Optional direct DATABASE_URL override
+    # Optional direct DATABASE_URL overrides (and dedicated privileged credentials for Alembic migrations)
     DATABASE_URL_OVERRIDE: Optional[str] = Field(default=None, validation_alias="DATABASE_URL")
+    MIGRATION_DATABASE_URL_OVERRIDE: Optional[str] = Field(
+        default=None,
+        validation_alias=AliasChoices("DATABASE_MIGRATION_URL", "MIGRATION_DATABASE_URL"),
+    )
+    DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER: Optional[str] = Field(
+        default=None,
+        validation_alias="DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER",
+    )
+    DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD: Optional[str] = Field(
+        default=None,
+        validation_alias="DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD",
+    )
+
+    @staticmethod
+    def _to_async_url(url: str) -> str:
+        if url.startswith("postgresql://"):
+            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
+        if url.startswith("postgres://"):
+            return url.replace("postgres://", "postgresql+asyncpg://", 1)
+        return url
 
     @computed_field
     @property
@@ -82,13 +102,36 @@ class Settings(BaseSettings):
 
     @computed_field
     @property
+    def MIGRATION_DATABASE_URL(self) -> str:
+        """Database URL used by Alembic DDL migrations (falls back to runtime DATABASE_URL)."""
+        if self.MIGRATION_DATABASE_URL_OVERRIDE:
+            return self.MIGRATION_DATABASE_URL_OVERRIDE
+        if self.DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER:
+            if not self.DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD:
+                raise ValueError(
+                    "DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD must be set alongside DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER"
+                )
+            if not self.DATABASE_ZOLEXORA_FLEETCORES_HOST or not self.DATABASE_ZOLEXORA_FLEETCORES_NAME:
+                raise ValueError(
+                    "DATABASE_ZOLEXORA_FLEETCORES_HOST and DATABASE_ZOLEXORA_FLEETCORES_NAME must be set alongside DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER"
+                )
+            user = self.DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER
+            pwd = quote_plus(self.DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD)
+            host = self.DATABASE_ZOLEXORA_FLEETCORES_HOST
+            port = self.DATABASE_ZOLEXORA_FLEETCORES_PORT or 5432
+            db_name = self.DATABASE_ZOLEXORA_FLEETCORES_NAME
+            return f"postgresql://{user}:{pwd}@{host}:{port}/{db_name}"
+        return self.DATABASE_URL
+
+    @computed_field
+    @property
     def ASYNC_DATABASE_URL(self) -> str:
-        url = self.DATABASE_URL
-        if url.startswith("postgresql://"):
-            return url.replace("postgresql://", "postgresql+asyncpg://", 1)
-        elif url.startswith("postgres://"):
-            return url.replace("postgres://", "postgresql+asyncpg://", 1)
-        return url
+        return self._to_async_url(self.DATABASE_URL)
+
+    @computed_field
+    @property
+    def ASYNC_MIGRATION_DATABASE_URL(self) -> str:
+        return self._to_async_url(self.MIGRATION_DATABASE_URL)
 
     # Payment Gateway (Cashfree)
     CASHFREE_APP_ID: Optional[str] = Field(default=None, validation_alias="CASHFREE_APP_ID")

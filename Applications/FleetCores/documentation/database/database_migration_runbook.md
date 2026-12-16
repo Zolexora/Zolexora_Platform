@@ -21,6 +21,19 @@ All database settings live in Infisical under project `Zolexora_Platform` (`c4ac
   - Remote hosts automatically use `ssl="require"`.
   - `localhost` and `127.0.0.1` connect without SSL.
 - **Port rule** ([docs/ports.md](file:///workspaces/Zolexora_Platform/docs/ports.md)): If running a local Postgres container, never bind host port `5432` (use `54XX:5432`).
+- **Separate Migration vs Runtime `NOBYPASSRLS` Role (Supabase / Postgres):**
+  - Supabase's default `postgres` user carries `BYPASSRLS`, which causes Postgres to skip RLS even on `FORCE ROW LEVEL SECURITY` tables.
+  - Create a dedicated `fleetcores_app` role once in Supabase SQL Editor (`postgres`), set `DATABASE_ZOLEXORA_FLEETCORES_USER` / `DATABASE_ZOLEXORA_FLEETCORES_PASSWORD` in Infisical to `fleetcores_app.<project_ref>` for runtime/tests, and set `DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER` / `DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD` (or `DATABASE_MIGRATION_URL`) to `postgres.<project_ref>` for Alembic DDL:
+    ```sql
+    CREATE ROLE fleetcores_app LOGIN PASSWORD '<strong-password>' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    GRANT USAGE ON SCHEMA public TO fleetcores_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO fleetcores_app;
+    GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO fleetcores_app;
+    GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA public TO fleetcores_app;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO fleetcores_app;
+    ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO fleetcores_app;
+    ```
+  - Migration `i10000000059` also re-applies those grants automatically whenever `fleetcores_app` exists.
 
 ---
 

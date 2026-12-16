@@ -24,7 +24,7 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    url = settings.ASYNC_DATABASE_URL
+    url = settings.ASYNC_MIGRATION_DATABASE_URL
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -45,7 +45,7 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     configuration = config.get_section(config.config_ini_section, {})
-    url = settings.ASYNC_DATABASE_URL
+    url = settings.ASYNC_MIGRATION_DATABASE_URL
     configuration["sqlalchemy.url"] = url
     connect_args = {"statement_cache_size": 0}
     if "localhost" not in url and "127.0.0.1" not in url:

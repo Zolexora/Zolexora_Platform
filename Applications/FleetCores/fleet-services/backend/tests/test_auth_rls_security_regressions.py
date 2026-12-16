@@ -398,3 +398,44 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
         uncovered.append(table_name)
 
     assert not uncovered, f"Tenant-child tables missing from RLS hardening migration: {sorted(uncovered)}"
+
+
+def test_migration_database_url_precedence_and_validation():
+    from app.core.config import Settings
+
+    base_kwargs = {
+        "DATABASE_ZOLEXORA_FLEETCORES_HOST": "pooler.example",
+        "DATABASE_ZOLEXORA_FLEETCORES_PORT": 6543,
+        "DATABASE_ZOLEXORA_FLEETCORES_NAME": "postgres",
+        "DATABASE_ZOLEXORA_FLEETCORES_USER": "fleetcores_app.ref",
+        "DATABASE_ZOLEXORA_FLEETCORES_PASSWORD": "app-password",
+    }
+
+    # Falls back cleanly to runtime DATABASE_URL when no migration user/url override is set.
+    s_default = Settings(**base_kwargs)
+    assert s_default.MIGRATION_DATABASE_URL == s_default.DATABASE_URL
+    assert s_default.ASYNC_MIGRATION_DATABASE_URL.startswith("postgresql+asyncpg://fleetcores_app.ref:")
+
+    # Uses dedicated migration credentials for Alembic while leaving runtime URL scoped to fleetcores_app.
+    s_split = Settings(
+        **base_kwargs,
+        DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER="postgres.ref",
+        DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD="mig-password",
+    )
+    assert "fleetcores_app.ref:" in s_split.DATABASE_URL
+    assert s_split.MIGRATION_DATABASE_URL == "postgresql://postgres.ref:mig-password@pooler.example:6543/postgres"
+    assert s_split.ASYNC_MIGRATION_DATABASE_URL == "postgresql+asyncpg://postgres.ref:mig-password@pooler.example:6543/postgres"
+
+    # Fails loudly if migration user is set without migration password.
+    s_missing_pw = Settings(**base_kwargs, DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER="postgres.ref")
+    with pytest.raises(ValueError, match="DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD"):
+        _ = s_missing_pw.MIGRATION_DATABASE_URL
+
+    # Explicit DATABASE_MIGRATION_URL override wins over field parts.
+    s_override = Settings(
+        **base_kwargs,
+        DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_USER="postgres.ref",
+        DATABASE_ZOLEXORA_FLEETCORES_MIGRATION_PASSWORD="mig-password",
+        DATABASE_MIGRATION_URL="postgres://admin:secret@db.example:6543/postgres",
+    )
+    assert s_override.ASYNC_MIGRATION_DATABASE_URL == "postgresql+asyncpg://admin:secret@db.example:6543/postgres"
