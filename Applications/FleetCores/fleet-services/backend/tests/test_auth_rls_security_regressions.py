@@ -1,0 +1,400 @@
+"""Offline regression tests for auth, RBAC, WebSocket filtering, captain market, and RLS coverage."""
+from __future__ import annotations
+
+import datetime
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+import uuid
+
+from fastapi import HTTPException
+from httpx import ASGITransport, AsyncClient
+import pytest
+
+from app.auth import dependencies, zolexora
+from app.core.config import settings
+from app.core.websocket import ConnectionManager
+from app.db.base import Base
+from app.db.session import _apply_tenant_context, clear_tenant_context, rls_bypass, set_tenant_context
+from app.main import app
+from app.modules.core.platform import admin_routes
+from app.modules.identity.organisations import routes as org_routes
+from app.modules.identity.organisations.schemas import OnboardingRequest, OrganisationType
+from app.modules.operations.ride_requests import routes as ride_routes
+from app.modules.operations.ride_requests.schemas import CaptainStatusUpdate
+from auth_support import token as mock_token
+
+
+class _DummyScalarResult:
+    def __init__(self, value):
+        self._value = value
+
+    def scalar_one_or_none(self):
+        return self._value
+
+    def scalar(self):
+        return self._value
+
+    def scalars(self):
+        return self
+
+    def all(self):
+        return self._value if isinstance(self._value, list) else ([] if self._value is None else [self._value])
+
+    def first(self):
+        if isinstance(self._value, list):
+            return self._value[0] if self._value else None
+        return self._value
+
+
+@pytest.fixture(autouse=True)
+def _reset_caches():
+    zolexora._cache.clear()
+    dependencies.invalidate_auth_caches()
+    ride_routes._PIN_FAILURES.clear()
+    yield
+    zolexora._cache.clear()
+    dependencies.invalidate_auth_caches()
+    ride_routes._PIN_FAILURES.clear()
+
+
+@pytest.mark.asyncio
+async def test_nested_rls_bypass_uses_refcount_and_reapplies_on_after_begin():
+    executed: list[tuple[str, dict | None]] = []
+
+    class _FakeDb:
+        def __init__(self):
+            self.info = {}
+
+        def in_transaction(self):
+            return True
+
+        async def execute(self, stmt, params=None):
+            executed.append((str(stmt), params))
+
+    db = _FakeDb()
+    uid = uuid.uuid4()
+    oid = uuid.uuid4()
+    await set_tenant_context(db, oid, user_id=uid)
+
+    async with rls_bypass(db):
+        assert db.info["_rls_bypass_depth"] == 1
+        async with rls_bypass(db):
+            assert db.info["_rls_bypass_depth"] == 2
+        # Exiting inner block must NOT turn off bypass while outer block is active.
+        assert db.info["_rls_bypass_depth"] == 1
+        assert not any("set_config('app.bypass_rls', 'off'" in sql for sql, _ in executed)
+
+    assert "_rls_bypass_depth" not in db.info
+    assert any("set_config('app.bypass_rls', 'off'" in sql for sql, _ in executed)
+
+    # _apply_tenant_context re-applies org_id, user_id, and active bypass state after commit/begin.
+    begin_exec: list[tuple[str, dict | None]] = []
+    db.info["_rls_bypass_depth"] = 1
+    conn = SimpleNamespace(execute=lambda stmt, params=None: begin_exec.append((str(stmt), params)))
+    _apply_tenant_context(db, None, conn)
+    sql_joined = "\n".join(sql for sql, _ in begin_exec)
+    assert "app.current_organisation_id" in sql_joined
+    assert "app.current_user_id" in sql_joined
+    assert "app.bypass_rls" in sql_joined
+
+    await clear_tenant_context(db)
+    assert "organisation_id" not in db.info
+
+
+@pytest.mark.asyncio
+async def test_onboarding_rejects_unverified_zolexora_org_id_claim_and_mismatch(monkeypatch):
+    monkeypatch.setattr(org_routes, "ensure_profile", AsyncMock())
+    monkeypatch.setattr(settings, "ENVIRONMENT", "test")
+    req_obj = SimpleNamespace(client=SimpleNamespace(host="127.0.0.1"), headers={})
+    fake_db = AsyncMock()
+
+    # 1. Track 1 personal user cannot arbitrarily claim a victim zolexora_org_id
+    track1 = dependencies.AuthenticatedIdentity(
+        id=uuid.uuid4(),
+        email="attacker@example.com",
+        zolexora_org_id=None,
+        is_business_session=False,
+        is_platform_admin=False,
+    )
+    with pytest.raises(HTTPException) as exc1:
+        await org_routes.create_organisation_and_commander(
+            request=req_obj,
+            req=OnboardingRequest(
+                name="Evil Fleet",
+                organisation_type=OrganisationType.PVT_LTD,
+                zolexora_org_id="ZX-ORG-1111-2222-3333",
+            ),
+            user=track1,
+            db=fake_db,
+        )
+    assert exc1.value.status_code == 403
+
+    # 2. Track 2 business user cannot pass a mismatching zolexora_org_id
+    track2 = dependencies.AuthenticatedIdentity(
+        id=uuid.uuid4(),
+        email="owner@real.com",
+        zolexora_org_id="ZX-ORG-AAAA-BBBB-CCCC",
+        is_business_session=True,
+        auth_role="owner",
+    )
+    with pytest.raises(HTTPException) as exc2:
+        await org_routes.create_organisation_and_commander(
+            request=req_obj,
+            req=OnboardingRequest(
+                name="Spoof Fleet",
+                organisation_type=OrganisationType.PVT_LTD,
+                zolexora_org_id="ZX-ORG-9999-8888-7777",
+            ),
+            user=track2,
+            db=fake_db,
+        )
+    assert exc2.value.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_resolve_membership_track1_checks_active_org_and_suspend_invalidates(monkeypatch):
+    queries: list[str] = []
+
+    class _MappingResult:
+        def mappings(self):
+            return self
+
+        def first(self):
+            return None
+
+    fake_db = AsyncMock()
+    fake_db.info = {}
+    fake_db.in_transaction = lambda: True
+
+    async def _exec(stmt, params=None):
+        queries.append(str(stmt))
+        return _MappingResult()
+
+    fake_db.execute = _exec
+    ident = dependencies.AuthenticatedIdentity(id=uuid.uuid4(), email="track1@example.com")
+    await dependencies.resolve_membership(fake_db, ident, uuid.uuid4())
+    await dependencies.resolve_membership(fake_db, ident, None)
+
+    member_queries = [q for q in queries if "organisation_members" in q]
+    assert len(member_queries) == 2
+    assert all("o.status = 'ACTIVE'" in q for q in member_queries)
+
+    # Verify suspend_organisation invalidates cache and forcibly closes org WebSockets.
+    org_id = uuid.uuid4()
+    invalidated: list[uuid.UUID] = []
+    disconnected: list[uuid.UUID] = []
+    monkeypatch.setattr(admin_routes, "invalidate_auth_caches", lambda *, org_id=None, user_id=None: invalidated.append(org_id))
+
+    async def _fake_disconnect_org(oid):
+        disconnected.append(oid)
+
+    monkeypatch.setattr(admin_routes.ws_manager, "disconnect_org", _fake_disconnect_org)
+
+    fake_org = SimpleNamespace(id=org_id, name="Acme Fleet", status=admin_routes.OrganisationStatus.ACTIVE)
+    suspend_db = AsyncMock()
+    suspend_db.info = {}
+    suspend_db.in_transaction = lambda: True
+    suspend_db.add = MagicMock()
+    suspend_db.execute = AsyncMock(return_value=_DummyScalarResult(fake_org))
+
+    admin = dependencies.AuthenticatedIdentity(id=uuid.uuid4(), is_platform_admin=True)
+    res = await admin_routes.suspend_organisation(org_id, db=suspend_db, admin=admin)
+    assert "suspended" in res["message"]
+    assert invalidated == [org_id]
+    assert disconnected == [org_id]
+
+
+@pytest.mark.asyncio
+async def test_websocket_manager_filters_privileged_events_and_disconnects_org():
+    mgr = ConnectionManager()
+    org_id = uuid.uuid4()
+    priv_msgs: list[str] = []
+    limited_msgs: list[str] = []
+    closed_codes: list[int] = []
+
+    priv_ws = SimpleNamespace(
+        send_text=AsyncMock(side_effect=lambda txt: priv_msgs.append(txt)),
+        close=AsyncMock(side_effect=lambda code=1000: closed_codes.append(code)),
+    )
+    limited_ws = SimpleNamespace(
+        send_text=AsyncMock(side_effect=lambda txt: limited_msgs.append(txt)),
+        close=AsyncMock(side_effect=lambda code=1000: closed_codes.append(code)),
+    )
+
+    await mgr.connect(priv_ws, org_id, privileged_ops=True)
+    await mgr.connect(limited_ws, org_id, privileged_ops=False)
+
+    await mgr.broadcast_to_org(org_id, "trip.location", {"lat": 12.9, "lng": 77.6})
+    await mgr.broadcast_to_org(org_id, "trip.exception", {"event_type": "SOS_EMERGENCY"})
+    await mgr.broadcast_to_org(org_id, "fastag.toll_synced", {"amount": 120})
+    await mgr.broadcast_to_org(org_id, "eway_bill.expiring", {"booking_number": "BK-1"})
+    await mgr.broadcast_to_org(org_id, "duty.dispatched", {"duty_id": "d1"})
+
+    assert len(priv_msgs) == 5
+    assert len(limited_msgs) == 1
+    assert '"duty.dispatched"' in limited_msgs[0]
+
+    await mgr.disconnect_org(org_id)
+    assert org_id not in mgr.active_connections
+    assert closed_codes == [1008, 1008]
+
+
+@pytest.mark.asyncio
+async def test_capabilities_sync_requires_platform_admin_and_fastag_checks_permissions(monkeypatch):
+    org_id = uuid.uuid4()
+    uid = uuid.uuid4()
+
+    async def _fake_membership(_db, _ident, _req_org):
+        return {
+            "member_id": uuid.uuid4(),
+            "organisation_id": org_id,
+            "workspace_type": "SERVICE_PROVIDER",
+            "is_creator": False,
+            "is_commander": False,
+        }
+
+    async def _no_perms(_db, _org, _member):
+        return ("Viewer", set())
+
+    monkeypatch.setattr(dependencies, "resolve_membership", _fake_membership)
+    monkeypatch.setattr(dependencies, "_resolve_member_permissions", _no_perms)
+    monkeypatch.setattr(dependencies, "ensure_profile", AsyncMock())
+
+    transport = ASGITransport(app=app)
+    headers = {"Authorization": f"Bearer {mock_token(uid, 'staff@example.com')}"}
+    async with AsyncClient(transport=transport, base_url="http://test") as client:
+        # Even a tenant admin/user cannot call global capability sync without platform_admin.
+        res_sync = await client.post("/api/v1/capabilities/sync", headers=headers)
+        assert res_sync.status_code == 403
+
+        # Zero-permission org member cannot access FASTag endpoints.
+        res_fastag = await client.get("/api/v1/integrations/fastag/transactions", headers=headers)
+        assert res_fastag.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_captain_market_blocks_self_accept_masks_open_pii_and_rate_limits_pin():
+    rider_id = uuid.uuid4()
+    captain_id = uuid.uuid4()
+    ride_id = uuid.uuid4()
+
+    now = datetime.datetime.now(datetime.timezone.utc)
+    open_ride = SimpleNamespace(
+        id=ride_id,
+        request_number="YG-2026-000001",
+        kind="YATRAAGO_RIDE",
+        status="OPEN",
+        requester_user_id=rider_id,
+        requester_name="Aarav",
+        requester_phone="+919999900000",
+        requester_email="aarav@example.com",
+        organisation_id=None,
+        source_organisation_name=None,
+        booking_id=None,
+        captain_user_id=None,
+        captain_name=None,
+        captain_phone=None,
+        vehicle_category="SEDAN",
+        pickup_address="MG Road",
+        drop_address="Airport",
+        duty_start_time=None,
+        stops=[],
+        boarding_pin="4321",
+        offered_fare=500,
+        notes=None,
+        accepted_at=None,
+        started_at=None,
+        completed_at=None,
+        cancelled_at=None,
+        created_at=now,
+        updated_at=now,
+    )
+
+    fake_db = AsyncMock()
+    fake_db.info = {}
+    fake_db.in_transaction = lambda: True
+
+    # Open listing masks requester contact for non-requester captains
+    masked = await ride_routes._enrich_rides(fake_db, [open_ride], expose_pin=False, mask_open_contact_for=captain_id)
+    assert masked[0].requester_phone is None
+    assert masked[0].requester_email is None
+    assert masked[0].boarding_pin is None
+
+    # Self-acceptance is rejected with 403
+    fake_db.execute = AsyncMock(return_value=_DummyScalarResult(open_ride))
+    with pytest.raises(HTTPException) as self_exc:
+        await ride_routes.accept_captain_request(
+            ride_id,
+            identity=dependencies.AuthenticatedIdentity(id=rider_id, email="aarav@example.com"),
+            db=fake_db,
+        )
+    assert self_exc.value.status_code == 403
+
+    # Wrong PIN hits rate limit (429) on the 6th attempt
+    open_ride.status = "ACCEPTED_BY_CAPTAIN"
+    open_ride.captain_user_id = captain_id
+    cap_ident = dependencies.AuthenticatedIdentity(id=captain_id, email="cap@example.com")
+    for _ in range(5):
+        with pytest.raises(HTTPException) as bad_pin_exc:
+            await ride_routes.update_captain_request_status(
+                ride_id,
+                CaptainStatusUpdate(status="IN_PROGRESS", boarding_pin="0000"),
+                identity=cap_ident,
+                db=fake_db,
+            )
+        assert bad_pin_exc.value.status_code == 400
+
+    with pytest.raises(HTTPException) as throttled_exc:
+        await ride_routes.update_captain_request_status(
+            ride_id,
+            CaptainStatusUpdate(status="IN_PROGRESS", boarding_pin="4321"),
+            identity=cap_ident,
+            db=fake_db,
+        )
+    assert throttled_exc.value.status_code == 429
+
+
+def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
+    mig_path = (
+        Path(__file__).resolve().parents[1]
+        / "alembic"
+        / "versions"
+        / "i10000000058_harden_rls_child_tables_and_policies.py"
+    )
+    spec = importlib.util.spec_from_file_location("rls_mig_058", mig_path)
+    mod = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(mod)
+
+    covered_children = {tbl for tbl, _, _ in mod._CHILD_POLICIES}
+    non_tenant_or_explicit_tables = {
+        "organisations",
+        "device_tokens",
+        "profiles",
+        "platform_admins",
+        "platform_audit_logs",
+        "platform_role_templates",
+        "platform_role_template_permissions",
+        "tenant_database_registry",
+        "tenant_mongodb_registry",
+        "tenant_migrations",
+        "tenant_provisioning_jobs",
+        "payment_events",
+        "client_locations",
+        "client_location_ou_history",
+        "client_operating_units",
+        "operating_unit_locations",
+        "operating_unit_members",
+    }
+
+    uncovered = []
+    for table_name, table in Base.metadata.tables.items():
+        if "organisation_id" in table.c or "service_provider_id" in table.c:
+            continue
+        if table_name in covered_children or table_name in non_tenant_or_explicit_tables:
+            continue
+        uncovered.append(table_name)
+
+    assert not uncovered, f"Tenant-child tables missing from RLS hardening migration: {sorted(uncovered)}"
