@@ -1,7 +1,7 @@
 """Tier 5: Adversarial Security & Robustness Verification for Zolexora FleetCores.
 
 Conducts white-box adversarial stress tests against the live container stack
-(Nginx reverse proxy on port 3084, FastAPI backend on port 4030, and Postgres on port 5448).
+(Nginx reverse proxy on port 3090, FastAPI backend on port 4031, and Postgres on port 5448).
 
 Covers:
   - Domain 1: Host Header Injection & Virtual Host Routing
@@ -95,24 +95,24 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("fleetcores-nginx") and is_port_open(3084)):
-            raise unittest.SkipTest("fleetcores-nginx is not running on port 3084")
+        if not (is_container_running("fleetcores-nginx") and is_port_open(3090)):
+            raise unittest.SkipTest("fleetcores-nginx is not running on port 3090")
 
     def test_s1_01_host_localhost_routes_to_web(self):
         """Validates that 'Host: localhost' routes to fleetcores-webapp default server."""
-        status, body, headers = http_get("http://localhost:3084/", headers={"Host": "localhost"})
+        status, body, headers = http_get("http://localhost:3090/", headers={"Host": "localhost"})
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("content-type", ""))
 
     def test_s1_02_host_admin_localhost_routes_to_admin(self):
         """Validates that 'Host: admin.localhost' routes to fleetcores-admin virtual host."""
-        status, body, headers = http_get("http://localhost:3084/", headers={"Host": "admin.localhost"})
+        status, body, headers = http_get("http://localhost:3090/", headers={"Host": "admin.localhost"})
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("content-type", ""))
 
     def test_s1_03_host_api_localhost_routes_to_backend(self):
         """Validates that 'Host: api.localhost' routes directly to backend API."""
-        status, body, headers = http_get("http://localhost:3084/health", headers={"Host": "api.localhost"})
+        status, body, headers = http_get("http://localhost:3090/health", headers={"Host": "api.localhost"})
         self.assertEqual(status, 200)
         data = json.loads(body)
         self.assertEqual(data.get("status"), "ok")
@@ -124,21 +124,21 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
         Verifies that unrecognized host headers route to the default server (fleetcores-webapp)
         without exposing administrative panels, backend secrets, or reflection in redirects.
         """
-        status, body, headers = http_get("http://localhost:3084/", headers={"Host": "evil.com"})
+        status, body, headers = http_get("http://localhost:3090/", headers={"Host": "evil.com"})
         self.assertEqual(status, 200)
         self.assertIn("text/html", headers.get("content-type", ""))
         self.assertNotIn("admin", body.lower())
         self.assertNotIn("password", body.lower())
 
     def test_s1_05_host_port_variant_handling(self):
-        """Validates host header port normalization (e.g., 'localhost:3084')."""
-        status_web, _, _ = http_get("http://localhost:3084/", headers={"Host": "localhost:3084"})
+        """Validates host header port normalization (e.g., 'localhost:3090')."""
+        status_web, _, _ = http_get("http://localhost:3090/", headers={"Host": "localhost:3090"})
         self.assertEqual(status_web, 200)
 
-        status_admin, _, _ = http_get("http://localhost:3084/", headers={"Host": "admin.localhost:3084"})
+        status_admin, _, _ = http_get("http://localhost:3090/", headers={"Host": "admin.localhost:3090"})
         self.assertEqual(status_admin, 200)
 
-        status_api, body_api, _ = http_get("http://localhost:3084/health", headers={"Host": "api.localhost:3084"})
+        status_api, body_api, _ = http_get("http://localhost:3090/health", headers={"Host": "api.localhost:3090"})
         self.assertEqual(status_api, 200)
         self.assertIn("zolexora-fleetcores-api", body_api)
 
@@ -146,12 +146,12 @@ class TestTier5HostHeaderInjection(unittest.TestCase):
         """Validates that malformed Host headers (whitespace or null byte) are rejected with 400."""
         # Space in Host header
         raw_space = b"GET / HTTP/1.1\r\nHost: evil .com\r\n\r\n"
-        code_space, line_space, _ = raw_http_request("localhost", 3084, raw_space)
+        code_space, line_space, _ = raw_http_request("localhost", 3090, raw_space)
         self.assertEqual(code_space, 400, f"Expected 400 for space in Host, got {code_space}: {line_space}")
 
         # Null byte in Host header
         raw_null = b"GET / HTTP/1.1\r\nHost: local\x00host\r\n\r\n"
-        code_null, line_null, _ = raw_http_request("localhost", 3084, raw_null)
+        code_null, line_null, _ = raw_http_request("localhost", 3090, raw_null)
         self.assertEqual(code_null, 400, f"Expected 400 for null in Host, got {code_null}: {line_null}")
 
 
@@ -160,8 +160,8 @@ class TestTier5UnsupportedHTTPMethods(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("fleetcores-backend") and is_port_open(4030)):
-            raise unittest.SkipTest("fleetcores-backend is not running on port 4030")
+        if not (is_container_running("fleetcores-backend") and is_port_open(4031)):
+            raise unittest.SkipTest("fleetcores-backend is not running on port 4031")
 
     def _probe_method(self, host: str, port: int, method: str, path: str, body: bytes = None) -> int:
         conn = http.client.HTTPConnection(host, port, timeout=3.0)
@@ -176,52 +176,52 @@ class TestTier5UnsupportedHTTPMethods(unittest.TestCase):
 
     def test_s2_01_trace_method_rejected_backend_and_gateway(self):
         """Validates that HTTP TRACE is rejected (405) preventing XST (Cross-Site Tracing)."""
-        backend_status = self._probe_method("localhost", 4030, "TRACE", "/health")
+        backend_status = self._probe_method("localhost", 4031, "TRACE", "/health")
         self.assertEqual(backend_status, 405)
 
-        if is_port_open(3084):
-            gateway_status = self._probe_method("localhost", 3084, "TRACE", "/api/health")
+        if is_port_open(3090):
+            gateway_status = self._probe_method("localhost", 3090, "TRACE", "/api/health")
             self.assertEqual(gateway_status, 405)
 
     def test_s2_02_connect_method_rejected(self):
         """Validates that HTTP CONNECT method is rejected (400 or 405) preventing proxy abuse."""
         # Nginx gateway CONNECT
-        raw_connect = b"CONNECT localhost:4030 HTTP/1.1\r\nHost: localhost:3084\r\n\r\n"
-        status_code, _, _ = raw_http_request("localhost", 3084, raw_connect)
+        raw_connect = b"CONNECT localhost:4031 HTTP/1.1\r\nHost: localhost:3090\r\n\r\n"
+        status_code, _, _ = raw_http_request("localhost", 3090, raw_connect)
         self.assertIn(status_code, (400, 405), f"Expected 400 or 405 for CONNECT, got {status_code}")
 
         # Direct backend CONNECT
-        backend_status = self._probe_method("localhost", 4030, "CONNECT", "/health")
+        backend_status = self._probe_method("localhost", 4031, "CONNECT", "/health")
         self.assertIn(backend_status, (400, 405))
 
     def test_s2_03_patch_method_rejected_on_health_route(self):
         """Validates that PATCH method on read-only /health is rejected with 405 Method Not Allowed."""
-        backend_status = self._probe_method("localhost", 4030, "PATCH", "/health", body=b"{}")
+        backend_status = self._probe_method("localhost", 4031, "PATCH", "/health", body=b"{}")
         self.assertEqual(backend_status, 405)
 
-        if is_port_open(3084):
-            gateway_status = self._probe_method("localhost", 3084, "PATCH", "/api/health", body=b"{}")
+        if is_port_open(3090):
+            gateway_status = self._probe_method("localhost", 3090, "PATCH", "/api/health", body=b"{}")
             self.assertEqual(gateway_status, 405)
 
     def test_s2_04_mutation_verbs_rejected_on_health(self):
         """Validates that mutation methods (POST, PUT, DELETE) on /health are rejected with 405."""
         for verb in ["POST", "PUT", "DELETE"]:
-            status = self._probe_method("localhost", 4030, verb, "/health", body=b"test" if verb != "DELETE" else None)
+            status = self._probe_method("localhost", 4031, verb, "/health", body=b"test" if verb != "DELETE" else None)
             self.assertEqual(status, 405, f"Expected 405 for {verb} on /health, got {status}")
 
     def test_s2_05_arbitrary_unsupported_verbs_rejected(self):
         """Validates that non-standard HTTP methods (PROPFIND, TRACK, BOGUS) are rejected."""
         # PROPFIND (WebDAV)
-        status_propfind = self._probe_method("localhost", 4030, "PROPFIND", "/health")
+        status_propfind = self._probe_method("localhost", 4031, "PROPFIND", "/health")
         self.assertIn(status_propfind, (400, 405))
 
         # TRACK (similar to TRACE)
-        raw_track = b"TRACK /health HTTP/1.1\r\nHost: localhost:4030\r\n\r\n"
-        code_track, _, _ = raw_http_request("localhost", 4030, raw_track)
+        raw_track = b"TRACK /health HTTP/1.1\r\nHost: localhost:4031\r\n\r\n"
+        code_track, _, _ = raw_http_request("localhost", 4031, raw_track)
         self.assertIn(code_track, (400, 405))
 
         # Completely bogus verb
-        status_bogus = self._probe_method("localhost", 4030, "NONEXISTENTVERB", "/health")
+        status_bogus = self._probe_method("localhost", 4031, "NONEXISTENTVERB", "/health")
         self.assertIn(status_bogus, (400, 405))
 
 
@@ -230,8 +230,8 @@ class TestTier5URIPathTraversal(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("fleetcores-nginx") and is_port_open(3084)):
-            raise unittest.SkipTest("fleetcores-nginx is not running on port 3084")
+        if not (is_container_running("fleetcores-nginx") and is_port_open(3090)):
+            raise unittest.SkipTest("fleetcores-nginx is not running on port 3090")
 
     def test_s3_01_raw_path_traversal_nginx_rejected(self):
         """Validates that raw directory traversal attempts are rejected with 400 Bad Request."""
@@ -242,7 +242,7 @@ class TestTier5URIPathTraversal(unittest.TestCase):
             "/api/..%2f..%2fetc/passwd",
         ]
         for path in traversal_attempts:
-            conn = http.client.HTTPConnection("localhost", 3084, timeout=3.0)
+            conn = http.client.HTTPConnection("localhost", 3090, timeout=3.0)
             try:
                 conn.request("GET", path)
                 resp = conn.getresponse()
@@ -261,7 +261,7 @@ class TestTier5URIPathTraversal(unittest.TestCase):
             "/%2e%2e/%2e%2e/app/.env",
         ]
         for path in encoded_attempts:
-            conn = http.client.HTTPConnection("localhost", 3084, timeout=3.0)
+            conn = http.client.HTTPConnection("localhost", 3090, timeout=3.0)
             try:
                 conn.request("GET", path)
                 resp = conn.getresponse()
@@ -281,7 +281,7 @@ class TestTier5URIPathTraversal(unittest.TestCase):
             "/api/v1/../../.env",
         ]
         for path in backend_attempts:
-            conn = http.client.HTTPConnection("localhost", 4030, timeout=3.0)
+            conn = http.client.HTTPConnection("localhost", 4031, timeout=3.0)
             try:
                 conn.request("GET", path)
                 resp = conn.getresponse()
@@ -297,7 +297,7 @@ class TestTier5URIPathTraversal(unittest.TestCase):
         """Validates that probing sensitive files (/.env, /.git/config) does NOT leak plaintext."""
         sensitive_paths = ["/.env", "/.git/config", "/etc/passwd"]
         for p in sensitive_paths:
-            status, body, headers = http_get(f"http://localhost:3084{p}")
+            status, body, headers = http_get(f"http://localhost:3090{p}")
             # If 200, it MUST be the SPA fallback index.html, not raw confidential files
             if status == 200:
                 self.assertIn("text/html", headers.get("content-type", ""))
@@ -308,7 +308,7 @@ class TestTier5URIPathTraversal(unittest.TestCase):
 
     def test_s3_05_null_byte_path_rejection(self):
         """Validates that null byte injection in URI (/%00) is rejected with 400 Bad Request."""
-        conn = http.client.HTTPConnection("localhost", 3084, timeout=3.0)
+        conn = http.client.HTTPConnection("localhost", 3090, timeout=3.0)
         try:
             conn.request("GET", "/%00")
             resp = conn.getresponse()
@@ -322,12 +322,12 @@ class TestTier5PayloadHandlingAndSmuggling(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("fleetcores-nginx") and is_port_open(3084)):
-            raise unittest.SkipTest("fleetcores-nginx is not running on port 3084")
+        if not (is_container_running("fleetcores-nginx") and is_port_open(3090)):
+            raise unittest.SkipTest("fleetcores-nginx is not running on port 3090")
 
     def test_s4_01_oversized_payload_rejected_by_nginx_413(self):
         """Validates that request body exceeding 1MB is rejected by Nginx with 413 Payload Too Large."""
-        conn = http.client.HTTPConnection("localhost", 3084, timeout=5.0)
+        conn = http.client.HTTPConnection("localhost", 3090, timeout=5.0)
         try:
             oversized_body = b"A" * (2 * 1024 * 1024)  # 2MB
             conn.request(
@@ -343,7 +343,7 @@ class TestTier5PayloadHandlingAndSmuggling(unittest.TestCase):
 
     def test_s4_02_sub_limit_payload_forwarded_to_upstream(self):
         """Validates that payloads under 1MB (e.g. 500KB) pass through Nginx to backend (returning 405)."""
-        conn = http.client.HTTPConnection("localhost", 3084, timeout=5.0)
+        conn = http.client.HTTPConnection("localhost", 3090, timeout=5.0)
         try:
             sublimit_body = b"B" * (500 * 1024)  # 500KB
             conn.request(
@@ -360,7 +360,7 @@ class TestTier5PayloadHandlingAndSmuggling(unittest.TestCase):
 
     def test_s4_03_oversized_uri_rejected_414(self):
         """Validates that oversized URI (>16KB query string) is rejected with 414 Request-URI Too Large."""
-        conn = http.client.HTTPConnection("localhost", 3084, timeout=5.0)
+        conn = http.client.HTTPConnection("localhost", 3090, timeout=5.0)
         try:
             huge_uri = "/api/health?" + ("q=" + "x" * 16384)
             conn.request("GET", huge_uri)
@@ -371,7 +371,7 @@ class TestTier5PayloadHandlingAndSmuggling(unittest.TestCase):
 
     def test_s4_04_oversized_header_rejected_400(self):
         """Validates that oversized HTTP headers (>16KB) are rejected with 400 Bad Request."""
-        conn = http.client.HTTPConnection("localhost", 3084, timeout=5.0)
+        conn = http.client.HTTPConnection("localhost", 3090, timeout=5.0)
         try:
             huge_header = "H" * 16384
             conn.request("GET", "/api/health", headers={"X-Oversized-Test": huge_header})
@@ -384,24 +384,24 @@ class TestTier5PayloadHandlingAndSmuggling(unittest.TestCase):
         """Adversarial CL.CL smuggling probe: duplicate conflicting Content-Length rejected with 400."""
         raw_probe = (
             b"POST /api/health HTTP/1.1\r\n"
-            b"Host: localhost:3084\r\n"
+            b"Host: localhost:3090\r\n"
             b"Content-Length: 5\r\n"
             b"Content-Length: 10\r\n\r\n"
             b"12345"
         )
-        code, line, _ = raw_http_request("localhost", 3084, raw_probe)
+        code, line, _ = raw_http_request("localhost", 3090, raw_probe)
         self.assertEqual(code, 400, f"Expected 400 for conflicting Content-Length, got {code}: {line}")
 
     def test_s4_06_request_smuggling_te_cl_conflict_rejected(self):
         """Adversarial TE.CL smuggling probe: Transfer-Encoding + Content-Length conflict rejected with 400."""
         raw_probe = (
             b"POST /api/health HTTP/1.1\r\n"
-            b"Host: localhost:3084\r\n"
+            b"Host: localhost:3090\r\n"
             b"Content-Length: 5\r\n"
             b"Transfer-Encoding: chunked\r\n\r\n"
             b"0\r\n\r\n"
         )
-        code, line, _ = raw_http_request("localhost", 3084, raw_probe)
+        code, line, _ = raw_http_request("localhost", 3090, raw_probe)
         self.assertEqual(code, 400, f"Expected 400 for TE+CL conflict, got {code}: {line}")
 
 
@@ -410,8 +410,8 @@ class TestTier5ConnectionPoolAndConcurrency(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        if not (is_container_running("fleetcores-backend") and is_port_open(4030)):
-            raise unittest.SkipTest("fleetcores-backend is not running on port 4030")
+        if not (is_container_running("fleetcores-backend") and is_port_open(4031)):
+            raise unittest.SkipTest("fleetcores-backend is not running on port 4031")
 
     def _fetch_url(self, url: str) -> tuple[int, float]:
         import time
@@ -427,7 +427,7 @@ class TestTier5ConnectionPoolAndConcurrency(unittest.TestCase):
         """Fires 50 concurrent requests to /health; validates 100% success and no socket drop."""
         concurrency = 50
         with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
-            futures = [pool.submit(self._fetch_url, "http://localhost:4030/health") for _ in range(concurrency)]
+            futures = [pool.submit(self._fetch_url, "http://localhost:4031/health") for _ in range(concurrency)]
             results = [f.result() for f in futures]
 
         statuses = [r[0] for r in results]
@@ -441,7 +441,7 @@ class TestTier5ConnectionPoolAndConcurrency(unittest.TestCase):
         """Fires 50 concurrent requests to /ready (executing DB SELECT 1); validates no pool starvation."""
         concurrency = 50
         with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
-            futures = [pool.submit(self._fetch_url, "http://localhost:4030/ready") for _ in range(concurrency)]
+            futures = [pool.submit(self._fetch_url, "http://localhost:4031/ready") for _ in range(concurrency)]
             results = [f.result() for f in futures]
 
         statuses = [r[0] for r in results]
@@ -453,12 +453,12 @@ class TestTier5ConnectionPoolAndConcurrency(unittest.TestCase):
 
     def test_s5_03_nginx_gateway_concurrency_burst(self):
         """Fires 50 concurrent requests through Nginx /api/health; validates gateway load handling."""
-        if not is_port_open(3084):
-            raise unittest.SkipTest("Gateway 3084 not open")
+        if not is_port_open(3090):
+            raise unittest.SkipTest("Gateway 3090 not open")
 
         concurrency = 50
         with concurrent.futures.ThreadPoolExecutor(max_workers=concurrency) as pool:
-            futures = [pool.submit(self._fetch_url, "http://localhost:3084/api/health") for _ in range(concurrency)]
+            futures = [pool.submit(self._fetch_url, "http://localhost:3090/api/health") for _ in range(concurrency)]
             results = [f.result() for f in futures]
 
         statuses = [r[0] for r in results]
@@ -470,7 +470,7 @@ class TestTier5ConnectionPoolAndConcurrency(unittest.TestCase):
 
     def test_s5_04_sequential_keepalive_reuse(self):
         """Validates that an HTTP/1.1 client can reuse a persistent connection across multiple requests."""
-        conn = http.client.HTTPConnection("localhost", 3084, timeout=3.0)
+        conn = http.client.HTTPConnection("localhost", 3090, timeout=3.0)
         try:
             for _ in range(15):
                 conn.request("GET", "/api/health")
@@ -499,8 +499,8 @@ class TestTier5SecurityHeadersWhiteBoxAudit(unittest.TestCase):
         has_content_type_options = "X-Content-Type-Options" in content
 
         # Inspect live response headers from gateway
-        if is_port_open(3084):
-            status, _, headers = http_get("http://localhost:3084/")
+        if is_port_open(3090):
+            status, _, headers = http_get("http://localhost:3090/")
             self.assertEqual(status, 200)
             # The test documents the current security posture
             # If absent, findings are surfaced in the handoff report
@@ -508,23 +508,23 @@ class TestTier5SecurityHeadersWhiteBoxAudit(unittest.TestCase):
 
     def test_s6_02_server_token_information_disclosure(self):
         """Audits whether Nginx and backend disclose exact software versions in Server header."""
-        if is_port_open(3084):
-            status, _, headers = http_get("http://localhost:3084/")
+        if is_port_open(3090):
+            status, _, headers = http_get("http://localhost:3090/")
             server_header = headers.get("server", "")
             # We observe what the server reports
             self.assertTrue(len(server_header) > 0, "Server header should be present")
 
-        if is_port_open(4030):
-            status, _, headers = http_get("http://localhost:4030/health")
+        if is_port_open(4031):
+            status, _, headers = http_get("http://localhost:4031/health")
             backend_server = headers.get("server", "")
             self.assertIn("uvicorn", backend_server.lower())
 
     def test_s6_03_backend_correlation_id_propagation(self):
         """Validates that X-Request-ID and X-Response-Time headers are emitted and proxied."""
-        if is_port_open(3084):
+        if is_port_open(3090):
             custom_id = "test-sec-adversarial-correlation-999"
             status, _, headers = http_get(
-                "http://localhost:3084/api/health",
+                "http://localhost:3090/api/health",
                 headers={"X-Request-ID": custom_id},
             )
             self.assertEqual(status, 200)
@@ -541,9 +541,9 @@ class TestTier5SecurityHeadersWhiteBoxAudit(unittest.TestCase):
 
     def test_s6_04_cors_origin_control_adversarial_probe(self):
         """Validates that unauthorized origins (e.g., evil.com) do NOT receive Access-Control-Allow-Origin."""
-        if is_port_open(4030):
+        if is_port_open(4031):
             status, _, headers = http_get(
-                "http://localhost:4030/health",
+                "http://localhost:4031/health",
                 headers={"Origin": "http://evil.com"},
             )
             self.assertEqual(status, 200)
@@ -555,11 +555,11 @@ class TestTier5SecurityHeadersWhiteBoxAudit(unittest.TestCase):
 
             # Whitelisted origin test
             status_wl, _, headers_wl = http_get(
-                "http://localhost:4030/health",
-                headers={"Origin": "http://localhost:5173"},
+                "http://localhost:4031/health",
+                headers={"Origin": "http://localhost:3031"},
             )
             self.assertEqual(status_wl, 200)
-            self.assertEqual(headers_wl.get("access-control-allow-origin"), "http://localhost:5173")
+            self.assertEqual(headers_wl.get("access-control-allow-origin"), "http://localhost:3031")
 
 
 if __name__ == "__main__":

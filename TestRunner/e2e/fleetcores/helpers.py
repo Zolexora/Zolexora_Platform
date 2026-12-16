@@ -32,12 +32,22 @@ def get_nginx_conf_path() -> Path:
 
 
 def find_fleetcores_startup_scripts() -> List[Path]:
-    """Return existing FleetCores startup scripts in priority order."""
+    """Return existing FleetCores Docker startup scripts in priority order."""
     root = get_repo_root()
     candidates = [
-        root / "Applications" / "FleetCores" / "scripts" / "docker-start.sh",
+        root / "Applications" / "FleetCores" / "CmdHelper" / "docker-run.sh",
     ]
     return [p for p in candidates if p.exists()]
+
+
+def get_product_stack_script_path() -> Path:
+    """Return the shared Docker stack runner wrapped by FleetCores/CmdHelper/docker-run.sh."""
+    return get_repo_root() / "CmdHelper" / "docker" / "product-stack.sh"
+
+
+def get_with_infisical_script_path() -> Path:
+    """Return the Infisical execution wrapper script path."""
+    return get_repo_root() / "CmdHelper" / "setup" / "with-infisical.sh"
 
 
 def run_cmd(

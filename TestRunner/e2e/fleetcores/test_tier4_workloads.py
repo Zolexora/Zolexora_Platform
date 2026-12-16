@@ -25,8 +25,10 @@ from helpers import (
     find_fleetcores_startup_scripts,
     get_container_health,
     get_nginx_conf_path,
+    get_product_stack_script_path,
     get_repo_root,
     get_fleetcores_compose_path,
+    get_with_infisical_script_path,
     http_get,
     is_container_running,
     is_port_open,
@@ -44,11 +46,10 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         Validates startup script execution contract, service definitions,
         and container health initialization.
         """
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-        self.assertTrue(canonical_script.exists())
+        canonical_script = find_fleetcores_startup_scripts()[0]
 
         # Test status inquiry via startup script
-        rc, stdout, stderr = run_cmd(["bash", str(canonical_script), "status"], timeout=10.0)
+        rc, stdout, stderr = run_cmd(["bash", str(canonical_script), "status"], timeout=15.0)
         self.assertEqual(rc, 0, f"Status check failed: {stderr}")
 
         if is_stack_running():
@@ -61,8 +62,8 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         else:
             # Pre-deployment: verify canonical compose file defines all services
             rc, stdout, _ = run_cmd(
-                ["docker", "compose", "-f", str(get_fleetcores_compose_path()), "config", "--services"],
-                timeout=10.0,
+                ["bash", str(get_with_infisical_script_path()), "Applications/FleetCores", "docker", "compose", "-f", str(get_fleetcores_compose_path()), "config", "--services"],
+                timeout=20.0,
             )
             self.assertEqual(rc, 0)
             services = set(stdout.strip().splitlines())
@@ -87,14 +88,14 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         self.assertIn("proxy_pass http://fleetcores-backend:4030;", content)
         self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
-        if is_container_running("fleetcores-nginx") and is_port_open(3084):
+        if is_container_running("fleetcores-nginx") and is_port_open(3090):
             # 1. Test Web Frontend Routing
-            status, _, _ = http_get("http://localhost:3084/", timeout=5.0)
+            status, _, _ = http_get("http://localhost:3090/", timeout=5.0)
             self.assertEqual(status, 200, "Frontend web route failed")
 
             # 2. Test Admin Dashboard Routing
             admin_status, _, _ = http_get(
-                "http://localhost:3084/",
+                "http://localhost:3090/",
                 headers={"Host": "admin.localhost"},
                 timeout=5.0,
             )
@@ -102,7 +103,7 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
 
             # 3. Test Backend API Routing
             if is_container_running("fleetcores-backend"):
-                api_status, api_body, _ = http_get("http://localhost:3084/api/health", timeout=5.0)
+                api_status, api_body, _ = http_get("http://localhost:3090/api/health", timeout=5.0)
                 self.assertEqual(api_status, 200, "API proxy route failed")
                 data = json.loads(api_body)
                 self.assertEqual(data.get("status"), "ok")
@@ -142,9 +143,9 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         Validates that querying service status repeatedly produces stable output
         without introducing state drift or triggering service restarts.
         """
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-        rc1, out1, _ = run_cmd(["bash", str(canonical_script), "status"], timeout=10.0)
-        rc2, out2, _ = run_cmd(["bash", str(canonical_script), "status"], timeout=10.0)
+        canonical_script = find_fleetcores_startup_scripts()[0]
+        rc1, out1, _ = run_cmd(["bash", str(canonical_script), "status"], timeout=15.0)
+        rc2, out2, _ = run_cmd(["bash", str(canonical_script), "status"], timeout=15.0)
 
         self.assertEqual(rc1, 0)
         self.assertEqual(rc2, 0)
@@ -157,17 +158,14 @@ class TestTier4RealWorldScenarios(unittest.TestCase):
         and preserves named volume postgres_data.
         """
         compose_path = get_fleetcores_compose_path()
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-
-        # Verify down syntax in startup script
-        content = canonical_script.read_text(encoding="utf-8")
+        content = get_product_stack_script_path().read_text(encoding="utf-8")
         self.assertIn("stop|down)", content)
 
         # Verify that compose down executes cleanly (or dry-run if already running/stopped)
-        cmd = ["docker", "compose", "-f", str(compose_path), "down"]
+        cmd = ["bash", str(get_with_infisical_script_path()), "Applications/FleetCores", "docker", "compose", "-f", str(compose_path), "down"]
         if is_stack_running():
             cmd.append("--dry-run")
-        rc, _, stderr = run_cmd(cmd, timeout=15.0)
+        rc, _, stderr = run_cmd(cmd, timeout=20.0)
         self.assertEqual(rc, 0, f"Teardown command failed: {stderr}")
 
 

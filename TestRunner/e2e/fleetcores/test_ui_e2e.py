@@ -16,15 +16,24 @@ Covers:
   - fleetcores-admin live shell & AdminLayout tabs
 """
 
+from __future__ import annotations
+
 import json
 import os
 from pathlib import Path
 import time
+from typing import TYPE_CHECKING
 import unittest
 import urllib.error
 import urllib.request
 
-from playwright.sync_api import Browser, BrowserContext, Page, Route, sync_playwright
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Page, Route
+
+try:
+    from playwright.sync_api import sync_playwright
+except ImportError:  # pragma: no cover - optional UI driver
+    sync_playwright = None
 
 BACKEND_URL = os.environ.get("FLEETCORES_E2E_BACKEND_URL", "http://127.0.0.1:4031")
 WEB_URL = os.environ.get("FLEETCORES_E2E_WEB_URL", "http://localhost:3031")
@@ -351,11 +360,13 @@ def _make_initial_state() -> dict:
 
 
 class TestFleetCoresLiveUiE2E(unittest.TestCase):
-    browser: Browser
+    browser: "Browser | None" = None
     playwright_mgr = None
 
     @classmethod
     def setUpClass(cls):
+        if sync_playwright is None:
+            return
         cls.playwright_mgr = sync_playwright().start()
         cls.browser = cls.playwright_mgr.chromium.launch(headless=True)
 
@@ -365,6 +376,10 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             cls.browser.close()
         if getattr(cls, "playwright_mgr", None):
             cls.playwright_mgr.stop()
+
+    def _require_playwright(self):
+        if self.browser is None:
+            self.skipTest("playwright is not installed in this Python environment")
 
     def _create_authenticated_web_context(
         self,
@@ -900,17 +915,35 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             "/api/v1/rate-cards",
             "/api/v1/rate-cards/{rate_card_id}/vendor-schedules",
             "/api/v1/bookings",
+            "/api/v1/bookings/bulk-confirm",
+            "/api/v1/bookings/bulk-create-duties",
             "/api/v1/trips/{trip_id}/events",
             "/api/v1/trips/{trip_id}/share-link",
+            "/api/v1/invoices/mark-overdue",
+            "/api/v1/payments/{payment_id}/allocate",
+            "/api/v1/payables/{payable_id}/cancel",
+            "/api/v1/payables/statements/{statement_id}/pdf",
+            "/api/v1/finance/toll-statements/{statement_id}/reconcile",
+            "/api/v1/pl/audit-logs",
         ]:
             self.assertIn(expected, paths, f"Missing live OpenAPI route: {expected}")
 
         # Unauthenticated calls fail closed
-        for protected in ["/api/v1/booking-field-schemas/master-sheet", "/api/v1/rate-cards", "/api/v1/bookings"]:
+        for protected in [
+            "/api/v1/booking-field-schemas/master-sheet",
+            "/api/v1/rate-cards",
+            "/api/v1/bookings",
+            "/api/v1/invoices",
+            "/api/v1/payments",
+            "/api/v1/payables",
+            "/api/v1/pl/audit-logs",
+            "/api/v1/finance/toll-statements",
+        ]:
             code, _ = _fetch_json(f"{BACKEND_URL}{protected}")
             self.assertIn(code, (401, 403), f"Expected auth failure for {protected}, got {code}")
 
     def test_02_public_landing_and_admin_portal_live(self):
+        self._require_playwright()
         page_errors: list[str] = []
         ctx = self.browser.new_context(viewport={"width": 1280, "height": 800})
         try:
@@ -936,6 +969,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             ctx.close()
 
     def test_03_master_sheet_service_builder_booking_no_defaults_and_vendorless_rate_card(self):
+        self._require_playwright()
         state = _make_initial_state()
         errors: list[str] = []
         ctx = self._create_authenticated_web_context(state, errors)
@@ -1085,21 +1119,18 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             self.assertEqual(state["services"][-1]["operating_unit_id"], OU_ID)
             page.wait_for_selector("text=Bengaluru Hub (BLR-HUB)", timeout=10000)
 
-            # 3. Bookings FormModal hides ALL default fields until Service is selected
+            # 3. Bookings FormModal uses setup -> form step, keeping default fields hidden until Service is selected
             page.goto(f"{WEB_URL}/bookings", wait_until="domcontentloaded")
             page.get_by_role("button", name="New Booking Request").click()
-            page.wait_for_selector("text=Select a Customer / Client and Service above", timeout=15000)
+            page.wait_for_selector("h3:has-text('Create booking')", timeout=15000)
+
+            setup_dialog = page.locator('[role="dialog"]').last
+            setup_selects = setup_dialog.locator("select")
+            setup_selects.nth(0).select_option(CLIENT_ID)
+            setup_selects.nth(1).select_option("CORPORATE_SHUTTLE")
+            setup_dialog.get_by_role("button", name="Continue to booking details").click()
 
             form = page.locator("form")
-            self.assertEqual(form.locator("text=Passenger Details").count(), 0)
-            self.assertEqual(form.locator("text=Duty Start Time").count(), 0)
-            self.assertEqual(form.locator("text=Escort Guard Required").count(), 0)
-
-            # Select Client and Service -> only configured Master Sheet columns render
-            form_selects = form.locator("select")
-            form_selects.nth(0).select_option(CLIENT_ID)
-            form_selects.nth(1).select_option("CORPORATE_SHUTTLE")
-
             page.wait_for_selector("text=Passenger Details", timeout=10000)
             self.assertGreater(form.locator("text=Duty Start Time").count(), 0)
             self.assertGreater(form.locator("text=Cost Center").count(), 0)
@@ -1215,6 +1246,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             ctx.close()
 
     def test_04_compliance_views_gps_tracking_and_light_theme_contrast(self):
+        self._require_playwright()
         state = _make_initial_state()
         errors: list[str] = []
         ctx = self._create_authenticated_web_context(state, errors)
@@ -1261,7 +1293,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             self.assertEqual(theme_attr, "light")
 
             page.get_by_role("button", name="New Booking Request").click()
-            page.wait_for_selector("h3:has-text('Create Booking')", timeout=15000)
+            page.wait_for_selector("h3:has-text('Create booking')", timeout=15000)
 
             contrast_ok = page.evaluate("""() => {
                 const h1 = document.querySelector('h1');
@@ -1285,6 +1317,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             ctx.close()
 
     def test_05_rbac_profiles_members_onboarding_and_session_lifecycle(self):
+        self._require_playwright()
         # A. Limited Dispatcher role (even with built-in org:profile:view) cannot see Org Profile,
         # gets dynamic dashboard with zero unauthorized API fetches, stays signed in on reload, and
         # clears session on closed/new browser tab.

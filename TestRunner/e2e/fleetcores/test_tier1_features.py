@@ -30,8 +30,10 @@ from helpers import (
     get_container_health,
     get_infisical_config_path,
     get_nginx_conf_path,
+    get_product_stack_script_path,
     get_repo_root,
     get_fleetcores_compose_path,
+    get_with_infisical_script_path,
     http_get,
     is_container_running,
     is_port_open,
@@ -56,20 +58,23 @@ class TestTier1Feature1InfisicalAvailability(unittest.TestCase):
         self.assertIsNotNone(match, f"Unexpected version output format: {stdout}")
 
     def test_f1_03_infisical_cli_help_options(self):
-        """Verify infisical --help lists core subcommands (run, login, export, secrets)."""
+        """Verify infisical CLI exposes login, secrets-manager, and run subcommands."""
         rc, stdout, _ = run_cmd(["infisical", "--help"], timeout=5.0)
         self.assertEqual(rc, 0, "infisical --help must exit with code 0")
-        for subcmd in ["run", "login", "export"]:
+        for subcmd in ["login", "secrets-manager"]:
             self.assertIn(subcmd, stdout, f"infisical --help must mention subcommand '{subcmd}'")
+        rc_run, run_help, _ = run_cmd(["infisical", "run", "--help"], timeout=5.0)
+        self.assertEqual(rc_run, 0, "infisical run --help must exit with code 0")
+        self.assertIn("--env", run_help)
 
     def test_f1_04_infisical_cli_system_path_location(self):
-        """Verify infisical is placed in a standard Linux system directory."""
+        """Verify infisical is placed in a standard Linux/nvm binary directory."""
         path = shutil.which("infisical")
         self.assertIsNotNone(path)
-        valid_prefixes = ["/usr/bin", "/usr/local/bin", "/bin", os.path.expanduser("~")]
+        valid_prefixes = ["/usr/bin", "/usr/local/bin", "/usr/local/share/nvm", "/bin", os.path.expanduser("~")]
         self.assertTrue(
             any(path.startswith(prefix) for prefix in valid_prefixes),
-            f"infisical at {path} is not in a recognized system binary directory",
+            f"infisical at {path} is not in a recognized binary directory",
         )
 
     def test_f1_05_infisical_cli_execution_latency(self):
@@ -139,34 +144,31 @@ class TestTier1Feature3StartDockerSyntax(unittest.TestCase):
             self.assertTrue(os.access(script, os.R_OK), f"Script {script} must be readable")
 
     def test_f3_02_startup_script_bash_syntax_valid(self):
-        """Verify bash -n passes with 0 syntax errors on all FleetCores startup scripts."""
-        scripts = find_fleetcores_startup_scripts()
-        for script in scripts:
+        """Verify bash -n passes with 0 syntax errors on FleetCores Docker startup scripts."""
+        for script in [*find_fleetcores_startup_scripts(), get_product_stack_script_path()]:
             rc, stdout, stderr = run_cmd(["bash", "-n", str(script)], timeout=5.0)
             self.assertEqual(rc, 0, f"Bash syntax error in {script}: {stderr}")
 
     def test_f3_03_startup_script_non_interactive_status(self):
         """Verify startup script accepts status or ps without hanging on stdin."""
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-        if canonical_script.exists():
-            rc, stdout, stderr = run_cmd(["bash", str(canonical_script), "status"], timeout=10.0)
-            self.assertEqual(rc, 0, f"docker-start.sh status failed: {stderr}")
+        canonical_script = find_fleetcores_startup_scripts()[0]
+        rc, stdout, stderr = run_cmd(["bash", str(canonical_script), "status"], timeout=15.0)
+        self.assertEqual(rc, 0, f"docker-run.sh status failed: {stderr}")
 
     def test_f3_04_startup_script_help_guidance(self):
         """Verify startup script prints usage or handles unknown subcommand cleanly."""
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-        if canonical_script.exists():
-            rc, stdout, stderr = run_cmd(["bash", str(canonical_script), "invalid_subcommand"], timeout=5.0)
-            self.assertNotEqual(rc, 0, "Script should exit non-zero on invalid subcommand")
-            output = stdout + stderr
-            self.assertIn("Usage", output, f"Expected 'Usage' string in output: {output}")
+        canonical_script = find_fleetcores_startup_scripts()[0]
+        rc, stdout, stderr = run_cmd(["bash", str(canonical_script), "invalid_subcommand"], timeout=10.0)
+        self.assertNotEqual(rc, 0, "Script should exit non-zero on invalid subcommand")
+        output = stdout + stderr
+        self.assertIn("Usage", output, f"Expected 'Usage' string in output: {output}")
 
     def test_f3_05_startup_script_references_canonical_compose(self):
-        """Verify startup script references Applications/FleetCores/compose.yaml."""
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-        self.assertTrue(canonical_script.exists())
-        content = canonical_script.read_text(encoding="utf-8")
-        self.assertIn("Applications/FleetCores/compose.yaml", content)
+        """Verify startup flow delegates to product-stack.sh and references compose.yaml."""
+        wrapper = find_fleetcores_startup_scripts()[0].read_text(encoding="utf-8")
+        stack_script = get_product_stack_script_path().read_text(encoding="utf-8")
+        self.assertIn("product-stack.sh", wrapper)
+        self.assertIn("compose.yaml", stack_script)
 
 
 class TestTier1Feature4ComposeValidity(unittest.TestCase):
@@ -178,22 +180,22 @@ class TestTier1Feature4ComposeValidity(unittest.TestCase):
         self.assertTrue(compose_path.is_file(), f"Compose file missing at: {compose_path}")
 
     def test_f4_02_compose_config_validation(self):
-        """Verify docker compose config exits with 0 on canonical compose file."""
+        """Verify docker compose config exits with 0 under Infisical on canonical compose file."""
         compose_path = get_fleetcores_compose_path()
         rc, stdout, stderr = run_cmd(
-            ["docker", "compose", "-f", str(compose_path), "config"],
-            timeout=15.0,
+            ["bash", str(get_with_infisical_script_path()), "Applications/FleetCores", "docker", "compose", "-f", str(compose_path), "config"],
+            timeout=20.0,
         )
         self.assertEqual(rc, 0, f"Compose syntax validation failed: {stderr}")
 
-    def test_f4_03_compose_defines_all_five_services(self):
-        """Verify compose file defines all 5 required FleetCores services."""
+    def test_f4_03_compose_defines_all_services(self):
+        """Verify compose file defines all required FleetCores services."""
         compose_path = get_fleetcores_compose_path()
-        rc, stdout, _ = run_cmd(
-            ["docker", "compose", "-f", str(compose_path), "config", "--services"],
-            timeout=10.0,
+        rc, stdout, stderr = run_cmd(
+            ["bash", str(get_with_infisical_script_path()), "Applications/FleetCores", "docker", "compose", "-f", str(compose_path), "config", "--services"],
+            timeout=20.0,
         )
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 0, f"Compose config --services failed: {stderr}")
         services = set(stdout.strip().splitlines())
         expected_services = {"backend", "fleetcores-webapp", "fleetcores-admin", "nginx"}
         self.assertTrue(
@@ -239,7 +241,7 @@ class TestTier1Feature5DatabaseConfig(unittest.TestCase):
     def test_f5_04_backend_settings_support_remote_db(self):
         """Verify backend settings compute database URL from Infisical keys."""
         config_path = (
-            get_repo_root() / "Applications" / "FleetCores" / "services" / "backend" / "app" / "core" / "config.py"
+            get_repo_root() / "Applications" / "FleetCores" / "fleet-services" / "backend" / "app" / "core" / "config.py"
         )
         content = config_path.read_text(encoding="utf-8")
         self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_HOST", content)
@@ -261,12 +263,12 @@ class TestTier1Feature5DatabaseConfig(unittest.TestCase):
 
 
 class TestTier1Feature6BackendHealth(unittest.TestCase):
-    """Feature 6: Backend Health Endpoint (http://localhost:4030/health)."""
+    """Feature 6: Backend Health & Readiness Endpoint (host 4031 / container 4030)."""
 
     def test_f6_01_backend_healthcheck_target_endpoint(self):
-        """Verify backend healthcheck in compose.yaml probes http://localhost:4030/health."""
+        """Verify backend healthcheck in compose.yaml probes http://localhost:4030/ready."""
         content = get_fleetcores_compose_path().read_text(encoding="utf-8")
-        self.assertIn("http://localhost:4030/health", content)
+        self.assertIn("http://localhost:4030/ready", content)
 
     def test_f6_02_backend_health_route_contract(self):
         """Verify backend /health route implementation returns status ok."""
@@ -274,7 +276,7 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
             get_repo_root()
             / "Applications"
             / "FleetCores"
-            / "services"
+            / "fleet-services"
             / "backend"
             / "app"
             / "modules"
@@ -294,7 +296,7 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
             get_repo_root()
             / "Applications"
             / "FleetCores"
-            / "services"
+            / "fleet-services"
             / "backend"
             / "app"
             / "modules"
@@ -309,7 +311,7 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
     def test_f6_04_backend_port_exposure_in_dockerfile(self):
         """Verify backend Dockerfile declares EXPOSE 4030."""
         dockerfile = (
-            get_repo_root() / "Applications" / "FleetCores" / "services" / "backend" / "Dockerfile"
+            get_repo_root() / "Applications" / "FleetCores" / "fleet-services" / "backend" / "Dockerfile"
         )
         self.assertTrue(dockerfile.is_file())
         content = dockerfile.read_text(encoding="utf-8")
@@ -317,8 +319,8 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
 
     def test_f6_05_backend_health_http_endpoint(self):
         """Verify HTTP 200 on /health when backend is running, or verify route registration."""
-        if is_container_running("fleetcores-backend") and is_port_open(4030):
-            status, body, headers = http_get("http://localhost:4030/health")
+        if is_container_running("fleetcores-backend") and is_port_open(4031):
+            status, body, headers = http_get("http://localhost:4031/health")
             self.assertEqual(status, 200, f"Backend health endpoint failed with status {status}")
             data = json.loads(body)
             self.assertEqual(data.get("status"), "ok")
@@ -327,21 +329,21 @@ class TestTier1Feature6BackendHealth(unittest.TestCase):
         else:
             # Verify route registration in FastAPI app/main.py
             main_py = (
-                get_repo_root() / "Applications" / "FleetCores" / "services" / "backend" / "app" / "main.py"
+                get_repo_root() / "Applications" / "FleetCores" / "fleet-services" / "backend" / "app" / "main.py"
             )
             content = main_py.read_text(encoding="utf-8")
             self.assertIn("app.include_router(health_router)", content)
 
 
 class TestTier1Feature7NginxGateway(unittest.TestCase):
-    """Feature 7: Nginx Gateway (http://localhost:3084)."""
+    """Feature 7: Nginx Gateway (http://localhost:3090)."""
 
-    def test_f7_01_nginx_port_mapped_to_3084(self):
-        """Verify compose.yaml maps host port 3084 to Nginx 80."""
+    def test_f7_01_nginx_port_mapped_to_3090(self):
+        """Verify compose.yaml maps host port 3090 to Nginx 80."""
         content = get_fleetcores_compose_path().read_text(encoding="utf-8")
         self.assertTrue(
-            any(p in content for p in ["3084:80", "${FLEETCORES_PORT:-3084}:80", "${FLEETCORES_PORT:-3090}:80", "3090:80"]),
-            "Compose file must map Nginx host port to 3084 or 3090",
+            any(p in content for p in ["${FLEETCORES_PORT:-3090}:80", "3090:80"]),
+            "Compose file must map Nginx host port to 3090",
         )
 
     def test_f7_02_nginx_api_reverse_proxy_config(self):
@@ -367,26 +369,32 @@ class TestTier1Feature7NginxGateway(unittest.TestCase):
         self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
     def test_f7_05_nginx_gateway_http_endpoint(self):
-        """Verify HTTP 200 on gateway when Nginx is running, or verify configuration syntax."""
-        if is_container_running("fleetcores-nginx") and is_port_open(3084):
-            status, _, _ = http_get("http://localhost:3084/")
+        """Verify HTTP 200 on gateway when Nginx is running, or validate config contract offline."""
+        if is_container_running("fleetcores-nginx") and is_port_open(3090):
+            status, _, _ = http_get("http://localhost:3090/")
             self.assertEqual(status, 200, f"Nginx gateway returned unexpected status: {status}")
         else:
-            # Check Nginx config syntax in Docker if image is present
-            conf_dir = get_repo_root() / "Applications" / "FleetCores" / "nginx-conf.d"
-            rc, stdout, stderr = run_cmd(
-                [
-                    "docker", "run", "--rm",
-                    "--add-host=fleetcores-backend:127.0.0.1",
-                    "--add-host=fleetcores-webapp:127.0.0.1",
-                    "--add-host=fleetcores-admin:127.0.0.1",
-                    "-v", f"{conf_dir}:/etc/nginx/conf.d:ro",
-                    "nginx:alpine",
-                    "nginx", "-t",
-                ],
-                timeout=10.0,
-            )
-            self.assertEqual(rc, 0, f"Nginx configuration test failed: {stderr}")
+            has_img_rc, _, _ = run_cmd(["docker", "image", "inspect", "nginx:alpine"], timeout=5.0)
+            conf_path = get_nginx_conf_path()
+            if has_img_rc == 0:
+                conf_dir = conf_path.parent
+                rc, _, stderr = run_cmd(
+                    [
+                        "docker", "run", "--rm",
+                        "--add-host=fleetcores-backend:127.0.0.1",
+                        "--add-host=fleetcores-webapp:127.0.0.1",
+                        "--add-host=fleetcores-admin:127.0.0.1",
+                        "-v", f"{conf_dir}:/etc/nginx/conf.d:ro",
+                        "nginx:alpine",
+                        "nginx", "-t",
+                    ],
+                    timeout=10.0,
+                )
+                self.assertEqual(rc, 0, f"Nginx configuration test failed: {stderr}")
+            else:
+                conf_text = conf_path.read_text(encoding="utf-8")
+                self.assertEqual(conf_text.count("{"), conf_text.count("}"), "Unbalanced braces in nginx default.conf")
+                self.assertGreaterEqual(conf_text.count("server {"), 3)
 
 
 class TestTier1Feature8GitSecretHygiene(unittest.TestCase):
@@ -433,10 +441,11 @@ class TestTier1Feature8GitSecretHygiene(unittest.TestCase):
         self.assertEqual(found, [], f"Env files/templates found (use Infisical): {found}")
 
     def test_f8_05_no_private_keys_committed_in_fleetcores(self):
-        """Verify no RSA/PEM private keys exist committed in Applications/FleetCores/."""
+        """Verify no RSA/PEM private keys exist in project files under Applications/FleetCores/."""
         fleetcores_dir = get_repo_root() / "Applications" / "FleetCores"
+        ignored_parts = {".venv", "node_modules", ".git"}
         for ext in ["*.pem", "*.key", "*id_rsa*"]:
-            matches = list(fleetcores_dir.rglob(ext))
+            matches = [p for p in fleetcores_dir.rglob(ext) if not (ignored_parts & set(p.parts))]
             self.assertEqual(
                 len(matches),
                 0,

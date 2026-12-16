@@ -27,6 +27,7 @@ from helpers import (
     get_container_health,
     get_infisical_config_path,
     get_nginx_conf_path,
+    get_product_stack_script_path,
     get_repo_root,
     get_fleetcores_compose_path,
     http_get,
@@ -97,8 +98,8 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         self.assertIn("proxy_set_header X-Forwarded-Proto $scheme;", block_content)
 
         # If live containers are up, probe the route through gateway
-        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-backend") and is_port_open(3084):
-            status, body, headers = http_get("http://localhost:3084/api/health")
+        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-backend") and is_port_open(3090):
+            status, body, headers = http_get("http://localhost:3090/api/health")
             # /api/health should route to backend
             self.assertEqual(status, 200)
             data = json.loads(body)
@@ -116,8 +117,8 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         web_match = re.search(r"location\s+/\s*\{[^}]*proxy_pass\s+http://fleetcores-webapp:80;", content)
         self.assertIsNotNone(web_match, "Nginx missing location / proxying to fleetcores-webapp:80")
 
-        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-webapp") and is_port_open(3084):
-            status, _, headers = http_get("http://localhost:3084/")
+        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-webapp") and is_port_open(3090):
+            status, _, headers = http_get("http://localhost:3090/")
             self.assertEqual(status, 200)
 
     def test_c4_nginx_reverse_proxy_to_admin_dashboard_routing(self):
@@ -131,8 +132,8 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         self.assertIn("server_name admin.localhost;", content)
         self.assertIn("proxy_pass http://fleetcores-admin:80;", content)
 
-        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-admin") and is_port_open(3084):
-            status, _, _ = http_get("http://localhost:3084/", headers={"Host": "admin.localhost"})
+        if is_container_running("fleetcores-nginx") and is_container_running("fleetcores-admin") and is_port_open(3090):
+            status, _, _ = http_get("http://localhost:3090/", headers={"Host": "admin.localhost"})
             self.assertEqual(status, 200)
 
     def test_c5_postgres_backend_connectivity_contract(self):
@@ -149,8 +150,8 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
         self.assertIn("DATABASE_ZOLEXORA_FLEETCORES_PASSWORD", compose_content)
 
         # If stack is running, probe /ready
-        if is_container_running("fleetcores-backend") and is_port_open(4030):
-            status, body, _ = http_get("http://localhost:4030/ready")
+        if is_container_running("fleetcores-backend") and is_port_open(4031):
+            status, body, _ = http_get("http://localhost:4031/ready")
             if status == 200:
                 data = json.loads(body)
                 self.assertEqual(data.get("status"), "ready")
@@ -190,16 +191,15 @@ class TestTier3CrossFeatureCombinations(unittest.TestCase):
     def test_c8_graceful_shutdown_coordination(self):
         """Pair 8: Graceful Shutdown Coordination & Resource Retention.
 
-        Validates that down action in startup script stops the compose stack
+        Validates that down action in product-stack.sh stops the compose stack
         cleanly without deleting named data volumes (preventing volume wipe).
         """
-        canonical_script = get_repo_root() / "Applications" / "FleetCores" / "scripts" / "docker-start.sh"
-        content = canonical_script.read_text(encoding="utf-8")
+        content = get_product_stack_script_path().read_text(encoding="utf-8")
 
         self.assertIn("stop|down)", content)
         # down should NOT include -v (which would delete named volumes)
-        self.assertIn('docker compose -f "$COMPOSE_FILE" down', content)
-        self.assertNotIn('down -v', content)
+        self.assertIn("run_compose down", content)
+        self.assertNotIn("down -v", content)
 
 
 if __name__ == "__main__":
