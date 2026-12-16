@@ -3,7 +3,7 @@ import logging
 import secrets
 import uuid
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from app.core.config import settings
 from app.auth.dependencies import invalidate_auth_caches
 from app.db.session import rls_bypass, set_tenant_context
@@ -49,12 +49,41 @@ async def complete_onboarding(
     if target_zx_org:
         async with rls_bypass(db):
             existing = (
-                await db.execute(select(Organisation).where(Organisation.zolexora_org_id == target_zx_org))
+                await db.execute(select(Organisation).where(func.upper(Organisation.zolexora_org_id) == target_zx_org.upper()))
             ).scalars().first()
         if existing:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This Zolexora business already has a FleetCores workspace.",
+            # Onboarding can be retried if the workspace commit succeeded but the browser
+            # lost the response. Treat the existing linked workspace as the result and
+            # ensure this verified business owner can resolve its membership afterward.
+            await set_tenant_context(db, existing.id, user_id=user_id)
+            member = (
+                await db.execute(
+                    select(OrganisationMember).where(
+                        OrganisationMember.organisation_id == existing.id,
+                        OrganisationMember.user_id == user_id,
+                    )
+                )
+            ).scalars().first()
+            if member is None:
+                member = OrganisationMember(
+                    id=uuid.uuid4(),
+                    organisation_id=existing.id,
+                    user_id=user_id,
+                    status=MemberStatus.ACTIVE,
+                    is_creator=False,
+                    is_commander=False,
+                )
+                db.add(member)
+            elif member.status != MemberStatus.ACTIVE:
+                member.status = MemberStatus.ACTIVE
+            role_code = "COMMANDER" if member.is_commander else "MEMBER"
+            await db.commit()
+            await db.refresh(existing)
+            invalidate_auth_caches(org_id=existing.id, user_id=user_id)
+            return OnboardingResponse(
+                organisation=OrganisationResponse.model_validate(existing),
+                role_code=role_code,
+                message="Existing FleetCores workspace linked successfully",
             )
 
     org_id = uuid.uuid4()
@@ -183,6 +212,7 @@ async def complete_onboarding(
     # Atomically commit everything
     await db.commit()
     await db.refresh(org)
+    invalidate_auth_caches(org_id=org_id, user_id=user_id)
 
     logger.info(f"Organisation '{org.name}' ({org.id}) created by Commander ({user_id})")
 

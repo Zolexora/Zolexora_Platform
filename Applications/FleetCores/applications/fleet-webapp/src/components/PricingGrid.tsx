@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ArrowRight } from 'lucide-react';
 
-interface Plan {
+export interface Plan {
   name: string;
   tagline: string;
+  monthlyPriceAmount: number;
   monthlyPrice: string;
   yearlyMonthlyPrice: string;
+  yearlyDiscountAmount: number;
+  yearlyTotalAmount: number;
   yearlyTotalNote: string;
   badge?: string;
   highlighted?: boolean;
@@ -15,12 +18,15 @@ interface Plan {
   features: string[];
 }
 
-const PLANS: Plan[] = [
+export const PLANS: Plan[] = [
   {
     name: 'Fleet Core',
     tagline: 'For established regional transporters automating dispatch, compliance, and GST billing.',
+    monthlyPriceAmount: 80000,
     monthlyPrice: '₹80,000',
     yearlyMonthlyPrice: '₹72,000',
+    yearlyDiscountAmount: 96000,
+    yearlyTotalAmount: 864000,
     yearlyTotalNote: '₹8,64,000 billed annually (save ₹96,000/yr)',
     ctaLabel: 'Start with Fleet Core',
     ctaLink: '/authentication',
@@ -35,8 +41,11 @@ const PLANS: Plan[] = [
   {
     name: 'Logistics Scale',
     tagline: 'For multi-branch 3PLs running dedicated Client Portals, vendor settlements, and dynamic billing.',
+    monthlyPriceAmount: 150000,
     monthlyPrice: '₹1,50,000',
     yearlyMonthlyPrice: '₹1,35,000',
+    yearlyDiscountAmount: 180000,
+    yearlyTotalAmount: 1620000,
     yearlyTotalNote: '₹16,20,000 billed annually (save ₹1,80,000/yr)',
     badge: 'Recommended',
     highlighted: true,
@@ -53,8 +62,11 @@ const PLANS: Plan[] = [
   {
     name: 'Enterprise',
     tagline: 'For national freight networks requiring full-scale orchestration, custom integrations, and priority SLA.',
+    monthlyPriceAmount: 250000,
     monthlyPrice: '₹2.5 L',
     yearlyMonthlyPrice: '₹2.25 L',
+    yearlyDiscountAmount: 300000,
+    yearlyTotalAmount: 2700000,
     yearlyTotalNote: '₹27,00,000 billed annually — 10% yearly discount (₹2,25,000/mo)',
     badge: '10% off yearly',
     ctaLabel: 'Talk to Enterprise Sales',

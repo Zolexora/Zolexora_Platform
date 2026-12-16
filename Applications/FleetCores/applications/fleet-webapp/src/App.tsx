@@ -94,11 +94,11 @@ function LegacyOperationsRedirect({ view }: { view: 'all' | 'duties' }) {
 
 function AuthPageWrapper({ children, showBack = false }: { children: React.ReactNode; showBack?: boolean }) {
   return (
-    <div className="relative flex min-h-screen items-center justify-center bg-slate-950 p-4">
+    <div className="relative flex min-h-screen items-center justify-center bg-[var(--page-bg)] p-4 text-[var(--ink)]">
       {showBack && (
         <Link
           to="/"
-          className="absolute top-6 left-6 inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3.5 py-2 text-xs font-medium text-slate-300 hover:border-slate-700 hover:text-white transition"
+          className="absolute left-4 top-4 inline-flex min-h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--muted)] transition hover:text-[var(--ink)] focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[var(--ring)] sm:left-6 sm:top-6"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           <span>Back</span>
@@ -129,7 +129,7 @@ function FleetcoresOnboardingRoute() {
   }
 
   return (
-    <AuthPageWrapper showBack>
+    <AuthPageWrapper>
       <WorkspaceSetup />
     </AuthPageWrapper>
   );

@@ -198,7 +198,8 @@ async def resolve_membership(
     Public users pick among their memberships with X-Organization-Id (default: oldest).
     """
     use_cache = settings.ENVIRONMENT != "test"
-    cache_key = (identity.id, identity.zolexora_org_id, requested_org_id)
+    normalized_zolexora_org_id = identity.zolexora_org_id.strip().upper() if identity.zolexora_org_id else None
+    cache_key = (identity.id, normalized_zolexora_org_id, requested_org_id)
     now = time.monotonic()
     if use_cache:
         hit = _MEMBERSHIP_CACHE.get(cache_key)
@@ -214,10 +215,10 @@ async def resolve_membership(
                 text(
                     f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                     "JOIN public.organisations o ON o.id = m.organisation_id "
-                    "WHERE m.user_id = :u AND o.zolexora_org_id = :z "
+                    "WHERE m.user_id = :u AND upper(o.zolexora_org_id) = :z "
                     "AND o.status = 'ACTIVE' AND m.status = 'ACTIVE' LIMIT 1"
                 ),
-                {"u": identity.id, "z": identity.zolexora_org_id},
+                {"u": identity.id, "z": normalized_zolexora_org_id},
             )).mappings().first()
             if row:
                 res_dict = dict(row)
@@ -226,8 +227,8 @@ async def resolve_membership(
                 return res_dict
             # First employee login: auto-provision membership once when the org is linked.
             org = (await db.execute(
-                text("SELECT id FROM public.organisations WHERE zolexora_org_id = :z AND status = 'ACTIVE'"),
-                {"z": identity.zolexora_org_id},
+                text("SELECT id FROM public.organisations WHERE upper(zolexora_org_id) = :z AND status = 'ACTIVE'"),
+                {"z": normalized_zolexora_org_id},
             )).scalar()
             if not org:
                 return None

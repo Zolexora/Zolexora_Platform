@@ -2,7 +2,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -159,7 +159,7 @@ async def link_my_zolexora_org(
         clash = (
             await db.execute(
                 select(Organisation).where(
-                    Organisation.zolexora_org_id == zx_org_id,
+                    func.upper(Organisation.zolexora_org_id) == zx_org_id,
                     Organisation.id != user.organisation_id,
                 )
             )

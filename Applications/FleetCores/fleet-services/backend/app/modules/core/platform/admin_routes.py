@@ -207,20 +207,21 @@ async def link_zolexora_org(
         org = (await db.execute(select(Organisation).where(Organisation.id == organisation_id))).scalar_one_or_none()
         if not org:
             raise HTTPException(status_code=404, detail="Organisation not found")
-        if body.zolexora_org_id:
+        normalized_zx_org_id = body.zolexora_org_id.strip().upper() if body.zolexora_org_id else None
+        if normalized_zx_org_id:
             taken = (await db.execute(
-                select(Organisation.id).where(Organisation.zolexora_org_id == body.zolexora_org_id, Organisation.id != org.id)
+                select(Organisation.id).where(func.upper(Organisation.zolexora_org_id) == normalized_zx_org_id, Organisation.id != org.id)
             )).scalar()
             if taken:
                 raise HTTPException(status_code=409, detail="That Zolexora organisation is already linked to another workspace")
-        org.zolexora_org_id = body.zolexora_org_id
+        org.zolexora_org_id = normalized_zx_org_id
         db.add(PlatformAuditLog(
             user_id=admin.id,
             organisation_id=org.id,
             event_type="ORGANISATION_ZOLEXORA_LINKED",
             entity_type="organisations",
             entity_id=str(org.id),
-            payload=f"Linked '{org.name}' to Zolexora organisation {body.zolexora_org_id or '(none)'}",
+            payload=f"Linked '{org.name}' to Zolexora organisation {normalized_zx_org_id or '(none)'}",
         ))
         await db.flush()
     await db.commit()
