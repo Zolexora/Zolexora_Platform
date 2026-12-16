@@ -76,6 +76,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
                     {"module_code": "operations", "page_code": "bookings", "action_code": "view"},
                     {"module_code": "operations", "page_code": "bookings", "action_code": "create"},
                     {"module_code": "operations", "page_code": "bookings", "action_code": "edit"},
+                    {"module_code": "operations", "page_code": "bookings", "action_code": "confirm"},
                     {"module_code": "operations", "page_code": "dispatch", "action_code": "view"},
                     {"module_code": "operations", "page_code": "dispatch", "action_code": "assign"},
                     {"module_code": "operations", "page_code": "duties", "action_code": "view"},

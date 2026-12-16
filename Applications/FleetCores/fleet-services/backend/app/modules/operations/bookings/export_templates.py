@@ -1,10 +1,10 @@
 import datetime
 import uuid
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, Uuid, func, select
+from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,7 +17,7 @@ from app.modules.operations.bookings.services_catalog import OrganisationService
 class BookingExportTemplate(Base):
     __tablename__ = "booking_export_templates"
     __table_args__ = (
-        UniqueConstraint("organisation_id", "service_id", "name", name="uq_booking_export_template_org_service_name"),
+        UniqueConstraint("organisation_id", "service_id", "template_type", "name", name="uq_booking_export_template_org_service_type_name"),
         Index("ix_booking_export_templates_organisation_id", "organisation_id"),
         Index("ix_booking_export_templates_service_id", "service_id"),
     )
@@ -29,7 +29,9 @@ class BookingExportTemplate(Base):
     service_id: Mapped[uuid.UUID] = mapped_column(
         Uuid, ForeignKey("organisation_services.id", ondelete="CASCADE"), nullable=False
     )
+    template_type: Mapped[str] = mapped_column(String(16), nullable=False, default="MIS", server_default="MIS")
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    array_row_modes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     included_columns: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -38,12 +40,16 @@ class BookingExportTemplate(Base):
 class ExportTemplateCreate(BaseModel):
     name: str = Field(..., min_length=2, max_length=120)
     service_id: uuid.UUID
+    template_type: Literal["MIS", "EDIT"] = "MIS"
+    array_row_modes: dict[str, Literal["MERGED", "SEPARATE_ROWS"]] = Field(default_factory=dict)
     included_columns: list[str] = Field(default_factory=list)
 
 
 class ExportTemplateUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=2, max_length=120)
     service_id: Optional[uuid.UUID] = None
+    template_type: Optional[Literal["MIS", "EDIT"]] = None
+    array_row_modes: Optional[dict[str, Literal["MERGED", "SEPARATE_ROWS"]]] = None
     included_columns: Optional[list[str]] = None
 
 
@@ -56,6 +62,8 @@ class ExportTemplateResponse(BaseModel):
     service_name: str
     service_code: str
     service_category: str
+    template_type: Literal["MIS", "EDIT"]
+    array_row_modes: dict[str, Literal["MERGED", "SEPARATE_ROWS"]] = Field(default_factory=dict)
     name: str
     included_columns: list[str] = Field(default_factory=list)
     created_at: datetime.datetime
@@ -105,6 +113,42 @@ def _eligible_export_columns(sheet: Any, service: OrganisationService) -> set[st
     return allowed
 
 
+_EDIT_DIRECT_FIELDS = {
+    "operating_unit_id", "duty_start_time", "duty_end_time", "operational_instructions",
+    "eway_bill_number", "eway_bill_valid_until", "escort_required", "escort_guard_name", "boarding_pin",
+}
+_EDIT_JSON_ROOTS = {"route_info", "vehicle_requirements", "driver_requirements", "stops", "custom_fields"}
+
+
+def _eligible_edit_columns(sheet: Any, service: OrganisationService) -> set[str]:
+    allowed: set[str] = set()
+    service_fields = service.standard_fields or {}
+    custom_fields = {str(item.get("key")): item for item in (service.custom_fields or []) if isinstance(item, dict)}
+    for column in sheet.columns:
+        if column.key == "custom_fields":
+            continue
+        if column.source == "CUSTOM":
+            field = custom_fields.get(column.key)
+            if field and field.get("field_mode") != "CALCULATED" and field.get("rate_card_role") not in ("VALUE_STORING", "CALCULATE_VALUE"):
+                allowed.add(f"custom_fields.{column.key}")
+            continue
+        if column.json_fields:
+            for field in column.json_fields:
+                root = field.path.split(".")[0].split("[")[0]
+                if root not in _EDIT_JSON_ROOTS or field.system_managed:
+                    continue
+                if field.rate_card_role in ("VALUE_STORING", "CALCULATE_VALUE"):
+                    continue
+                if service_fields.get(field.path) == "HIDDEN" or service_fields.get(root) == "HIDDEN":
+                    continue
+                allowed.add(field.path)
+        elif column.key in _EDIT_DIRECT_FIELDS and not column.system_managed and column.field_mode != "CALCULATED":
+            if column.rate_card_role not in ("VALUE_STORING", "CALCULATE_VALUE"):
+                if not column.service_field_key or service_fields.get(column.service_field_key) != "HIDDEN":
+                    allowed.add(column.key)
+    return allowed
+
+
 async def _get_service(ctx: OrgContext, service_id: uuid.UUID) -> OrganisationService:
     service = (await ctx.db.execute(select(OrganisationService).where(
         OrganisationService.id == service_id,
@@ -120,11 +164,11 @@ async def _get_service(ctx: OrgContext, service_id: uuid.UUID) -> OrganisationSe
     return service
 
 
-async def _validate_columns(ctx: OrgContext, service: OrganisationService, columns: list[str]) -> list[str]:
+async def _validate_columns(ctx: OrgContext, service: OrganisationService, columns: list[str], template_type: str) -> list[str]:
     from app.modules.operations.booking_field_schemas.master_sheet import get_master_sheet
 
     sheet = await get_master_sheet(ctx.db, ctx.organisation_id, category=service.service_category)
-    allowed = _eligible_export_columns(sheet, service)
+    allowed = _eligible_edit_columns(sheet, service) if template_type == "EDIT" else _eligible_export_columns(sheet, service)
     unknown = set(columns) - allowed
     if unknown:
         raise HTTPException(
@@ -142,6 +186,8 @@ def _response(template: BookingExportTemplate, service: OrganisationService) -> 
         service_name=service.name,
         service_code=service.code,
         service_category=service.service_category,
+        template_type=template.template_type,
+        array_row_modes=template.array_row_modes or {},
         name=template.name,
         included_columns=template.included_columns or [],
         created_at=template.created_at,
@@ -152,6 +198,7 @@ def _response(template: BookingExportTemplate, service: OrganisationService) -> 
 @router.get("", response_model=list[ExportTemplateResponse])
 async def list_export_templates(
     service_id: Optional[uuid.UUID] = Query(None),
+    template_type: Optional[Literal["MIS", "EDIT"]] = Query(None),
     ctx: OrgContext = Depends(require_org_any_permission(
         "operations.services.view", "operations.services.edit", "operations.bookings.view", "operations.bookings.create", "operations.bookings.edit"
     )),
@@ -162,6 +209,8 @@ async def list_export_templates(
     ).where(BookingExportTemplate.organisation_id == ctx.organisation_id)
     if service_id:
         stmt = stmt.where(BookingExportTemplate.service_id == service_id)
+    if template_type:
+        stmt = stmt.where(BookingExportTemplate.template_type == template_type)
     if scope.is_ou_restricted:
         if not scope.operating_unit_ids:
             return []
@@ -181,12 +230,20 @@ async def create_export_template(req: ExportTemplateCreate, ctx: OrgContext = De
     duplicate = (await ctx.db.execute(select(BookingExportTemplate.id).where(
         BookingExportTemplate.organisation_id == ctx.organisation_id,
         BookingExportTemplate.service_id == service.id,
+        BookingExportTemplate.template_type == req.template_type,
         func.lower(BookingExportTemplate.name) == name.lower(),
     ))).scalar_one_or_none()
     if duplicate:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export template with this name already exists for the selected service")
-    columns = await _validate_columns(ctx, service, req.included_columns)
-    template = BookingExportTemplate(organisation_id=ctx.organisation_id, service_id=service.id, name=name, included_columns=columns)
+    columns = await _validate_columns(ctx, service, req.included_columns, req.template_type)
+    template = BookingExportTemplate(
+        organisation_id=ctx.organisation_id,
+        service_id=service.id,
+        template_type=req.template_type,
+        array_row_modes=req.array_row_modes if req.template_type == "MIS" else {},
+        name=name,
+        included_columns=columns,
+    )
     ctx.db.add(template)
     await ctx.db.commit()
     await ctx.db.refresh(template)
@@ -202,21 +259,31 @@ async def update_export_template(template_id: uuid.UUID, req: ExportTemplateUpda
     if not template:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Export template not found")
     service = await _get_service(ctx, req.service_id or template.service_id)
+    template_type = req.template_type or template.template_type
     name = req.name.strip() if req.name is not None else template.name
     if not name:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Export name is required")
     duplicate = (await ctx.db.execute(select(BookingExportTemplate.id).where(
         BookingExportTemplate.organisation_id == ctx.organisation_id,
         BookingExportTemplate.service_id == service.id,
+        BookingExportTemplate.template_type == template_type,
         func.lower(BookingExportTemplate.name) == name.lower(),
         BookingExportTemplate.id != template.id,
     ))).scalar_one_or_none()
     if duplicate:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="An export template with this name already exists for the selected service")
+    service_changed = service.id != template.service_id
+    type_changed = template_type != template.template_type
+    if req.included_columns is not None or service_changed or type_changed:
+        columns = req.included_columns if req.included_columns is not None else list(template.included_columns or [])
+        template.included_columns = await _validate_columns(ctx, service, columns, template_type)
     template.name = name
     template.service_id = service.id
-    if req.included_columns is not None:
-        template.included_columns = await _validate_columns(ctx, service, req.included_columns)
+    template.template_type = template_type
+    if template_type == "MIS" and req.array_row_modes is not None:
+        template.array_row_modes = req.array_row_modes
+    elif template_type == "EDIT":
+        template.array_row_modes = {}
     await ctx.db.commit()
     await ctx.db.refresh(template)
     return _response(template, service)

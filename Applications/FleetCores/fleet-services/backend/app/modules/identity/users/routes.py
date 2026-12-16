@@ -6,10 +6,8 @@ from typing import Any, Dict, List, Optional
 from app.auth.catalog import expand_auth_permissions
 from app.auth.dependencies import (
     AuthenticatedIdentity,
-    AuthenticatedUser,
     OrgContext,
     ensure_profile,
-    get_current_active_organisation,
     get_current_identity,
     get_org_context,
     requested_org,

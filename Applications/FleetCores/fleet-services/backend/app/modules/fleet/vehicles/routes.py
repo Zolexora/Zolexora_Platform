@@ -1,7 +1,6 @@
 import uuid
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
     get_tenant_context,
@@ -10,7 +9,6 @@ from app.auth.dependencies import (
     require_org_any_permission,
 )
 from app.core.tenant import TenantContext
-from app.db.session import get_db
 from app.core.storage import MAX_UPLOAD_BYTES
 from app.modules.fleet.vehicles.schemas import (
     VehicleBulkCreateRequest,

@@ -56,6 +56,7 @@ from app.modules.operations.bookings.schemas import (
     BookingCreate,
     BookingResponse,
     BookingStatus,
+    BookingStop,
     BookingUpdate,
 )
 from app.modules.finance.billing.selection import select_rate_card_version

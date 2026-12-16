@@ -9,8 +9,6 @@ from app.core.time_engine import (
     IST,
     TimeWindow,
     assert_no_batch_overlaps,
-    assert_no_duty_conflicts,
-    assert_no_pairing_overlaps,
     intervals_overlap,
     normalize_utc,
     parse_datetime,

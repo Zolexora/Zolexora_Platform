@@ -305,7 +305,7 @@ def test_milestone_order_starts_duty_before_arrived_pickup():
     assert MILESTONE_PREVIOUS[DutyStatus.ARRIVED_PICKUP] == [DutyStatus.STARTED]
     assert MILESTONE_PREVIOUS[DutyStatus.IN_TRANSIT] == [DutyStatus.ARRIVED_PICKUP]
     assert MILESTONE_PREVIOUS[DutyStatus.ARRIVED_DROP] == [DutyStatus.IN_TRANSIT]
-    assert MILESTONE_PREVIOUS[DutyStatus.DUTY_COMPLETED] == [DutyStatus.ARRIVED_DROP]
+    assert MILESTONE_PREVIOUS[DutyStatus.DUTY_COMPLETED] == [DutyStatus.ARRIVED_DROP, DutyStatus.DISPATCHED]
 
 
 def test_financial_engine_json_safe_handles_datetime_and_decimal():

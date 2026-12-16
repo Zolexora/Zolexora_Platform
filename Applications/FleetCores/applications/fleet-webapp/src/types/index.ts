@@ -395,6 +395,8 @@ export interface BookingExportTemplate {
   service_name: string;
   service_code: string;
   service_category: BookingServiceType;
+  template_type: 'MIS' | 'EDIT';
+  array_row_modes: Record<string, 'MERGED' | 'SEPARATE_ROWS'>;
   name: string;
   included_columns: string[];
   created_at: string;
