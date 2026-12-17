@@ -192,11 +192,32 @@ export function ExportSettingsPage() {
     return row ? [row] : [];
   });
   const includedRowPaths = new Set(orderedIncludedRows.map((row) => row.path));
+  const representedArrayGroups = new Set(options.flatMap((option) => option.arrayPrefix ? [option.arrayPrefix] : []));
+  const layoutOnlyRows = formTemplateType === 'MIS'
+    ? arrayGroups
+      .filter((group) => !representedArrayGroups.has(group.prefix))
+      .map((group) => ({
+        key: `layout:${group.prefix}`,
+        main: group.label,
+        sub: 'No visible detail fields for this service',
+        path: group.prefix,
+        dbType: 'Repeated group',
+        source: 'Layout',
+        arrayPrefix: group.prefix,
+      }))
+    : [];
   const displayTemplateRows = [
     ...fixedTemplateRows,
     ...orderedIncludedRows,
     ...optionalRows.filter((row) => !includedRowPaths.has(row.path)),
+    ...layoutOnlyRows,
   ];
+  const firstArrayRowByPrefix = new Map<string, string>();
+  for (const row of displayTemplateRows) {
+    const option = optionMap.get(row.path);
+    const prefix = option?.arrayPrefix ?? ('arrayPrefix' in row && typeof row.arrayPrefix === 'string' ? row.arrayPrefix : undefined);
+    if (prefix && !firstArrayRowByPrefix.has(prefix)) firstArrayRowByPrefix.set(prefix, row.key);
+  }
 
   return <div className="space-y-5">
     <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
@@ -226,13 +247,14 @@ export function ExportSettingsPage() {
               <p className="mt-1 text-xs text-slate-400">Only columns available to this service are listed. {formTemplateType === 'MIS' ? 'Booking # and Duty Numbers are always included.' : 'Booking ID, Booking #, and Booking Status are fixed in edit CSVs.'} Drag the grip or use the arrows to arrange selected columns in the export.</p>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-800">
-              <table className="w-full min-w-[1180px] text-left text-xs text-slate-300">
+              <table className="w-full min-w-[1400px] text-left text-xs text-slate-300">
                 <thead className="bg-slate-950/80 text-[10px] uppercase tracking-wider text-slate-400">
                   <tr>
                     <th className="px-3 py-2.5">Main Column Header</th>
                     <th className="px-3 py-2.5">Sub Column Header</th>
                     <th className="px-3 py-2.5">Key / Path</th>
                     <th className="px-3 py-2.5">DB Type</th>
+                    <th className="px-3 py-2.5">Array Row Layout</th>
                     <th className="px-3 py-2.5">Master Sheet Default</th>
                     <th className="px-3 py-2.5">Export Order</th>
                     <th className="px-3 py-2.5">Reorder</th>
@@ -245,6 +267,7 @@ export function ExportSettingsPage() {
                     const fixed = row.source === 'Fixed';
                     const included = fixed || includedColumns.includes(row.path);
                     const order = includedColumns.indexOf(row.path);
+                    const arrayPrefix: string | undefined = option?.arrayPrefix ?? ('arrayPrefix' in row && typeof row.arrayPrefix === 'string' ? row.arrayPrefix : undefined);
                     return <tr
                       key={row.key}
                       onDragOver={(event) => { if (draggingColumn && included && !fixed) event.preventDefault(); }}
@@ -259,6 +282,22 @@ export function ExportSettingsPage() {
                       <td className="px-3 py-2">{row.sub}</td>
                       <td className="px-3 py-2 font-mono text-[10px] text-slate-400">{row.path}</td>
                       <td className="px-3 py-2">{row.dbType}</td>
+                      <td className="px-3 py-2">
+                        {formTemplateType === 'MIS' && arrayPrefix ? (
+                          firstArrayRowByPrefix.get(arrayPrefix) === row.key ? (
+                          <select
+                            aria-label={`${getArrayLabel(arrayPrefix)} row layout`}
+                            value={arrayRowModes[arrayPrefix] ?? (arrayPrefix === 'route_info.passengers' ? selectedService?.passenger_export_mode ?? 'MERGED' : 'MERGED')}
+                            disabled={!canEdit}
+                            onChange={(event) => setArrayRowModes((current) => ({ ...current, [arrayPrefix]: event.target.value as 'MERGED' | 'SEPARATE_ROWS' }))}
+                            className="min-w-56 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-slate-200 disabled:opacity-50"
+                          >
+                            <option value="MERGED">Keep items in one booking row</option>
+                            <option value="SEPARATE_ROWS">Separate row for each item</option>
+                          </select>
+                          ) : <span className="text-[11px] text-slate-500">Shared: {getArrayLabel(arrayPrefix)}</span>
+                        ) : '—'}
+                      </td>
                       <td className="px-3 py-2">{row.source}</td>
                       <td className="px-3 py-2">{fixed ? 'Fixed' : order >= 0 ? order + 1 : '—'}</td>
                       <td className="px-3 py-2">
@@ -280,28 +319,13 @@ export function ExportSettingsPage() {
                       </td>
                     </tr>;
                   })}
-                  {sheetLoading && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">Loading Master Sheet columns…</td></tr>}
-                  {!sheetLoading && templateRows.length === fixedColumns.length && <tr><td colSpan={8} className="px-3 py-6 text-center text-slate-500">No optional or required service columns are available.</td></tr>}
+                  {sheetLoading && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">Loading Master Sheet columns…</td></tr>}
+                  {!sheetLoading && templateRows.length === fixedColumns.length && layoutOnlyRows.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">No optional or required service columns are available.</td></tr>}
                 </tbody>
               </table>
             </div>
             <p className="text-xs text-slate-500">{includedColumns.length} optional columns selected, plus {fixedColumns.length} fixed columns.</p>
           </section>
-          {formTemplateType === 'MIS' && arrayGroups.length > 0 && <section className="space-y-3 rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-            <div>
-              <h3 className="text-sm font-semibold text-white">Repeated Field Row Layout</h3>
-              <p className="mt-1 text-xs text-slate-400">Choose separately for each repeated field group. If multiple groups use separate rows, values align by item position and the export uses the longest group length, avoiding a Cartesian row multiplication.</p>
-            </div>
-            <div className="divide-y divide-slate-800 rounded-lg border border-slate-800 bg-slate-950/60">
-              {arrayGroups.map((group) => <div key={group.prefix} className="flex flex-wrap items-center justify-between gap-3 px-3 py-2.5">
-                <div><p className="text-sm font-medium text-slate-200">{group.label}</p><p className="font-mono text-[10px] text-slate-500">{group.prefix}</p></div>
-                <select aria-label={`${group.label} row layout`} value={arrayRowModes[group.prefix] ?? (group.prefix === 'route_info.passengers' ? selectedService.passenger_export_mode ?? 'MERGED' : 'MERGED')} disabled={!canEdit} onChange={(event) => setArrayRowModes((current) => ({ ...current, [group.prefix]: event.target.value as 'MERGED' | 'SEPARATE_ROWS' }))} className="min-w-60 rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-200 disabled:opacity-50">
-                  <option value="MERGED">Keep all items in one booking row</option>
-                  <option value="SEPARATE_ROWS">Separate export row for each item</option>
-                </select>
-              </div>)}
-            </div>
-          </section>}
         </>}
       </div>
     </FormModal>}
