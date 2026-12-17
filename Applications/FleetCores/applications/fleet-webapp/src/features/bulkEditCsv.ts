@@ -77,12 +77,17 @@ export function parseBulkEditCsv(
     arrayRowIndexColumn?: string;
     arrayRowCountColumn?: string;
     rejectBlankCells?: boolean;
+    columnHeaders?: Record<string, string>;
   },
 ): BulkEditCsvRow[] {
   if (text.length > 5_000_000) throw new Error('CSV file must be smaller than 5 MB.');
   const rows = readCsv(text);
   if (rows.length < 2) throw new Error('CSV must contain a header and at least one data row.');
-  const headers = rows[0].map((header) => header.trim());
+  const allowedPaths = new Set([options.idColumn, ...options.editableFields, ...options.readonlyFields]);
+  const exportedToCanonical = new Map(Object.entries(options.columnHeaders ?? {})
+    .filter(([path, label]) => allowedPaths.has(path) && label.trim())
+    .map(([path, label]) => [label.trim(), path]));
+  const headers = rows[0].map((header) => exportedToCanonical.get(header.trim()) ?? header.trim());
   if (new Set(headers).size !== headers.length) throw new Error('CSV contains duplicate column names.');
   const idIndex = headers.indexOf(options.idColumn);
   if (idIndex < 0) throw new Error(`CSV is missing the ${options.idColumn} column.`);

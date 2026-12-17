@@ -909,6 +909,7 @@ async def test_edit_export_template_persists_array_row_modes(monkeypatch):
         service_id=service_id,
         template_type="EDIT",
         array_row_modes={},
+        column_headers={},
         name="Editable Passenger Export",
         included_columns=["route_info.passengers[].name"],
         created_at=now,
@@ -961,3 +962,20 @@ async def test_edit_export_template_persists_array_row_modes(monkeypatch):
     assert template.array_row_modes == row_modes
     assert response.array_row_modes == row_modes
     assert db.committed is True
+
+
+def test_export_template_custom_headers_are_normalized_and_unique():
+    from app.modules.operations.bookings.export_templates import ExportTemplateCreate
+
+    payload = ExportTemplateCreate(
+        name="Renamed Columns",
+        service_id=uuid.uuid4(),
+        column_headers={"booking_id": "  Reference ID  ", "status": "Current State"},
+    )
+    assert payload.column_headers == {"booking_id": "Reference ID", "status": "Current State"}
+    with pytest.raises(ValidationError):
+        ExportTemplateCreate(
+            name="Duplicate Headers",
+            service_id=uuid.uuid4(),
+            column_headers={"booking_id": "Reference", "status": " reference "},
+        )

@@ -84,6 +84,7 @@ export function ExportSettingsPage() {
   const [templateName, setTemplateName] = useState('');
   const [includedColumns, setIncludedColumns] = useState<string[]>([]);
   const [arrayRowModes, setArrayRowModes] = useState<Record<string, 'MERGED' | 'SEPARATE_ROWS'>>({});
+  const [columnHeaders, setColumnHeaders] = useState<Record<string, string>>({});
   const [draggingColumn, setDraggingColumn] = useState('');
   const [defaultsLoadedFor, setDefaultsLoadedFor] = useState('');
   const [error, setError] = useState('');
@@ -122,7 +123,7 @@ export function ExportSettingsPage() {
   }, [isOpen, selectedService, masterSheet, defaultsLoadedFor, options, formTemplateType]);
 
   const saveMutation = useMutation({
-    mutationFn: (payload: { id?: string; name: string; service_id: string; template_type: ExportTemplateKind; array_row_modes: Record<string, 'MERGED' | 'SEPARATE_ROWS'>; included_columns: string[] }) => apiClient<BookingExportTemplate>(payload.id ? `/api/v1/booking-export-templates/${payload.id}` : '/api/v1/booking-export-templates', {
+    mutationFn: (payload: { id?: string; name: string; service_id: string; template_type: ExportTemplateKind; array_row_modes: Record<string, 'MERGED' | 'SEPARATE_ROWS'>; column_headers: Record<string, string>; included_columns: string[] }) => apiClient<BookingExportTemplate>(payload.id ? `/api/v1/booking-export-templates/${payload.id}` : '/api/v1/booking-export-templates', {
       method: payload.id ? 'PATCH' : 'POST', body: JSON.stringify(payload),
     }),
     onSuccess: async () => { setError(''); setIsOpen(false); await queryClient.invalidateQueries({ queryKey: ['booking-export-templates'] }); },
@@ -133,17 +134,19 @@ export function ExportSettingsPage() {
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ['booking-export-templates'] }); },
   });
 
-  const openNew = () => { setEditing(null); setServiceId(''); setTemplateName(''); setIncludedColumns([]); setArrayRowModes({}); setDefaultsLoadedFor(''); setError(''); setIsOpen(true); };
+  const openNew = () => { setEditing(null); setServiceId(''); setTemplateName(''); setIncludedColumns([]); setArrayRowModes({}); setColumnHeaders({}); setDefaultsLoadedFor(''); setError(''); setIsOpen(true); };
   const openEdit = (template: BookingExportTemplate) => {
     const templateService = services.find((service) => service.id === template.service_id);
     setEditing(template); setActiveType(template.template_type); setServiceId(template.service_id); setTemplateName(template.name); setIncludedColumns(template.included_columns);
     setArrayRowModes(template.array_row_modes && Object.keys(template.array_row_modes).length ? template.array_row_modes : templateService?.service_category === 'PASSENGER' ? { 'route_info.passengers': templateService.passenger_export_mode ?? 'MERGED' } : {});
+    setColumnHeaders(template.column_headers ?? {});
     setDefaultsLoadedFor(template.service_id); setError(''); setIsOpen(true);
   };
   const chooseService = (id: string) => {
     const service = services.find((item) => item.id === id);
     setServiceId(id); setDefaultsLoadedFor(''); setIncludedColumns([]);
     setArrayRowModes(service?.service_category === 'PASSENGER' ? { 'route_info.passengers': service.passenger_export_mode ?? 'MERGED' } : {});
+    setColumnHeaders({});
   };
   const toggleColumn = (path: string) => setIncludedColumns((current) => current.includes(path) ? current.filter((item) => item !== path) : [...current, path]);
   const moveColumn = (path: string, direction: -1 | 1) => setIncludedColumns((current) => {
@@ -163,12 +166,15 @@ export function ExportSettingsPage() {
     reordered.splice(to, 0, path);
     return reordered;
   });
-  const submit = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selectedService) { setError('Choose a service for this export template.'); return; }
-    if (!templateName.trim()) { setError('Enter an export template name.'); return; }
-    const cleanedColumns = includedColumns.filter((path) => optionMap.has(path));
-    saveMutation.mutate({ id: editing?.id, name: templateName.trim(), service_id: selectedService.id, template_type: formTemplateType, array_row_modes: arrayRowModes, included_columns: cleanedColumns });
+  const getDefaultHeader = (row: { path: string; main: string; sub: string; source: string }) => {
+    if (row.source === 'Fixed') {
+      if (row.path === 'booking_id') return 'Booking ID';
+      if (row.path === 'booking_number') return 'Booking #';
+      if (row.path === 'status') return 'Booking Status';
+      if (row.path === 'duty_numbers') return 'Duty Numbers';
+      return row.main;
+    }
+    return row.sub && row.sub !== '—' && row.sub !== 'Combined fields' ? row.sub : row.main;
   };
 
   const rows = (masterSheet?.columns ?? []).flatMap((column) => {
@@ -221,6 +227,28 @@ export function ExportSettingsPage() {
     ...optionalRows.filter((row) => !includedRowPaths.has(row.path)),
     ...layoutOnlyRows,
   ];
+  const submit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedService) { setError('Choose a service for this export template.'); return; }
+    if (!templateName.trim()) { setError('Enter an export template name.'); return; }
+    const cleanedColumns = includedColumns.filter((path) => optionMap.has(path));
+    const activeRows = [...fixedTemplateRows, ...orderedIncludedRows];
+    const seenHeaders = new Set<string>(formTemplateType === 'EDIT' ? ['__array_row_index', '__array_row_count'] : []);
+    const cleanedHeaders: Record<string, string> = {};
+    for (const row of activeRows) {
+      const defaultHeader = getDefaultHeader(row);
+      const custom = columnHeaders[row.path]?.trim() ?? '';
+      const effective = custom || (formTemplateType === 'EDIT' ? row.path : defaultHeader);
+      const normalized = effective.toLowerCase();
+      if (seenHeaders.has(normalized)) {
+        setError(`Export header "${effective}" is already used by another column. Use unique headers.`);
+        return;
+      }
+      seenHeaders.add(normalized);
+      if (custom && custom !== defaultHeader) cleanedHeaders[row.path] = custom;
+    }
+    saveMutation.mutate({ id: editing?.id, name: templateName.trim(), service_id: selectedService.id, template_type: formTemplateType, array_row_modes: arrayRowModes, column_headers: cleanedHeaders, included_columns: cleanedColumns });
+  };
 
   return <div className="space-y-5">
     <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
@@ -250,12 +278,13 @@ export function ExportSettingsPage() {
               <p className="mt-1 text-xs text-slate-400">Only columns available to this service are listed. {formTemplateType === 'MIS' ? 'Booking # and Duty Numbers are always included.' : 'Booking ID, Booking #, and Booking Status are fixed in edit CSVs.'} Drag the grip or use the arrows to arrange selected columns in the export.</p>
             </div>
             <div className="overflow-x-auto rounded-xl border border-slate-800">
-              <table className="w-full min-w-[1400px] text-left text-xs text-slate-300">
+              <table className="w-full min-w-[1580px] text-left text-xs text-slate-300">
                 <thead className="bg-slate-950/80 text-[10px] uppercase tracking-wider text-slate-400">
                   <tr>
                     <th className="px-3 py-2.5">Main Column Header</th>
                     <th className="px-3 py-2.5">Sub Column Header</th>
                     <th className="px-3 py-2.5">Key / Path</th>
+                    <th className="px-3 py-2.5">Export Header</th>
                     <th className="px-3 py-2.5">DB Type</th>
                     <th className="px-3 py-2.5">Array Row Layout</th>
                     <th className="px-3 py-2.5">Master Sheet Default</th>
@@ -271,6 +300,7 @@ export function ExportSettingsPage() {
                     const included = fixed || includedColumns.includes(row.path);
                     const order = includedColumns.indexOf(row.path);
                     const arrayPrefix: string | undefined = option?.arrayPrefix ?? ('arrayPrefix' in row && typeof row.arrayPrefix === 'string' ? row.arrayPrefix : undefined);
+                    const defaultHeader = getDefaultHeader(row);
                     return <tr
                       key={row.key}
                       onDragOver={(event) => { if (draggingColumn && included && !fixed) event.preventDefault(); }}
@@ -284,6 +314,7 @@ export function ExportSettingsPage() {
                       <td className="px-3 py-2">{row.main}</td>
                       <td className="px-3 py-2">{row.sub}</td>
                       <td className="px-3 py-2 font-mono text-[10px] text-slate-400">{row.path}</td>
+                      <td className="px-3 py-2"><input aria-label={`Export header for ${defaultHeader}`} placeholder={defaultHeader} value={columnHeaders[row.path] ?? defaultHeader} disabled={!canEdit} maxLength={120} onChange={(event) => setColumnHeaders((current) => ({ ...current, [row.path]: event.target.value }))} className="min-w-44 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-slate-200 disabled:opacity-50" /></td>
                       <td className="px-3 py-2">{row.dbType}</td>
                       <td className="px-3 py-2">
                         {arrayPrefix ? (
@@ -320,8 +351,8 @@ export function ExportSettingsPage() {
                       </td>
                     </tr>;
                   })}
-                  {sheetLoading && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">Loading Master Sheet columns…</td></tr>}
-                  {!sheetLoading && templateRows.length === fixedColumns.length && layoutOnlyRows.length === 0 && <tr><td colSpan={9} className="px-3 py-6 text-center text-slate-500">No optional or required service columns are available.</td></tr>}
+                  {sheetLoading && <tr><td colSpan={10} className="px-3 py-6 text-center text-slate-500">Loading Master Sheet columns…</td></tr>}
+                  {!sheetLoading && templateRows.length === fixedColumns.length && layoutOnlyRows.length === 0 && <tr><td colSpan={10} className="px-3 py-6 text-center text-slate-500">No optional or required service columns are available.</td></tr>}
                 </tbody>
               </table>
             </div>

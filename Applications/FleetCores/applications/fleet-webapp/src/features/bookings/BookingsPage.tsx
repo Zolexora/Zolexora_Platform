@@ -1453,10 +1453,13 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   })));
   const exportEditTargetBookings = () => {
     const hasSeparateRows = separateEditArrayFields.size > 0;
+    const headerFor = (path: string, fallback: string) => selectedEditTemplate?.column_headers?.[path]?.trim() || fallback;
     const headers = [
-      'booking_id', 'booking_number', 'status',
+      headerFor('booking_id', 'booking_id'),
+      headerFor('booking_number', 'booking_number'),
+      headerFor('status', 'status'),
       ...(hasSeparateRows ? [ARRAY_ROW_INDEX_COLUMN, ARRAY_ROW_COUNT_COLUMN] : []),
-      ...editTargetCsvFields.map((field) => field.path),
+      ...editTargetCsvFields.map((field) => headerFor(field.path, field.path)),
     ];
     downloadCsv(
       headers,
@@ -1485,6 +1488,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       try {
         const parsed = parseBulkEditCsv(String(reader.result ?? ''), {
           idColumn: 'booking_id',
+          columnHeaders: selectedEditTemplate?.column_headers ?? {},
           editableFields: editTargetCsvFields.map((field) => field.path),
           readonlyFields: [
             'booking_number', 'status',
@@ -1495,7 +1499,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           dateFields: editTargetCsvFields.filter((field) => field.fieldType === 'date' && !field.dateTime).map((field) => field.path),
           dateTimeFields: editTargetCsvFields.filter((field) => field.dateTime).map((field) => field.path),
           arrayFields: editTargetCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
-          clearableFields: editTargetCsvFields.filter((field) => !field.path.includes('[].')).map((field) => field.path),
+          clearableFields: editTargetCsvFields.filter((field) => !field.path.includes('[].') || separateEditArrayFields.has(field.path)).map((field) => field.path),
           arrayRowModes: editArrayRowModes,
           arrayRowIndexColumn: ARRAY_ROW_INDEX_COLUMN,
           arrayRowCountColumn: ARRAY_ROW_COUNT_COLUMN,

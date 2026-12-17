@@ -56,14 +56,16 @@ function withDutyColumns(columns: ExportColumnSpec[], dutiesByBooking: BookingDu
   const dutiesFor = (booking: Booking) => [...(dutiesByBooking[booking.id] ?? [])]
     .sort((a, b) => a.scheduled_start_time.localeCompare(b.scheduled_start_time) || a.duty_number.localeCompare(b.duty_number));
   const bookingNumberColumn: ExportColumnSpec = {
+    key: 'booking_number',
     header: 'Booking #',
     render: (booking) => booking.booking_number,
   };
   const dutyNumberColumn: ExportColumnSpec = {
+    key: 'duty_numbers',
     header: 'Duty Numbers',
     render: (booking) => dutiesFor(booking).map((duty) => duty.duty_number).join(' | '),
   };
-  const optionalColumns = columns.filter((column) => column.header !== 'Booking #' && column.header !== 'Duty Numbers');
+  const optionalColumns = columns.filter((column) => column.key !== 'booking_number' && column.key !== 'duty_numbers');
   return [
     bookingNumberColumn,
     dutyNumberColumn,
@@ -421,7 +423,8 @@ export function downloadBookingsCSV(
   const columns = relevantSheets.length > 0
     ? buildColumnsFromSheets(relevantSheets, customerMap, selectedService, template)
     : FALLBACK_COLUMNS;
-  const effectiveColumns = withDutyColumns(columns.length > 0 ? columns : FALLBACK_COLUMNS, dutiesByBooking);
+  const effectiveColumns = withDutyColumns(columns.length > 0 ? columns : FALLBACK_COLUMNS, dutiesByBooking)
+    .map((column) => ({ ...column, header: template?.column_headers?.[column.key ?? '']?.trim() || column.header }));
 
   const lines = [effectiveColumns.map((c) => escapeCsvField(c.header)).join(',')];
   for (const b of rows) {
@@ -465,7 +468,8 @@ export async function downloadBookingsXLSX(
   const columns = relevantSheets.length > 0
     ? buildColumnsFromSheets(relevantSheets, customerMap, selectedService, template)
     : FALLBACK_COLUMNS;
-  const effectiveColumns = withDutyColumns(columns.length > 0 ? columns : FALLBACK_COLUMNS, dutiesByBooking);
+  const effectiveColumns = withDutyColumns(columns.length > 0 ? columns : FALLBACK_COLUMNS, dutiesByBooking)
+    .map((column) => ({ ...column, header: template?.column_headers?.[column.key ?? '']?.trim() || column.header }));
 
   const workbook = new ExcelJS.Workbook();
   workbook.creator = 'Zolexora FleetCores';

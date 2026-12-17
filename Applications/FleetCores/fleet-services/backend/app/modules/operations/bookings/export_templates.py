@@ -3,7 +3,7 @@ import uuid
 from typing import Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import DateTime, ForeignKey, Index, String, UniqueConstraint, Uuid, func, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -32,6 +32,7 @@ class BookingExportTemplate(Base):
     template_type: Mapped[str] = mapped_column(String(16), nullable=False, default="MIS", server_default="MIS")
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     array_row_modes: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
+    column_headers: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict, server_default="{}")
     included_columns: Mapped[list] = mapped_column(JSONB, nullable=False, default=list, server_default="[]")
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), server_default=func.now(), onupdate=func.now(), nullable=False)
@@ -42,7 +43,13 @@ class ExportTemplateCreate(BaseModel):
     service_id: uuid.UUID
     template_type: Literal["MIS", "EDIT"] = "MIS"
     array_row_modes: dict[str, Literal["MERGED", "SEPARATE_ROWS"]] = Field(default_factory=dict)
+    column_headers: dict[str, str] = Field(default_factory=dict)
     included_columns: list[str] = Field(default_factory=list)
+
+    @field_validator("column_headers")
+    @classmethod
+    def validate_column_headers(cls, values: dict[str, str]) -> dict[str, str]:
+        return _clean_column_headers(values)
 
 
 class ExportTemplateUpdate(BaseModel):
@@ -50,7 +57,13 @@ class ExportTemplateUpdate(BaseModel):
     service_id: Optional[uuid.UUID] = None
     template_type: Optional[Literal["MIS", "EDIT"]] = None
     array_row_modes: Optional[dict[str, Literal["MERGED", "SEPARATE_ROWS"]]] = None
+    column_headers: Optional[dict[str, str]] = None
     included_columns: Optional[list[str]] = None
+
+    @field_validator("column_headers")
+    @classmethod
+    def validate_column_headers(cls, values: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
+        return _clean_column_headers(values) if values is not None else None
 
 
 class ExportTemplateResponse(BaseModel):
@@ -64,6 +77,7 @@ class ExportTemplateResponse(BaseModel):
     service_category: str
     template_type: Literal["MIS", "EDIT"]
     array_row_modes: dict[str, Literal["MERGED", "SEPARATE_ROWS"]] = Field(default_factory=dict)
+    column_headers: dict[str, str] = Field(default_factory=dict)
     name: str
     included_columns: list[str] = Field(default_factory=list)
     created_at: datetime.datetime
@@ -71,6 +85,15 @@ class ExportTemplateResponse(BaseModel):
 
 
 router = APIRouter(prefix="/api/v1/booking-export-templates", tags=["Booking Export Templates"])
+
+
+def _clean_column_headers(values: dict[str, str]) -> dict[str, str]:
+    cleaned = {key: label.strip() for key, label in values.items() if label.strip()}
+    if any(not label or len(label) > 120 for label in cleaned.values()):
+        raise ValueError("Export column headers must contain between 1 and 120 characters")
+    if len({label.casefold() for label in cleaned.values()}) != len(cleaned):
+        raise ValueError("Export column headers must be unique")
+    return cleaned
 
 
 def _merged_column_key(first_path: str, separator: str, second_path: str) -> str:
@@ -188,6 +211,7 @@ def _response(template: BookingExportTemplate, service: OrganisationService) -> 
         service_category=service.service_category,
         template_type=template.template_type,
         array_row_modes=template.array_row_modes or {},
+        column_headers=template.column_headers or {},
         name=template.name,
         included_columns=template.included_columns or [],
         created_at=template.created_at,
@@ -241,6 +265,7 @@ async def create_export_template(req: ExportTemplateCreate, ctx: OrgContext = De
         service_id=service.id,
         template_type=req.template_type,
         array_row_modes=req.array_row_modes,
+        column_headers=req.column_headers,
         name=name,
         included_columns=columns,
     )
@@ -284,6 +309,10 @@ async def update_export_template(template_id: uuid.UUID, req: ExportTemplateUpda
         template.array_row_modes = req.array_row_modes
     elif type_changed:
         template.array_row_modes = {}
+    if req.column_headers is not None:
+        template.column_headers = req.column_headers
+    elif type_changed:
+        template.column_headers = {}
     await ctx.db.commit()
     await ctx.db.refresh(template)
     return _response(template, service)
