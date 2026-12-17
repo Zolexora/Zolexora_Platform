@@ -8,6 +8,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
+import { isConflictError, isRateLimitError } from '../../../src/lib/api';
 import { dutiesService } from '../../../src/services/dutiesService';
 import { theme } from '../../../src/lib/theme';
 import { Card } from '../../../src/components/Card';
@@ -222,7 +223,17 @@ export default function CompleteTripScreen() {
       router.back();
     },
     onError: (err: Error) => {
-      Alert.alert('Failed to Complete Trip', err.message);
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['trip', tripId] });
+        qc.invalidateQueries({ queryKey: ['duty', dutyId] });
+        qc.invalidateQueries({ queryKey: ['duties'] });
+      }
+      const title = isRateLimitError(err)
+        ? 'Too Many Attempts'
+        : isConflictError(err)
+          ? 'Trip Locked'
+          : 'Failed to Complete Trip';
+      Alert.alert(title, err.message);
     },
   });
 

@@ -15,6 +15,7 @@ import {
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { isConflictError, isRateLimitError } from '../../src/lib/api';
 import { dutiesService, TripRecord } from '../../src/services/dutiesService';
 import { useAuth } from '../../src/context/AuthContext';
 import { useDriverLocation } from '../../src/lib/useDriverLocation';
@@ -235,7 +236,22 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       qc.invalidateQueries({ queryKey: ['trip-events', trip?.id] });
     },
-    onError: (err: Error) => Alert.alert('Stop Update Failed', err.message),
+    onError: (err: Error) => {
+      if (isRateLimitError(err)) {
+        setPinPrompt(null);
+        setPinValue('');
+        Alert.alert('PIN Temporarily Locked', err.message);
+        return;
+      }
+      if (isConflictError(err)) {
+        setPinPrompt(null);
+        setPinValue('');
+        qc.invalidateQueries({ queryKey: ['duty', id] });
+        qc.invalidateQueries({ queryKey: ['duties'] });
+        qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Duty Locked' : 'Stop Update Failed', err.message);
+    },
   });
 
   const escortMutation = useMutation({
@@ -266,11 +282,36 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       Alert.alert('✅ Safe Drop Confirmed', 'Night-shift employee safe drop has been logged.');
     },
-    onError: (err: Error) => Alert.alert('Safe Drop Failed', err.message),
+    onError: (err: Error) => {
+      if (isRateLimitError(err)) {
+        setPinPrompt(null);
+        setPinValue('');
+        Alert.alert('PIN Temporarily Locked', err.message);
+        return;
+      }
+      if (isConflictError(err)) {
+        setPinPrompt(null);
+        setPinValue('');
+        qc.invalidateQueries({ queryKey: ['duty', id] });
+        qc.invalidateQueries({ queryKey: ['duties'] });
+        qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Duty Locked' : 'Safe Drop Failed', err.message);
+    },
   });
 
   const handleReportException = () => {
     setExceptionModalVisible(true);
+  };
+
+  const syncDutyAfterConflict = (err: Error, title: string) => {
+    if (isConflictError(err)) {
+      qc.invalidateQueries({ queryKey: ['duties'] });
+      qc.invalidateQueries({ queryKey: ['duty', id] });
+      qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+      qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
+    }
+    Alert.alert(isConflictError(err) ? 'Duty Locked' : title, err.message);
   };
 
   const dispatchMutation = useMutation({
@@ -280,7 +321,7 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['duty', id] });
       qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
     },
-    onError: (err: Error) => Alert.alert('Dispatch Failed', err.message),
+    onError: (err: Error) => syncDutyAfterConflict(err, 'Dispatch Failed'),
   });
 
   const acceptMutation = useMutation({
@@ -291,7 +332,7 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
     },
-    onError: (err: Error) => Alert.alert('Accept Failed', err.message),
+    onError: (err: Error) => syncDutyAfterConflict(err, 'Accept Failed'),
   });
 
   const rejectMutation = useMutation({
@@ -302,7 +343,7 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
       router.back();
     },
-    onError: (err: Error) => Alert.alert('Reject Failed', err.message),
+    onError: (err: Error) => syncDutyAfterConflict(err, 'Reject Failed'),
   });
 
   const milestoneMutation = useMutation({
@@ -314,7 +355,7 @@ export default function DutyDetailScreen() {
       qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       qc.invalidateQueries({ queryKey: ['dashboard-dispatch'] });
     },
-    onError: (err: Error) => Alert.alert('Action Failed', err.message),
+    onError: (err: Error) => syncDutyAfterConflict(err, 'Action Failed'),
   });
 
   const handleAccept = () => {

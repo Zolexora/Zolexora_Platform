@@ -3,9 +3,21 @@ import { authApi } from './authApi';
 import { storage } from './storage';
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) {
+  constructor(
+    message: string,
+    public status: number,
+    public retryAfterSeconds?: number,
+  ) {
     super(message);
   }
+}
+
+export function isConflictError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 409;
+}
+
+export function isRateLimitError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.status === 429;
 }
 
 let onUnauthorized: (() => void) | null = null;
@@ -61,13 +73,23 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
 
   if (!response.ok) {
     let detail = `Request failed with status ${response.status}`;
+    const retryAfterRaw = response.headers.get('Retry-After');
+    const retryAfterNum = retryAfterRaw ? Number(retryAfterRaw) : NaN;
+    const retryAfterSeconds = Number.isFinite(retryAfterNum) && retryAfterNum > 0 ? retryAfterNum : undefined;
     try {
       const body = await response.json();
-      detail = body.error?.message || body.detail || detail;
+      const raw = body?.error?.message ?? body?.detail;
+      if (typeof raw === 'string' && raw.trim()) {
+        detail = raw;
+      } else if (Array.isArray(raw) && raw.length > 0) {
+        detail = raw.map((item) => item?.msg || JSON.stringify(item)).join('; ');
+      } else if (raw && typeof raw === 'object') {
+        detail = raw.message || JSON.stringify(raw);
+      }
     } catch {
       // non-JSON error body
     }
-    throw new ApiError(detail, response.status);
+    throw new ApiError(detail, response.status, retryAfterSeconds);
   }
   if (response.status === 204) return undefined as T;
   return response.json();

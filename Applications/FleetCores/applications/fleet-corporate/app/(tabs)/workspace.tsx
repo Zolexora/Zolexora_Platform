@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
-import { apiClient } from '../../src/lib/api';
+import { apiClient, isConflictError } from '../../src/lib/api';
 import { getVehicleComplianceIssues } from '../../src/lib/compliance';
 import { PERSONA_META } from '../../src/lib/personas';
 import { dutiesService } from '../../src/services/dutiesService';
@@ -44,6 +44,8 @@ interface PayableSummary {
   reference_number?: string | null;
   vendor_id?: string | null;
   driver_id?: string | null;
+  grand_total?: string | number;
+  settled_amount?: string | number;
   net_amount?: string | number;
   status: string;
 }
@@ -51,6 +53,8 @@ interface PayableSummary {
 interface InvoiceSummary {
   id: string;
   invoice_number: string;
+  grand_total?: string | number;
+  amount_due?: string | number;
   total_amount?: string | number;
   status: string;
 }
@@ -59,6 +63,7 @@ interface ExpenseSummary {
   id: string;
   category: string;
   amount: string | number;
+  attachment_url?: string | null;
   notes?: string | null;
   expense_date: string;
 }
@@ -165,7 +170,13 @@ export default function WorkspaceScreen() {
       qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
       qc.invalidateQueries({ queryKey: ['duties'] });
     },
-    onError: (err: Error) => Alert.alert('Dispatch Error', err.message),
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+        qc.invalidateQueries({ queryKey: ['duties'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Duty Locked' : 'Dispatch Error', err.message);
+    },
   });
 
   const confirmReqMutation = useMutation({
@@ -174,7 +185,12 @@ export default function WorkspaceScreen() {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
     },
-    onError: (err: Error) => Alert.alert('Confirm Failed', err.message),
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Booking State Changed' : 'Confirm Failed', err.message);
+    },
   });
 
   const createDutyFromBookingMutation = useMutation({
@@ -194,21 +210,38 @@ export default function WorkspaceScreen() {
       qc.invalidateQueries({ queryKey: ['duties'] });
       Alert.alert('Duty Created', 'Duty is now queued on the Dispatch Board.');
     },
-    onError: (err: Error) => Alert.alert('Create Duty Failed', err.message),
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
+        qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+        qc.invalidateQueries({ queryKey: ['duties'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Booking Locked' : 'Create Duty Failed', err.message);
+    },
   });
 
   const approvePayableMutation = useMutation({
     mutationFn: (payableId: string) =>
       apiClient(`/api/v1/payables/${payableId}/approve`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['mobile-payables'] }),
-    onError: (err: Error) => Alert.alert('Approval Failed', err.message),
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['mobile-payables'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Payable Locked' : 'Approval Failed', err.message);
+    },
   });
 
   const finalizeInvoiceMutation = useMutation({
     mutationFn: (invoiceId: string) =>
       apiClient(`/api/v1/invoices/${invoiceId}/finalize`, { method: 'POST' }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['mobile-invoices'] }),
-    onError: (err: Error) => Alert.alert('Finalize Failed', err.message),
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['mobile-invoices'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Invoice Locked' : 'Finalize Failed', err.message);
+    },
   });
 
   const myVehicles = isVendorView && vendor
@@ -578,11 +611,18 @@ export default function WorkspaceScreen() {
             {myPayables.length === 0 ? (
               <Text style={styles.emptyText}>No payables recorded yet.</Text>
             ) : (
-              myPayables.slice(0, 6).map((p) => (
+              myPayables.slice(0, 6).map((p) => {
+                const payableTotal = p.grand_total ?? p.net_amount;
+                const settled = p.settled_amount !== undefined && Number(p.settled_amount) > 0 ? p.settled_amount : null;
+                return (
                 <View key={p.id} style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemTitle}>{p.reference_number || p.id.slice(0, 8)}</Text>
-                    {p.net_amount !== undefined && <Text style={styles.itemSub}>₹{p.net_amount}</Text>}
+                    {payableTotal !== undefined && (
+                      <Text style={styles.itemSub}>
+                        ₹{payableTotal}{settled !== null ? ` · Settled ₹${settled}` : ''}
+                      </Text>
+                    )}
                   </View>
                   {canFinanceMutate && p.status === 'DRAFT' ? (
                     <TouchableOpacity
@@ -595,7 +635,8 @@ export default function WorkspaceScreen() {
                     <StatusBadge status={p.status} />
                   )}
                 </View>
-              ))
+                );
+              })
             )}
           </Card>
         )}
@@ -607,11 +648,18 @@ export default function WorkspaceScreen() {
             {(invoicesQuery.data ?? []).length === 0 ? (
               <Text style={styles.emptyText}>No invoices found.</Text>
             ) : (
-              (invoicesQuery.data ?? []).slice(0, 6).map((inv) => (
+              (invoicesQuery.data ?? []).slice(0, 6).map((inv) => {
+                const invoiceTotal = inv.grand_total ?? inv.total_amount;
+                const due = inv.amount_due !== undefined && Number(inv.amount_due) > 0 && inv.status !== 'PAID' ? inv.amount_due : null;
+                return (
                 <View key={inv.id} style={styles.rowBetween}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.itemTitle}>{inv.invoice_number}</Text>
-                    {inv.total_amount !== undefined && <Text style={styles.itemSub}>₹{inv.total_amount}</Text>}
+                    {invoiceTotal !== undefined && (
+                      <Text style={styles.itemSub}>
+                        ₹{invoiceTotal}{due !== null ? ` · Due ₹${due}` : ''}
+                      </Text>
+                    )}
                   </View>
                   {canFinanceMutate && inv.status === 'DRAFT' ? (
                     <TouchableOpacity
@@ -624,7 +672,8 @@ export default function WorkspaceScreen() {
                     <StatusBadge status={inv.status} />
                   )}
                 </View>
-              ))
+                );
+              })
             )}
           </Card>
         )}

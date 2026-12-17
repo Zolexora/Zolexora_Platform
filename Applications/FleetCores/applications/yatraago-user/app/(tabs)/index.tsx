@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  Alert,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -12,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../src/context/AuthContext';
 import { dutiesService } from '../../src/services/dutiesService';
-import { apiClient } from '../../src/lib/api';
+import { apiClient, isConflictError } from '../../src/lib/api';
 import { theme } from '../../src/lib/theme';
 import { Card } from '../../src/components/Card';
 import { Button } from '../../src/components/Button';
@@ -80,6 +81,12 @@ export default function PassengerHomeScreen() {
       apiClient(`/api/v1/yatraago/rides/${id}/cancel`, { method: 'POST' }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['yatraago-my-rides'] });
+    },
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['yatraago-my-rides'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Cannot Cancel Ride' : 'Cancel Failed', err.message);
     },
   });
 

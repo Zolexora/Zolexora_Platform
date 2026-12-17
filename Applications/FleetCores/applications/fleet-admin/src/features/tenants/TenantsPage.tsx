@@ -91,6 +91,7 @@ export function TenantsPage() {
       qc.invalidateQueries({ queryKey: ['admin-orgs'] });
       setConfirmSuspendOrg(null);
     },
+    onError: (e: Error) => window.alert(e.message),
   });
 
   // Employees of this Zolexora auth-service organisation (ZX-ORG) sign in to the workspace
@@ -120,6 +121,7 @@ export function TenantsPage() {
       qc.invalidateQueries({ queryKey: ['admin-orgs'] });
       setEditingQuotaOrg(null);
     },
+    onError: (e: Error) => window.alert(e.message),
   });
 
   const openQuotaModal = (org: Organisation) => {

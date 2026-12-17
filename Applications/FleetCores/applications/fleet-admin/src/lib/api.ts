@@ -17,8 +17,18 @@ export async function apiClient<T>(endpoint: string, options: RequestInit = {}):
 
   if (response.status === 401) expireSession();
   if (!response.ok) {
-    let detail = 'API request failed';
-    try { detail = (await response.json()).detail || detail; } catch {}
+    let detail = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      const raw = body?.error?.message ?? body?.detail;
+      if (typeof raw === 'string' && raw.trim()) {
+        detail = raw;
+      } else if (Array.isArray(raw) && raw.length > 0) {
+        detail = raw.map((item) => item?.msg || JSON.stringify(item)).join('; ');
+      } else if (raw && typeof raw === 'object') {
+        detail = raw.message || JSON.stringify(raw);
+      }
+    } catch {}
     throw new Error(detail);
   }
   if (response.status === 204 || response.headers.get('content-length') === '0') return undefined as T;

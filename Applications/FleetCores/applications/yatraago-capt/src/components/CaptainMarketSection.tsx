@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../lib/api';
+import { apiClient, isConflictError, isRateLimitError } from '../lib/api';
 import { theme } from '../lib/theme';
 import { Card } from './Card';
 import { Button } from './Button';
@@ -49,7 +49,12 @@ export function CaptainMarketSection({ enabled }: { enabled: boolean }) {
       qc.invalidateQueries({ queryKey: ['captain-market'] });
       Alert.alert('Ride Accepted', `Accepted ${res.request_number}. Verify Boarding PIN at pickup to start.`);
     },
-    onError: (err: Error) => Alert.alert('Could Not Accept', err.message),
+    onError: (err: Error) => {
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['captain-market'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Request Unavailable' : 'Could Not Accept', err.message);
+    },
   });
 
   const statusMutation = useMutation({
@@ -59,7 +64,17 @@ export function CaptainMarketSection({ enabled }: { enabled: boolean }) {
         body: JSON.stringify({ status, ...(pin ? { boarding_pin: pin } : {}) }),
       }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['captain-market'] }),
-    onError: (err: Error) => Alert.alert('Status Update Failed', err.message),
+    onError: (err: Error, variables) => {
+      if (isRateLimitError(err)) {
+        setPinById((prev) => ({ ...prev, [variables.id]: '' }));
+        Alert.alert('Boarding PIN Locked', err.message);
+        return;
+      }
+      if (isConflictError(err)) {
+        qc.invalidateQueries({ queryKey: ['captain-market'] });
+      }
+      Alert.alert(isConflictError(err) ? 'Ride State Changed' : 'Status Update Failed', err.message);
+    },
   });
 
   const activeMine = (mineQuery.data || []).filter((r) => r.status !== 'COMPLETED' && r.status !== 'CANCELLED');
