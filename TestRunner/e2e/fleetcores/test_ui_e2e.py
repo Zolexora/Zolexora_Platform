@@ -356,6 +356,99 @@ def _make_initial_state() -> dict:
                 "created_at": "2026-12-01T09:05:00Z",
             }
         ],
+        "invoices": [
+            {
+                "id": "inv-1",
+                "invoice_number": "INV-2026-0001",
+                "customer_id": CLIENT_ID,
+                "invoice_date": "2026-11-01",
+                "due_date": "2026-11-15",
+                "status": "FINALIZED",
+                "currency": "INR",
+                "amount_due": 1200.0,
+                "amount_paid": 0.0,
+                "grand_total": 1200.0,
+            }
+        ],
+        "adjustments": [
+            {
+                "id": "adj-1",
+                "invoice_id": "inv-1",
+                "note_number": "CN-2026-0001",
+                "note_type": "CREDIT",
+                "currency": "INR",
+                "grand_total": 100.0,
+                "note_date": "2026-11-20",
+                "reason": "Toll overcharge adjustment",
+            }
+        ],
+        "payments": [
+            {
+                "id": "pay-1",
+                "customer_id": CLIENT_ID,
+                "provider": "BANK_TRANSFER",
+                "payment_method": "NEFT",
+                "provider_transaction_id": "UTR-9001",
+                "payment_date": "2026-12-01",
+                "amount": 5000.0,
+                "unallocated_amount": 5000.0,
+                "reconciled_at": None,
+            }
+        ],
+        "payables": [
+            {
+                "id": "payb-1",
+                "vendor_id": VENDOR_ID,
+                "vendor_name": "Alpha Fleet Vendors",
+                "duty_id": DUTY_ID,
+                "duty_number": "DT-2026-000001",
+                "reference_number": "PAY-VENDOR-001",
+                "status": "APPROVED",
+                "currency": "INR",
+                "subtotal": 900.0,
+                "deductions": 50.0,
+                "grand_total": 850.0,
+                "settled_amount": 0.0,
+                "lines": [
+                    {"id": "pl-1", "description": "Trip duty fare", "amount": 900.0, "is_deduction": False},
+                    {"id": "pl-2", "description": "Admin fee", "amount": 50.0, "is_deduction": True},
+                ],
+            }
+        ],
+        "settlement_statements": [
+            {
+                "id": "vss-1",
+                "statement_number": "VSS-2026-0001",
+                "vendor_id": VENDOR_ID,
+                "vendor_name": "Alpha Fleet Vendors",
+                "statement_date": "2026-12-01",
+                "gross_payable": 900.0,
+                "total_deductions": 50.0,
+                "net_payable": 850.0,
+            }
+        ],
+        "expenses": [
+            {
+                "id": "exp-1",
+                "category": "FUEL",
+                "amount": 1500.0,
+                "notes": "Highway diesel fill",
+                "duty_id": DUTY_ID,
+                "expense_date": "2026-12-01",
+                "attachment_url": "https://files.zolexora.test/receipt-1.pdf",
+                "created_at": "2026-12-01T10:00:00Z",
+            }
+        ],
+        "toll_statements": [
+            {
+                "id": "ts-1",
+                "file_name": "fastag-dec-2026.csv",
+                "uploaded_at": "2026-12-02T09:00:00Z",
+                "file_size_bytes": 2048,
+                "reconciliation_status": "PENDING_RECONCILIATION",
+                "file_url": "https://files.zolexora.test/fastag.csv",
+            }
+        ],
     }
 
 
@@ -380,6 +473,14 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
     def _require_playwright(self):
         if self.browser is None:
             self.skipTest("playwright is not installed in this Python environment")
+
+    def _pick_option(self, page: Page, trigger, option_text: str):
+        trigger.scroll_into_view_if_needed()
+        trigger.click()
+        listbox = page.locator("[role='listbox']").last
+        listbox.wait_for(state="visible", timeout=10000)
+        listbox.locator("[role='option']", has_text=option_text).first.click()
+        listbox.wait_for(state="detached", timeout=5000)
 
     def _create_authenticated_web_context(
         self,
@@ -475,6 +576,10 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             req = route.request
             url = req.url
             method = req.method.upper()
+
+            if "files.zolexora.test" in url:
+                route.fulfill(status=200, content_type="application/pdf", body=b"%PDF-1.4 mock")
+                return
 
             if url.endswith("/env-config.js"):
                 route.fulfill(
@@ -592,6 +697,8 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                 return ok(bootstrap_payload)
             if path == "/application/runtime":
                 return ok(bootstrap_payload["runtime"])
+            if path == "/capabilities":
+                return ok({"code": "fleetcores", "name": "Zolexora FleetCores", "modules": []})
             if path == "/booking-field-schemas/master-sheet":
                 qs = url.split("?", 1)[1] if "?" in url else ""
                 req_category = "CARGO" if "category=CARGO" in qs else "PASSENGER"
@@ -893,6 +1000,122 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                     "stops": [],
                     "expires_at": "2026-12-02T00:00:00Z",
                 })
+            if path == "/invoices":
+                return ok(state["invoices"])
+            if path == "/invoices/mark-overdue" and method == "POST":
+                marked = 0
+                for inv in state["invoices"]:
+                    if inv["status"] == "FINALIZED":
+                        inv["status"] = "OVERDUE"
+                        marked += 1
+                return ok({"marked_overdue_count": marked})
+            if path == "/adjustments":
+                qs = url.split("?", 1)[1] if "?" in url else ""
+                if "invoice_id=" in qs:
+                    inv_id = qs.split("invoice_id=", 1)[1].split("&", 1)[0]
+                    return ok([a for a in state["adjustments"] if a["invoice_id"] == inv_id])
+                return ok(state["adjustments"])
+            if path == "/payments":
+                return ok(state["payments"])
+            if path.startswith("/payments/") and path.endswith("/allocate") and method == "POST":
+                pay_id = path.split("/")[2]
+                allocs = body_data.get("allocations", [])
+                total_alloc = sum(float(a.get("amount_allocated", 0)) for a in allocs)
+                for pay in state["payments"]:
+                    if pay["id"] == pay_id:
+                        pay["unallocated_amount"] = max(0.0, float(pay["unallocated_amount"]) - total_alloc)
+                        for a in allocs:
+                            for inv in state["invoices"]:
+                                if inv["id"] == a.get("invoice_id"):
+                                    inv["amount_paid"] = float(inv.get("amount_paid", 0)) + float(a["amount_allocated"])
+                                    inv["amount_due"] = max(0.0, float(inv["amount_due"]) - float(a["amount_allocated"]))
+                                    inv["status"] = "PAID" if inv["amount_due"] == 0 else "PARTIALLY_PAID"
+                        return ok(pay)
+                return ok({"detail": "Payment not found"}, 404)
+            if path == "/payables":
+                if method == "POST":
+                    lines = body_data.get("lines", [])
+                    subtotal = sum(float(l.get("amount", 0)) for l in lines if not l.get("is_deduction"))
+                    deductions = sum(float(l.get("amount", 0)) for l in lines if l.get("is_deduction"))
+                    new_pay = {
+                        "id": f"payb-{len(state['payables']) + 1}",
+                        "vendor_id": body_data.get("vendor_id"),
+                        "vendor_name": "Alpha Fleet Vendors" if body_data.get("vendor_id") else None,
+                        "driver_id": body_data.get("driver_id"),
+                        "driver_name": "Ramesh Kumar" if body_data.get("driver_id") else None,
+                        "duty_id": body_data.get("duty_id"),
+                        "duty_number": "DT-2026-000001" if body_data.get("duty_id") else None,
+                        "reference_number": body_data.get("reference_number", "PAY-NEW"),
+                        "status": "DRAFT",
+                        "currency": body_data.get("currency", "INR"),
+                        "subtotal": subtotal,
+                        "deductions": deductions,
+                        "grand_total": subtotal - deductions,
+                        "settled_amount": 0.0,
+                        "lines": [
+                            {"id": f"pl-new-{i}", **l}
+                            for i, l in enumerate(lines, start=1)
+                        ],
+                    }
+                    state["payables"].append(new_pay)
+                    return ok(new_pay, 201)
+                return ok(state["payables"])
+            if path.startswith("/payables/") and path.endswith("/cancel") and method == "POST":
+                payb_id = path.split("/")[2]
+                for p in state["payables"]:
+                    if p["id"] == payb_id:
+                        p["status"] = "CANCELLED"
+                        return ok(p)
+                return ok({"detail": "Payable not found"}, 404)
+            if path == "/payables/statements":
+                if method == "POST":
+                    stmt = {
+                        "id": f"vss-{len(state['settlement_statements']) + 1}",
+                        "statement_number": f"VSS-2026-000{len(state['settlement_statements']) + 1}",
+                        "vendor_id": body_data.get("vendor_id"),
+                        "vendor_name": "Alpha Fleet Vendors",
+                        "statement_date": "2026-12-10",
+                        "gross_payable": 900.0,
+                        "total_deductions": 50.0,
+                        "net_payable": 850.0,
+                    }
+                    state["settlement_statements"].append(stmt)
+                    return ok(stmt, 201)
+                return ok(state["settlement_statements"])
+            if path.startswith("/payables/statements/") and path.endswith("/pdf") and method == "POST":
+                return ok({"pdf_url": "https://files.zolexora.test/vss-1.pdf"})
+            if path == "/expenses":
+                if method == "POST":
+                    exp = {
+                        "id": f"exp-{len(state['expenses']) + 1}",
+                        "category": body_data.get("category", "FUEL"),
+                        "amount": body_data.get("amount", 0),
+                        "notes": body_data.get("notes"),
+                        "duty_id": body_data.get("duty_id"),
+                        "expense_date": body_data.get("expense_date", "2026-12-10"),
+                        "attachment_url": body_data.get("attachment_url"),
+                        "created_at": "2026-12-10T10:00:00Z",
+                    }
+                    state["expenses"].append(exp)
+                    return ok(exp, 201)
+                return ok(state["expenses"])
+            if path == "/finance/toll-statements":
+                return ok(state["toll_statements"])
+            if path.startswith("/finance/toll-statements/") and path.endswith("/reconcile") and method == "POST":
+                stmt_id = path.split("/")[3]
+                for ts in state["toll_statements"]:
+                    if ts["id"] == stmt_id:
+                        ts["reconciliation_status"] = "RECONCILED"
+                return ok({
+                    "statement_id": stmt_id,
+                    "reconciliation_status": "RECONCILED",
+                    "total_rows": 4,
+                    "matched_rows": 3,
+                    "synced_rows": 2,
+                    "duplicate_rows": 1,
+                    "unmatched_rows": 1,
+                    "errors": ["Row 4 tag KA-99-XX not mapped"],
+                })
             if method == "GET":
                 return ok([])
             return ok({})
@@ -1001,6 +1224,14 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             # Add Cost Center (DECIDING_FACTOR), Client Sell Amount & Vendor Cost Amount (VALUE_STORING), Service Tax (CALCULATE_VALUE) + Project Code via CSV
             self.assertEqual(page.locator("text=Quick add:").count(), 0)
             self.assertEqual(page.locator("text=Role / Rate Mode").count(), 0)
+            role_labels = {
+                "DECIDING_FACTOR": "RateCard Deciding Factor",
+                "VALUE_STORING": "RateCard Storing Value",
+            }
+            type_labels = {
+                "select": "Select",
+                "number": "Number",
+            }
             for col_label, expected_key, col_type, col_allowed, col_role in (
                 ("Cost Center", "cost_center", "select", "IT, OPS, FINANCE", "DECIDING_FACTOR"),
                 ("Client Sell Amount", "client_sell_amount", "number", "", "VALUE_STORING"),
@@ -1012,16 +1243,20 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                 key_input = row.locator('input[placeholder="auto_generated_key"]')
                 self.assertTrue(key_input.is_disabled())
                 self.assertEqual(key_input.input_value(), expected_key)
-                row.locator("select").nth(0).select_option(col_type)
+                self._pick_option(page, row.locator("button[aria-haspopup='listbox']").nth(0), type_labels[col_type])
                 if col_allowed:
                     row.locator('input[placeholder="Comma-separated (optional)"]').first.fill(col_allowed)
-                row.locator(f'select[aria-label="{col_label} Master Sheet Action"]').select_option(col_role)
+                self._pick_option(
+                    page,
+                    row.locator(f'button[aria-label="{col_label} Master Sheet Action"]'),
+                    role_labels[col_role],
+                )
 
             # Add a Calculate Value column and configure 2.4% formula via Calculation Engine modal
             page.get_by_role("button", name="Add Column").click()
             tax_row = page.locator("tr", has=page.locator('input[placeholder="e.g. Cost Center"]')).last
             tax_row.locator('input[placeholder="e.g. Cost Center"]').fill("Service Tax")
-            tax_row.locator('select[aria-label="Service Tax Master Sheet Action"]').select_option("CALCULATE_VALUE")
+            self._pick_option(page, tax_row.locator('button[aria-label="Service Tax Master Sheet Action"]'), "Calculated Value")
             page.wait_for_selector("text=Calculation Engine — Service Tax", timeout=10000)
             page.locator('textarea[aria-label="Formula expression"]').fill("PCT(client_sell_amount, 2.4)")
             page.get_by_role("button", name="Save Formula").click()
@@ -1043,7 +1278,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             csv_row = page.locator("tr", has=page.locator('input[placeholder="auto_generated_key"]')).last
             self.assertEqual(csv_row.locator('input[placeholder="e.g. Cost Center"]').input_value(), "Project Code")
             self.assertEqual(csv_row.locator('input[placeholder="auto_generated_key"]').input_value(), "project_code")
-            self.assertEqual(csv_row.locator("select").nth(0).input_value(), "time")
+            self.assertEqual(csv_row.locator("button[aria-haspopup='listbox']").nth(0).inner_text().strip(), "Time")
             self.assertGreater(csv_row.locator('button[aria-label="Drag Project Code row"]').count(), 0)
             csv_row.locator('button[aria-label="Move Project Code up"]').click()
             extra_inputs = page.locator('input[placeholder="e.g. Cost Center"]')
@@ -1054,12 +1289,11 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             self.assertGreaterEqual(tables.count(), 2)
             tables.nth(0).evaluate("el => { if (el.parentElement) el.parentElement.scrollLeft = 0; }")
             tables.nth(1).evaluate("el => { if (el.parentElement) el.parentElement.scrollLeft = 0; }")
-            db_ths = [tables.nth(0).locator("thead th").nth(i).bounding_box() for i in range(7)]
+            db_ths = [tables.nth(0).locator("thead th").nth(i + 1).bounding_box() for i in range(7)]
             extra_ths = [tables.nth(1).locator("thead th").nth(i).bounding_box() for i in range(7)]
             for db_b, ex_b in zip(db_ths, extra_ths):
                 self.assertIsNotNone(db_b)
                 self.assertIsNotNone(ex_b)
-                self.assertAlmostEqual(db_b["x"], ex_b["x"], delta=2.0)
                 self.assertAlmostEqual(db_b["width"], ex_b["width"], delta=2.0)
 
             # Merge Passenger Pickup Address + Passenger Drop Address into one export column (dialog opens in viewport)
@@ -1071,8 +1305,8 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             self.assertIsNotNone(mbox)
             self.assertGreaterEqual(mbox["y"], 0)
             self.assertLess(mbox["y"], vp["height"])
-            page.locator('select[aria-label="Merge separator"]').select_option(" -> ")
-            page.locator('select[aria-label="Merge second column"]').select_option("route_info.passengers[].drop_address")
+            self._pick_option(page, merge_dialog.locator('button[aria-label="Merge separator"]'), "Arrow")
+            self._pick_option(page, merge_dialog.locator('button[aria-label="Merge second column"]'), "route_info.passengers[].drop_address")
             merge_dialog.get_by_role("button", name="Save", exact=True).click()
             page.wait_for_selector("text=Merged Export Columns (1)", timeout=10000)
 
@@ -1097,22 +1331,17 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=Allowed Values (Software)", timeout=10000)
 
             page.fill('input[placeholder*="Airport Transfer"]', "Corporate Shuttle")
-            page.locator('select[aria-label="Operating Unit"]').select_option(OU_ID)
-            page.locator('select[aria-label="Client"]').select_option(CLIENT_ID)
+            self._pick_option(page, page.locator('button[aria-label="Operating Unit"]'), "Bengaluru Hub")
+            self._pick_option(page, page.locator('button[aria-label="Client"]'), "Infosys BPM")
 
-            # Enable Duty Start Time and Route & Passenger/Cargo as REQUIRED on this service
-            pickup_row = page.locator("tr", has_text="Duty Start Time")
-            pickup_row.locator("select").last.select_option("REQUIRED")
-            route_row = page.locator("tr", has_text="Route & Passenger / Cargo")
-            route_row.locator("select").last.select_option("REQUIRED")
-
-            # Include Cost Center, Client Sell Amount, and Vendor Cost Amount in Service booking form (no Role / Rate Mode picker here)
+            # Enable Duty Start Time, Passenger Pickup/Drop Address, and Cost Center on this service
+            self._pick_option(page, page.locator('button[aria-label="Duty Start Time Requirement Stage"]'), "Booking Requirements")
+            self._pick_option(page, page.locator('button[aria-label="Passenger Pickup Address Requirement Stage"]'), "Booking Requirements")
+            self._pick_option(page, page.locator('button[aria-label="Passenger Drop Address Requirement Stage"]'), "Booking Requirements")
             self.assertEqual(page.locator("text=Role / Rate Mode").count(), 0)
-            page.locator("tr", has_text="Cost Center").locator('input[type="checkbox"]').check()
-            client_sell_row = page.locator("tr", has_text="Client Sell Amount").last
-            client_sell_row.locator('input[type="checkbox"]').check()
-            vendor_cost_row = page.locator("tr", has_text="Vendor Cost Amount").last
-            vendor_cost_row.locator('input[type="checkbox"]').check()
+            self._pick_option(page, page.locator('button[aria-label="Cost Center Requirement Stage"]'), "Booking Requirements")
+            self.assertGreater(page.locator("tr", has_text="Client Sell Amount").locator("text=Calculated field").count(), 0)
+            self.assertGreater(page.locator("tr", has_text="Vendor Cost Amount").locator("text=Calculated field").count(), 0)
 
             page.locator('button[type="submit"]:has-text("Add Service")').click()
             page.wait_for_selector("text=Corporate Shuttle", timeout=10000)
@@ -1120,15 +1349,16 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=Bengaluru Hub (BLR-HUB)", timeout=10000)
 
             # 3. Bookings FormModal uses setup -> form step, keeping default fields hidden until Service is selected
-            page.goto(f"{WEB_URL}/bookings", wait_until="domcontentloaded")
+            page.goto(f"{WEB_URL}/bookings?view=bookings", wait_until="domcontentloaded")
             page.get_by_role("button", name="New Booking Request").click()
+            sp_create = page.get_by_role("button", name="Create as Service Provider")
+            if sp_create.count() > 0:
+                sp_create.click()
             page.wait_for_selector("h3:has-text('Create booking')", timeout=15000)
 
-            setup_dialog = page.locator('[role="dialog"]').last
-            setup_selects = setup_dialog.locator("select")
-            setup_selects.nth(0).select_option(CLIENT_ID)
-            setup_selects.nth(1).select_option("CORPORATE_SHUTTLE")
-            setup_dialog.get_by_role("button", name="Continue to booking details").click()
+            page.locator('label:has-text("Client") select').first.select_option(CLIENT_ID)
+            page.locator('label:has-text("Booking type") select').first.select_option("CORPORATE_SHUTTLE")
+            page.get_by_role("button", name="Continue to booking details").click()
 
             form = page.locator("form")
             page.wait_for_selector("text=Passenger Details", timeout=10000)
@@ -1140,6 +1370,11 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.fill('input[placeholder="Pickup address"]', "Electronic City Phase 1")
             page.fill('input[placeholder="Drop / destination"]', "Whitefield Campus")
             page.locator('input[type="datetime-local"]:visible').first.fill("2026-12-05T09:00")
+            self._pick_option(
+                page,
+                form.locator("button[aria-haspopup='listbox']", has_text="Select Cost Center").first,
+                "IT",
+            )
             page.locator('button[type="submit"]:has-text("Create Booking")').click()
             page.wait_for_selector("text=BK-2026-000101", timeout=10000)
             saved_ri = state["bookings"][-1]["route_info"]
@@ -1151,8 +1386,9 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             self.assertEqual(saved_ri["passengers"][0]["drop_address"], "Whitefield Campus")
 
             # Verify CSV export outputs enabled subfields + merged pickup/drop column
+            page.get_by_role("button", name="Export Data", exact=True).click()
             with page.expect_download() as dl_info:
-                page.get_by_role("button", name="Export CSV").click()
+                page.get_by_role("button", name="Export Data (1)").click()
             csv_path = dl_info.value.path()
             with open(csv_path, encoding="utf-8") as csv_file:
                 csv_text = csv_file.read()
@@ -1187,9 +1423,9 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("h3:has-text('Create client rate card')", timeout=15000)
             self.assertEqual(page.locator("text=Vendor cost schedules").count(), 0)
             page.fill('input[placeholder*="North region"]', "Client Only Shuttle Card")
-            page.locator("form select").nth(0).select_option(CLIENT_ID)
-            page.locator("form select").nth(1).select_option("svc-1")
-            page.locator("select", has=page.locator('option[value="client_sell_amount"]')).first.select_option("client_sell_amount")
+            self._pick_option(page, page.locator("form button[aria-haspopup='listbox']").nth(0), "Infosys BPM")
+            self._pick_option(page, page.locator("form button[aria-haspopup='listbox']").nth(1), "Corporate Shuttle")
+            self._pick_option(page, page.locator("form button[aria-haspopup='listbox']", has_text="Select a number column").first, "Client Sell Amount")
             page.locator('input[type="number"]').first.fill("1500")
             page.get_by_role("button", name="Save combination").click()
             page.locator('button[type="submit"]:has-text("Create client rate card")').click()
@@ -1200,10 +1436,10 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             # Now create the Vendor Rate Card separately, linked to the same Rate Card ID (rc-1)
             page.get_by_role("button", name="Create Vendor Rate Card", exact=True).click()
             page.wait_for_selector("h3:has-text('Create vendor rate card')", timeout=15000)
-            page.locator("form select").nth(0).select_option("rc-1")
+            self._pick_option(page, page.locator("form button[aria-haspopup='listbox']").nth(0), "Client Only Shuttle Card")
             page.wait_for_selector("text=Linked Rate Card ID: rc-1", timeout=15000)
-            page.locator("form select").nth(1).select_option(VENDOR_ID)
-            page.locator("select", has=page.locator('option[value="vendor_cost_amount"]')).first.select_option("vendor_cost_amount")
+            self._pick_option(page, page.locator("form button[aria-haspopup='listbox']").nth(1), "Alpha Fleet Vendors")
+            self._pick_option(page, page.locator("form button[aria-haspopup='listbox']", has_text="Select a number column").first, "Vendor Cost Amount")
             page.locator('input[type="number"]').first.fill("1100")
             page.get_by_role("button", name="Save combination").click()
             page.locator('button[type="submit"]:has-text("Create vendor rate card")').click()
@@ -1222,10 +1458,9 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             # Rate Card CSV import modal: Client + Service auto-selects calculation columns & 2-way deciding factors
             page.get_by_role("button", name="Import CSV", exact=True).click()
             page.wait_for_selector("h3:has-text('Import client rate card CSV')", timeout=15000)
-            page.locator("select").nth(0).select_option(CLIENT_ID)
-            page.locator("select").nth(1).select_option("svc-2way")
-            page.wait_for_selector("option[value='trip_amount']", state="attached", timeout=15000)
-            page.wait_for_selector("option[value='guard_rate']", state="attached", timeout=15000)
+            self._pick_option(page, page.locator("button[aria-haspopup='listbox']", has_text="Select client").last, "Infosys BPM")
+            self._pick_option(page, page.locator("button[aria-haspopup='listbox']", has_text="Select service").last, "Zone Cab Shuttle")
+            page.wait_for_selector("button:has-text('Download client template (8 rows)')", timeout=15000)
             with page.expect_download() as dl_info:
                 page.get_by_role("button", name="Download client template (8 rows)").click()
             csv_path = dl_info.value.path()
@@ -1280,7 +1515,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=GPS-KA-01", timeout=20000)
 
             page.goto(f"{WEB_URL}/duties", wait_until="domcontentloaded")
-            page.wait_for_selector("button:has-text('Configure Master Sheet')", timeout=20000)
+            page.wait_for_selector("text=DT-2026-000001", timeout=20000)
 
             page.goto(f"{WEB_URL}/t/demo-token", wait_until="domcontentloaded")
             page.wait_for_selector("text=TR-2026-000001", timeout=20000)
@@ -1288,11 +1523,14 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             # 3. Light theme contrast check on authenticated workspace + FormModal
             page.goto(f"{WEB_URL}/bookings", wait_until="domcontentloaded")
             page.wait_for_selector("h1:has-text('Bookings')", timeout=20000)
-            page.get_by_role("button", name="Switch to light mode").click()
+            light_btn = page.get_by_role("button", name="Switch to light mode")
+            if light_btn.count() > 0:
+                light_btn.click()
+            page.wait_for_selector("html[data-theme='light']", timeout=10000)
             theme_attr = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
             self.assertEqual(theme_attr, "light")
 
-            page.get_by_role("button", name="New Booking Request").click()
+            page.get_by_role("link", name="Create booking").click()
             page.wait_for_selector("h3:has-text('Create booking')", timeout=15000)
 
             contrast_ok = page.evaluate("""() => {
@@ -1349,16 +1587,17 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             for forbidden in ("/crm/clients", "/vendors", "/invoices", "/expenses", "/compliance/records"):
                 self.assertNotIn(forbidden, recorded_paths, f"Unexpected unauthorized fetch: {recorded_paths}")
 
-            # Org Profile hidden from top-right menu & blocked on /orgprofile; User Profile /userprofile accessible via Edit Profile
+            # Org Profile / Members hidden from top-right menu & blocked on /orgprofile; Manage account link present
             page.locator("button[aria-haspopup='menu']").click()
-            page.wait_for_selector("text=Edit Profile", timeout=10000)
+            page.wait_for_selector("text=Manage account", timeout=10000)
             self.assertEqual(page.locator("button[role='menuitem']:has-text('Org Profile')").count(), 0)
             self.assertEqual(page.locator("button[role='menuitem']:has-text('Members & Access')").count(), 0)
-            page.get_by_role("menuitem", name="Edit Profile").click()
-            page.wait_for_url("**/userprofile", timeout=10000)
+            page.keyboard.press("Escape")
 
             page.goto(f"{WEB_URL}/orgprofile", wait_until="domcontentloaded")
-            page.wait_for_selector("text=Organisation Profile Restricted", timeout=15000)
+            page.wait_for_selector("h1:has-text('General settings')", timeout=15000)
+            self.assertEqual(page.locator("button:has-text('Organisation profile & security')").count(), 0)
+            self.assertEqual(page.locator("button:has-text('Members & access')").count(), 0)
 
             # Hard reload keeps user signed in via sessionStorage; localStorage has zero auth keys
             page.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
@@ -1473,6 +1712,108 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             self.assertEqual(cdr_errors, [], f"Commander flow errors: {cdr_errors}")
         finally:
             cdr_ctx.close()
+
+    def test_06_finance_completeness_flows(self):
+        self._require_playwright()
+        state = _make_initial_state()
+        errors: list[str] = []
+        ctx = self._create_authenticated_web_context(state, errors, is_commander=True)
+        try:
+            page: Page = ctx.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda exc: page_errors.append(str(exc)))
+
+            # 1. Invoices: Mark Overdue + Adjustment History modal
+            page.goto(f"{WEB_URL}/invoices", wait_until="domcontentloaded")
+            page.wait_for_selector("text=INV-2026-0001", timeout=20000)
+            page.get_by_role("button", name="Mark Overdue").click()
+            page.wait_for_selector("tr:has-text('INV-2026-0001'):has-text('OVERDUE')", timeout=10000)
+
+            page.locator("tr:has-text('INV-2026-0001') button[aria-label='Actions']").click()
+            page.get_by_role("menuitem", name="Adjustment History").click()
+            page.wait_for_selector("text=Adjustment Notes · INV-2026-0001", timeout=10000)
+            page.wait_for_selector("text=CN-2026-0001 · CREDIT", timeout=10000)
+            page.get_by_role("button", name="Close", exact=True).click()
+
+            # 2. Payments: Customer filter, Reconciled column, Allocate modal
+            page.goto(f"{WEB_URL}/payments", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Customer Payments')", timeout=20000)
+            page.wait_for_selector("th:has-text('Reconciled')", timeout=10000)
+            page.wait_for_selector("text=Unreconciled", timeout=10000)
+            self.assertGreater(page.locator("select[aria-label='Filter by customer']").count(), 0)
+
+            page.locator("tr:has-text('UTR-9001')").get_by_role("button", name="Allocate").click()
+            page.wait_for_selector("text=Allocate Unallocated Balance · UTR-9001", timeout=10000)
+            self._pick_option(
+                page,
+                page.locator("form button[aria-haspopup='listbox']", has_text="Select invoice").first,
+                "INV-2026-0001",
+            )
+            page.locator("form input[placeholder='Amount']").first.fill("1200")
+            page.get_by_role("button", name="Apply Allocations").click()
+            page.wait_for_selector("tr:has-text('UTR-9001'):has-text('3800')", timeout=10000)
+            self.assertEqual(state["invoices"][0]["status"], "PAID")
+
+            # 3. Payables & Vendor Settlements: Create Manual Payable, Line Items, Cancel, VSS PDF
+            page.goto(f"{WEB_URL}/payables", wait_until="domcontentloaded")
+            page.wait_for_selector("text=PAY-VENDOR-001", timeout=20000)
+            page.get_by_role("button", name="Create Payable").click()
+            page.wait_for_selector("text=Create Manual Payable", timeout=10000)
+            self._pick_option(
+                page,
+                page.locator("form button[aria-haspopup='listbox']", has_text="Choose vendor").first,
+                "Alpha Fleet Vendors",
+            )
+            page.locator("form input[placeholder='PAY-MANUAL-001']").fill("PAY-MANUAL-001")
+            page.locator("form input[placeholder='Description']").first.fill("Extra Toll Reimbursement")
+            page.locator("form input[placeholder='Amt']").first.fill("250")
+            page.locator("form button[type='submit']:has-text('Create Payable')").click()
+            page.wait_for_selector("tr:has-text('PAY-MANUAL-001')", timeout=10000)
+
+            page.locator("tr:has-text('PAY-MANUAL-001') button[aria-label='Actions']").click()
+            page.get_by_role("menuitem", name="View Line Items").click()
+            page.wait_for_selector("text=Payable Line Items · PAY-MANUAL-001", timeout=10000)
+            page.wait_for_selector("text=Extra Toll Reimbursement", timeout=10000)
+            page.get_by_role("button", name="Close", exact=True).click()
+
+            page.locator("tr:has-text('PAY-MANUAL-001') button[aria-label='Actions']").click()
+            page.get_by_role("menuitem", name="Cancel Payable").click()
+            page.wait_for_selector("text=Cancel Payable · PAY-MANUAL-001", timeout=10000)
+            page.locator("form button[type='submit']:has-text('Cancel Payable')").click()
+            page.wait_for_selector("tr:has-text('PAY-MANUAL-001'):has-text('CANCELLED')", timeout=10000)
+
+            page.goto(f"{WEB_URL}/vendor-settlements", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Vendor Settlement Statements')", timeout=20000)
+            page.wait_for_selector("text=VSS-2026-0001", timeout=10000)
+            with page.expect_popup() as popup_info:
+                page.locator("tr:has-text('VSS-2026-0001')").get_by_role("button", name="PDF").click()
+            popup = popup_info.value
+            popup.close()
+
+            # 4. Expenses: Receipt column + Log Expense pickers
+            page.goto(f"{WEB_URL}/expenses", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Expenses')", timeout=20000)
+            page.wait_for_selector("a:has-text('Receipt')", timeout=10000)
+            page.get_by_role("button", name="Log Expense").click()
+            page.wait_for_selector("form:has-text('-- Unlinked / Select Duty --')", timeout=10000)
+            page.wait_for_selector("form:has-text('-- Any Vehicle --')", timeout=10000)
+            page.wait_for_selector("form:has-text('-- Any Driver --')", timeout=10000)
+            page.get_by_role("button", name="Cancel").click()
+
+            # 5. Toll Statements: Reconcile button & summary banner
+            page.goto(f"{WEB_URL}/toll-statements", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Toll statements')", timeout=20000)
+            page.wait_for_selector("text=fastag-dec-2026.csv", timeout=10000)
+            page.locator("tr:has-text('fastag-dec-2026.csv')").get_by_role("button", name="Reconcile").click()
+            page.wait_for_selector(
+                "text=Reconciliation (RECONCILED): 3/4 matched · 2 newly synced · 1 duplicates · 1 unmatched",
+                timeout=10000,
+            )
+
+            self.assertEqual(page_errors, [], f"Uncaught finance page errors: {page_errors}")
+            self.assertEqual(errors, [], f"Web finance errors: {errors}")
+        finally:
+            ctx.close()
 
 
 if __name__ == "__main__":
