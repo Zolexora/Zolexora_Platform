@@ -33,6 +33,7 @@ interface ExportColumnSpec {
   key?: string;
   arrayPrefix?: string;
   arrayPrefixes?: string[];
+  arrayModeKey?: string;
   header: string;
   render: (b: Booking, arrayIndexes?: Record<string, number>) => string;
 }
@@ -165,8 +166,9 @@ function renderPathValue(
   arrayIndexes?: Record<string, number>,
 ): string {
   const { arrayPrefix, values } = extractPathArrayValues(booking, path, customerMap);
-  if (arrayPrefix && arrayIndexes?.[arrayPrefix] !== undefined) {
-    return values[arrayIndexes[arrayPrefix]] || '';
+  const itemIndex = arrayIndexes?.[path] ?? (arrayPrefix ? arrayIndexes?.[arrayPrefix] : undefined);
+  if (itemIndex !== undefined) {
+    return values[itemIndex] || '';
   }
   return values.filter(Boolean).join(' | ');
 }
@@ -181,11 +183,12 @@ function renderMergedValue(
   merged: MasterSheetMergedColumn,
   customerMap: Record<string, string>,
   arrayIndexes?: Record<string, number>,
+  modeKey?: string,
 ): string {
   const resA = extractPathArrayValues(booking, merged.first_path, customerMap);
   const resB = extractPathArrayValues(booking, merged.second_path, customerMap);
   if (resA.arrayPrefix && resA.arrayPrefix === resB.arrayPrefix) {
-    const itemIndex = arrayIndexes?.[resA.arrayPrefix];
+    const itemIndex = (modeKey ? arrayIndexes?.[modeKey] : undefined) ?? arrayIndexes?.[resA.arrayPrefix];
     if (itemIndex !== undefined) {
       return combinePair(resA.values[itemIndex] || '', resB.values[itemIndex] || '', merged.separator);
     }
@@ -197,8 +200,8 @@ function renderMergedValue(
     }
     return pairs.join(' | ');
   }
-  const firstIndex = resA.arrayPrefix ? arrayIndexes?.[resA.arrayPrefix] : undefined;
-  const secondIndex = resB.arrayPrefix ? arrayIndexes?.[resB.arrayPrefix] : undefined;
+  const firstIndex = arrayIndexes?.[merged.first_path] ?? (resA.arrayPrefix ? arrayIndexes?.[resA.arrayPrefix] : undefined);
+  const secondIndex = arrayIndexes?.[merged.second_path] ?? (resB.arrayPrefix ? arrayIndexes?.[resB.arrayPrefix] : undefined);
   return combinePair(
     firstIndex === undefined ? resA.values.filter(Boolean).join(' | ') : resA.values[firstIndex] || '',
     secondIndex === undefined ? resB.values.filter(Boolean).join(' | ') : resB.values[secondIndex] || '',
@@ -265,12 +268,15 @@ function buildColumnsFromSheets(
       const mergeId = `${m.first_path}::${m.separator}::${m.second_path}`;
       if (placedMerges.has(mergeId)) continue;
       placedMerges.add(mergeId);
+      const mergedKey = `merged:${m.first_path}|${m.separator}|${m.second_path}`;
+      const sharedPrefix = getArrayPrefix(m.first_path) === getArrayPrefix(m.second_path) ? getArrayPrefix(m.first_path) : undefined;
       out.push({
-        key: `merged:${m.first_path}|${m.separator}|${m.second_path}`,
-        arrayPrefix: getArrayPrefix(m.first_path) === getArrayPrefix(m.second_path) ? getArrayPrefix(m.first_path) : undefined,
+        key: mergedKey,
+        arrayPrefix: sharedPrefix,
         arrayPrefixes: [...new Set([getArrayPrefix(m.first_path), getArrayPrefix(m.second_path)].filter((prefix): prefix is string => Boolean(prefix)))],
+        arrayModeKey: sharedPrefix ? mergedKey : undefined,
         header: m.label,
-        render: (b, arrayIndexes) => renderMergedValue(b, m, customerMap, arrayIndexes),
+        render: (b, arrayIndexes) => renderMergedValue(b, m, customerMap, arrayIndexes, sharedPrefix ? mergedKey : undefined),
       });
     }
   };
@@ -284,7 +290,7 @@ function buildColumnsFromSheets(
         seenPaths.add(path);
         pushMergesForPath(path);
         if (isIncluded(path, col.use_in_export) && !isUnavailableByLegacyExportRules(col) && serviceHasCustomField(col.key) && !hiddenSourcePaths.has(path)) {
-          out.push({ key: path, arrayPrefix: getArrayPrefix(path), header: col.label, render: (b, arrayIndexes) => renderPathValue(b, path, customerMap, arrayIndexes) });
+          out.push({ key: path, arrayPrefix: getArrayPrefix(path), arrayModeKey: getArrayPrefix(path) ? path : undefined, header: col.label, render: (b, arrayIndexes) => renderPathValue(b, path, customerMap, arrayIndexes) });
         }
         continue;
       }
@@ -297,7 +303,7 @@ function buildColumnsFromSheets(
           seenPaths.add(jf.path);
           pushMergesForPath(jf.path);
           if (isIncluded(jf.path, jf.use_in_export) && !isUnavailableByLegacyExportRules(jf) && serviceAllowsJsonPath(jf.path) && !hiddenSourcePaths.has(jf.path)) {
-            out.push({ key: jf.path, arrayPrefix: getArrayPrefix(jf.path), header: jf.label, render: (b, arrayIndexes) => renderPathValue(b, jf.path, customerMap, arrayIndexes) });
+            out.push({ key: jf.path, arrayPrefix: getArrayPrefix(jf.path), arrayModeKey: getArrayPrefix(jf.path) ? jf.path : undefined, header: jf.label, render: (b, arrayIndexes) => renderPathValue(b, jf.path, customerMap, arrayIndexes) });
           }
         }
         continue;
@@ -309,7 +315,7 @@ function buildColumnsFromSheets(
       const serviceFieldVisible = !service || !col.service_configurable || !col.service_field_key ||
         service.standard_fields[col.service_field_key] !== 'HIDDEN';
       if (isIncluded(col.key, col.use_in_export) && !isUnavailableByLegacyExportRules(col) && serviceFieldVisible && !hiddenSourcePaths.has(col.key)) {
-        out.push({ key: col.key, arrayPrefix: getArrayPrefix(col.key), header: col.label, render: (b, arrayIndexes) => renderPathValue(b, col.key, customerMap, arrayIndexes) });
+        out.push({ key: col.key, arrayPrefix: getArrayPrefix(col.key), arrayModeKey: getArrayPrefix(col.key) ? col.key : undefined, header: col.label, render: (b, arrayIndexes) => renderPathValue(b, col.key, customerMap, arrayIndexes) });
       }
     }
   }
@@ -319,12 +325,15 @@ function buildColumnsFromSheets(
     const mergeId = `${m.first_path}::${m.separator}::${m.second_path}`;
     if (placedMerges.has(mergeId)) continue;
     placedMerges.add(mergeId);
+    const mergedKey = `merged:${m.first_path}|${m.separator}|${m.second_path}`;
+    const sharedPrefix = getArrayPrefix(m.first_path) === getArrayPrefix(m.second_path) ? getArrayPrefix(m.first_path) : undefined;
     out.push({
-      key: `merged:${m.first_path}|${m.separator}|${m.second_path}`,
-      arrayPrefix: getArrayPrefix(m.first_path) === getArrayPrefix(m.second_path) ? getArrayPrefix(m.first_path) : undefined,
+      key: mergedKey,
+      arrayPrefix: sharedPrefix,
       arrayPrefixes: [...new Set([getArrayPrefix(m.first_path), getArrayPrefix(m.second_path)].filter((prefix): prefix is string => Boolean(prefix)))],
+      arrayModeKey: sharedPrefix ? mergedKey : undefined,
       header: m.label,
-      render: (b, arrayIndexes) => renderMergedValue(b, m, customerMap, arrayIndexes),
+      render: (b, arrayIndexes) => renderMergedValue(b, m, customerMap, arrayIndexes, sharedPrefix ? mergedKey : undefined),
     });
   }
 
@@ -343,31 +352,42 @@ function getRepeatedArrayLength(booking: Booking, prefix: string): number {
   return Array.isArray(value) ? value.length : 0;
 }
 
-function getSeparateArrayPrefixes(
+interface SeparateArrayGroup {
+  modeKey: string;
+  arrayPrefix: string;
+}
+
+function getSeparateArrayGroups(
   booking: Booking,
   columns: ExportColumnSpec[],
   passengerExportModes: Record<string, PassengerExportMode>,
   template?: BookingExportTemplate,
-): string[] {
-  const prefixes = new Set(columns.flatMap((column) => column.arrayPrefixes ?? (column.arrayPrefix ? [column.arrayPrefix] : [])));
-  return [...prefixes].filter((prefix) => {
-    if (template?.template_type === 'EDIT') return false;
-    const templateModes = template?.template_type === 'MIS' ? template.array_row_modes ?? {} : {};
-    const mode = Object.prototype.hasOwnProperty.call(templateModes, prefix)
-      ? templateModes[prefix]
-      : prefix === 'route_info.passengers'
-        ? passengerExportModes[booking.booking_type] ?? 'MERGED'
-        : 'MERGED';
-    return mode === 'SEPARATE_ROWS' && getRepeatedArrayLength(booking, prefix) > 0;
-  });
+): SeparateArrayGroup[] {
+  if (template?.template_type === 'EDIT') return [];
+  const templateModes = template?.template_type === 'MIS' ? template.array_row_modes ?? {} : {};
+  const groups = new Map<string, string>();
+  for (const column of columns) {
+    const prefixes = column.arrayPrefixes ?? (column.arrayPrefix ? [column.arrayPrefix] : []);
+    for (const prefix of prefixes) {
+      const modeKey = column.arrayModeKey ?? prefix;
+      const mode = templateModes[modeKey]
+        ?? templateModes[prefix]
+        ?? (prefix === 'route_info.passengers' ? passengerExportModes[booking.booking_type] : undefined)
+        ?? 'MERGED';
+      if (mode === 'SEPARATE_ROWS' && getRepeatedArrayLength(booking, prefix) > 0) {
+        groups.set(modeKey, prefix);
+      }
+    }
+  }
+  return [...groups].map(([modeKey, arrayPrefix]) => ({ modeKey, arrayPrefix }));
 }
 
-function getArrayRowCount(booking: Booking, prefixes: string[]): number {
-  return Math.max(1, ...prefixes.map((prefix) => getRepeatedArrayLength(booking, prefix)));
+function getArrayRowCount(booking: Booking, groups: SeparateArrayGroup[]): number {
+  return Math.max(1, ...groups.map((group) => getRepeatedArrayLength(booking, group.arrayPrefix)));
 }
 
-function getArrayIndexes(prefixes: string[], index: number): Record<string, number> {
-  return Object.fromEntries(prefixes.map((prefix) => [prefix, index]));
+function getArrayIndexes(groups: SeparateArrayGroup[], index: number): Record<string, number> {
+  return Object.fromEntries(groups.map((group) => [group.modeKey, index]));
 }
 
 const FALLBACK_COLUMNS: ExportColumnSpec[] = [
@@ -405,10 +425,10 @@ export function downloadBookingsCSV(
 
   const lines = [effectiveColumns.map((c) => escapeCsvField(c.header)).join(',')];
   for (const b of rows) {
-    const separatePrefixes = getSeparateArrayPrefixes(b, effectiveColumns, passengerExportModes, template);
-    const rowCount = getArrayRowCount(b, separatePrefixes);
+    const separateGroups = getSeparateArrayGroups(b, effectiveColumns, passengerExportModes, template);
+    const rowCount = getArrayRowCount(b, separateGroups);
     for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
-      const arrayIndexes = getArrayIndexes(separatePrefixes, rowIndex);
+      const arrayIndexes = getArrayIndexes(separateGroups, rowIndex);
       lines.push(effectiveColumns.map((c) => escapeCsvField(
         c.render(b, arrayIndexes),
       )).join(','));
@@ -452,10 +472,10 @@ export async function downloadBookingsXLSX(
   const sheet = workbook.addWorksheet('Bookings', { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.addRow(effectiveColumns.map((column) => column.header));
   for (const booking of rows) {
-    const separatePrefixes = getSeparateArrayPrefixes(booking, effectiveColumns, passengerExportModes, template);
-    const count = getArrayRowCount(booking, separatePrefixes);
+    const separateGroups = getSeparateArrayGroups(booking, effectiveColumns, passengerExportModes, template);
+    const count = getArrayRowCount(booking, separateGroups);
     for (let passengerIndex = 0; passengerIndex < count; passengerIndex += 1) {
-      const arrayIndexes = getArrayIndexes(separatePrefixes, passengerIndex);
+      const arrayIndexes = getArrayIndexes(separateGroups, passengerIndex);
       sheet.addRow(effectiveColumns.map((column) => column.render(booking, arrayIndexes)));
     }
   }

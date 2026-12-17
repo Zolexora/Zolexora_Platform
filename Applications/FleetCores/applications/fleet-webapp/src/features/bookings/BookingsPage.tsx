@@ -40,7 +40,15 @@ import {
 import type { MasterSheetColumn, MasterSheetJsonField, MasterSheetResponse } from '../booking-field-schemas/api';
 import { downloadBookingsCSV, getRouteAddresses } from './exportBookingsCsv';
 import { DateTimeRangePicker } from '../operations/DateTimeRangePicker';
-import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
+import {
+  ARRAY_ROW_COUNT_COLUMN,
+  ARRAY_ROW_INDEX_COLUMN,
+  CLEAR_CSV_CELL,
+  KEEP_CSV_CELL,
+  downloadCsv,
+  parseBulkEditCsv,
+  type BulkEditCsvRow,
+} from '../bulkEditCsv';
 import {
   downloadDynamicBookingTemplate,
   formatBulkRowRejectionLines,
@@ -336,13 +344,25 @@ function readBookingPath(record: unknown, path: string): unknown {
     value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : undefined, record);
 }
 
-function formatBookingEditCell(booking: Booking, field: BookingEditCsvField): string {
+function getBookingEditArrayPrefix(path: string): string | undefined {
+  const marker = path.indexOf('[].');
+  return marker >= 0 ? path.slice(0, marker) : undefined;
+}
+
+function getBookingEditArrayLength(booking: Booking, prefix: string): number {
+  const value = readBookingPath(booking, prefix);
+  return Array.isArray(value) ? value.length : 0;
+}
+
+function formatBookingEditCell(booking: Booking, field: BookingEditCsvField, itemIndex?: number): string {
   const arrayAt = field.path.indexOf('[].');
   let value: unknown;
   if (arrayAt >= 0) {
     const items = readBookingPath(booking, field.path.slice(0, arrayAt));
     const itemPath = field.path.slice(arrayAt + 3);
-    value = Array.isArray(items) ? items.map((item) => readBookingPath(item, itemPath)) : [];
+    value = Array.isArray(items)
+      ? itemIndex === undefined ? items.map((item) => readBookingPath(item, itemPath)) : readBookingPath(items[itemIndex], itemPath)
+      : itemIndex === undefined ? [] : undefined;
   } else {
     value = readBookingPath(booking, field.path);
   }
@@ -362,7 +382,11 @@ function formatBookingEditCell(booking: Booking, field: BookingEditCsvField): st
     if (typeof item === 'object') return JSON.stringify(item);
     return String(item);
   };
-  return Array.isArray(value) ? value.map(format).join(' | ') : format(value);
+  if (Array.isArray(value)) {
+    const formattedItems = value.map(format);
+    return formattedItems.every((item) => item === '') ? '' : formattedItems.join(' | ');
+  }
+  return format(value);
 }
 
 function normalizeEditValue(value: unknown, type: BookingEditCsvField['fieldType'], dateTime = false): unknown {
@@ -1407,6 +1431,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const selectedEditTemplate = exportTemplates.find((template) =>
     template.id === editExportTemplateId && template.template_type === 'EDIT' && template.service_id === editTemplateService?.id,
   );
+  const editArrayRowModes = selectedEditTemplate?.array_row_modes ?? {};
   const allEditTargetCsvFields = getBookingEditCsvFields(
     { PASSENGER: passengerMasterSheet, CARGO: cargoMasterSheet },
     editTargetBookings,
@@ -1418,14 +1443,38 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       return field ? [field] : [];
     })
     : allEditTargetCsvFields;
+  const separateEditArrayFields = new Set(editTargetCsvFields.filter((field) => {
+    const prefix = getBookingEditArrayPrefix(field.path);
+    return Boolean(prefix && (editArrayRowModes[field.path] ?? editArrayRowModes[prefix]) === 'SEPARATE_ROWS');
+  }).map((field) => field.path));
+  const separateEditArrayPrefixes = Array.from(new Set([...separateEditArrayFields].flatMap((path) => {
+    const prefix = getBookingEditArrayPrefix(path);
+    return prefix ? [prefix] : [];
+  })));
   const exportEditTargetBookings = () => {
-    const headers = ['booking_id', 'booking_number', 'status', ...editTargetCsvFields.map((field) => field.path)];
+    const hasSeparateRows = separateEditArrayFields.size > 0;
+    const headers = [
+      'booking_id', 'booking_number', 'status',
+      ...(hasSeparateRows ? [ARRAY_ROW_INDEX_COLUMN, ARRAY_ROW_COUNT_COLUMN] : []),
+      ...editTargetCsvFields.map((field) => field.path),
+    ];
     downloadCsv(
       headers,
-      editTargetBookings.map((booking) => [
-        booking.id, booking.booking_number, booking.status,
-        ...editTargetCsvFields.map((field) => field.categories.has(booking.service_type) ? formatBookingEditCell(booking, field) : ''),
-      ]),
+      editTargetBookings.flatMap((booking) => {
+        const arrayLengths = Object.fromEntries(separateEditArrayPrefixes.map((prefix) => [prefix, getBookingEditArrayLength(booking, prefix)]));
+        const rowCount = hasSeparateRows ? Math.max(1, ...Object.values(arrayLengths)) : 1;
+        return Array.from({ length: rowCount }, (_, itemIndex) => [
+          booking.id,
+          booking.booking_number,
+          booking.status,
+          ...(hasSeparateRows ? [String(itemIndex), JSON.stringify(arrayLengths)] : []),
+          ...editTargetCsvFields.map((field) => {
+            if (!field.categories.has(booking.service_type)) return KEEP_CSV_CELL;
+            const value = formatBookingEditCell(booking, field, separateEditArrayFields.has(field.path) ? itemIndex : undefined);
+            return value === '' ? KEEP_CSV_CELL : value;
+          }),
+        ]);
+      }),
       'selected_bookings_for_edit.csv',
     );
   };
@@ -1437,13 +1486,20 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
         const parsed = parseBulkEditCsv(String(reader.result ?? ''), {
           idColumn: 'booking_id',
           editableFields: editTargetCsvFields.map((field) => field.path),
-          readonlyFields: ['booking_number', 'status'],
+          readonlyFields: [
+            'booking_number', 'status',
+            ...(separateEditArrayFields.size ? [ARRAY_ROW_INDEX_COLUMN, ARRAY_ROW_COUNT_COLUMN] : []),
+          ],
           booleanFields: editTargetCsvFields.filter((field) => field.fieldType === 'boolean').map((field) => field.path),
           numberFields: editTargetCsvFields.filter((field) => field.fieldType === 'number').map((field) => field.path),
           dateFields: editTargetCsvFields.filter((field) => field.fieldType === 'date' && !field.dateTime).map((field) => field.path),
           dateTimeFields: editTargetCsvFields.filter((field) => field.dateTime).map((field) => field.path),
           arrayFields: editTargetCsvFields.filter((field) => field.path.includes('[].')).map((field) => field.path),
           clearableFields: editTargetCsvFields.filter((field) => !field.path.includes('[].')).map((field) => field.path),
+          arrayRowModes: editArrayRowModes,
+          arrayRowIndexColumn: ARRAY_ROW_INDEX_COLUMN,
+          arrayRowCountColumn: ARRAY_ROW_COUNT_COLUMN,
+          rejectBlankCells: true,
         });
         const selectedStatuses = new Map(editTargetBookings.map((booking) => [booking.id, booking.status]));
         const selectedBookingsById = new Map(editTargetBookings.map((booking) => [booking.id, booking]));
@@ -1460,11 +1516,14 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
               throw new Error(`Column ${path} is not editable for booking ${row.record_id}.`);
             }
             const current = getCurrentComparableEditValue(booking, field);
-            if (JSON.stringify(current) === JSON.stringify(value)) continue;
+            const resolvedValue = Array.isArray(value) && Array.isArray(current)
+              ? value.map((item, index) => item === KEEP_CSV_CELL ? current[index] ?? null : item)
+              : value;
+            if (JSON.stringify(current) === JSON.stringify(resolvedValue)) continue;
             if (status === 'CONFIRMED' && path !== 'escort_guard_name') {
               throw new Error(`Confirmed booking ${row.record_id} only allows escort guard name edits. Other changes require an amendment.`);
             }
-            setBookingUpdatePath(updates, path, value);
+            setBookingUpdatePath(updates, path, resolvedValue);
           }
           if (Object.keys(updates).length) changedRows.push({ record_id: row.record_id, updates });
           else unchangedCount += 1;
@@ -4305,7 +4364,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
         <FormModal onClose={() => { setIsBulkEditOpen(false); onActionClose?.(); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} title="Edit bookings" subtitle="Choose the bookings to edit, download their CSV, then upload your amended file." size="compact">
           <div className="space-y-4">
             <p className="text-xs text-slate-400">
-              The CSV contains editable booking fields from the master sheet. System-managed, calculated, and rate-card value fields are excluded. Blank cells keep existing values; use __CLEAR__ to clear optional text fields. For list fields, separate values with |. Confirmed bookings allow escort guard name changes only; other changes require an amendment.
+              The CSV contains editable booking fields from the master sheet. System-managed, calculated, and rate-card value fields are excluded. Blank cells are rejected: use {KEEP_CSV_CELL} to keep a value and {CLEAR_CSV_CELL} to clear an optional text field. For list fields, separate values with |. Keep all exported repeated-item rows and their row metadata. Confirmed bookings allow escort guard name changes only; other changes require an amendment.
             </p>
             {selectedEditableBookings.length === 0 && <div className="space-y-3 rounded-xl border border-slate-700 bg-slate-950/70 p-3">
               <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium text-slate-300">Select booking date and time range</span><DateTimeRangePicker from={editRangeFrom} to={editRangeTo} onApply={(from, to) => { setEditRangeFrom(from); setEditRangeTo(to); setBulkEditCsvRows([]); setBulkEditCsvError(''); setBulkEditNoChangeCount(0); if (bulkEditFileRef.current) bulkEditFileRef.current.value = ''; }} /></div>

@@ -3,6 +3,11 @@ export interface BulkEditCsvRow {
   updates: Record<string, unknown>;
 }
 
+export const KEEP_CSV_CELL = '__KEEP__';
+export const CLEAR_CSV_CELL = '__CLEAR__';
+export const ARRAY_ROW_INDEX_COLUMN = '__array_row_index';
+export const ARRAY_ROW_COUNT_COLUMN = '__array_row_count';
+
 export function escapeCsvCell(value: unknown): string {
   const text = value === undefined || value === null ? '' : String(value);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -68,6 +73,10 @@ export function parseBulkEditCsv(
     dateTimeFields?: string[];
     arrayFields?: string[];
     clearableFields?: string[];
+    arrayRowModes?: Record<string, 'MERGED' | 'SEPARATE_ROWS'>;
+    arrayRowIndexColumn?: string;
+    arrayRowCountColumn?: string;
+    rejectBlankCells?: boolean;
   },
 ): BulkEditCsvRow[] {
   if (text.length > 5_000_000) throw new Error('CSV file must be smaller than 5 MB.');
@@ -84,26 +93,114 @@ export function parseBulkEditCsv(
   const unknown = headers.filter((header) => header && header !== options.idColumn &&
     !options.editableFields.includes(header) && !options.readonlyFields.includes(header));
   if (unknown.length) throw new Error(`Unsupported CSV column(s): ${unknown.join(', ')}`);
-  if (rows.length - 1 > 500) throw new Error('Import up to 500 records at a time.');
+  if (rows.length - 1 > 5000) throw new Error('Import up to 5,000 CSV rows at a time.');
+  const separateArrayFields = new Set((options.arrayFields ?? []).filter((field) => {
+    const marker = field.indexOf('[].');
+    if (marker < 0) return false;
+    const prefix = field.slice(0, marker);
+    return (options.arrayRowModes?.[field] ?? options.arrayRowModes?.[prefix]) === 'SEPARATE_ROWS';
+  }));
+  const indexColumn = options.arrayRowIndexColumn ?? ARRAY_ROW_INDEX_COLUMN;
+  const countColumn = options.arrayRowCountColumn ?? ARRAY_ROW_COUNT_COLUMN;
+  const indexColumnIndex = headers.indexOf(indexColumn);
+  const countColumnIndex = headers.indexOf(countColumn);
+  if (separateArrayFields.size && (indexColumnIndex < 0 || countColumnIndex < 0)) {
+    throw new Error('CSV is missing the repeated-item row metadata required by this edit template. Download a fresh export.');
+  }
+  if (separateArrayFields.size && !options.rejectBlankCells) {
+    throw new Error('Separate-row imports require explicit values for blank cells.');
+  }
 
-  const seen = new Set<string>();
-  return rows.slice(1).map((cells, rowOffset) => {
+  interface BookingRows {
+    updates: Record<string, unknown>;
+    splitValues: Map<string, Map<number, unknown>>;
+    rowIndexes: Set<number>;
+    expectedRowCount?: number;
+    arrayLengths?: Record<string, number>;
+  }
+  const records = new Map<string, BookingRows>();
+  for (const [rowOffset, cells] of rows.slice(1).entries()) {
     if (cells.length > headers.length) throw new Error(`Row ${rowOffset + 2}: more values than CSV columns.`);
+    if (options.rejectBlankCells) {
+      if (cells.length !== headers.length) throw new Error(`Row ${rowOffset + 2}: blank cells are not allowed; use ${KEEP_CSV_CELL} to keep a value.`);
+      const blankIndex = cells.findIndex((cell) => cell.trim() === '');
+      if (blankIndex >= 0) throw new Error(`Row ${rowOffset + 2}: ${headers[blankIndex]} is blank; use ${KEEP_CSV_CELL} to keep a value.`);
+    }
     const recordId = (cells[idIndex] ?? '').trim();
     if (!recordId) throw new Error(`Row ${rowOffset + 2}: ${options.idColumn} is required.`);
-    if (seen.has(recordId)) throw new Error(`Row ${rowOffset + 2}: duplicate record ID ${recordId}.`);
-    seen.add(recordId);
-    const updates: Record<string, unknown> = {};
+    let rowIndex: number | undefined;
+    let expectedRowCount: number | undefined;
+    let rowArrayLengths: Record<string, number> | undefined;
+    if (separateArrayFields.size) {
+      const rawIndex = cells[indexColumnIndex]?.trim() ?? '';
+      const rawCounts = cells[countColumnIndex]?.trim() ?? '';
+      if (!/^\d+$/.test(rawIndex)) {
+        throw new Error(`Row ${rowOffset + 2}: invalid repeated-item row metadata.`);
+      }
+      rowIndex = Number(rawIndex);
+      try {
+        rowArrayLengths = JSON.parse(rawCounts) as Record<string, number>;
+      } catch {
+        throw new Error(`Row ${rowOffset + 2}: invalid repeated-item row counts.`);
+      }
+      if (!rowArrayLengths || typeof rowArrayLengths !== 'object' || Array.isArray(rowArrayLengths) ||
+          Object.values(rowArrayLengths).some((length) => !Number.isSafeInteger(length) || length < 0 || length > 5000)) {
+        throw new Error(`Row ${rowOffset + 2}: invalid repeated-item row counts.`);
+      }
+      expectedRowCount = Math.max(0, ...Object.values(rowArrayLengths));
+      if (!Number.isSafeInteger(rowIndex) || expectedRowCount > 5000 || rowIndex > Math.max(0, expectedRowCount - 1)) {
+        throw new Error(`Row ${rowOffset + 2}: repeated-item row index or count is out of range.`);
+      }
+      if (expectedRowCount === 0 && rowIndex !== 0) throw new Error(`Row ${rowOffset + 2}: an empty repeated list must use row index 0.`);
+    }
+    let record = records.get(recordId);
+    if (!record) {
+      if (records.size >= 500) throw new Error('Import up to 500 bookings at a time.');
+      record = { updates: {}, splitValues: new Map(), rowIndexes: new Set() };
+      records.set(recordId, record);
+    } else if (!separateArrayFields.size) {
+      throw new Error(`Row ${rowOffset + 2}: duplicate record ID ${recordId}.`);
+    }
+    if (rowIndex !== undefined) {
+      if (record.rowIndexes.has(rowIndex)) throw new Error(`Row ${rowOffset + 2}: duplicate repeated-item row ${rowIndex + 1} for booking ${recordId}.`);
+      record.rowIndexes.add(rowIndex);
+      if (record.expectedRowCount !== undefined && record.expectedRowCount !== expectedRowCount) {
+        throw new Error(`Row ${rowOffset + 2}: repeated-item row count differs for booking ${recordId}.`);
+      }
+      record.expectedRowCount = expectedRowCount;
+      const counts = rowArrayLengths!;
+      if (record.arrayLengths && JSON.stringify(record.arrayLengths) !== JSON.stringify(counts)) {
+        throw new Error(`Row ${rowOffset + 2}: repeated-item row counts differ for booking ${recordId}.`);
+      }
+      record.arrayLengths = counts;
+    }
     for (const { header, index } of editableIndexes) {
       const raw = (cells[index] ?? '').trim();
-      if (!raw) continue;
-      if (raw.toUpperCase() === '__CLEAR__') {
+      if (separateArrayFields.has(header) && rowIndex !== undefined && raw.toUpperCase() !== KEEP_CSV_CELL) {
+        const prefix = header.slice(0, header.indexOf('[].'));
+        if (rowIndex >= (record.arrayLengths?.[prefix] ?? 0)) {
+          throw new Error(`Row ${rowOffset + 2}: ${header} has a value beyond its exported item count.`);
+        }
+      }
+      if (raw.toUpperCase() === KEEP_CSV_CELL) {
+        if (separateArrayFields.has(header) && rowIndex !== undefined) {
+          const values = record.splitValues.get(header) ?? new Map<number, unknown>();
+          values.set(rowIndex, KEEP_CSV_CELL);
+          record.splitValues.set(header, values);
+        }
+        continue;
+      }
+      let convertedValue: unknown;
+      if (raw.toUpperCase() === CLEAR_CSV_CELL) {
         if (!options.clearableFields?.includes(header)) {
           throw new Error(`Row ${rowOffset + 2}: ${header} cannot be cleared.`);
         }
-        updates[header] = null;
+        convertedValue = null;
       } else {
-        const parts = options.arrayFields?.includes(header) ? raw.split(/\s*\|\s*/).map((part) => part.trim()) : [raw];
+        const isSplitArrayField = separateArrayFields.has(header);
+        const parts = options.arrayFields?.includes(header) && !isSplitArrayField
+          ? raw.split(/\s*\|\s*/).map((part) => part.trim())
+          : [raw];
         const converted = parts.map((part) => {
           if (options.arrayFields?.includes(header) && !part) return null;
           if (options.booleanFields?.includes(header)) {
@@ -142,10 +239,38 @@ export function parseBulkEditCsv(
           }
           return part;
         });
-        updates[header] = options.arrayFields?.includes(header) ? converted : converted[0];
+        convertedValue = options.arrayFields?.includes(header) ? converted : converted[0];
+      }
+      if (separateArrayFields.has(header) && rowIndex !== undefined) {
+        const values = record.splitValues.get(header) ?? new Map<number, unknown>();
+        values.set(rowIndex, Array.isArray(convertedValue) ? convertedValue[0] : convertedValue);
+        record.splitValues.set(header, values);
+      } else if (Object.prototype.hasOwnProperty.call(record.updates, header)) {
+        if (JSON.stringify(record.updates[header]) !== JSON.stringify(convertedValue)) {
+          throw new Error(`Row ${rowOffset + 2}: conflicting values for ${header} across repeated rows for booking ${recordId}.`);
+        }
+      } else {
+        record.updates[header] = convertedValue;
       }
     }
-    if (!Object.keys(updates).length) throw new Error(`Row ${rowOffset + 2}: enter at least one editable value.`);
-    return { record_id: recordId, updates };
-  });
+  }
+
+  for (const [recordId, record] of records) {
+    if (separateArrayFields.size) {
+      const expectedRows = Math.max(1, record.expectedRowCount ?? 0);
+      if (record.rowIndexes.size !== expectedRows || Array.from({ length: expectedRows }, (_, index) => index).some((index) => !record.rowIndexes.has(index))) {
+        throw new Error(`Booking ${recordId}: repeated-item rows are incomplete. Keep every exported item row and its row index.`);
+      }
+    }
+    for (const field of separateArrayFields) {
+      const values = record.splitValues.get(field);
+      if (!values) continue;
+      const prefix = field.slice(0, field.indexOf('[].'));
+      const fieldCount = record.arrayLengths?.[prefix] ?? 0;
+      if (fieldCount === 0) continue;
+      record.updates[field] = Array.from({ length: fieldCount }, (_, index) => values.get(index) ?? KEEP_CSV_CELL);
+    }
+    if (!Object.keys(record.updates).length) throw new Error(`Booking ${recordId}: enter at least one editable value.`);
+  }
+  return [...records].map(([record_id, record]) => ({ record_id, updates: record.updates }));
 }

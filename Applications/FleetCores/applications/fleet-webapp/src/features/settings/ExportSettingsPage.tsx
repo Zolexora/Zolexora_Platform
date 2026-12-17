@@ -60,7 +60,18 @@ function getExportColumnOptions(sheet: MasterSheetResponse | undefined, service:
   const eligiblePaths = new Set(columns.map((column) => column.path));
   const merged = (sheet.merged_columns ?? [])
     .filter((column) => eligiblePaths.has(column.first_path) && eligiblePaths.has(column.second_path) && service.standard_fields[column.first_path] !== 'HIDDEN' && service.standard_fields[column.second_path] !== 'HIDDEN')
-    .map((column) => ({ path: `merged:${column.first_path}|${column.separator}|${column.second_path}`, label: column.label, defaultIncluded: column.use_in_export }));
+    .map((column) => {
+      const prefixA = getArrayPrefix(column.first_path);
+      const prefixB = getArrayPrefix(column.second_path);
+      const sharedPrefix = prefixA && prefixA === prefixB ? prefixA : undefined;
+      return {
+        path: `merged:${column.first_path}|${column.separator}|${column.second_path}`,
+        label: column.label,
+        defaultIncluded: column.use_in_export,
+        arrayPrefix: sharedPrefix,
+        arrayLabel: sharedPrefix ? getArrayLabel(sharedPrefix) : undefined,
+      };
+    });
   return [...columns, ...merged];
 }
 
@@ -106,9 +117,7 @@ export function ExportSettingsPage() {
   useEffect(() => {
     if (!isOpen || !selectedService || !masterSheet || masterSheet.service_category !== selectedService.service_category || defaultsLoadedFor === selectedService.id) return;
     setIncludedColumns(options.filter((option) => option.defaultIncluded).map((option) => option.path));
-    if (formTemplateType === 'MIS') {
-      setArrayRowModes(selectedService.service_category === 'PASSENGER' ? { 'route_info.passengers': selectedService.passenger_export_mode ?? 'MERGED' } : {});
-    }
+    setArrayRowModes(selectedService.service_category === 'PASSENGER' ? { 'route_info.passengers': selectedService.passenger_export_mode ?? 'MERGED' } : {});
     setDefaultsLoadedFor(selectedService.id);
   }, [isOpen, selectedService, masterSheet, defaultsLoadedFor, options, formTemplateType]);
 
@@ -128,13 +137,13 @@ export function ExportSettingsPage() {
   const openEdit = (template: BookingExportTemplate) => {
     const templateService = services.find((service) => service.id === template.service_id);
     setEditing(template); setActiveType(template.template_type); setServiceId(template.service_id); setTemplateName(template.name); setIncludedColumns(template.included_columns);
-    setArrayRowModes(template.array_row_modes && Object.keys(template.array_row_modes).length ? template.array_row_modes : template.template_type === 'MIS' && templateService?.service_category === 'PASSENGER' ? { 'route_info.passengers': templateService.passenger_export_mode ?? 'MERGED' } : {});
+    setArrayRowModes(template.array_row_modes && Object.keys(template.array_row_modes).length ? template.array_row_modes : templateService?.service_category === 'PASSENGER' ? { 'route_info.passengers': templateService.passenger_export_mode ?? 'MERGED' } : {});
     setDefaultsLoadedFor(template.service_id); setError(''); setIsOpen(true);
   };
   const chooseService = (id: string) => {
     const service = services.find((item) => item.id === id);
     setServiceId(id); setDefaultsLoadedFor(''); setIncludedColumns([]);
-    setArrayRowModes(activeType === 'MIS' && service?.service_category === 'PASSENGER' ? { 'route_info.passengers': service.passenger_export_mode ?? 'MERGED' } : {});
+    setArrayRowModes(service?.service_category === 'PASSENGER' ? { 'route_info.passengers': service.passenger_export_mode ?? 'MERGED' } : {});
   };
   const toggleColumn = (path: string) => setIncludedColumns((current) => current.includes(path) ? current.filter((item) => item !== path) : [...current, path]);
   const moveColumn = (path: string, direction: -1 | 1) => setIncludedColumns((current) => {
@@ -159,7 +168,7 @@ export function ExportSettingsPage() {
     if (!selectedService) { setError('Choose a service for this export template.'); return; }
     if (!templateName.trim()) { setError('Enter an export template name.'); return; }
     const cleanedColumns = includedColumns.filter((path) => optionMap.has(path));
-    saveMutation.mutate({ id: editing?.id, name: templateName.trim(), service_id: selectedService.id, template_type: formTemplateType, array_row_modes: formTemplateType === 'MIS' ? arrayRowModes : {}, included_columns: cleanedColumns });
+    saveMutation.mutate({ id: editing?.id, name: templateName.trim(), service_id: selectedService.id, template_type: formTemplateType, array_row_modes: arrayRowModes, included_columns: cleanedColumns });
   };
 
   const rows = (masterSheet?.columns ?? []).flatMap((column) => {
@@ -212,12 +221,6 @@ export function ExportSettingsPage() {
     ...optionalRows.filter((row) => !includedRowPaths.has(row.path)),
     ...layoutOnlyRows,
   ];
-  const firstArrayRowByPrefix = new Map<string, string>();
-  for (const row of displayTemplateRows) {
-    const option = optionMap.get(row.path);
-    const prefix = option?.arrayPrefix ?? ('arrayPrefix' in row && typeof row.arrayPrefix === 'string' ? row.arrayPrefix : undefined);
-    if (prefix && !firstArrayRowByPrefix.has(prefix)) firstArrayRowByPrefix.set(prefix, row.key);
-  }
 
   return <div className="space-y-5">
     <section className="rounded-2xl border border-slate-800 bg-slate-900/40 p-5">
@@ -283,19 +286,17 @@ export function ExportSettingsPage() {
                       <td className="px-3 py-2 font-mono text-[10px] text-slate-400">{row.path}</td>
                       <td className="px-3 py-2">{row.dbType}</td>
                       <td className="px-3 py-2">
-                        {formTemplateType === 'MIS' && arrayPrefix ? (
-                          firstArrayRowByPrefix.get(arrayPrefix) === row.key ? (
+                        {arrayPrefix ? (
                           <select
-                            aria-label={`${getArrayLabel(arrayPrefix)} row layout`}
-                            value={arrayRowModes[arrayPrefix] ?? (arrayPrefix === 'route_info.passengers' ? selectedService?.passenger_export_mode ?? 'MERGED' : 'MERGED')}
+                            aria-label={`${row.main}${row.sub && row.sub !== '—' ? ` · ${row.sub}` : ''} row layout`}
+                            value={arrayRowModes[option?.arrayPrefix ? option.path : arrayPrefix] ?? (option?.arrayPrefix ? arrayRowModes[arrayPrefix] : undefined) ?? (arrayPrefix === 'route_info.passengers' ? selectedService?.passenger_export_mode ?? 'MERGED' : 'MERGED')}
                             disabled={!canEdit}
-                            onChange={(event) => setArrayRowModes((current) => ({ ...current, [arrayPrefix]: event.target.value as 'MERGED' | 'SEPARATE_ROWS' }))}
+                            onChange={(event) => setArrayRowModes((current) => ({ ...current, [option?.arrayPrefix ? option.path : arrayPrefix]: event.target.value as 'MERGED' | 'SEPARATE_ROWS' }))}
                             className="min-w-56 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-2 text-[11px] text-slate-200 disabled:opacity-50"
                           >
                             <option value="MERGED">Keep items in one booking row</option>
                             <option value="SEPARATE_ROWS">Separate row for each item</option>
                           </select>
-                          ) : <span className="text-[11px] text-slate-500">Shared: {getArrayLabel(arrayPrefix)}</span>
                         ) : '—'}
                       </td>
                       <td className="px-3 py-2">{row.source}</td>

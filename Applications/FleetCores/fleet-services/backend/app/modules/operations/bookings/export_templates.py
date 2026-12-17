@@ -240,7 +240,7 @@ async def create_export_template(req: ExportTemplateCreate, ctx: OrgContext = De
         organisation_id=ctx.organisation_id,
         service_id=service.id,
         template_type=req.template_type,
-        array_row_modes=req.array_row_modes if req.template_type == "MIS" else {},
+        array_row_modes=req.array_row_modes,
         name=name,
         included_columns=columns,
     )
@@ -280,9 +280,9 @@ async def update_export_template(template_id: uuid.UUID, req: ExportTemplateUpda
     template.name = name
     template.service_id = service.id
     template.template_type = template_type
-    if template_type == "MIS" and req.array_row_modes is not None:
+    if req.array_row_modes is not None:
         template.array_row_modes = req.array_row_modes
-    elif template_type == "EDIT":
+    elif type_changed:
         template.array_row_modes = {}
     await ctx.db.commit()
     await ctx.db.refresh(template)

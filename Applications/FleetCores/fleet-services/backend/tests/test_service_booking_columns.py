@@ -1,4 +1,5 @@
 import uuid
+import datetime
 import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
@@ -891,3 +892,72 @@ async def test_update_export_template_validates_existing_columns_when_service_ch
     assert exc.value.status_code == 422
     assert template.service_id == old_service_id
     assert db.committed is False
+
+
+@pytest.mark.asyncio
+async def test_edit_export_template_persists_array_row_modes(monkeypatch):
+    from app.modules.operations.bookings import export_templates
+
+    org_id = uuid.uuid4()
+    service_id = uuid.uuid4()
+    template_id = uuid.uuid4()
+    row_modes = {"route_info.passengers[].name": "SEPARATE_ROWS"}
+    now = datetime.datetime.now(datetime.timezone.utc)
+    template = SimpleNamespace(
+        id=template_id,
+        organisation_id=org_id,
+        service_id=service_id,
+        template_type="EDIT",
+        array_row_modes={},
+        name="Editable Passenger Export",
+        included_columns=["route_info.passengers[].name"],
+        created_at=now,
+        updated_at=now,
+    )
+    service = SimpleNamespace(
+        id=service_id,
+        name="Airport Passenger",
+        code="AIR_PASSENGER",
+        service_category="PASSENGER",
+    )
+
+    class _FakeScalarResult:
+        def first(self):
+            return template
+
+    class _FakeExecResult:
+        def scalars(self):
+            return _FakeScalarResult()
+
+        def scalar_one_or_none(self):
+            return None
+
+    class _FakeDb:
+        committed = False
+
+        async def execute(self, _stmt):
+            return _FakeExecResult()
+
+        async def commit(self):
+            self.committed = True
+
+        async def refresh(self, _obj):
+            pass
+
+    async def fake_get_service(_ctx, requested_service_id):
+        assert requested_service_id == service_id
+        return service
+
+    monkeypatch.setattr(export_templates, "_get_service", fake_get_service)
+    db = _FakeDb()
+    ctx = SimpleNamespace(organisation_id=org_id, db=db)
+
+    response = await export_templates.update_export_template(
+        template_id,
+        export_templates.ExportTemplateUpdate(array_row_modes=row_modes),
+        ctx,
+    )
+
+    assert template.array_row_modes == row_modes
+    assert response.array_row_modes == row_modes
+    assert db.committed is True
