@@ -89,7 +89,11 @@ export function ExportSettingsPage() {
   const formTemplateType = editing?.template_type ?? activeType;
   const options = getExportColumnOptions(masterSheet, selectedService, formTemplateType);
   const optionMap = new Map(options.map((option) => [option.path, option]));
-  const arrayGroups = Array.from(new Map(options.filter((option) => option.arrayPrefix).map((option) => [option.arrayPrefix!, { prefix: option.arrayPrefix!, label: option.arrayLabel ?? getArrayLabel(option.arrayPrefix!) }])).values());
+  const arrayGroupMap = new Map(options.filter((option) => option.arrayPrefix).map((option) => [option.arrayPrefix!, { prefix: option.arrayPrefix!, label: option.arrayLabel ?? getArrayLabel(option.arrayPrefix!) }]));
+  if (formTemplateType === 'MIS' && selectedService?.service_category === 'PASSENGER') {
+    arrayGroupMap.set('route_info.passengers', { prefix: 'route_info.passengers', label: 'Passengers' });
+  }
+  const arrayGroups = Array.from(arrayGroupMap.values());
   const visibleTemplates = templates.filter((template) => template.template_type === activeType);
   const operatingUnitMap = buildOperatingUnitMap(operatingUnits);
   const operatingUnitId = selectedService?.operating_unit_id ?? '';
