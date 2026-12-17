@@ -65,7 +65,7 @@ async def test_gap_features_end_to_end():
 
         v_res = await client.post(
             "/api/v1/vehicles",
-            json={"registration_number": reg_no, "fastag_id": fastag_tag},
+            json={"registration_number": reg_no, "fastag_id": fastag_tag, "vendor_id": vendor_id},
             headers=headers,
         )
         assert v_res.status_code == 201, v_res.text

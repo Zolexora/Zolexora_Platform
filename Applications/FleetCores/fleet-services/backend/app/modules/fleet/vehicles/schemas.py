@@ -2,7 +2,7 @@ import datetime
 from decimal import Decimal
 import uuid
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from app.modules.fleet.vehicles.enums import (
     VehicleBodyType,
     VehicleOwnershipType,
@@ -12,7 +12,7 @@ from app.modules.fleet.vehicles.enums import (
 
 
 class VehicleBase(BaseModel):
-    vendor_id: Optional[uuid.UUID] = None
+    vendor_id: uuid.UUID
     operating_unit_id: Optional[uuid.UUID] = None
     registration_number: str = Field(..., min_length=4, max_length=32)
     vehicle_type: VehicleBodyType = Field(default=VehicleBodyType.SEDAN)
@@ -60,6 +60,14 @@ class VehicleBulkCreateItem(BaseModel):
     odometer_km: Optional[Decimal] = Decimal("0.0")
     fastag_id: Optional[str] = None
     gps_device_id: Optional[str] = None
+
+    @model_validator(mode="after")
+    def require_vendor(self):
+        if not (self.vendor_code and self.vendor_code.strip()) and not (
+            self.vendor_zolexora_id and self.vendor_zolexora_id.strip()
+        ):
+            raise ValueError("Vendor code or Vendor Zolexora ID is required")
+        return self
 
 
 class VehicleBulkEditItem(BaseModel):
@@ -128,6 +136,12 @@ class VehicleUpdate(BaseModel):
     puc_expiry: Optional[datetime.date] = None
     status: Optional[VehicleOperationalStatus] = None
     documents: Optional[dict] = None
+
+    @model_validator(mode="after")
+    def reject_clearing_vendor(self):
+        if "vendor_id" in self.model_fields_set and self.vendor_id is None:
+            raise ValueError("Vendor is required and cannot be cleared")
+        return self
 
 
 class VehicleResponse(VehicleBase):

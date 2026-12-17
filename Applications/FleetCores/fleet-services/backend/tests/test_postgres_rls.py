@@ -12,6 +12,8 @@ async def test_postgres_engine_row_level_security():
     """
     org_a = uuid.uuid4()
     org_b = uuid.uuid4()
+    vendor_a = uuid.uuid4()
+    vendor_b = uuid.uuid4()
 
     async with AsyncSessionLocal() as session:
         # 1. Setup two organizations in bypass mode
@@ -26,19 +28,25 @@ async def test_postgres_engine_row_level_security():
                  "VALUES (:id, :name, 'Private Limited Company', 'ACTIVE', NOW(), NOW())"),
             {"id": org_b, "name": f"Org B {org_b.hex[:6]}"}
         )
+        for vendor_id, org_id in [(vendor_a, org_a), (vendor_b, org_b)]:
+            await session.execute(
+                text("INSERT INTO vendors (id, organisation_id, name, vendor_type, status, created_at, updated_at) "
+                     "VALUES (:id, :org, 'Test Fleet Supplier', 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"),
+                {"id": vendor_id, "org": org_id},
+            )
 
         # Insert vehicles for both orgs
         veh_a_id = uuid.uuid4()
         veh_b_id = uuid.uuid4()
         await session.execute(
-            text("INSERT INTO vehicles (id, organisation_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
-                 "VALUES (:id, :org_id, :reg, 'TRUCK', 'OWNED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
-            {"id": veh_a_id, "org_id": org_a, "reg": f"DL-{org_a.hex[:4]}"}
+            text("INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                 "VALUES (:id, :org_id, :vendor_id, :reg, 'TRUCK', 'ATTACHED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
+            {"id": veh_a_id, "org_id": org_a, "vendor_id": vendor_a, "reg": f"DL-{org_a.hex[:4]}"}
         )
         await session.execute(
-            text("INSERT INTO vehicles (id, organisation_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
-                 "VALUES (:id, :org_id, :reg, 'TRUCK', 'OWNED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
-            {"id": veh_b_id, "org_id": org_b, "reg": f"MH-{org_b.hex[:4]}"}
+            text("INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                 "VALUES (:id, :org_id, :vendor_id, :reg, 'TRUCK', 'ATTACHED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
+            {"id": veh_b_id, "org_id": org_b, "vendor_id": vendor_b, "reg": f"MH-{org_b.hex[:4]}"}
         )
         await session.commit()
 
@@ -80,9 +88,9 @@ async def test_postgres_engine_row_level_security():
         tamper_id = uuid.uuid4()
         with pytest.raises(Exception) as excinfo:
             await session.execute(
-                text("INSERT INTO vehicles (id, organisation_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
-                     "VALUES (:id, :org_id, 'HACK-01', 'TRUCK', 'OWNED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
-                {"id": tamper_id, "org_id": org_b}
+                text("INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                     "VALUES (:id, :org_id, :vendor_id, 'HACK-01', 'TRUCK', 'ATTACHED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
+                {"id": tamper_id, "org_id": org_b, "vendor_id": vendor_b}
             )
             await session.flush()
         
@@ -100,6 +108,7 @@ async def test_postgres_engine_row_level_security():
     async with AsyncSessionLocal() as session:
         await session.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
         await session.execute(text(f"DELETE FROM vehicles WHERE id IN ('{veh_a_id}', '{veh_b_id}')"))
+        await session.execute(text(f"DELETE FROM vendors WHERE id IN ('{vendor_a}', '{vendor_b}')"))
         await session.execute(text(f"DELETE FROM organisations WHERE id IN ('{org_a}', '{org_b}')"))
         await session.commit()
 

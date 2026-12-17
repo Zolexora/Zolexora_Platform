@@ -113,6 +113,14 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             driver_id = uuid4()
             vehicle_id = uuid4()
+            vendor_id = uuid4()
+            await s.execute(
+                text(
+                    "INSERT INTO vendors (id, organisation_id, name, vendor_type, status, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Fleet Supplier', 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
+                ),
+                {"id": vendor_id, "org": org_id},
+            )
             await s.execute(
                 text(
                     "INSERT INTO drivers (id, organisation_id, full_name, phone, license_number, license_type, driver_type, status, documents, created_at, updated_at) "
@@ -122,10 +130,10 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO vehicles (id, organisation_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
-                    "VALUES (:id, :org, :reg, 'SEDAN', 'OWNED', 'DIESEL', 0, 'AVAILABLE', '{}', NOW(), NOW())"
+                    "INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                    "VALUES (:id, :org, :vendor, :reg, 'SEDAN', 'ATTACHED', 'DIESEL', 0, 'AVAILABLE', '{}', NOW(), NOW())"
                 ),
-                {"id": vehicle_id, "org": org_id, "reg": f"KA01{vehicle_id.hex[:6].upper()}"},
+                {"id": vehicle_id, "org": org_id, "vendor": vendor_id, "reg": f"KA01{vehicle_id.hex[:6].upper()}"},
             )
             await s.execute(
                 text(
@@ -174,6 +182,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 await s.execute(text("DELETE FROM rate_cards WHERE id = :id"), {"id": rc_id})
                 await s.execute(text("DELETE FROM drivers WHERE id = :id"), {"id": driver_id})
                 await s.execute(text("DELETE FROM vehicles WHERE id = :id"), {"id": vehicle_id})
+                await s.execute(text("DELETE FROM vendors WHERE id = :id"), {"id": vendor_id})
                 await s.execute(text("DELETE FROM clients WHERE id = :id"), {"id": client_id})
                 await s.execute(text("DELETE FROM organisations WHERE id = :id"), {"id": org_id})
                 await s.commit()

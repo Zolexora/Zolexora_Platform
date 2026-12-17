@@ -241,7 +241,7 @@ export type VehicleBodyType =
 export interface Vehicle {
   id: string;
   organisation_id: string;
-  vendor_id?: string;
+  vendor_id: string;
   operating_unit_id?: string;
   operating_unit_name?: string;
   operating_unit_code?: string;
@@ -305,7 +305,7 @@ export interface VehicleTransferRequest {
 }
 
 export interface VehicleCreate {
-  vendor_id?: string;
+  vendor_id: string;
   operating_unit_id?: string;
   vendor_code?: string;
   vendor_zolexora_id?: string;

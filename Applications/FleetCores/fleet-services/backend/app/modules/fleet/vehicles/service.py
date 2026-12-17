@@ -264,6 +264,8 @@ async def create_vehicle(
     await _check_unique_fields(org_id, fastag_clean, gps_clean, db)
 
     resolved_vendor_id = await _resolve_vendor_id(org_id, req.vendor_id, req.vendor_code, req.vendor_zolexora_id, db)
+    if resolved_vendor_id is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vendor is required")
     ownership = req.ownership_type or (VehicleOwnershipType.ATTACHED if resolved_vendor_id else VehicleOwnershipType.OWNED)
     if resolved_vendor_id and req.ownership_type == VehicleOwnershipType.OWNED:
         ownership = VehicleOwnershipType.ATTACHED
@@ -611,6 +613,9 @@ async def bulk_create_vehicles(
             if vendor_err:
                 errors.append({"row": row_num, "registration_number": reg_clean, "error": vendor_err})
                 continue
+            if vendor_id is None:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": "Vendor is required"})
+                continue
 
             vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
 
@@ -763,6 +768,9 @@ async def bulk_update_vehicles(
                 _v_spec, vendor_id, vendor_err = _resolve_bulk_vendor(item, lookup)
                 if vendor_err:
                     errors.append({"row": row_num, "registration_number": reg_clean, "error": vendor_err})
+                    continue
+                if vendor_id is None:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": "Vendor is required to create a vehicle"})
                     continue
 
                 vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
@@ -1135,6 +1143,8 @@ async def update_vehicle(
     )
 
     update_data = req.model_dump(exclude_unset=True)
+    if "vendor_id" in update_data and update_data["vendor_id"] is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vendor is required")
     if not update_data:
         return (await _hydrate_vehicles([vehicle], db))[0]
 
@@ -1171,22 +1181,17 @@ async def update_vehicle(
         update_data["gps_device_id"] = new_gps
     await _check_unique_fields(org_id, new_fastag or None, new_gps or None, db, exclude_vehicle_id=vehicle_id)
 
-    if "vendor_code" in update_data:
-        vcode = update_data.pop("vendor_code")
-        if vcode and str(vcode).strip():
-            vehicle.vendor_id = await _resolve_vendor_id(org_id, None, str(vcode), None, db)
-        elif "vendor_id" not in update_data:
-            vehicle.vendor_id = None
-
-    if "vendor_zolexora_id" in update_data:
-        public_id = update_data.pop("vendor_zolexora_id")
-        if public_id and str(public_id).strip():
-            vehicle.vendor_id = await _resolve_vendor_id(org_id, None, None, str(public_id), db)
-        elif "vendor_id" not in update_data and "vendor_code" not in update_data:
-            vehicle.vendor_id = None
-
-    if update_data.get("vendor_id") is not None:
-        update_data["vendor_id"] = await _resolve_vendor_id(org_id, update_data["vendor_id"], None, None, db)
+    vendor_fields_sent = any(key in update_data for key in ("vendor_id", "vendor_code", "vendor_zolexora_id"))
+    req_vendor_id = update_data.get("vendor_id")
+    req_vendor_code = update_data.pop("vendor_code", None)
+    req_vendor_zid = update_data.pop("vendor_zolexora_id", None)
+    if vendor_fields_sent:
+        resolved_vendor_id = await _resolve_vendor_id(
+            org_id, req_vendor_id, req_vendor_code, req_vendor_zid, db
+        )
+        if resolved_vendor_id is None:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vendor is required")
+        update_data["vendor_id"] = resolved_vendor_id
 
     for field, val in update_data.items():
         if field == "registration_number":

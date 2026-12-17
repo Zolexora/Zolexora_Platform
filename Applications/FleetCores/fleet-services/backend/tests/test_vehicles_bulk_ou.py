@@ -124,7 +124,7 @@ async def test_cross_unit_vehicle_directory_and_transfer_workflow(monkeypatch):
     veh_a = SimpleNamespace(
         id=uuid.uuid4(),
         organisation_id=org_id,
-        vendor_id=None,
+        vendor_id=uuid.uuid4(),
         operating_unit_id=ou_a,
         registration_number="HR55AP8407",
         vehicle_type="SEDAN",

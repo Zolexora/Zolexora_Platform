@@ -23,10 +23,10 @@ class Vehicle(Base, TimestampMixin):
         nullable=False,
         index=True,
     )
-    vendor_id: Mapped[uuid.UUID | None] = mapped_column(
+    vendor_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("vendors.id", ondelete="SET NULL"),
-        nullable=True,
+        ForeignKey("vendors.id", ondelete="RESTRICT"),
+        nullable=False,
         index=True,
     )
     operating_unit_id: Mapped[uuid.UUID | None] = mapped_column(

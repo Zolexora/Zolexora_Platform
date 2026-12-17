@@ -119,10 +119,12 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         # Create Clients, Vendor, Driver, Vehicles, Services & Rate Cards
         client_id = (await client.post("/api/v1/crm/clients", json={"name": "Acme Corp", "email": "cli@test.com"}, headers=cdr_headers)).json()["id"]
         beta_client_id = (await client.post("/api/v1/crm/clients", json={"name": "Beta Corp", "email": "beta@test.com"}, headers=cdr_headers)).json()["id"]
-        vendor_id = (await client.post("/api/v1/vendors", json={"name": "Metro Fleet Vendor", "email": "vnd@test.com"}, headers=cdr_headers)).json()["id"]
+        vendor_data = (await client.post("/api/v1/vendors", json={"name": "Metro Fleet Vendor", "email": "vnd@test.com"}, headers=cdr_headers)).json()
+        vendor_id = vendor_data["id"]
+        other_vendor_id = (await client.post("/api/v1/vendors", json={"name": "Other Fleet Vendor", "email": "other-vnd@test.com"}, headers=cdr_headers)).json()["id"]
         driver_id = (await client.post("/api/v1/drivers", json={"full_name": "Raju Driver", "phone": "+919900001111", "email": "drv@test.com"}, headers=cdr_headers)).json()["id"]
         vehicle_a_reg = f"DL01A{uuid.uuid4().hex[:4].upper()}"
-        vehicle_a_res = await client.post("/api/v1/vehicles", json={"registration_number": vehicle_a_reg, "vehicle_type": "SEDAN", "operating_unit_id": ou_sub_a}, headers=cdr_headers)
+        vehicle_a_res = await client.post("/api/v1/vehicles", json={"registration_number": vehicle_a_reg, "vehicle_type": "SEDAN", "vendor_id": other_vendor_id, "operating_unit_id": ou_sub_a}, headers=cdr_headers)
         assert vehicle_a_res.status_code == 201, vehicle_a_res.text
         assert vehicle_a_res.json()["operating_unit_id"] == ou_sub_a
         assert vehicle_a_res.json()["operating_unit_code"] == "DEL-A"
@@ -209,7 +211,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         assert (await client.get(f"/api/v1/vehicles/{vehicle_b_id}", headers=sub_a_headers)).status_code == 403
         assert (await client.patch(f"/api/v1/vehicles/{vehicle_b_id}", json={"make": "Hack"}, headers=sub_a_headers)).status_code == 403
         assert (await client.patch(f"/api/v1/vehicles/{vehicle_a_id}", json={"operating_unit_id": ou_sub_b}, headers=sub_a_headers)).status_code == 403
-        assert (await client.post("/api/v1/vehicles", json={"registration_number": f"DL01X{uuid.uuid4().hex[:4].upper()}", "vehicle_type": "SEDAN", "operating_unit_id": ou_sub_b}, headers=sub_a_headers)).status_code == 403
+        assert (await client.post("/api/v1/vehicles", json={"registration_number": f"DL01X{uuid.uuid4().hex[:4].upper()}", "vehicle_type": "SEDAN", "vendor_id": vendor_id, "operating_unit_id": ou_sub_b}, headers=sub_a_headers)).status_code == 403
 
         booking_a_res = await client.post(
             "/api/v1/bookings",
@@ -445,7 +447,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
             json={
                 "create_missing": True,
                 "vehicles": [
-                    {"registration_number": new_bulk_reg, "make": "Hyundai", "sub_operating_unit_code": "DEL-A"},
+                    {"registration_number": new_bulk_reg, "make": "Hyundai", "sub_operating_unit_code": "DEL-A", "vendor_code": vendor_data["vendor_code"]},
                     {"registration_number": f"DL01D{uuid.uuid4().hex[:4].upper()}", "make": "Kia", "sub_operating_unit_code": "DEL-B"},
                 ],
             },

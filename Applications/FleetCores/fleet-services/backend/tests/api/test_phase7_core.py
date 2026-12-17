@@ -57,6 +57,7 @@ async def test_booking_to_duty_lifecycle():
                 "vehicle_type": "TEMPO",
                 "ownership_type": "OWNED",
                 "fuel_type": "DIESEL",
+                "vendor_id": vendor_id,
             },
             headers=headers,
         )

@@ -244,10 +244,10 @@ const EMPTY_FORM: VehicleCreate = {
   vehicle_type: 'SEDAN',
   custom_vehicle_type: '',
   operating_unit_id: undefined,
-  vendor_id: undefined,
+  vendor_id: '',
   vendor_code: '',
   vendor_zolexora_id: '',
-  ownership_type: 'OWNED',
+  ownership_type: 'ATTACHED',
   make: '',
   model: '',
   year: undefined,
@@ -388,7 +388,7 @@ export function VehiclesPage() {
 
   const resolveSelectedVendor = (publicId: string) => {
     const normalized = publicId.toUpperCase();
-    return vendorByZolexoraId.get(normalized) || vendorByCode.get(normalized);
+    return vendorByZolexoraId.get(normalized) || vendorByCode.get(normalized) || vendors.find((v) => v.id === publicId);
   };
 
   const selectedVendor = useMemo(
@@ -594,7 +594,14 @@ export function VehiclesPage() {
     }
     const resolvedVendor = editFormData.vendor_zolexora_id
       ? resolveSelectedVendor(editFormData.vendor_zolexora_id)
-      : (editFormData.vendor_code ? vendorByCode.get(editFormData.vendor_code.toUpperCase()) : undefined);
+      : (editFormData.vendor_code
+        ? vendorByCode.get(editFormData.vendor_code.toUpperCase())
+        : (editFormData.vendor_id ? vendors.find((v) => v.id === editFormData.vendor_id) : undefined));
+    const targetVendorId = resolvedVendor?.id || editFormData.vendor_id;
+    if (!targetVendorId) {
+      setEditError('Select a vendor before saving this vehicle.');
+      return;
+    }
     updateMutation.mutate({
       id: profileVehicle.id,
       data: {
@@ -603,8 +610,8 @@ export function VehiclesPage() {
         operating_unit_id: editFormData.operating_unit_id || null,
         vendor_code: editFormData.vendor_code || undefined,
         vendor_zolexora_id: resolvedVendor?.zolexora_id || editFormData.vendor_zolexora_id || undefined,
-        vendor_id: resolvedVendor?.id,
-        ownership_type: resolvedVendor ? 'ATTACHED' : (editFormData.ownership_type || 'OWNED'),
+        vendor_id: targetVendorId,
+        ownership_type: editFormData.ownership_type || 'ATTACHED',
         make: editFormData.make || undefined,
         model: editFormData.model || undefined,
         year: editFormData.year ? Number(editFormData.year) : undefined,
@@ -628,6 +635,10 @@ export function VehiclesPage() {
       setFormError('Please specify the custom vehicle type.');
       return;
     }
+    if (!selectedVendor?.id) {
+      setFormError('Select a vendor before creating this vehicle.');
+      return;
+    }
 
     const cleanedPlate = formData.registration_number.toUpperCase().replace(/\s+/g, '');
 
@@ -636,10 +647,10 @@ export function VehiclesPage() {
       registration_number: cleanedPlate,
       custom_vehicle_type: formData.vehicle_type === 'OTHER' ? formData.custom_vehicle_type?.trim() : undefined,
       operating_unit_id: formData.operating_unit_id || undefined,
-      vendor_id: selectedVendor?.id,
+      vendor_id: selectedVendor!.id,
       vendor_code: formData.vendor_code || undefined,
       vendor_zolexora_id: selectedVendor?.zolexora_id || formData.vendor_zolexora_id || undefined,
-      ownership_type: selectedVendor ? 'ATTACHED' : 'OWNED',
+      ownership_type: 'ATTACHED',
       year: formData.year ? Number(formData.year) : undefined,
       payload_capacity_kg: formData.payload_capacity_kg ? formData.payload_capacity_kg.toString() : undefined,
     });
@@ -812,12 +823,12 @@ export function VehiclesPage() {
                     ) : (
                       <div className="text-[11px] text-slate-500 mt-0.5">Unassigned Unit</div>
                     )}
-                    {v.vendor_code ? (
+                    {(v.vendor_code || v.vendor_name) ? (
                       <div className="text-silver-300 text-[11px] font-mono mt-0.5">
-                        {v.vendor_code} {v.vendor_name ? `· ${v.vendor_name}` : ''}
+                        {[v.vendor_code, v.vendor_name].filter(Boolean).join(' · ')}
                       </div>
                     ) : (
-                      <div className="text-slate-500 text-[11px] mt-0.5">Self Owned</div>
+                      <div className="text-rose-300 text-[11px] mt-0.5">Vendor assignment missing</div>
                     )}
                   </td>
                   <td className="px-5 py-4 text-xs">
@@ -1048,7 +1059,19 @@ export function VehiclesPage() {
               <button
                 type="button"
                 disabled={bulkRows.length === 0 || bulkMutation.isPending}
-                onClick={() => bulkMutation.mutate(bulkRows)}
+                onClick={() => {
+                  if (bulkMode === 'create') {
+                    const missingIdx = bulkRows.findIndex(
+                      (row) => !row.vendor_zolexora_id?.trim() && !row.vendor_code?.trim(),
+                    );
+                    if (missingIdx >= 0) {
+                      const reg = bulkRows[missingIdx]?.registration_number || `row ${missingIdx + 1}`;
+                      setBulkError(`Row ${missingIdx + 1} (${reg}): Vendor Zolexora ID is required for new vehicles.`);
+                      return;
+                    }
+                  }
+                  bulkMutation.mutate(bulkRows);
+                }}
                 className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-500 disabled:opacity-50 transition"
               >
                 {bulkMutation.isPending
@@ -1113,7 +1136,7 @@ export function VehiclesPage() {
                       <p>Public Transport types (default <span className="font-mono text-slate-200">SEDAN</span>): SEDAN, HATCHBACK, SUV, TEMPO_TRAVELLER, MINI_BUS, BUS, AUTO_RICKSHAW, EV_CAB — or enter any custom type name.</p>
                     </>
                   )}
-                  <p><span className="font-mono text-slate-200">Vendor Zolexora ID</span>: e.g. <span className="font-mono text-slate-300">{vendors[0]?.zolexora_id || vendors[0]?.vendor_code || 'user@zolexora.com'}</span> (leave blank if unchanged / Self Owned).</p>
+                  <p><span className="font-mono text-slate-200">Vendor Zolexora ID</span>: required for new vehicles; blank keeps the current vendor when editing. Example: <span className="font-mono text-slate-300">{vendors[0]?.zolexora_id || vendors[0]?.vendor_code || 'user@zolexora.com'}</span>.</p>
                 </div>
 
                 {bulkMode === 'edit' && (
@@ -1202,8 +1225,12 @@ export function VehiclesPage() {
                                     ) : (
                                       <span className="font-mono text-red-400">{publicVendorId} (not found)</span>
                                     )
+                                  ) : bulkMode === 'edit' ? (
+                                    <span className="text-slate-400">
+                                      {createMissingInBulkEdit ? 'Vendor required if new' : 'Keep current vendor'}
+                                    </span>
                                   ) : (
-                                    <span className="text-slate-500">Self Owned</span>
+                                    <span className="text-rose-300">Vendor required</span>
                                   )}
                                 </td>
                                 <td className="px-3 py-2">{[row.make, row.model, row.year].filter(Boolean).join(' ') || '—'}</td>
@@ -1337,23 +1364,23 @@ export function VehiclesPage() {
                       </SearchableSelect>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID</label>
+                      <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID *</label>
                       <SearchableSelect
-                        value={editFormData.vendor_zolexora_id || editFormData.vendor_code || ''}
+                        value={editFormData.vendor_zolexora_id || editFormData.vendor_code || editFormData.vendor_id || ''}
                         onChange={(e) => {
                           const vendor = resolveSelectedVendor(e.target.value);
                           setEditFormData({
                             ...editFormData,
                             vendor_code: vendor?.vendor_code || '',
                             vendor_zolexora_id: vendor?.zolexora_id || e.target.value || '',
-                            vendor_id: vendor?.id,
+                            vendor_id: vendor?.id || '',
                           });
                         }}
                         className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
                       >
-                        <option value="">Self Owned (No Vendor)</option>
+                        <option value="" disabled>Choose a vendor…</option>
                         {vendors.map((v) => (
-                          <option key={v.id} value={v.zolexora_id || v.vendor_code || ''}>{v.zolexora_id || v.vendor_code ? `${v.zolexora_id || v.vendor_code} — ${v.name}` : v.name}</option>
+                          <option key={v.id} value={v.zolexora_id || v.vendor_code || v.id}>{v.zolexora_id || v.vendor_code ? `${v.zolexora_id || v.vendor_code} — ${v.name}` : v.name}</option>
                         ))}
                         {!vendorsLoading && !vendorsError && vendors.length === 0 && (
                           <option value="" disabled>No Fleet vendor profiles found</option>
@@ -1538,7 +1565,7 @@ export function VehiclesPage() {
                           </div>
                         </div>
                       ) : (
-                        <div className="text-xs text-slate-500">Self Owned (No Vendor)</div>
+                        <div className="text-xs text-rose-300">Vendor assignment missing</div>
                       )}
                       <div>
                         <div className="text-[11px] text-slate-500">GPS Device ID</div>
@@ -1696,23 +1723,23 @@ export function VehiclesPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID</label>
+                  <label className="block text-xs font-medium text-slate-300">Vendor Zolexora ID *</label>
                   <SearchableSelect
-                    value={formData.vendor_zolexora_id || formData.vendor_code || ''}
+                    value={formData.vendor_zolexora_id || formData.vendor_code || formData.vendor_id || ''}
                     onChange={(e) => {
                       const vendor = resolveSelectedVendor(e.target.value);
                       setFormData({
                         ...formData,
                         vendor_code: vendor?.vendor_code || '',
                         vendor_zolexora_id: vendor?.zolexora_id || e.target.value || '',
-                        vendor_id: vendor?.id,
+                        vendor_id: vendor?.id || '',
                       });
                     }}
                     className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
                   >
-                    <option value="">Self Owned (No Vendor)</option>
+                    <option value="" disabled>Choose a vendor…</option>
                     {vendors.map((v) => (
-                      <option key={v.id} value={v.zolexora_id || v.vendor_code || ''}>
+                      <option key={v.id} value={v.zolexora_id || v.vendor_code || v.id}>
                         {v.zolexora_id || v.vendor_code ? `${v.zolexora_id || v.vendor_code} — ${v.name}` : v.name}
                       </option>
                     ))}
