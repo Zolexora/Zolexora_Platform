@@ -26,8 +26,8 @@ EOF
 [ "$PROJECT_ID" != "-" ] || { echo "❌ $CONFIG has no workspaceId." >&2; exit 1; }
 ENV_SLUG="${INFISICAL_ENV:-$ENV_SLUG}"
 case "$ENV_SLUG" in
-  dev|staging|prod) ;;
-  *) echo "❌ Unsupported Infisical environment '$ENV_SLUG' (expected dev, staging, or prod)." >&2; exit 1 ;;
+  dev|test|staging|prod) ;;
+  *) echo "❌ Unsupported Infisical environment '$ENV_SLUG' (expected dev, test, staging, or prod)." >&2; exit 1 ;;
 esac
 export INFISICAL_ENV="$ENV_SLUG"
 

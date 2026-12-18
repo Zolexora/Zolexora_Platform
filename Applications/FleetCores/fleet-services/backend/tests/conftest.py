@@ -1,4 +1,10 @@
 import json
+import os
+
+if os.environ.get("INFISICAL_ENV") != "test" or os.environ.get("NODE_ENV") != "test":
+    raise RuntimeError(
+        "FleetCores backend tests must run with the Infisical test environment and NODE_ENV=test."
+    )
 
 import httpx
 import pytest

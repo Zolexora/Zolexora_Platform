@@ -7,6 +7,8 @@ on:
     branches: [main]
     paths:
       - 'Applications/FleetCores/**'
+      - 'CmdHelper/setup/fleet-test.sh'
+      - 'CmdHelper/setup/with-infisical.sh'
       - 'WorkSpace/**'
       - 'SystemOps/containers/**'
       - 'pnpm-lock.yaml'
@@ -32,14 +34,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - name: Load development test configuration from Infisical
+      - name: Load isolated test configuration from Infisical
         uses: ./.github/actions/infisical
         with:
           client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
           client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
           project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
           path: /FleetCores
-          environment: dev
+          environment: test
       - uses: ./.github/actions/setup-node
         with:
           node-version: '22'
@@ -67,7 +69,10 @@ jobs:
           }
       - name: Run backend test suite
         working-directory: Applications/FleetCores/fleet-services/backend
-        run: uv run pytest -q tests
+        env:
+          INFISICAL_ENV: test
+          NODE_ENV: test
+        run: bash ../../../../CmdHelper/setup/fleet-test.sh
       - name: Build web applications
         run: |
           pnpm --filter "@zolexora/fleet-webapp..." run build
