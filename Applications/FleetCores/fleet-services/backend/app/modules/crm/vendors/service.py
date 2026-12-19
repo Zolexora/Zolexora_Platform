@@ -488,7 +488,7 @@ async def delete_vendor(
         entity_id=vendor.id,
         metadata_={
             "vendor_name": vendor.name,
-            "old_values": {"status": previous_status.value},
+            "old_values": {"status": _audit_value("status", previous_status)},
             "new_values": {"status": VendorStatus.INACTIVE.value},
         },
     )

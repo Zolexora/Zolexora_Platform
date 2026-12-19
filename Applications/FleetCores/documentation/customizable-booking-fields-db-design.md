@@ -1,5 +1,8 @@
 # Customizable Booking Fields — Unified Database & Architecture Design
 
+> [!NOTE]
+> **Schema update (`i10000000065`–`i10000000079`):** The original `clients` and `vendors` tables/views described below have since been unified into `public.parties` and `public.party_profiles` (see [database-schema-reference.md](database-schema-reference.md)). Vendors no longer carry `is_zolexora_user` or `zolexora_org_id` and always generate internal `VND-XXXXXXXX` codes; settlement statements live in `public.party_settlement_statements` (vendor-only, `party_id NOT NULL`).
+
 > **Core Principles:**
 > 1. Every business on **Zolexora Auth Service** (`apps/auth-service`, 3-Track Auth) has one globally unique **Zolexora ID** in the format **`<userid>@zolexora.com`** (e.g. `infosys@zolexora.com`, `denebpollux@zolexora.com`), where `<userid>` is chosen by the user and unique in the Auth database.
 > 2. **Creating a Client or Service Provider via Auth Service:**

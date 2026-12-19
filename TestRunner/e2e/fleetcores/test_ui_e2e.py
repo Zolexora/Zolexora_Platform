@@ -930,6 +930,16 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                         })
                         return ok(card, 201)
                 return ok({"detail": "Rate card not found"}, 404)
+            if path == "/bookings/page":
+                qs = url.split("?", 1)[1] if "?" in url else ""
+                items = list(state["bookings"])
+                if "requests_only=true" in qs:
+                    items = [b for b in items if b.get("status") in ("DRAFT", "REQUESTED")]
+                counts: dict[str, int] = {}
+                for b in state["bookings"]:
+                    st = b.get("status", "DRAFT")
+                    counts[st] = counts.get(st, 0) + 1
+                return ok({"items": items, "total": len(items), "status_counts": counts})
             if path == "/bookings":
                 if method == "POST":
                     booking = {
@@ -954,6 +964,18 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                 return ok(state["clients"])
             if path == "/vendors":
                 return ok(state["vendors"])
+            if path.startswith("/vendors/") and path.endswith("/history"):
+                return ok([{
+                    "id": "vhist-1",
+                    "actor_user_id": USER_ID,
+                    "action": "VENDOR_UPDATED",
+                    "metadata": {
+                        "updated_fields": ["bank_name"],
+                        "old_values": {"bank_name": "Old Bank"},
+                        "new_values": {"bank_name": "HDFC Bank"},
+                    },
+                    "created_at": "2026-12-18T10:00:00Z",
+                }])
             if path == "/drivers":
                 return ok(state["drivers"])
             if path == "/vehicles":
@@ -984,7 +1006,14 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                     return ok(evt, 201)
                 return ok(state["trip_events"])
             if path == "/dispatch/board":
-                return ok({"organisation_id": ORG_ID, "total_active": 1, "lanes": {"IN_TRANSIT": state["duties"]}})
+                return ok({
+                    "organisation_id": ORG_ID,
+                    "total_active": len(state["duties"]),
+                    "filtered_total": len(state["duties"]),
+                    "page_count": len(state["duties"]),
+                    "status_counts": {"IN_TRANSIT": len(state["duties"])},
+                    "lanes": {"IN_TRANSIT": state["duties"]},
+                })
             if path == "/tracking/public/demo-token":
                 return ok({
                     "trip_number": "TR-2026-000001",
@@ -1388,7 +1417,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             # Verify CSV export outputs enabled subfields + merged pickup/drop column
             page.get_by_role("button", name="Export Data", exact=True).click()
             with page.expect_download() as dl_info:
-                page.get_by_role("button", name="Export Data (1)").click()
+                page.get_by_role("button", name="Export Data (1 matching)").click()
             csv_path = dl_info.value.path()
             with open(csv_path, encoding="utf-8") as csv_file:
                 csv_text = csv_file.read()
@@ -1812,6 +1841,47 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
 
             self.assertEqual(page_errors, [], f"Uncaught finance page errors: {page_errors}")
             self.assertEqual(errors, [], f"Web finance errors: {errors}")
+        finally:
+            ctx.close()
+
+    def test_07_vendor_required_vendor_history_and_vendor_only_settlements(self):
+        self._require_playwright()
+        state = _make_initial_state()
+        errors: list[str] = []
+        ctx = self._create_authenticated_web_context(state, errors, is_commander=True)
+        try:
+            page = ctx.new_page()
+            page_errors: list[str] = []
+            page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+            # 1. Vehicles: Vendor is required, no "Self Owned" option
+            page.goto(f"{WEB_URL}/compliance/vehicles", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Vehicle Compliance')", timeout=20000)
+            page.get_by_role("button", name="Add Vehicle").click()
+            page.wait_for_selector("text=Vendor Zolexora ID *", timeout=10000)
+            self.assertEqual(page.locator("text=Self Owned").count(), 0)
+            page.get_by_role("button", name="Cancel").click()
+
+            # 2. Vendors: History tab renders before/after audit diff
+            page.goto(f"{WEB_URL}/compliance/vendors", wait_until="domcontentloaded")
+            page.wait_for_selector("text=Alpha Fleet Vendors", timeout=20000)
+            row = page.locator("tr:has-text('Alpha Fleet Vendors')").first
+            row.get_by_role("button").last.click()
+            page.get_by_role("menuitem", name="View").click()
+            page.get_by_role("button", name="History").click()
+            page.wait_for_selector("text=VENDOR UPDATED", timeout=10000)
+            page.wait_for_selector("text=HDFC Bank", timeout=10000)
+
+            # 3. Vendor Settlements: Vendor-only statement modal (no Driver selector)
+            page.goto(f"{WEB_URL}/vendor-settlements", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Vendor Settlement Statements')", timeout=20000)
+            page.get_by_role("button", name="Generate Statement").click()
+            page.wait_for_selector("text=Select Vendor *", timeout=10000)
+            self.assertEqual(page.locator("form button:has-text('driver')").count(), 0)
+            page.get_by_role("button", name="Cancel").click()
+
+            self.assertEqual(page_errors, [], f"Uncaught page errors: {page_errors}")
+            self.assertEqual(errors, [], f"Web errors: {errors}")
         finally:
             ctx.close()
 

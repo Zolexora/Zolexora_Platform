@@ -265,7 +265,7 @@ async def create_vehicle(
 
     resolved_vendor_id = await _resolve_vendor_id(org_id, req.vendor_id, req.vendor_code, req.vendor_zolexora_id, db)
     if resolved_vendor_id is None:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vendor is required")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Vendor is required")
     ownership = req.ownership_type or (VehicleOwnershipType.ATTACHED if resolved_vendor_id else VehicleOwnershipType.OWNED)
     if resolved_vendor_id and req.ownership_type == VehicleOwnershipType.OWNED:
         ownership = VehicleOwnershipType.ATTACHED
@@ -1139,7 +1139,7 @@ async def update_vehicle(
 
     update_data = req.model_dump(exclude_unset=True)
     if "vendor_id" in update_data and update_data["vendor_id"] is None:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vendor is required")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Vendor is required")
     if not update_data:
         return (await _hydrate_vehicles([vehicle], db))[0]
 
@@ -1185,7 +1185,7 @@ async def update_vehicle(
             org_id, req_vendor_id, req_vendor_code, req_vendor_zid, db
         )
         if resolved_vendor_id is None:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Vendor is required")
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Vendor is required")
         update_data["vendor_id"] = resolved_vendor_id
 
     for field, val in update_data.items():

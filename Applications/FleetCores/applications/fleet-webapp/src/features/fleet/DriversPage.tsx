@@ -2,7 +2,7 @@ import { Fragment, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Users, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
@@ -390,7 +390,7 @@ export function DriversPage({
   });
   const { data: driverHistory = [], isLoading: isDriverHistoryLoading, error: driverHistoryError } = useQuery({
     queryKey: ['driver-history', profileDriver?.id],
-    queryFn: () => apiClient<DriverAuditHistoryEntry[]>(`/api/v1/drivers/${profileDriver!.id}/history`),
+    queryFn: () => fetchAllPages<DriverAuditHistoryEntry>(`/api/v1/drivers/${profileDriver!.id}/history`, 100),
     enabled: Boolean(profileDriver && profileTab === 'history' && !complianceOnly),
   });
   const { data: roleMembers = [] } = useComplianceRoleMembers('driver', complianceOnly);
