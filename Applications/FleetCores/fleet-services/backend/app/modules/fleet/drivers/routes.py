@@ -13,6 +13,7 @@ from app.db.session import get_db
 from app.core.storage import MAX_UPLOAD_BYTES
 from app.modules.fleet.drivers.models import Driver, DriverStatus, DriverType
 from app.modules.fleet.drivers.schemas import (
+    DriverAuditHistoryEntry,
     DriverBulkCreateRequest,
     DriverBulkCreateResponse,
     DriverCreate,
@@ -149,6 +150,25 @@ async def get_my_driver(
     return driver
 
 
+@router.get("/{driver_id}/history", response_model=list[DriverAuditHistoryEntry])
+async def get_driver_history(
+    driver_id: uuid.UUID,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    ctx: CurrentUserContext = Depends(require_any_permission("fleet.drivers.view", "identity.users.manage", "compliance.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.get_driver(org_id=ctx.organisation_id, driver_id=driver_id, db=db)
+    await ensure_driver_access(ctx, db, driver_id)
+    return await service.list_driver_audit_history(
+        org_id=ctx.organisation_id,
+        driver_id=driver_id,
+        db=db,
+        skip=skip,
+        limit=limit,
+    )
+
+
 @router.get("/{driver_id}", response_model=DriverResponse)
 async def get_driver(
     driver_id: uuid.UUID,
@@ -210,6 +230,7 @@ async def upload_avatar(
     url = await service.upload_driver_avatar(
         org_id=ctx.organisation_id,
         driver_id=driver_id,
+        actor_id=ctx.user_id,
         file_bytes=content,
         db=db,
     )
@@ -231,6 +252,7 @@ async def upload_document(
     url = await service.upload_driver_doc(
         org_id=ctx.organisation_id,
         driver_id=driver_id,
+        actor_id=ctx.user_id,
         doc_type=doc_type,
         file_name=file.filename or "document.pdf",
         file_bytes=content,

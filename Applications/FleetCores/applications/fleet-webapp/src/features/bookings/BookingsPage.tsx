@@ -3764,7 +3764,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                             .filter((v) => v.status !== 'DECOMMISSIONED')
                             .map((v) => (
                               <option key={v.id} value={v.registration_number}>
-                                {v.registration_number} — {v.custom_vehicle_type || v.vehicle_type}
+                                {v.registration_number} — {v.vehicle_type}
                                 {v.vendor_name ? ` (${v.vendor_name})` : ` (${v.ownership_type})`}
                               </option>
                             ))}

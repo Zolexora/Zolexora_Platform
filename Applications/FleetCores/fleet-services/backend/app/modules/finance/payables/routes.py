@@ -311,9 +311,8 @@ async def list_settlement_statements(
         filters.append(clause)
     rows = (
         await db.execute(
-            select(VendorSettlementStatement, Vendor.name, Driver.full_name)
-            .outerjoin(Vendor, Vendor.id == VendorSettlementStatement.vendor_id)
-            .outerjoin(Driver, Driver.id == VendorSettlementStatement.driver_id)
+            select(VendorSettlementStatement, Vendor.name)
+            .join(Vendor, Vendor.id == VendorSettlementStatement.vendor_id)
             .where(*filters)
             .order_by(
                 VendorSettlementStatement.statement_date.desc(),
@@ -325,10 +324,9 @@ async def list_settlement_statements(
         )
     ).all()
     out: List[VendorSettlementStatementResponse] = []
-    for stmt_row, v_name, d_name in rows:
+    for stmt_row, v_name in rows:
         item = VendorSettlementStatementResponse.model_validate(stmt_row)
         item.vendor_name = v_name
-        item.driver_name = d_name
         out.append(item)
     return out
 
@@ -340,9 +338,7 @@ async def create_settlement_statement(
     current_org_user: AuthenticatedUser = Depends(_SETTLEMENT_STATEMENT_CREATE_DEP),
     current_user: AuthenticatedUser = Depends(get_current_user),
 ):
-    """Aggregate APPROVED/SETTLED payables for a vendor or driver into a VendorSettlementStatement."""
-    if bool(request.vendor_id) == bool(request.driver_id):
-        raise HTTPException(status_code=400, detail="Specify exactly one of vendor_id or driver_id")
+    """Aggregate APPROVED/SETTLED vendor payables into a settlement statement."""
     if not request.period_start or not request.period_end:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -355,24 +351,13 @@ async def create_settlement_statement(
         action="create a settlement statement",
     )
 
-    vendor_name = None
-    driver_name = None
-    if request.vendor_id:
-        vendor_name = await db.scalar(
-            select(Vendor.name)
-            .where(Vendor.id == request.vendor_id, Vendor.organisation_id == current_org_user.organisation_id)
-            .with_for_update()
-        )
-        if vendor_name is None:
-            raise HTTPException(status_code=404, detail="Vendor not found in organisation")
-    else:
-        driver_name = await db.scalar(
-            select(Driver.full_name)
-            .where(Driver.id == request.driver_id, Driver.organisation_id == current_org_user.organisation_id)
-            .with_for_update()
-        )
-        if driver_name is None:
-            raise HTTPException(status_code=404, detail="Driver not found in organisation")
+    vendor_name = await db.scalar(
+        select(Vendor.name)
+        .where(Vendor.id == request.vendor_id, Vendor.organisation_id == current_org_user.organisation_id)
+        .with_for_update()
+    )
+    if vendor_name is None:
+        raise HTTPException(status_code=404, detail="Vendor not found in organisation")
 
     scope = await resolve_operational_scope(current_org_user, db)
     if scope.is_ou_restricted and not scope.operating_unit_ids:
@@ -387,10 +372,7 @@ async def create_settlement_statement(
     )
     if p_clause is not None:
         p_stmt = p_stmt.where(p_clause)
-    if request.vendor_id:
-        p_stmt = p_stmt.where(Payable.vendor_id == request.vendor_id)
-    else:
-        p_stmt = p_stmt.where(Payable.driver_id == request.driver_id)
+    p_stmt = p_stmt.where(Payable.vendor_id == request.vendor_id)
 
     period_start_dt = (
         datetime.datetime.combine(request.period_start, datetime.time.min, tzinfo=datetime.timezone.utc)
@@ -413,7 +395,6 @@ async def create_settlement_statement(
             db,
             current_org_user.organisation_id,
             vendor_id=request.vendor_id,
-            driver_id=request.driver_id,
             window=period_win,
         )
     if period_start_dt:
@@ -435,7 +416,6 @@ async def create_settlement_statement(
         id=uuid.uuid4(),
         organisation_id=current_org_user.organisation_id,
         vendor_id=request.vendor_id,
-        driver_id=request.driver_id,
         statement_number=f"VSS-{request.statement_date.year}-{uuid.uuid4().hex[:6].upper()}",
         statement_date=stmt_date_dt,
         period_start=period_start_dt,
@@ -456,8 +436,17 @@ async def create_settlement_statement(
         action="CREATED",
         actor_id=current_user.id,
         new_values={
+            "vendor_id": statement.vendor_id,
+            "vendor_name": vendor_name,
             "statement_number": statement.statement_number,
+            "statement_date": statement.statement_date,
+            "period_start": statement.period_start,
+            "period_end": statement.period_end,
+            "gross_payable": statement.gross_payable,
+            "total_deductions": statement.total_deductions,
+            "total_advances": statement.total_advances,
             "net_payable": statement.net_payable,
+            "currency": statement.currency,
             "payables_count": len(payables),
         },
     )
@@ -466,7 +455,6 @@ async def create_settlement_statement(
 
     resp = VendorSettlementStatementResponse.model_validate(statement)
     resp.vendor_name = vendor_name
-    resp.driver_name = driver_name
     return resp
 
 
@@ -502,23 +490,15 @@ async def generate_settlement_statement_pdf(
 
     org = (await db.execute(select(Organisation).where(Organisation.id == current_org_user.organisation_id))).scalar_one_or_none()
     payee_name = "Unknown"
-    if statement.vendor_id:
-        payee_name = (
-            await db.scalar(select(Vendor.name).where(Vendor.id == statement.vendor_id, Vendor.organisation_id == current_org_user.organisation_id))
-        ) or payee_name
-    elif statement.driver_id:
-        payee_name = (
-            await db.scalar(select(Driver.full_name).where(Driver.id == statement.driver_id, Driver.organisation_id == current_org_user.organisation_id))
-        ) or payee_name
+    payee_name = (
+        await db.scalar(select(Vendor.name).where(Vendor.id == statement.vendor_id, Vendor.organisation_id == current_org_user.organisation_id))
+    ) or payee_name
 
     p_stmt = select(Payable).where(
         Payable.organisation_id == current_org_user.organisation_id,
         Payable.status.in_([PayableStatus.APPROVED, PayableStatus.SETTLED]),
     )
-    if statement.vendor_id:
-        p_stmt = p_stmt.where(Payable.vendor_id == statement.vendor_id)
-    elif statement.driver_id:
-        p_stmt = p_stmt.where(Payable.driver_id == statement.driver_id)
+    p_stmt = p_stmt.where(Payable.vendor_id == statement.vendor_id)
     if statement.period_start:
         p_stmt = p_stmt.where(Payable.created_at >= statement.period_start)
     if statement.period_end:
@@ -533,6 +513,19 @@ async def generate_settlement_statement_pdf(
         folder=f"zolexora/{current_org_user.organisation_id}/settlement-statements",
     )
     statement.pdf_url = pdf_url
+    record_financial_audit(
+        db,
+        current_org_user.organisation_id,
+        entity_type="settlement_statement",
+        entity_id=statement.id,
+        action="PDF_GENERATED",
+        actor_id=current_org_user.id,
+        old_values={"pdf_generated": False},
+        new_values={
+            "pdf_generated": True,
+            "file_name": f"{statement.statement_number}.pdf",
+        },
+    )
     await db.commit()
     return {"pdf_url": pdf_url}
 

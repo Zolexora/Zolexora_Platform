@@ -17,7 +17,7 @@ from app.modules.finance.invoices.pdf_service import (
     generate_settlement_statement_pdf_bytes,
 )
 from app.modules.finance.payables import routes as payable_routes
-from app.modules.finance.payables.models import PayableStatus
+from app.modules.finance.payables.models import PayableStatus, VendorSettlementStatement
 from app.modules.finance.payables.schemas import PayableCancelRequest
 from app.modules.finance.payments import routes as payment_routes
 from app.modules.finance.payments.models import PaymentStatus
@@ -294,7 +294,6 @@ async def test_cancel_payable_and_settlement_statement_pdf(monkeypatch):
         id=uuid.uuid4(),
         organisation_id=org_id,
         vendor_id=uuid.uuid4(),
-        driver_id=None,
         statement_number="VSS-2026-PDF1",
         statement_date=now,
         period_start=now - datetime.timedelta(days=7),
@@ -309,6 +308,7 @@ async def test_cancel_payable_and_settlement_statement_pdf(monkeypatch):
     upload_spy = AsyncMock(return_value="https://r2.example/vss.pdf")
     monkeypatch.setattr(payable_routes, "upload_document_to_r2", upload_spy)
     db_pdf = AsyncMock()
+    db_pdf.add = MagicMock()
     db_pdf.execute = AsyncMock(
         side_effect=[
             _DummyResult(statement),
@@ -321,6 +321,90 @@ async def test_cancel_payable_and_settlement_statement_pdf(monkeypatch):
     assert pdf_res["pdf_url"] == "https://r2.example/vss.pdf"
     assert statement.pdf_url == "https://r2.example/vss.pdf"
     assert upload_spy.await_count == 1
+    pdf_audits = [
+        call.args[0]
+        for call in db_pdf.add.call_args_list
+        if isinstance(call.args[0], FinancialAuditLog)
+    ]
+    assert len(pdf_audits) == 1
+    assert pdf_audits[0].action == "PDF_GENERATED"
+    assert pdf_audits[0].new_values == {
+        "pdf_generated": True,
+        "file_name": "VSS-2026-PDF1.pdf",
+    }
+
+
+@pytest.mark.asyncio
+async def test_vendor_settlement_creation_audits_full_snapshot(monkeypatch):
+    org_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    vendor_id = uuid.uuid4()
+    now = datetime.datetime(2026, 12, 10, tzinfo=datetime.timezone.utc)
+    payable = SimpleNamespace(
+        subtotal=Decimal("5000.00"),
+        deductions=Decimal("250.00"),
+        advances=Decimal("100.00"),
+        grand_total=Decimal("4650.00"),
+        currency="INR",
+    )
+
+    monkeypatch.setattr(
+        payable_routes,
+        "resolve_operational_scope",
+        AsyncMock(return_value=OperationalScope(is_unrestricted=True)),
+    )
+    monkeypatch.setattr(payable_routes, "ensure_open_financial_period", AsyncMock())
+    monkeypatch.setattr(payable_routes, "assert_no_settlement_period_overlap", AsyncMock())
+
+    added = []
+    db = AsyncMock()
+    db.scalar = AsyncMock(return_value="Vendor Audit Test")
+    db.execute = AsyncMock(return_value=_DummyResult([payable]))
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+
+    def add_row(row):
+        added.append(row)
+        if isinstance(row, VendorSettlementStatement):
+            row.created_at = now
+
+    db.add = MagicMock(side_effect=add_row)
+    request = SimpleNamespace(
+        vendor_id=vendor_id,
+        statement_date=now.date(),
+        period_start=now.date() - datetime.timedelta(days=7),
+        period_end=now.date(),
+    )
+
+    response = await payable_routes.create_settlement_statement(
+        request,
+        db=db,
+        current_org_user=_user(org_id, user_id),
+        current_user=_user(org_id, user_id),
+    )
+
+    audit = next(row for row in added if isinstance(row, FinancialAuditLog))
+    assert response.vendor_id == vendor_id
+    assert audit.action == "CREATED"
+    assert audit.old_values is None
+    assert audit.new_values == {
+        "vendor_id": str(vendor_id),
+        "vendor_name": "Vendor Audit Test",
+        "statement_number": response.statement_number,
+        "statement_date": now.isoformat(),
+        "period_start": datetime.datetime.combine(
+            request.period_start, datetime.time.min, tzinfo=datetime.timezone.utc
+        ).isoformat(),
+        "period_end": datetime.datetime.combine(
+            request.period_end, datetime.time.max, tzinfo=datetime.timezone.utc
+        ).isoformat(),
+        "gross_payable": "5000.00",
+        "total_deductions": "250.00",
+        "total_advances": "100.00",
+        "net_payable": "4650.00",
+        "currency": "INR",
+        "payables_count": 1,
+    }
 
 
 @pytest.mark.asyncio

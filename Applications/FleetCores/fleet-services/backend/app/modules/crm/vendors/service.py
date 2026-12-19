@@ -11,6 +11,7 @@ from app.auth.zolexora import reserve_or_verify_partner_id
 from app.modules.core.audit.models import AuditLog
 from app.modules.crm.vendors.models import Vendor, VendorStatus, VendorType
 from app.modules.crm.vendors.schemas import (
+    VendorAuditHistoryEntry,
     VendorBulkCreateResponse,
     VendorBulkItemError,
     VendorCreate,
@@ -18,18 +19,41 @@ from app.modules.crm.vendors.schemas import (
     VendorUpdate,
 )
 
+_AUDIT_SENSITIVE_FIELDS = {"gstin", "pan", "bank_account_number"}
+_AUDIT_VENDOR_FIELDS = (
+    "zolexora_id",
+    "vendor_code",
+    "name",
+    "vendor_type",
+    "contact_person",
+    "email",
+    "phone",
+    "address",
+    "gstin",
+    "pan",
+    "bank_account_name",
+    "bank_account_number",
+    "bank_ifsc",
+    "bank_name",
+    "status",
+)
+
+
+def _audit_value(field: str, value: Any) -> Any:
+    if hasattr(value, "value"):
+        value = value.value
+    if field in _AUDIT_SENSITIVE_FIELDS and value:
+        text_value = str(value)
+        return f"{'*' * max(len(text_value) - 4, 0)}{text_value[-4:]}"
+    return value
+
+
+def _vendor_audit_values(vendor: Vendor, fields: tuple[str, ...] | list[str] = _AUDIT_VENDOR_FIELDS) -> dict[str, Any]:
+    return {field: _audit_value(field, getattr(vendor, field)) for field in fields}
+
 
 def _generate_vendor_code() -> str:
-    return f"v{secrets.randbelow(100_000_000):08d}@zolexora.com"
-
-
-def _normalize_partner_code(raw: Optional[str]) -> Optional[str]:
-    if not raw:
-        return None
-    val = raw.strip()
-    if not val:
-        return None
-    return val.lower() if "@" in val else val.upper()
+    return f"VND-{secrets.randbelow(100_000_000):08d}"
 
 
 def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
@@ -88,13 +112,11 @@ def _build_vendor_and_audit(
     actor_id: uuid.UUID,
     req: VendorCreate,
 ) -> tuple[Vendor, AuditLog]:
-    zx_handle = _normalize_partner_code(req.zolexora_org_id)
-    vendor_code = zx_handle if (req.is_zolexora_user and zx_handle) else _generate_vendor_code()
     vendor = Vendor(
         id=uuid.uuid4(),
         organisation_id=org_id,
         zolexora_id=_normalize_public_id(req.zolexora_id),
-        vendor_code=vendor_code,
+        vendor_code=_generate_vendor_code(),
         name=req.name.strip(),
         vendor_type=req.vendor_type,
         contact_person=req.contact_person.strip() if req.contact_person else None,
@@ -107,8 +129,6 @@ def _build_vendor_and_audit(
         bank_account_number=req.bank_account_number.strip() if req.bank_account_number else None,
         bank_ifsc=req.bank_ifsc.strip().upper() if req.bank_ifsc else None,
         bank_name=req.bank_name.strip() if req.bank_name else None,
-        is_zolexora_user=bool(req.is_zolexora_user),
-        zolexora_org_id=zx_handle if req.is_zolexora_user else None,
         status=VendorStatus.ACTIVE,
     )
     audit = AuditLog(
@@ -118,7 +138,12 @@ def _build_vendor_and_audit(
         action="VENDOR_CREATED",
         entity_type="vendor",
         entity_id=vendor.id,
-        metadata_={"vendor_name": vendor.name, "vendor_type": vendor.vendor_type.value},
+        metadata_={
+            "vendor_name": vendor.name,
+            "vendor_type": vendor.vendor_type.value,
+            "old_values": None,
+            "new_values": _vendor_audit_values(vendor),
+        },
     )
     return vendor, audit
 
@@ -131,19 +156,21 @@ async def create_vendor(
     auth_token: Optional[str] = None,
 ) -> VendorResponse:
     await _ensure_unique_gstin(org_id=org_id, gstin=req.gstin, db=db)
-    await _ensure_unique_zolexora_id(org_id=org_id, zolexora_id=req.zolexora_id, db=db)
-    zx_handle = _normalize_partner_code(req.zolexora_org_id)
-    reserved = await reserve_or_verify_partner_id(
-        kind="vendor",
-        is_zolexora_user=bool(req.is_zolexora_user),
-        zolexora_id=zx_handle,
-        bearer_token=auth_token,
-    )
+    public_id = _normalize_public_id(req.zolexora_id)
+    await _ensure_unique_zolexora_id(org_id=org_id, zolexora_id=public_id, db=db)
+    reserved = None
+    if not public_id:
+        reserved = await reserve_or_verify_partner_id(
+            kind="vendor",
+            is_zolexora_user=False,
+            bearer_token=auth_token,
+        )
+        public_id = _normalize_public_id(reserved)
+        await _ensure_unique_zolexora_id(org_id=org_id, zolexora_id=public_id, db=db)
+
     vendor, audit = _build_vendor_and_audit(org_id=org_id, actor_id=actor_id, req=req)
-    if reserved:
-        vendor.vendor_code = reserved
-        if req.is_zolexora_user:
-            vendor.zolexora_org_id = reserved
+    if public_id:
+        vendor.zolexora_id = public_id
     db.add(vendor)
     db.add(audit)
 
@@ -323,23 +350,40 @@ async def update_vendor(
             db=db,
             exclude_vendor_id=vendor_id,
         )
+    old_values: dict[str, Any] = {}
+    new_values: dict[str, Any] = {}
     for field, val in update_data.items():
+        if val is None:
+            continue
         if val is not None and isinstance(val, str):
             val = val.strip()
             if field in ("gstin", "pan", "bank_ifsc"):
                 val = val.upper()
-        setattr(vendor, field, val)
+        old_value = getattr(vendor, field)
+        if old_value != val:
+            old_values[field] = _audit_value(field, old_value)
+            new_values[field] = _audit_value(field, val)
+            setattr(vendor, field, val)
 
-    audit = AuditLog(
-        id=uuid.uuid4(),
-        organisation_id=org_id,
-        actor_user_id=actor_id,
-        action="VENDOR_UPDATED",
-        entity_type="vendor",
-        entity_id=vendor.id,
-        metadata_={"updated_fields": list(update_data.keys())},
-    )
-    db.add(audit)
+    if old_values:
+        action = "VENDOR_UPDATED"
+        if old_values.get("status") == VendorStatus.ACTIVE.value and new_values.get("status") == VendorStatus.INACTIVE.value:
+            action = "VENDOR_DEACTIVATED"
+        elif old_values.get("status") == VendorStatus.INACTIVE.value and new_values.get("status") == VendorStatus.ACTIVE.value:
+            action = "VENDOR_REACTIVATED"
+        db.add(AuditLog(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            actor_user_id=actor_id,
+            action=action,
+            entity_type="vendor",
+            entity_id=vendor.id,
+            metadata_={
+                "updated_fields": list(old_values),
+                "old_values": old_values,
+                "new_values": new_values,
+            },
+        ))
 
     await db.commit()
     await db.refresh(vendor)
@@ -361,6 +405,7 @@ async def delete_vendor(
     if not vendor:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found")
 
+    previous_status = vendor.status
     vendor.status = VendorStatus.INACTIVE
     audit = AuditLog(
         id=uuid.uuid4(),
@@ -369,7 +414,41 @@ async def delete_vendor(
         action="VENDOR_DEACTIVATED",
         entity_type="vendor",
         entity_id=vendor.id,
-        metadata_={"vendor_name": vendor.name},
+        metadata_={
+            "vendor_name": vendor.name,
+            "old_values": {"status": previous_status.value},
+            "new_values": {"status": VendorStatus.INACTIVE.value},
+        },
     )
     db.add(audit)
     await db.commit()
+
+
+async def list_vendor_audit_history(
+    org_id: uuid.UUID,
+    vendor_id: uuid.UUID,
+    db: AsyncSession,
+    skip: int = 0,
+    limit: int = 100,
+) -> list[VendorAuditHistoryEntry]:
+    result = await db.execute(
+        select(AuditLog)
+        .where(
+            AuditLog.organisation_id == org_id,
+            AuditLog.entity_type == "vendor",
+            AuditLog.entity_id == vendor_id,
+        )
+        .order_by(desc(AuditLog.created_at), desc(AuditLog.id))
+        .offset(skip)
+        .limit(limit)
+    )
+    return [
+        VendorAuditHistoryEntry(
+            id=entry.id,
+            actor_user_id=entry.actor_user_id,
+            action=entry.action,
+            metadata=entry.metadata_ or {},
+            created_at=entry.created_at,
+        )
+        for entry in result.scalars().all()
+    ]

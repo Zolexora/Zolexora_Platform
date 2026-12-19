@@ -1052,13 +1052,10 @@ def settlement_statement_scope_clause(scope: OperationalScope, org_id: uuid.UUID
     clauses = []
     if scope.vendor_id is not None:
         clauses.append(VendorSettlementStatement.vendor_id == scope.vendor_id)
-    if scope.driver_id is not None:
-        clauses.append(VendorSettlementStatement.driver_id == scope.driver_id)
     if scope.is_ou_restricted:
         if not scope.operating_unit_ids:
             return VendorSettlementStatement.id.is_(None)
         clauses.append(VendorSettlementStatement.vendor_id.in_(_scoped_vendor_ids_subquery(scope, org_id)))
-        clauses.append(VendorSettlementStatement.driver_id.in_(_scoped_driver_ids_subquery(scope, org_id)))
     if scope.is_persona_scoped and not clauses:
         return VendorSettlementStatement.id.is_(None)
     if not clauses:

@@ -81,7 +81,7 @@ export async function syncFleetProfile(input: ProfileInput): Promise<FleetProfil
   };
 
   const payload = role === 'vendor'
-    ? { ...common, vendor_type: 'FLEET_SUPPLIER', contact_person: name, is_zolexora_user: false }
+    ? { ...common, vendor_type: 'FLEET_SUPPLIER', contact_person: name }
     : role === 'client'
       ? { ...common, is_zolexora_user: false }
       : {

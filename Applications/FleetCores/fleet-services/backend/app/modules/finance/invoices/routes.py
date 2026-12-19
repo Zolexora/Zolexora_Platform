@@ -98,13 +98,13 @@ async def preload_trip_invoice_context(
     vehicle_data = {}
     if vehicle_ids:
         rows = (await db.execute(
-            select(Vehicle.id, Vehicle.vendor_id, Vehicle.vehicle_type, Vehicle.custom_vehicle_type).where(
+            select(Vehicle.id, Vehicle.vendor_id, Vehicle.vehicle_type).where(
                 Vehicle.organisation_id == org_id,
                 Vehicle.id.in_(vehicle_ids),
             )
         )).all()
-        vehicle_data = {vehicle_id: (vendor_id, vehicle_type, custom_type)
-                        for vehicle_id, vendor_id, vehicle_type, custom_type in rows}
+        vehicle_data = {vehicle_id: (vendor_id, vehicle_type)
+                        for vehicle_id, vendor_id, vehicle_type in rows}
 
     driver_vendors = {}
     if driver_ids:
@@ -328,19 +328,17 @@ async def auto_generate_trip_invoice(
         if duty.vehicle_id and preloaded is not None:
             vehicle_data = preloaded["vehicle_data"].get(duty.vehicle_id)
             if vehicle_data:
-                vehicle_vendor_id, vehicle_enum, custom_type = vehicle_data
-                vehicle_type = custom_type or str(getattr(vehicle_enum, "value", vehicle_enum))
+                vehicle_vendor_id, vehicle_enum = vehicle_data
+                vehicle_type = str(getattr(vehicle_enum, "value", vehicle_enum))
         elif duty.vehicle_id:
             vehicle_row = await db.execute(
-                select(Vehicle.vendor_id, Vehicle.vehicle_type, Vehicle.custom_vehicle_type)
+                select(Vehicle.vendor_id, Vehicle.vehicle_type)
                 .where(Vehicle.id == duty.vehicle_id, Vehicle.organisation_id == org_id)
             )
             vehicle_data = vehicle_row.first()
             if vehicle_data:
                 vehicle_vendor_id = vehicle_data.vendor_id
-                vehicle_type = vehicle_data.custom_vehicle_type or str(
-                    getattr(vehicle_data.vehicle_type, "value", vehicle_data.vehicle_type)
-                )
+                vehicle_type = str(getattr(vehicle_data.vehicle_type, "value", vehicle_data.vehicle_type))
         driver_vendor_id = None
         if duty.driver_id and preloaded is not None:
             driver_vendor_id = preloaded["driver_vendors"].get(duty.driver_id)

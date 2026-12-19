@@ -122,3 +122,11 @@ class DriverBulkCreateResponse(BaseModel):
     failed_count: int
     created: list[DriverResponse]
     errors: list[DriverBulkItemError]
+
+
+class DriverAuditHistoryEntry(BaseModel):
+    id: uuid.UUID
+    actor_user_id: Optional[uuid.UUID] = None
+    action: str
+    metadata: dict[str, Any]
+    created_at: datetime.datetime

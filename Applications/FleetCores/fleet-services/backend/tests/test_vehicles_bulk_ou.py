@@ -128,7 +128,6 @@ async def test_cross_unit_vehicle_directory_and_transfer_workflow(monkeypatch):
         operating_unit_id=ou_a,
         registration_number="HR55AP8407",
         vehicle_type="SEDAN",
-        custom_vehicle_type=None,
         ownership_type="OWNED",
         make="Maruti",
         model="Dzire",

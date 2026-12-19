@@ -549,21 +549,15 @@ async def assert_no_settlement_period_overlap(
     db: AsyncSession,
     org_id: uuid.UUID,
     *,
-    vendor_id: Optional[uuid.UUID],
-    driver_id: Optional[uuid.UUID],
+    vendor_id: uuid.UUID,
     window: TimeWindow,
 ) -> None:
-    """Prevents overlapping vendor/driver settlement statement periods."""
+    """Prevents overlapping settlement statement periods for a vendor."""
     from app.modules.finance.payables.models import VendorSettlementStatement
 
-    target_filter = (
-        VendorSettlementStatement.vendor_id == vendor_id
-        if vendor_id is not None
-        else VendorSettlementStatement.driver_id == driver_id
-    )
     stmt = select(VendorSettlementStatement).where(
         VendorSettlementStatement.organisation_id == org_id,
-        target_filter,
+        VendorSettlementStatement.vendor_id == vendor_id,
         VendorSettlementStatement.period_start.is_not(None),
         VendorSettlementStatement.period_end.is_not(None),
         sql_interval_overlaps(

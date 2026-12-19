@@ -1,17 +1,16 @@
 import { Fragment, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil } from 'lucide-react';
-import { apiClient } from '../../lib/api';
+import { Building2, Plus, Search, AlertCircle, X, ShieldCheck, Upload, Download, CheckCircle2, Eye, Pencil, History } from 'lucide-react';
+import { apiClient, fetchAllPages } from '../../lib/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
-import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemError } from '../../types';
+import type { Vendor, VendorCreate, VendorBulkCreateResponse, VendorBulkItemError, VendorAuditHistoryEntry } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
 import { CsvImportProgressOverlay } from '../../components/CsvImportProgressOverlay';
-import { FleetCoresUserToggle } from '../../components/FleetCoresUserToggle';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { ZolexoraIdStatus } from '../../components/ZolexoraIdStatus';
@@ -83,6 +82,16 @@ function isValidGstinOrAadhaar(val?: string): boolean {
   return /^\d{12}$/.test(val) || /^[A-Z0-9]{15}$/.test(val);
 }
 
+function auditDisplayValue(value: unknown): string {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'object') return JSON.stringify(value) ?? String(value);
+  return String(value);
+}
+
+function auditFieldLabel(field: string): string {
+  return field.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 function getBulkRowError(r: VendorCreate): string | null {
   if (r.name.trim().length < 2) return 'Name too short';
   if (r.gstin && !isValidGstinOrAadhaar(r.gstin)) return 'GSTIN/Aadhaar must be 12 digits or 15 chars';
@@ -136,7 +145,7 @@ function parseCsv(text: string): { rows: VendorCreate[]; error?: string } {
 // ── Export vendor(s) as CSV ───────────────────────────────────────────────────
 
 const EXPORT_HEADERS = [
-  'Zolexora ID', 'Vendor / Supplier Legal Name', 'Vendor Type', 'Status',
+  'Zolexora ID', 'Vendor Code', 'Vendor / Supplier Legal Name', 'Vendor Type', 'Status',
   'Contact Person', 'Email', 'Phone', 'Address',
   'GSTIN / Aadhaar No', 'PAN',
   'Bank Account Name', 'Bank Account Number', 'Bank IFSC', 'Bank Name',
@@ -153,7 +162,7 @@ function vendorsToCSV(rows: Vendor[]): string {
   const lines = [EXPORT_HEADERS.join(',')];
   for (const v of rows) {
     lines.push([
-      v.zolexora_id || v.vendor_code, v.name, v.vendor_type, v.status,
+      v.zolexora_id, v.vendor_code, v.name, v.vendor_type, v.status,
       v.contact_person, v.email, v.phone, v.address,
       v.gstin, v.pan,
       v.bank_account_name, v.bank_account_number, v.bank_ifsc, v.bank_name,
@@ -202,8 +211,6 @@ const EMPTY_VENDOR_FORM: VendorCreate = {
   bank_account_number: '',
   bank_ifsc: '',
   bank_name: '',
-  is_zolexora_user: false,
-  zolexora_org_id: '',
 };
 
 function VendorFormFields({
@@ -217,15 +224,6 @@ function VendorFormFields({
 }) {
   return (
     <>
-      <FleetCoresUserToggle
-        entityLabel="Service Provider"
-        isZolexoraUser={Boolean(value.is_zolexora_user)}
-        zolexoraOrgId={value.zolexora_org_id}
-        onChange={(isZx, zxId) =>
-          onChange({ ...value, is_zolexora_user: isZx, zolexora_org_id: zxId ?? '' })
-        }
-      />
-
       <div>
         <label className="block text-xs font-medium text-slate-300">Zolexora ID (Public)</label>
         <input
@@ -418,7 +416,7 @@ export function VendorsPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileVendor, setProfileVendor] = useState<Vendor | null>(null);
   const [selectedRoleMember, setSelectedRoleMember] = useState<CentralMember | null>(null);
-  const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
+  const [profileTab, setProfileTab] = useState<'details' | 'docs' | 'history'>('details');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editFormData, setEditFormData] = useState<VendorCreate & { status: Vendor['status'] }>({
     ...EMPTY_VENDOR_FORM,
@@ -442,6 +440,11 @@ export function VendorsPage({
       const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
       return apiClient<Vendor[]>(`/api/v1/vendors${q}`);
     },
+  });
+  const { data: vendorHistory = [], isLoading: historyLoading, isError: historyIsError } = useQuery({
+    queryKey: ['vendor-history', profileVendor?.id],
+    queryFn: () => fetchAllPages<VendorAuditHistoryEntry>(`/api/v1/vendors/${profileVendor!.id}/history`, 100),
+    enabled: Boolean(profileVendor && profileTab === 'history'),
   });
   const { data: roleMembers = [] } = useComplianceRoleMembers('vendor', complianceOnly);
   const visibleRoleMembers = complianceOnly ? roleMembers : [];
@@ -486,7 +489,6 @@ export function VendorsPage({
           contact_person: complianceMemberName(member),
           email: member.email || undefined,
           phone: member.phone_number || undefined,
-          is_zolexora_user: false,
         }),
       }),
     onSuccess: () => {
@@ -502,6 +504,7 @@ export function VendorsPage({
       }),
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor-history', updated.id] });
       setProfileVendor(updated);
       setIsEditingProfile(false);
       setEditError('');
@@ -533,8 +536,6 @@ export function VendorsPage({
       bank_account_number: v.bank_account_number || '',
       bank_ifsc: v.bank_ifsc || '',
       bank_name: v.bank_name || '',
-      is_zolexora_user: Boolean(v.is_zolexora_user),
-      zolexora_org_id: v.zolexora_org_id || '',
       status: v.status,
     });
     setEditError('');
@@ -569,8 +570,6 @@ export function VendorsPage({
         bank_account_number: editFormData.bank_account_number?.trim() || undefined,
         bank_ifsc: editFormData.bank_ifsc?.trim().toUpperCase() || undefined,
         bank_name: editFormData.bank_name?.trim() || undefined,
-        is_zolexora_user: Boolean(editFormData.is_zolexora_user),
-        zolexora_org_id: editFormData.is_zolexora_user ? editFormData.zolexora_org_id?.trim().toUpperCase() || undefined : undefined,
         status: editFormData.status,
       },
     });
@@ -604,8 +603,6 @@ export function VendorsPage({
       gstin: cleanGstin || undefined,
       pan: formData.pan?.trim().toUpperCase() || undefined,
       bank_ifsc: formData.bank_ifsc?.trim().toUpperCase() || undefined,
-      is_zolexora_user: Boolean(formData.is_zolexora_user),
-      zolexora_org_id: formData.is_zolexora_user ? formData.zolexora_org_id?.trim().toUpperCase() || undefined : undefined,
     });
   };
 
@@ -813,18 +810,10 @@ export function VendorsPage({
                   <td className="px-5 py-4">
                     <div className="font-semibold text-white flex items-center gap-2">
                       <span>{v.name}</span>
-                      {v.is_zolexora_user && (
-                        <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 text-[10px] font-semibold text-cyan-300">
-                          Zolexora Fleetcores
-                        </span>
-                      )}
                     </div>
                     <div className="text-xs text-slate-400 font-mono flex items-center gap-2 mt-0.5">
-                      {(v.zolexora_id || v.vendor_code) && (
-                        <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-silver-300">
-                          {v.zolexora_id || v.vendor_code}
-                        </span>
-                      )}
+                      {v.zolexora_id && <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-silver-300">ZX ID: {v.zolexora_id}</span>}
+                      {v.vendor_code && <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">Code: {v.vendor_code}</span>}
                       <span>{v.gstin || 'No GSTIN / Aadhaar'}</span>
                     </div>
                   </td>
@@ -918,11 +907,8 @@ export function VendorsPage({
                   </span>
                 </div>
                 <div className="flex items-center gap-2 mt-1 text-xs text-slate-400">
-                  {(profileVendor.zolexora_id || profileVendor.vendor_code) && (
-                    <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-silver-300">
-                      {profileVendor.zolexora_id || profileVendor.vendor_code}
-                    </span>
-                  )}
+                  {profileVendor.zolexora_id && <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-silver-300">ZX ID: {profileVendor.zolexora_id}</span>}
+                  {profileVendor.vendor_code && <span className="rounded bg-slate-800 px-2 py-0.5 font-mono text-slate-300">Code: {profileVendor.vendor_code}</span>}
                   <span className="rounded bg-navy-800/40 px-2 py-0.5 font-medium text-silver-300 border border-navy-600/20">
                     {(profileVendor.vendor_type || 'VENDOR').replace(/_/g, ' ')}
                   </span>
@@ -960,6 +946,21 @@ export function VendorsPage({
               >
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Compliance Docs
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileTab('history');
+                  setIsEditingProfile(false);
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                  profileTab === 'history'
+                    ? 'bg-navy-600 text-white'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <History className="h-3.5 w-3.5" />
+                History
               </button>
             </div>
 
@@ -1110,7 +1111,7 @@ export function VendorsPage({
                   </div>
                 </>
               )
-            ) : (
+            ) : profileTab === 'docs' ? (
               <div className="space-y-4">
                 <div className="dark">
                   <EntityComplianceManager entityType="VENDOR" entityId={profileVendor.id} />
@@ -1124,6 +1125,58 @@ export function VendorsPage({
                     Close
                   </button>
                 </div>
+              </div>
+            ) : (
+              <div className="max-h-[60vh] space-y-3 overflow-y-auto pr-1">
+                {historyLoading ? (
+                  <p className="py-8 text-center text-sm text-slate-400">Loading vendor history…</p>
+                ) : historyIsError ? (
+                  <p className="py-8 text-center text-sm text-rose-300">Could not load vendor history.</p>
+                ) : vendorHistory.length === 0 ? (
+                  <p className="py-8 text-center text-sm text-slate-400">No audit history recorded for this vendor.</p>
+                ) : vendorHistory.map((entry) => {
+                  const oldValues = (entry.metadata.old_values || {}) as Record<string, unknown>;
+                  const newValues = (entry.metadata.new_values || {}) as Record<string, unknown>;
+                  const fields = [...new Set([...Object.keys(oldValues), ...Object.keys(newValues)])];
+                  return (
+                    <article key={entry.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div>
+                          <h3 className="text-sm font-semibold text-white">{entry.action.replaceAll('_', ' ')}</h3>
+                          <p className="mt-1 text-[11px] text-slate-400">
+                            {new Date(entry.created_at).toLocaleString()} · Actor {entry.actor_user_id || 'System'}
+                          </p>
+                        </div>
+                      </div>
+                      {fields.length > 0 && (
+                        <div className="mt-3 divide-y divide-slate-800">
+                          <div className="grid grid-cols-[minmax(100px,0.8fr)_1fr_1fr] gap-3 pb-2 text-[10px] uppercase tracking-wide text-slate-500">
+                            <span>Field</span><span>Before</span><span>After</span>
+                          </div>
+                          {fields.map((field) => (
+                            <div key={field} className="grid grid-cols-[minmax(100px,0.8fr)_1fr_1fr] gap-3 py-2 text-xs">
+                              <span className="font-medium text-slate-300">{auditFieldLabel(field)}</span>
+                              <span className="break-all text-slate-400">{auditDisplayValue(oldValues[field])}</span>
+                              <span className="break-all text-slate-200">{auditDisplayValue(newValues[field])}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {fields.length === 0 && Array.isArray(entry.metadata.updated_fields) && (
+                        <p className="mt-3 text-xs text-slate-400">
+                          Changed fields: {(entry.metadata.updated_fields as string[]).join(', ')}. Earlier audit entries do not contain before-and-after values.
+                        </p>
+                      )}
+                      {fields.length === 0 && !Array.isArray(entry.metadata.updated_fields) && typeof entry.metadata.vendor_name === 'string' && (
+                        <p className="mt-3 text-xs text-slate-400">
+                          Recorded vendor: {entry.metadata.vendor_name}
+                          {typeof entry.metadata.vendor_type === 'string' ? ` · ${entry.metadata.vendor_type.replace(/_/g, ' ')}` : ''}
+                          . Earlier audit entries do not contain full before-and-after values.
+                        </p>
+                      )}
+                    </article>
+                  );
+                })}
               </div>
             )}
           </div>

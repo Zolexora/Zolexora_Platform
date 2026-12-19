@@ -119,8 +119,34 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         # Create Clients, Vendor, Driver, Vehicles, Services & Rate Cards
         client_id = (await client.post("/api/v1/crm/clients", json={"name": "Acme Corp", "email": "cli@test.com"}, headers=cdr_headers)).json()["id"]
         beta_client_id = (await client.post("/api/v1/crm/clients", json={"name": "Beta Corp", "email": "beta@test.com"}, headers=cdr_headers)).json()["id"]
-        vendor_data = (await client.post("/api/v1/vendors", json={"name": "Metro Fleet Vendor", "email": "vnd@test.com"}, headers=cdr_headers)).json()
+        vendor_create_res = await client.post(
+            "/api/v1/vendors",
+            json={
+                "name": "Metro Fleet Vendor",
+                "email": "vnd@test.com",
+                "bank_account_number": "1234567890",
+            },
+            headers=cdr_headers,
+        )
+        assert vendor_create_res.status_code == 201, vendor_create_res.text
+        vendor_data = vendor_create_res.json()
+        assert vendor_data["vendor_code"].startswith("VND-")
         vendor_id = vendor_data["id"]
+        create_history_res = await client.get(f"/api/v1/vendors/{vendor_id}/history", headers=cdr_headers)
+        assert create_history_res.status_code == 200, create_history_res.text
+        create_history = next(item for item in create_history_res.json() if item["action"] == "VENDOR_CREATED")
+        assert create_history["metadata"]["new_values"]["name"] == "Metro Fleet Vendor"
+        assert create_history["metadata"]["new_values"]["bank_account_number"] == "******7890"
+        vendor_update_res = await client.patch(
+            f"/api/v1/vendors/{vendor_id}",
+            json={"bank_name": "Updated Test Bank"},
+            headers=cdr_headers,
+        )
+        assert vendor_update_res.status_code == 200, vendor_update_res.text
+        update_history_res = await client.get(f"/api/v1/vendors/{vendor_id}/history", headers=cdr_headers)
+        update_history = next(item for item in update_history_res.json() if item["action"] == "VENDOR_UPDATED")
+        assert update_history["metadata"]["old_values"]["bank_name"] is None
+        assert update_history["metadata"]["new_values"]["bank_name"] == "Updated Test Bank"
         other_vendor_id = (await client.post("/api/v1/vendors", json={"name": "Other Fleet Vendor", "email": "other-vnd@test.com"}, headers=cdr_headers)).json()["id"]
         driver_id = (await client.post("/api/v1/drivers", json={"full_name": "Raju Driver", "phone": "+919900001111", "email": "drv@test.com"}, headers=cdr_headers)).json()["id"]
         vehicle_a_reg = f"DL01A{uuid.uuid4().hex[:4].upper()}"

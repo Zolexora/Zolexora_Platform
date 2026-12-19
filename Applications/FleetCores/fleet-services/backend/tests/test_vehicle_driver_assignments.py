@@ -74,8 +74,8 @@ async def test_vehicle_driver_assignment_auto_timestamp_handover_and_edit():
     edited_start = datetime.datetime(2026, 12, 10, 7, 30, tzinfo=datetime.timezone.utc)
 
     vehicles = {
-        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="KA01AB1234", vehicle_type="SEDAN", custom_vehicle_type=None),
-        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="KA01CD5678", vehicle_type="SUV", custom_vehicle_type=None),
+        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="KA01AB1234", vehicle_type="SEDAN"),
+        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="KA01CD5678", vehicle_type="SUV"),
     }
     drivers = {
         drv1_id: SimpleNamespace(id=drv1_id, organisation_id=org_id, full_name="Ravi Kumar", phone="+919900001111", zolexora_id="DRV-1"),
@@ -388,8 +388,8 @@ async def test_pairing_auto_syncs_open_unassigned_duties():
     now = datetime.datetime(2026, 12, 12, 8, 0, tzinfo=datetime.timezone.utc)
 
     vehicles = {
-        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="HR55AP8407", vehicle_type="CAB", custom_vehicle_type=None),
-        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="HR55AQ2706", vehicle_type="CAB", custom_vehicle_type=None),
+        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="HR55AP8407", vehicle_type="CAB"),
+        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="HR55AQ2706", vehicle_type="CAB"),
     }
     drivers = {
         drv1_id: SimpleNamespace(id=drv1_id, organisation_id=org_id, full_name="Amit", phone="+919900001111", zolexora_id="DRV-10"),

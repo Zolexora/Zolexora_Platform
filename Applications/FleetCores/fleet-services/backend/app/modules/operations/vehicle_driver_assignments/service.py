@@ -341,9 +341,7 @@ async def _enrich_assignments(
         d = drivers.get(row.driver_id)
         v_type = None
         if v:
-            v_type = v.custom_vehicle_type or (
-                v.vehicle_type.value if hasattr(v.vehicle_type, "value") else str(v.vehicle_type)
-            )
+            v_type = v.vehicle_type.value if hasattr(v.vehicle_type, "value") else str(v.vehicle_type)
         enriched.append(
             VehicleDriverAssignmentResponse(
                 id=row.id,

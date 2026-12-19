@@ -1,6 +1,6 @@
 import datetime
 import uuid
-from sqlalchemy import Date, Enum, ForeignKey, Index, String, text
+from sqlalchemy import Date, Enum, ForeignKey, Index, String, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, TimestampMixin
@@ -21,7 +21,7 @@ class Driver(Base, TimestampMixin):
     zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("vendors.id", ondelete="SET NULL"),
+        ForeignKey("vendors.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )
@@ -50,9 +50,9 @@ class Driver(Base, TimestampMixin):
     documents: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)
 
     __table_args__ = (
+        UniqueConstraint("organisation_id", "phone", name="uq_driver_org_phone"),
+        UniqueConstraint("organisation_id", "license_number", name="uq_driver_org_license"),
         Index("uq_drivers_org_zolexora_id", "organisation_id", "zolexora_id", unique=True, postgresql_where=text("zolexora_id IS NOT NULL AND zolexora_id <> ''")),
         Index("uq_drivers_org_driver_code", "organisation_id", "driver_code", unique=True, postgresql_where=text("driver_code IS NOT NULL")),
-        Index("uq_drivers_org_phone", "organisation_id", "phone", unique=True, postgresql_where=text("phone IS NOT NULL AND phone <> ''")),
-        Index("uq_drivers_org_license", "organisation_id", "license_number", unique=True, postgresql_where=text("license_number IS NOT NULL AND license_number <> ''")),
         Index("uq_drivers_org_pan", "organisation_id", "pan", unique=True, postgresql_where=text("pan IS NOT NULL AND pan <> ''")),
     )

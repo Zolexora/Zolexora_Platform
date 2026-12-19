@@ -277,7 +277,6 @@ async def create_vehicle(
         operating_unit_id=resolved_ou_id,
         registration_number=reg_clean,
         vehicle_type=req.vehicle_type or VehicleBodyType.SEDAN,
-        custom_vehicle_type=req.custom_vehicle_type.strip() if req.custom_vehicle_type else None,
         ownership_type=ownership,
         make=req.make.strip() if req.make else None,
         model=req.model.strip() if req.model else None,
@@ -545,19 +544,12 @@ def _resolve_bulk_vendor(
 
 def _parse_bulk_vehicle_type(
     raw_type: Optional[str],
-    raw_custom: Optional[str],
-) -> tuple[VehicleBodyType, Optional[str]]:
-    custom_vtype = raw_custom.strip()[:64] if raw_custom and raw_custom.strip() else None
-    vtype = VehicleBodyType.SEDAN
-    if raw_type and raw_type.strip():
-        cleaned = raw_type.strip()
-        try:
-            vtype = VehicleBodyType(cleaned.upper().replace(" ", "_"))
-        except ValueError:
-            vtype = VehicleBodyType.OTHER
-            if not custom_vtype:
-                custom_vtype = cleaned[:64]
-    return vtype, custom_vtype
+) -> VehicleBodyType:
+    cleaned = raw_type.strip().upper().replace(" ", "_") if raw_type and raw_type.strip() else "SEDAN"
+    try:
+        return VehicleBodyType(cleaned)
+    except ValueError as exc:
+        raise ValueError(f"Invalid vehicle_type '{raw_type}'. Choose a supported vehicle type.") from exc
 
 
 async def bulk_create_vehicles(
@@ -617,7 +609,11 @@ async def bulk_create_vehicles(
                 errors.append({"row": row_num, "registration_number": reg_clean, "error": "Vendor is required"})
                 continue
 
-            vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
+            try:
+                vtype = _parse_bulk_vehicle_type(item.vehicle_type)
+            except ValueError as exc:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": str(exc)})
+                continue
 
             otype = VehicleOwnershipType.ATTACHED if vendor_id else VehicleOwnershipType.OWNED
             if item.ownership_type and item.ownership_type.strip():
@@ -662,7 +658,6 @@ async def bulk_create_vehicles(
                 operating_unit_id=resolved_ou_id,
                 registration_number=reg_clean,
                 vehicle_type=vtype,
-                custom_vehicle_type=custom_vtype,
                 ownership_type=otype,
                 make=item.make.strip() if item.make else None,
                 model=item.model.strip() if item.model else None,
@@ -773,7 +768,11 @@ async def bulk_update_vehicles(
                     errors.append({"row": row_num, "registration_number": reg_clean, "error": "Vendor is required to create a vehicle"})
                     continue
 
-                vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
+                try:
+                    vtype = _parse_bulk_vehicle_type(item.vehicle_type)
+                except ValueError as exc:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": str(exc)})
+                    continue
                 otype = VehicleOwnershipType.ATTACHED if vendor_id else VehicleOwnershipType.OWNED
                 if item.ownership_type and item.ownership_type.strip():
                     try:
@@ -830,7 +829,6 @@ async def bulk_update_vehicles(
                     operating_unit_id=resolved_ou_id,
                     registration_number=reg_clean,
                     vehicle_type=vtype,
-                    custom_vehicle_type=custom_vtype,
                     ownership_type=otype,
                     make=item.make.strip() if item.make else None,
                     model=item.model.strip() if item.model else None,
@@ -955,7 +953,6 @@ async def bulk_update_vehicles(
                     parsed_status is not None,
                     parsed_fuel is not None,
                     bool(item.vehicle_type and item.vehicle_type.strip()),
-                    bool(item.custom_vehicle_type and item.custom_vehicle_type.strip()),
                     bool(item.make and item.make.strip()),
                     bool(item.model and item.model.strip()),
                     item.year is not None,
@@ -986,14 +983,12 @@ async def bulk_update_vehicles(
             if parsed_ownership is not None:
                 existing.ownership_type = parsed_ownership
             if item.vehicle_type and item.vehicle_type.strip():
-                vtype, custom_vtype = _parse_bulk_vehicle_type(item.vehicle_type, item.custom_vehicle_type)
+                try:
+                    vtype = _parse_bulk_vehicle_type(item.vehicle_type)
+                except ValueError as exc:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": str(exc)})
+                    continue
                 existing.vehicle_type = vtype
-                if custom_vtype is not None:
-                    existing.custom_vehicle_type = custom_vtype
-                elif vtype != VehicleBodyType.OTHER:
-                    existing.custom_vehicle_type = None
-            elif item.custom_vehicle_type and item.custom_vehicle_type.strip():
-                existing.custom_vehicle_type = item.custom_vehicle_type.strip()[:64]
             if item.make and item.make.strip():
                 existing.make = item.make.strip()
             if item.model and item.model.strip():
@@ -1351,9 +1346,7 @@ async def _hydrate_transfer_requests(
         v = veh_map.get(r.vehicle_id)
         if v:
             resp.vehicle_registration = v.registration_number
-            resp.vehicle_type = v.custom_vehicle_type or (
-                v.vehicle_type.value if hasattr(v.vehicle_type, "value") else str(v.vehicle_type)
-            )
+            resp.vehicle_type = v.vehicle_type.value if hasattr(v.vehicle_type, "value") else str(v.vehicle_type)
         if r.from_operating_unit_id and r.from_operating_unit_id in ou_map:
             src_ou = ou_map[r.from_operating_unit_id]
             resp.from_operating_unit_name = src_ou.name

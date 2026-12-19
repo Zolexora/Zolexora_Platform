@@ -287,6 +287,17 @@ async def test_batch2_invoice_cancel_adjustment_payable_and_concurrency_guards()
         )
         assert unbounded_vss.status_code == 422
 
+        driver_statement = await client.post(
+            "/api/v1/payables/statements",
+            json={
+                "driver_id": str(uuid.uuid4()),
+                "period_start": "2026-12-01",
+                "period_end": "2026-12-06",
+            },
+            headers=headers,
+        )
+        assert driver_statement.status_code == 422
+
         # 4. Concurrent settlement race on the 500 payable: two 400 payouts -> only one succeeds!
         r1, r2 = await asyncio.gather(
             client.post(

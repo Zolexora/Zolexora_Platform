@@ -317,8 +317,8 @@ async def test_vehicle_driver_pairing_prevents_historical_and_csv_overlaps():
     t2 = datetime.datetime(2026, 12, 10, 16, 0, tzinfo=datetime.timezone.utc)
 
     vehicles = {
-        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="HR55AP8407", vehicle_type="SEDAN", custom_vehicle_type=None, operating_unit_id=None),
-        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="HR55AQ8019", vehicle_type="SEDAN", custom_vehicle_type=None, operating_unit_id=None),
+        veh1_id: SimpleNamespace(id=veh1_id, organisation_id=org_id, registration_number="HR55AP8407", vehicle_type="SEDAN", operating_unit_id=None),
+        veh2_id: SimpleNamespace(id=veh2_id, organisation_id=org_id, registration_number="HR55AQ8019", vehicle_type="SEDAN", operating_unit_id=None),
     }
     drivers = {
         drv1_id: SimpleNamespace(id=drv1_id, organisation_id=org_id, full_name="Driver One", phone="+919900001111", zolexora_id="DRV-1"),

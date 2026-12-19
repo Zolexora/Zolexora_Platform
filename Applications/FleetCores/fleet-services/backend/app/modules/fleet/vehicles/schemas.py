@@ -16,7 +16,6 @@ class VehicleBase(BaseModel):
     operating_unit_id: Optional[uuid.UUID] = None
     registration_number: str = Field(..., min_length=4, max_length=32)
     vehicle_type: VehicleBodyType = Field(default=VehicleBodyType.SEDAN)
-    custom_vehicle_type: Optional[str] = Field(None, max_length=64)
     ownership_type: VehicleOwnershipType = Field(default=VehicleOwnershipType.OWNED)
     make: Optional[str] = Field(None, max_length=64)
     model: Optional[str] = Field(None, max_length=64)
@@ -45,7 +44,6 @@ class VehicleBulkCreateItem(BaseModel):
     """Single vehicle row for bulk import (CSV-friendly, all optional except reg_number)."""
     registration_number: str = Field(..., min_length=4, max_length=32)
     vehicle_type: Optional[str] = "SEDAN"
-    custom_vehicle_type: Optional[str] = None
     operating_unit_id: Optional[uuid.UUID] = None
     operating_unit_code: Optional[str] = None
     sub_operating_unit_code: Optional[str] = None
@@ -74,7 +72,6 @@ class VehicleBulkEditItem(BaseModel):
     """Single vehicle row for bulk CSV update matched by registration_number."""
     registration_number: str = Field(..., min_length=4, max_length=32)
     vehicle_type: Optional[str] = None
-    custom_vehicle_type: Optional[str] = None
     operating_unit_id: Optional[uuid.UUID] = None
     operating_unit_code: Optional[str] = None
     sub_operating_unit_code: Optional[str] = None
@@ -117,7 +114,6 @@ class VehicleUpdate(BaseModel):
     vendor_zolexora_id: Optional[str] = Field(None, max_length=64)
     registration_number: Optional[str] = Field(None, min_length=4, max_length=32)
     vehicle_type: Optional[VehicleBodyType] = None
-    custom_vehicle_type: Optional[str] = Field(None, max_length=64)
     ownership_type: Optional[VehicleOwnershipType] = None
     make: Optional[str] = Field(None, max_length=64)
     model: Optional[str] = Field(None, max_length=64)

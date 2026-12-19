@@ -6,7 +6,7 @@ import { apiClient } from '../../lib/api';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { useAuth } from '../auth/useAuth';
 import { canManageMembers, hasAnyPermission } from '../../lib/permissions';
-import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemError } from '../../types';
+import type { Driver, DriverCreate, DriverBulkCreateResponse, DriverBulkItemError, DriverAuditHistoryEntry } from '../../types';
 import { EntityComplianceManager } from '../compliance/EntityComplianceManager';
 import { complianceMemberName, downloadComplianceRoleMembersCSV, matchesComplianceMember, useComplianceRoleMembers, type CentralMember } from '../compliance/complianceMembers';
 import { DownloadChoiceModal, type DownloadTarget } from '../../components/DownloadChoiceModal';
@@ -363,7 +363,7 @@ export function DriversPage({
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [profileDriver, setProfileDriver] = useState<Driver | null>(null);
   const [selectedRoleMember, setSelectedRoleMember] = useState<CentralMember | null>(null);
-  const [profileTab, setProfileTab] = useState<'details' | 'docs'>('details');
+  const [profileTab, setProfileTab] = useState<'details' | 'docs' | 'history'>('details');
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editFormData, setEditFormData] = useState<DriverCreate & { status: Driver['status'] }>({
     ...EMPTY_DRIVER_FORM,
@@ -387,6 +387,11 @@ export function DriversPage({
       const q = debouncedSearch ? `?search=${encodeURIComponent(debouncedSearch)}` : '';
       return apiClient<Driver[]>(`/api/v1/drivers${q}`);
     },
+  });
+  const { data: driverHistory = [], isLoading: isDriverHistoryLoading, error: driverHistoryError } = useQuery({
+    queryKey: ['driver-history', profileDriver?.id],
+    queryFn: () => apiClient<DriverAuditHistoryEntry[]>(`/api/v1/drivers/${profileDriver!.id}/history`),
+    enabled: Boolean(profileDriver && profileTab === 'history' && !complianceOnly),
   });
   const { data: roleMembers = [] } = useComplianceRoleMembers('driver', complianceOnly);
   const visibleRoleMembers = complianceOnly ? roleMembers : [];
@@ -419,6 +424,7 @@ export function DriversPage({
       }),
     onSuccess: (updated) => {
       queryClient.invalidateQueries({ queryKey: ['drivers'] });
+      queryClient.invalidateQueries({ queryKey: ['driver-history', updated.id] });
       setProfileDriver(updated);
       setIsEditingProfile(false);
       setEditError('');
@@ -836,6 +842,22 @@ export function DriversPage({
                 <ShieldCheck className="h-3.5 w-3.5" />
                 Compliance Docs
               </button>
+              {!complianceOnly && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileTab('history');
+                    setIsEditingProfile(false);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    profileTab === 'history'
+                      ? 'bg-navy-600 text-white'
+                      : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                  }`}
+                >
+                  History
+                </button>
+              )}
             </div>
 
             {profileTab === 'details' ? (
@@ -989,11 +1011,51 @@ export function DriversPage({
                   </div>
                 </>
               )
-            ) : (
+            ) : profileTab === 'docs' ? (
               <div className="space-y-4">
                 <div className="dark">
                   <EntityComplianceManager entityType="DRIVER" entityId={profileDriver.id} />
                 </div>
+                <div className="flex justify-end pt-3 border-t border-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => setProfileDriver(null)}
+                    className="rounded-lg bg-navy-600 px-5 py-2 text-sm font-semibold text-white hover:bg-navy-600 transition"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {isDriverHistoryLoading ? (
+                  <p className="text-sm text-slate-400">Loading driver history…</p>
+                ) : driverHistoryError ? (
+                  <p className="text-sm text-rose-300">Could not load driver history.</p>
+                ) : driverHistory.length === 0 ? (
+                  <p className="text-sm text-slate-400">No history recorded for this driver.</p>
+                ) : driverHistory.map((entry) => (
+                  <article key={entry.id} className="rounded-lg border border-slate-800 bg-slate-950/60 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-100">{entry.action.replaceAll('_', ' ')}</span>
+                      <time className="text-xs text-slate-400">{new Date(entry.created_at).toLocaleString()}</time>
+                    </div>
+                    <div className="mt-2 space-y-1 text-xs text-slate-400">
+                      {Array.isArray(entry.metadata.updated_fields) && entry.metadata.updated_fields.length > 0 && (
+                        <p>Changed: {(entry.metadata.updated_fields as string[]).join(', ')}</p>
+                      )}
+                      {Boolean(entry.metadata.old_values) && <p>Before: {JSON.stringify(entry.metadata.old_values)}</p>}
+                      {Boolean(entry.metadata.new_values) && <p>After: {JSON.stringify(entry.metadata.new_values)}</p>}
+                      {Boolean(entry.metadata.initial_state) && <p>Created with: {JSON.stringify(entry.metadata.initial_state)}</p>}
+                      {Array.isArray(entry.metadata.redacted_fields_present) && entry.metadata.redacted_fields_present.length > 0 && (
+                        <p>Sensitive fields present: {(entry.metadata.redacted_fields_present as string[]).join(', ')} (values hidden)</p>
+                      )}
+                      {Array.isArray(entry.metadata.redacted_changed_fields) && entry.metadata.redacted_changed_fields.length > 0 && (
+                        <p>Sensitive fields changed: {(entry.metadata.redacted_changed_fields as string[]).join(', ')} (values hidden)</p>
+                      )}
+                    </div>
+                  </article>
+                ))}
                 <div className="flex justify-end pt-3 border-t border-slate-800">
                   <button
                     type="button"

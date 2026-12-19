@@ -72,8 +72,6 @@ const HEADER_ALIASES: Record<string, string> = {
   'vehicle number': 'registration_number',
   'vehicle no': 'registration_number',
   'vehicle type': 'vehicle_type',
-  'custom type': 'custom_vehicle_type',
-  'custom vehicle type': 'custom_vehicle_type',
   'operating unit': 'operating_unit_code',
   'operating unit code': 'operating_unit_code',
   'operating unit name': 'operating_unit_code',
@@ -191,7 +189,7 @@ function downloadCSVTemplate(sampleVendorId?: string, sampleOuCode?: string) {
 }
 
 const EXPORT_HEADERS = [
-  'Registration Number', 'Vehicle Type', 'Custom Type', 'Ownership', 'Status',
+  'Registration Number', 'Vehicle Type', 'Ownership', 'Status',
   'Operating Unit Code', 'Sub Operating Unit Code', 'Vendor Zolexora ID', 'Vendor Name', 'Vendor PAN',
   'Make', 'Model', 'Year', 'Fuel Type', 'Capacity', 'Odometer (KM)',
   'FASTag ID', 'GPS Device ID', 'Created At',
@@ -224,7 +222,7 @@ function downloadVehicleCSV(
       }
     }
     lines.push([
-      v.registration_number, v.vehicle_type, v.custom_vehicle_type, v.ownership_type, v.status,
+      v.registration_number, v.vehicle_type, v.ownership_type, v.status,
       parentOuCode, subOuCode, v.vendor_zolexora_id || v.vendor_code, v.vendor_name, v.vendor_pan,
       v.make, v.model, v.year, v.fuel_type, v.payload_capacity_kg, v.odometer_km,
       v.fastag_id, v.gps_device_id,
@@ -242,7 +240,6 @@ function downloadVehicleCSV(
 const EMPTY_FORM: VehicleCreate = {
   registration_number: '',
   vehicle_type: 'SEDAN',
-  custom_vehicle_type: '',
   operating_unit_id: undefined,
   vendor_id: '',
   vendor_code: '',
@@ -324,7 +321,6 @@ export function VehiclesPage() {
     setEditFormData({
       registration_number: v.registration_number,
       vehicle_type: v.vehicle_type,
-      custom_vehicle_type: v.custom_vehicle_type || '',
       operating_unit_id: v.operating_unit_id || undefined,
       vendor_code: v.vendor_code || '',
       vendor_zolexora_id: v.vendor_zolexora_id || '',
@@ -588,10 +584,6 @@ export function VehiclesPage() {
   const handleEditVehicleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!profileVehicle) return;
-    if (editFormData.vehicle_type === 'OTHER' && !editFormData.custom_vehicle_type?.trim()) {
-      setEditError('Please specify the custom vehicle type.');
-      return;
-    }
     const resolvedVendor = editFormData.vendor_zolexora_id
       ? resolveSelectedVendor(editFormData.vendor_zolexora_id)
       : (editFormData.vendor_code
@@ -606,7 +598,6 @@ export function VehiclesPage() {
       id: profileVehicle.id,
       data: {
         vehicle_type: editFormData.vehicle_type,
-        custom_vehicle_type: editFormData.vehicle_type === 'OTHER' ? editFormData.custom_vehicle_type?.trim() : undefined,
         operating_unit_id: editFormData.operating_unit_id || null,
         vendor_code: editFormData.vendor_code || undefined,
         vendor_zolexora_id: resolvedVendor?.zolexora_id || editFormData.vendor_zolexora_id || undefined,
@@ -631,10 +622,6 @@ export function VehiclesPage() {
       setFormError('Registration number is required.');
       return;
     }
-    if (formData.vehicle_type === 'OTHER' && !formData.custom_vehicle_type?.trim()) {
-      setFormError('Please specify the custom vehicle type.');
-      return;
-    }
     if (!selectedVendor?.id) {
       setFormError('Select a vendor before creating this vehicle.');
       return;
@@ -645,7 +632,6 @@ export function VehiclesPage() {
     createMutation.mutate({
       ...formData,
       registration_number: cleanedPlate,
-      custom_vehicle_type: formData.vehicle_type === 'OTHER' ? formData.custom_vehicle_type?.trim() : undefined,
       operating_unit_id: formData.operating_unit_id || undefined,
       vendor_id: selectedVendor!.id,
       vendor_code: formData.vendor_code || undefined,
@@ -807,7 +793,7 @@ export function VehiclesPage() {
                   </td>
                   <td className="px-5 py-4 text-xs">
                     <div className="font-medium text-slate-200">
-                      {v.custom_vehicle_type || v.vehicle_type.replace(/_/g, ' ')}
+                      {v.vehicle_type.replace(/_/g, ' ')}
                     </div>
                     {v.operating_unit_id ? (
                       <div className="text-[11px] text-cyan-300/90 mt-0.5 flex flex-wrap items-center gap-1.5">
@@ -1133,7 +1119,7 @@ export function VehiclesPage() {
                   ) : (
                     <>
                       <p>Upload a CSV file aligned with single vehicle entry (up to <span className="text-white font-semibold">5000 vehicles</span>).</p>
-                      <p>Public Transport types (default <span className="font-mono text-slate-200">SEDAN</span>): SEDAN, HATCHBACK, SUV, TEMPO_TRAVELLER, MINI_BUS, BUS, AUTO_RICKSHAW, EV_CAB — or enter any custom type name.</p>
+                      <p>Public transport types (default <span className="font-mono text-slate-200">SEDAN</span>): SEDAN, HATCHBACK, SUV, TEMPO_TRAVELLER, MINI_BUS, BUS, AUTO_RICKSHAW, EV_CAB.</p>
                     </>
                   )}
                   <p><span className="font-mono text-slate-200">Vendor Zolexora ID</span>: required for new vehicles; blank keeps the current vendor when editing. Example: <span className="font-mono text-slate-300">{vendors[0]?.zolexora_id || vendors[0]?.vendor_code || 'user@zolexora.com'}</span>.</p>
@@ -1304,7 +1290,7 @@ export function VehiclesPage() {
                   </span>
                 </div>
                 <div className="mt-1 text-xs text-slate-400">
-                  {profileVehicle.custom_vehicle_type || profileVehicle.vehicle_type.replace(/_/g, ' ')}
+                  {profileVehicle.vehicle_type.replace(/_/g, ' ')}
                   {profileVehicle.make && ` · ${profileVehicle.make} ${profileVehicle.model || ''} ${profileVehicle.year ? `(${profileVehicle.year})` : ''}`}
                 </div>
               </div>
@@ -1406,19 +1392,6 @@ export function VehiclesPage() {
                       </div>
                     </div>
                   </div>
-                  {editFormData.vehicle_type === 'OTHER' && (
-                    <div>
-                      <label className="block text-xs font-medium text-slate-300">Custom Vehicle Type *</label>
-                      <input
-                        type="text"
-                        required
-                        value={editFormData.custom_vehicle_type || ''}
-                        onChange={(e) => setEditFormData({ ...editFormData, custom_vehicle_type: e.target.value })}
-                        placeholder="e.g. Sleeper Coach, Electric Van"
-                        className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                      />
-                    </div>
-                  )}
                   <OperatingUnitSelectFields
                     layout="grid"
                     operatingUnits={operatingUnits}
@@ -1504,7 +1477,7 @@ export function VehiclesPage() {
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Vehicle Info</h3>
                       <div>
                         <div className="text-[11px] text-slate-500">Type</div>
-                        <div className="text-white">{profileVehicle.custom_vehicle_type || profileVehicle.vehicle_type.replace(/_/g, ' ')}</div>
+                        <div className="text-white">{profileVehicle.vehicle_type.replace(/_/g, ' ')}</div>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -1768,19 +1741,6 @@ export function VehiclesPage() {
                 </div>
               </div>
 
-              {formData.vehicle_type === 'OTHER' && (
-                <div>
-                  <label className="block text-xs font-medium text-slate-300">Custom Vehicle Type *</label>
-                  <input
-                    type="text"
-                    required
-                    value={formData.custom_vehicle_type || ''}
-                    onChange={(e) => setFormData({ ...formData, custom_vehicle_type: e.target.value })}
-                    placeholder="e.g. Sleeper Coach, Electric Van, Shuttle"
-                    className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white focus:border-navy-500 focus:outline-none"
-                  />
-                </div>
-              )}
 
               <OperatingUnitSelectFields
                 layout="grid"

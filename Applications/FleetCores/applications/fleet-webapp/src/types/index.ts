@@ -123,8 +123,6 @@ export interface Vendor {
   bank_account_number?: string;
   bank_ifsc?: string;
   bank_name?: string;
-  is_zolexora_user?: boolean;
-  zolexora_org_id?: string;
   status: 'ACTIVE' | 'INACTIVE';
   created_at: string;
   updated_at: string;
@@ -144,8 +142,6 @@ export interface VendorCreate {
   bank_account_number?: string;
   bank_ifsc?: string;
   bank_name?: string;
-  is_zolexora_user?: boolean;
-  zolexora_org_id?: string;
 }
 
 export interface VendorBulkItemError {
@@ -159,6 +155,14 @@ export interface VendorBulkCreateResponse {
   failed_count: number;
   created: Vendor[];
   errors: VendorBulkItemError[];
+}
+
+export interface VendorAuditHistoryEntry {
+  id: string;
+  actor_user_id?: string | null;
+  action: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface Driver {
@@ -187,6 +191,14 @@ export interface Driver {
   documents: Record<string, string>;
   created_at: string;
   updated_at: string;
+}
+
+export interface DriverAuditHistoryEntry {
+  id: string;
+  actor_user_id?: string | null;
+  action: string;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }
 
 export interface DriverCreate {
@@ -253,7 +265,6 @@ export interface Vehicle {
   vendor_pan?: string;
   registration_number: string;
   vehicle_type: VehicleBodyType;
-  custom_vehicle_type?: string;
   ownership_type: 'OWNED' | 'LEASED' | 'EMI' | 'ATTACHED';
   make?: string;
   model?: string;
@@ -311,7 +322,6 @@ export interface VehicleCreate {
   vendor_zolexora_id?: string;
   registration_number: string;
   vehicle_type: VehicleBodyType;
-  custom_vehicle_type?: string;
   ownership_type?: 'OWNED' | 'LEASED' | 'EMI' | 'ATTACHED';
   make?: string;
   model?: string;

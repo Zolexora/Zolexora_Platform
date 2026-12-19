@@ -87,8 +87,7 @@ class SettlementHistoryResponse(SettlementResponse):
 
 
 class VendorSettlementStatementCreateRequest(BaseModel):
-    vendor_id: Optional[uuid.UUID] = None
-    driver_id: Optional[uuid.UUID] = None
+    vendor_id: uuid.UUID
     period_start: Optional[datetime.date] = None
     period_end: Optional[datetime.date] = None
     statement_date: datetime.date = Field(default_factory=datetime.date.today)
@@ -106,10 +105,8 @@ class VendorSettlementStatementResponse(BaseModel):
     total_advances: Decimal
     net_payable: Decimal
     currency: str
-    vendor_id: Optional[uuid.UUID] = None
+    vendor_id: uuid.UUID
     vendor_name: Optional[str] = None
-    driver_id: Optional[uuid.UUID] = None
-    driver_name: Optional[str] = None
     period_start: Optional[datetime.datetime] = None
     period_end: Optional[datetime.datetime] = None
     pdf_url: Optional[str] = None

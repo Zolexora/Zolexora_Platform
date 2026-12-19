@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { apiClient, fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { PayablesPage } from './PayablesPage';
-import type { Driver, Vendor } from '../../types';
+import type { Vendor } from '../../types';
 import { SearchableSelect } from '../../components/SearchableSelect';
 import { useAuth } from '../auth/useAuth';
 
@@ -19,7 +19,6 @@ interface SettlementStatementRow {
   net_payable: string | number;
   currency: string;
   vendor_name?: string | null;
-  driver_name?: string | null;
   period_start?: string | null;
   period_end?: string | null;
 }
@@ -29,7 +28,6 @@ export function VendorSettlementsPage() {
   const { isCommander, hasPermission } = useAuth();
   const canGenerateStatement = isCommander || hasPermission('finance', 'vendor_payments', 'generate_statement');
   const [modalOpen, setModalOpen] = useState(false);
-  const [payeeType, setPayeeType] = useState<'vendor' | 'driver'>('vendor');
   const [payeeId, setPayeeId] = useState('');
   const [periodStart, setPeriodStart] = useState('');
   const [periodEnd, setPeriodEnd] = useState('');
@@ -42,13 +40,7 @@ export function VendorSettlementsPage() {
   const { data: vendors = [] } = useQuery({
     queryKey: ['vendors'],
     queryFn: () => fetchAllPages<Vendor>('/api/v1/vendors', 200, 100),
-    enabled: modalOpen && payeeType === 'vendor',
-  });
-
-  const { data: drivers = [] } = useQuery({
-    queryKey: ['drivers'],
-    queryFn: () => fetchAllPages<Driver>('/api/v1/drivers', 200, 100),
-    enabled: modalOpen && payeeType === 'driver',
+    enabled: modalOpen,
   });
 
   const pdfMutation = useMutation({
@@ -66,7 +58,7 @@ export function VendorSettlementsPage() {
       apiClient<SettlementStatementRow>('/api/v1/payables/statements', {
         method: 'POST',
         body: JSON.stringify({
-          ...(payeeType === 'vendor' ? { vendor_id: payeeId } : { driver_id: payeeId }),
+          vendor_id: payeeId,
           period_start: periodStart,
           period_end: periodEnd,
           statement_date: new Date().toISOString().split('T')[0],
@@ -87,7 +79,7 @@ export function VendorSettlementsPage() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl font-bold text-white">Vendor Settlement Statements</h1>
-            <p className="text-sm text-slate-400">Consolidate approved and settled payables into periodic vendor/DCO statements.</p>
+            <p className="text-sm text-slate-400">Consolidate approved and settled vendor payables into periodic statements.</p>
           </div>
           {canGenerateStatement && <button
             type="button"
@@ -124,7 +116,7 @@ export function VendorSettlementsPage() {
                 {statements.map((st) => (
                   <tr key={st.id} className="hover:bg-slate-800/30 transition">
                     <td className="p-4 font-mono text-white">{st.statement_number}</td>
-                    <td className="p-4 text-slate-200">{st.vendor_name || st.driver_name || '-'}</td>
+                    <td className="p-4 text-slate-200">{st.vendor_name || '-'}</td>
                     <td className="p-4 text-slate-300">{new Date(st.statement_date).toLocaleDateString('en-IN')}</td>
                     <td className="p-4 text-right text-slate-300"><IndianRupee className="inline h-3 w-3 text-slate-500" /> {st.gross_payable}</td>
                     <td className="p-4 text-right text-rose-400"><IndianRupee className="inline h-3 w-3 text-slate-500" /> {st.total_deductions}</td>
@@ -154,7 +146,7 @@ export function VendorSettlementsPage() {
         onClose={() => setModalOpen(false)}
         size="compact"
         title="Generate Settlement Statement"
-        subtitle="Consolidate approved/settled payables for a vendor or driver."
+        subtitle="Consolidate approved and settled payables for one vendor."
         onSubmit={(e) => {
           e.preventDefault();
           createMutation.mutate();
@@ -168,34 +160,16 @@ export function VendorSettlementsPage() {
           </>
         }
       >
-        <div className="flex gap-2">
-          {(['vendor', 'driver'] as const).map((type) => (
-            <button
-              key={type}
-              type="button"
-              onClick={() => { setPayeeType(type); setPayeeId(''); }}
-              className={`flex-1 rounded-xl border px-3 py-2 text-xs font-semibold capitalize ${
-                payeeType === type ? 'border-navy-500 bg-navy-600/20 text-white' : 'border-slate-800 text-slate-400'
-              }`}
-            >
-              {type}
-            </button>
-          ))}
-        </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-slate-400">
-            Select {payeeType === 'vendor' ? 'Vendor' : 'Driver'} *
-          </label>
+          <label className="mb-1 block text-xs font-medium text-slate-400">Select Vendor *</label>
           <SearchableSelect
             required
             value={payeeId}
             onChange={(e) => setPayeeId(e.target.value)}
             className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white"
           >
-            <option value="">Choose {payeeType}...</option>
-            {payeeType === 'vendor'
-              ? vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)
-              : drivers.map((d) => <option key={d.id} value={d.id}>{d.full_name}</option>)}
+            <option value="">Choose vendor...</option>
+            {vendors.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
           </SearchableSelect>
         </div>
         <div className="grid grid-cols-2 gap-3">

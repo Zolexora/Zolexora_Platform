@@ -41,7 +41,6 @@ class Vehicle(Base, TimestampMixin):
         nullable=False,
         default=VehicleBodyType.SEDAN,
     )
-    custom_vehicle_type: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ownership_type: Mapped[VehicleOwnershipType] = mapped_column(
         Enum(VehicleOwnershipType, name="vehicle_ownership_type", create_type=False),
         nullable=False,

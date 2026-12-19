@@ -90,12 +90,10 @@ class Settlement(Base):
 class VendorSettlementStatement(Base):
     __tablename__ = 'vendor_settlement_statements'
     __table_args__ = (
-        ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='RESTRICT', name='fk_vendor_settlement_statements_driver_id_drivers'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_vendor_settlement_statements_organisation_id_organisations'),
         ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_vendor_settlement_statements_vendor_id_vendors'),
         PrimaryKeyConstraint('id', name='pk_vendor_settlement_statements'),
         UniqueConstraint('organisation_id', 'statement_number', name='uq_vendor_settlement_num'),
-        Index('ix_vendor_settlement_statements_driver_id', 'driver_id'),
         Index('ix_vendor_settlement_statements_organisation_id', 'organisation_id'),
         Index('ix_vendor_settlement_statements_statement_number', 'statement_number'),
         Index('ix_vendor_settlement_statements_vendor_id', 'vendor_id')
@@ -112,8 +110,7 @@ class VendorSettlementStatement(Base):
     currency: Mapped[str] = mapped_column(String(3), default='INR', nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
-    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
-    driver_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    vendor_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     period_start: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
     period_end: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
     pdf_url: Mapped[Optional[str]] = mapped_column(String(512))

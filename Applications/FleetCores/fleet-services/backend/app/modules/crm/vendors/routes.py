@@ -15,6 +15,7 @@ from app.modules.crm.vendors.schemas import (
     VendorBulkCreateRequest,
     VendorBulkCreateResponse,
     VendorCreate,
+    VendorAuditHistoryEntry,
     VendorResponse,
     VendorUpdate,
 )
@@ -144,6 +145,25 @@ async def get_my_vendor(
     if not vendor:
         raise HTTPException(status_code=404, detail="No vendor record in this organisation matches your account")
     return vendor
+
+
+@router.get("/{vendor_id}/history", response_model=list[VendorAuditHistoryEntry])
+async def get_vendor_history(
+    vendor_id: uuid.UUID,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=200),
+    ctx: CurrentUserContext = Depends(require_any_permission("crm.vendors.view", "identity.users.manage", "compliance.view")),
+    db: AsyncSession = Depends(get_db),
+):
+    await service.get_vendor(org_id=ctx.organisation_id, vendor_id=vendor_id, db=db)
+    await ensure_vendor_access(ctx, db, vendor_id)
+    return await service.list_vendor_audit_history(
+        org_id=ctx.organisation_id,
+        vendor_id=vendor_id,
+        db=db,
+        skip=skip,
+        limit=limit,
+    )
 
 
 @router.get("/{vendor_id}", response_model=VendorResponse)

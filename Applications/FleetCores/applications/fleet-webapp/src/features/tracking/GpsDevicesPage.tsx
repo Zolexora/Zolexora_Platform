@@ -221,7 +221,7 @@ export function GpsDevicesPage() {
                         {v.registration_number}
                       </div>
                       <div className="text-xs text-slate-400 mt-0.5">
-                        {v.custom_vehicle_type || v.vehicle_type.replace(/_/g, ' ')}
+                        {v.vehicle_type.replace(/_/g, ' ')}
                         {v.make ? ` · ${v.make} ${v.model || ''}` : ''}
                       </div>
                     </td>

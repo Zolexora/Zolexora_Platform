@@ -11,6 +11,7 @@ from app.modules.core.audit.models import AuditLog
 from app.modules.crm.vendors.models import Vendor
 from app.modules.fleet.drivers.models import Driver, DriverStatus, DriverType
 from app.modules.fleet.drivers.schemas import (
+    DriverAuditHistoryEntry,
     DriverBulkCreateResponse,
     DriverBulkItemError,
     DriverCreate,
@@ -21,6 +22,88 @@ from app.modules.fleet.drivers.schemas import (
 
 def _generate_driver_code() -> str:
     return f"DRV-{uuid.uuid4().hex[:8].upper()}"
+
+
+_DRIVER_AUDIT_FIELDS = (
+    "driver_code",
+    "vendor_id",
+    "license_type",
+    "license_expiry",
+    "driver_type",
+    "status",
+)
+_DRIVER_AUDIT_REDACTED_FIELDS = frozenset(
+    {
+        "full_name",
+        "phone",
+        "alternate_phone",
+        "email",
+        "license_number",
+        "badge_number",
+        "aadhaar_last4",
+        "pan",
+        "avatar_url",
+        "documents",
+        "zolexora_id",
+    }
+)
+
+
+def _audit_value(value):
+    if value is None:
+        return None
+    if hasattr(value, "value"):
+        return value.value
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
+
+
+def _driver_audit_snapshot(driver: Driver) -> dict:
+    return {field: _audit_value(getattr(driver, field)) for field in _DRIVER_AUDIT_FIELDS}
+
+
+def _driver_audit_change_metadata(before: dict, driver: Driver) -> dict:
+    after = _driver_audit_snapshot(driver)
+    old_values = {key: before[key] for key in after if before[key] != after[key]}
+    new_values = {key: after[key] for key in old_values}
+    redacted_changed = [
+        field
+        for field in sorted(_DRIVER_AUDIT_REDACTED_FIELDS)
+        if _audit_value(getattr(driver, field)) != before.get(f"__{field}")
+    ]
+    return {
+        "updated_fields": sorted([*old_values, *redacted_changed]),
+        "old_values": old_values,
+        "new_values": new_values,
+        "redacted_changed_fields": redacted_changed,
+    }
+
+
+def _driver_audit_before(driver: Driver) -> dict:
+    snapshot = _driver_audit_snapshot(driver)
+    snapshot.update(
+        {
+            f"__{field}": _audit_value(getattr(driver, field))
+            for field in _DRIVER_AUDIT_REDACTED_FIELDS
+        }
+    )
+    return snapshot
+
+
+def _driver_audit_create_metadata(driver: Driver, source: str = "single") -> dict:
+    present_sensitive_fields = [
+        field
+        for field in sorted(_DRIVER_AUDIT_REDACTED_FIELDS)
+        if getattr(driver, field) not in (None, "", {})
+    ]
+    return {
+        "source": source,
+        "initial_state": _driver_audit_snapshot(driver),
+        "redacted_fields_present": present_sensitive_fields,
+    }
 
 
 def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
@@ -201,7 +284,7 @@ async def create_driver(
         action="DRIVER_CREATED",
         entity_type="driver",
         entity_id=driver.id,
-        metadata_={"driver_name": driver.full_name, "license": driver.license_number},
+        metadata_=_driver_audit_create_metadata(driver),
     )
     db.add(audit)
 
@@ -398,16 +481,16 @@ async def bulk_create_drivers(
         created_drivers.append(driver)
 
     if created_drivers:
-        db.add(
-            AuditLog(
+        db.add_all(
+            [AuditLog(
                 id=uuid.uuid4(),
                 organisation_id=org_id,
                 actor_user_id=actor_id,
-                action="DRIVER_BULK_CREATED",
+                action="DRIVER_CREATED",
                 entity_type="driver",
-                entity_id=None,
-                metadata_={"created_count": len(created_drivers)},
-            )
+                entity_id=driver.id,
+                metadata_=_driver_audit_create_metadata(driver, source="bulk"),
+            ) for driver in created_drivers]
         )
         await db.commit()
         created_ids = [driver.id for driver in created_drivers]
@@ -482,6 +565,36 @@ async def get_driver(
     return (await _hydrate_drivers([driver], db))[0]
 
 
+async def list_driver_audit_history(
+    org_id: uuid.UUID,
+    driver_id: uuid.UUID,
+    db: AsyncSession,
+    skip: int = 0,
+    limit: int = 100,
+) -> list[DriverAuditHistoryEntry]:
+    result = await db.execute(
+        select(AuditLog)
+        .where(
+            AuditLog.organisation_id == org_id,
+            AuditLog.entity_type == "driver",
+            AuditLog.entity_id == driver_id,
+        )
+        .order_by(desc(AuditLog.created_at), desc(AuditLog.id))
+        .offset(skip)
+        .limit(limit)
+    )
+    return [
+        DriverAuditHistoryEntry(
+            id=entry.id,
+            actor_user_id=entry.actor_user_id,
+            action=entry.action,
+            metadata=entry.metadata_ or {},
+            created_at=entry.created_at,
+        )
+        for entry in result.scalars().all()
+    ]
+
+
 async def update_driver(
     org_id: uuid.UUID,
     driver_id: uuid.UUID,
@@ -498,6 +611,7 @@ async def update_driver(
     if not driver:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
 
+    audit_before = _driver_audit_before(driver)
     update_data = req.model_dump(exclude_unset=True)
     if "vendor_zolexora_id" in update_data:
         public_id = update_data.pop("vendor_zolexora_id")
@@ -533,16 +647,17 @@ async def update_driver(
                 val = val.replace(" ", "")
         setattr(driver, field, val)
 
-    audit = AuditLog(
-        id=uuid.uuid4(),
-        organisation_id=org_id,
-        actor_user_id=actor_id,
-        action="DRIVER_UPDATED",
-        entity_type="driver",
-        entity_id=driver.id,
-        metadata_={"updated_fields": list(update_data.keys())},
-    )
-    db.add(audit)
+    audit_metadata = _driver_audit_change_metadata(audit_before, driver)
+    if audit_metadata["updated_fields"]:
+        db.add(AuditLog(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            actor_user_id=actor_id,
+            action="DRIVER_UPDATED",
+            entity_type="driver",
+            entity_id=driver.id,
+            metadata_=audit_metadata,
+        ))
 
     try:
         await db.commit()
@@ -571,6 +686,7 @@ async def delete_driver(
     if not driver:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver not found")
 
+    previous_status = driver.status
     driver.status = DriverStatus.INACTIVE
     audit = AuditLog(
         id=uuid.uuid4(),
@@ -579,7 +695,11 @@ async def delete_driver(
         action="DRIVER_DEACTIVATED",
         entity_type="driver",
         entity_id=driver.id,
-        metadata_={"driver_name": driver.full_name},
+        metadata_={
+            "old_values": {"status": previous_status.value},
+            "new_values": {"status": DriverStatus.INACTIVE.value},
+            "updated_fields": ["status"],
+        },
     )
     db.add(audit)
     await db.commit()
@@ -588,6 +708,7 @@ async def delete_driver(
 async def upload_driver_avatar(
     org_id: uuid.UUID,
     driver_id: uuid.UUID,
+    actor_id: uuid.UUID,
     file_bytes: bytes,
     db: AsyncSession,
 ) -> str:
@@ -599,6 +720,11 @@ async def upload_driver_avatar(
 
     url = await upload_image_to_cloudinary(file_bytes, folder=f"zolexora/{org_id}/drivers")
     driver.avatar_url = url
+    db.add(AuditLog(
+        id=uuid.uuid4(), organisation_id=org_id, actor_user_id=actor_id,
+        action="DRIVER_AVATAR_UPDATED", entity_type="driver", entity_id=driver.id,
+        metadata_={"updated_fields": ["avatar_url"], "redacted_changed_fields": ["avatar_url"]},
+    ))
     await db.commit()
     return url
 
@@ -606,6 +732,7 @@ async def upload_driver_avatar(
 async def upload_driver_doc(
     org_id: uuid.UUID,
     driver_id: uuid.UUID,
+    actor_id: uuid.UUID,
     doc_type: str,
     file_name: str,
     file_bytes: bytes,
@@ -627,5 +754,14 @@ async def upload_driver_doc(
     docs = dict(driver.documents)
     docs[doc_type] = url
     driver.documents = docs
+    db.add(AuditLog(
+        id=uuid.uuid4(), organisation_id=org_id, actor_user_id=actor_id,
+        action="DRIVER_DOCUMENT_UPLOADED", entity_type="driver", entity_id=driver.id,
+        metadata_={
+            "updated_fields": ["documents"],
+            "redacted_changed_fields": ["documents"],
+            "document_type": doc_type.strip()[:64],
+        },
+    ))
     await db.commit()
     return url
