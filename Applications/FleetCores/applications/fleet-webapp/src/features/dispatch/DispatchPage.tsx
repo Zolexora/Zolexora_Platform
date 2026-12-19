@@ -194,10 +194,16 @@ export function DispatchPage() {
     refetchInterval: wsPollInterval, // Disabled when WebSocket is connected
   });
 
-  // Query current trips to find trip for complete modal
+  // Query current trips to find trip for complete modal (backend caps limit at 500)
   const { data: trips, isLoading: isTripsLoading } = useQuery({
     queryKey: ['trips'],
-    queryFn: () => apiClient<Trip[]>('/api/v1/trips?limit=1000'),
+    queryFn: async () => {
+      const pageSize = 500;
+      const first = await apiClient<Trip[]>(`/api/v1/trips?limit=${pageSize}&offset=0`);
+      if (first.length < pageSize) return first;
+      const second = await apiClient<Trip[]>(`/api/v1/trips?limit=${pageSize}&offset=${pageSize}`);
+      return [...first, ...second];
+    },
   });
 
   // Real-time WebSocket connection to /ws/ops/{org_id}

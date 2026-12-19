@@ -1,6 +1,6 @@
 import uuid
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_active_organisation, CurrentUserContext
@@ -14,6 +14,7 @@ from app.modules.operations.trips.schemas import (
     TripResponse,
     TripStartRequest,
 )
+from app.modules.operations.trips.enums import TripStatus
 from app.modules.operations.trips import service
 
 router = APIRouter(prefix="/api/v1/trips", tags=["Trips"])
@@ -130,18 +131,16 @@ async def list_trip_events(
 
 @router.get("", response_model=list[TripResponse])
 async def list_trips(
-    status: Optional[str] = None,
-    limit: int = 50,
-    offset: int = 0,
+    status: Optional[TripStatus] = None,
+    limit: int = Query(50, ge=1, le=500),
+    offset: int = Query(0, ge=0),
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
-    from app.modules.operations.trips.models import TripStatus
-    status_filter = TripStatus(status) if status else None
     return await service.list_trips(
         org_id=ctx.organisation_id,
         db=db,
-        status_filter=status_filter,
+        status_filter=status,
         limit=limit,
         offset=offset,
         ctx=ctx,
