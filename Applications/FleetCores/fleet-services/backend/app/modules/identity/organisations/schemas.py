@@ -57,10 +57,6 @@ class OnboardingResponse(BaseModel):
     message: str
 
 
-class MemberInviteRequest(BaseModel):
-    email: str = Field(..., description="Email address of user to invite")
-
-
 class MemberResponse(BaseModel):
     id: uuid.UUID
     organisation_id: uuid.UUID
@@ -84,5 +80,5 @@ class InvitationResponse(BaseModel):
 
 class CommanderTransferRequest(BaseModel):
     new_commander_user_id: uuid.UUID
-    former_commander_role: str = Field(..., description="Role code assigned to the former commander after transfer")
+    former_commander_role_id: uuid.UUID = Field(..., description="Organisation role assigned to the former Commander")
     password: Optional[str] = Field(None, description="Current password for re-authentication confirmation if applicable")

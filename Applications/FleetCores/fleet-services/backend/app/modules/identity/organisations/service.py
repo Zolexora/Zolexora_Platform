@@ -1,6 +1,5 @@
 import datetime
 import logging
-import secrets
 import uuid
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -22,10 +21,14 @@ from app.modules.core.platform.models import (
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity.organisations.models import Organisation, OrganisationStatus
-from app.modules.identity.organisations.membership_models import OrganisationInvitation, OrganisationMember, MemberStatus
-from app.modules.identity.roles.models import OrganisationRole, RoleAssignment, RoleStatus
+from app.modules.identity.organisations.membership_models import OrganisationMember, MemberStatus
+from app.modules.identity.roles.models import (
+    OrganisationRole,
+    OrganisationRoleVersion,
+    RoleAssignment,
+    RoleStatus,
+)
 from app.modules.identity.organisations.schemas import (
-    MemberInviteRequest,
     MemberResponse,
     CommanderTransferRequest,
     OnboardingRequest,
@@ -292,41 +295,6 @@ async def list_organisation_members(
     return members
 
 
-async def invite_member(
-    org_id: uuid.UUID,
-    actor_id: uuid.UUID,
-    req: MemberInviteRequest,
-    db: AsyncSession,
-) -> MemberResponse:
-    
-    # Check if user already invited
-    existing_invite_stmt = select(OrganisationInvitation).where(
-        OrganisationInvitation.organisation_id == org_id,
-        OrganisationInvitation.email == req.email,
-        OrganisationInvitation.status == "PENDING"
-    )
-    existing = (await db.execute(existing_invite_stmt)).scalars().first()
-    if existing:
-        raise HTTPException(status_code=400, detail="User already invited")
-        
-    token = secrets.token_urlsafe(32)
-    expires_at = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=7)
-    
-    invitation = OrganisationInvitation(
-        id=uuid.uuid4(),
-        organisation_id=org_id,
-        email=req.email,
-        token=token,
-        status="PENDING",
-        expires_at=expires_at,
-        created_by=actor_id
-    )
-    db.add(invitation)
-    await db.commit()
-    await db.refresh(invitation)
-
-    return {"message": "Invitation sent successfully", "invitation_id": invitation.id}
-
 async def transfer_commander(
     org_id: uuid.UUID,
     current_commander_id: uuid.UUID,
@@ -337,8 +305,8 @@ async def transfer_commander(
     stmt_old = select(OrganisationMember).where(
         OrganisationMember.organisation_id == org_id,
         OrganisationMember.user_id == current_commander_id,
-        OrganisationMember.status == MemberStatus.ACTIVE
-    )
+        OrganisationMember.status == MemberStatus.ACTIVE,
+    ).with_for_update()
     res_old = await db.execute(stmt_old)
     old_commander = res_old.scalars().first()
     
@@ -352,8 +320,8 @@ async def transfer_commander(
     stmt_new = select(OrganisationMember).where(
         OrganisationMember.organisation_id == org_id,
         OrganisationMember.user_id == req.new_commander_user_id,
-        OrganisationMember.status == MemberStatus.ACTIVE
-    )
+        OrganisationMember.status == MemberStatus.ACTIVE,
+    ).with_for_update()
     res_new = await db.execute(stmt_new)
     new_commander = res_new.scalars().first()
     
@@ -369,14 +337,62 @@ async def transfer_commander(
             detail="Cannot transfer commander authority to yourself."
         )
 
-    # Note: re-authentication check using req.password would happen here if Supabase/auth integration supported it natively via backend RPC
+    role = (
+        await db.execute(
+            select(OrganisationRole).where(
+                OrganisationRole.id == req.former_commander_role_id,
+                OrganisationRole.organisation_id == org_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if not role:
+        raise HTTPException(status_code=404, detail="Former Commander's role was not found in this organisation.")
+    if role.status == RoleStatus.ARCHIVED:
+        raise HTTPException(status_code=409, detail="Former Commander cannot be assigned an archived role.")
+
+    role_version = (
+        await db.execute(
+            select(OrganisationRoleVersion).where(
+                OrganisationRoleVersion.role_id == role.id,
+                OrganisationRoleVersion.version_number == role.current_version,
+            )
+        )
+    ).scalar_one_or_none()
+    if not role_version:
+        raise HTTPException(status_code=500, detail="Former Commander's role version integrity error.")
+
+    existing_assignment = (
+        await db.execute(
+            select(RoleAssignment)
+            .where(
+                RoleAssignment.organisation_id == org_id,
+                RoleAssignment.member_id == old_commander.id,
+                RoleAssignment.is_active.is_(True),
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if existing_assignment:
+        existing_assignment.is_active = False
+        # Flush deactivation before inserting the replacement active row so
+        # Postgres never sees two is_active=true rows on uq_active_role_assignment.
+        await db.flush()
+
+    new_assignment = RoleAssignment(
+        id=uuid.uuid4(),
+        organisation_id=org_id,
+        member_id=old_commander.id,
+        role_id=role.id,
+        role_version_id=role_version.id,
+        assigned_by_user_id=current_commander_id,
+        is_active=True,
+    )
+    db.add(new_assignment)
 
     # Atomically transfer
     old_commander.is_commander = False
     await db.flush()  # one commander per org (unique index): demote before promoting
     new_commander.is_commander = True
-    
-    # In a full system (Prompt 07), we would assign the old_commander to `req.former_commander_role`.
     
     # Audit log
     audit = PlatformAuditLog(
@@ -389,7 +405,8 @@ async def transfer_commander(
         payload=str({
             "old_commander_user_id": str(current_commander_id),
             "new_commander_user_id": str(req.new_commander_user_id),
-            "former_commander_role": req.former_commander_role
+            "former_commander_role_id": str(role.id),
+            "former_commander_role_name": role.name,
         })
     )
     db.add(audit)

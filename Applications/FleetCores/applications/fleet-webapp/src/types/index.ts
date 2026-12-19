@@ -40,21 +40,6 @@ export interface AuthBootstrapResponse {
   runtime: import('./runtime').RuntimeConfiguration | null;
 }
 
-export interface OrganisationMember {
-  id: string;
-  organisation_id: string;
-  user_id: string;
-  role_code: string;
-  role_name: string;
-  status: 'ACTIVE' | 'INVITED' | 'SUSPENDED';
-  created_at: string;
-}
-
-export interface InviteMemberRequest {
-  email: string;
-  role_code: 'ADMIN' | 'DISPATCHER' | 'DRIVER' | 'VIEWER';
-}
-
 export interface Customer {
   id: string;
   organisation_id: string;

@@ -36,13 +36,30 @@ async def test_commander_transfer_flow():
         assert me_b.status_code == 200
         assert me_b.json()["is_commander"] is False
         
+        # Create an active role to assign to the former Commander
+        role_res = await client.post(
+            "/api/v1/organisations/roles",
+            json={"name": "Former Commander", "permissions": []},
+            headers={"Authorization": f"Bearer {token_a}", "X-Organization-Id": str(org_id)},
+        )
+        assert role_res.status_code == 201, role_res.text
+        former_role_id = role_res.json()["id"]
+
         # B tries to transfer (fails)
-        fail_res = await client.post("/api/v1/organisations/commander/transfer", json={"new_commander_user_id": str(user_a), "former_commander_role": "ADMIN"}, headers={"Authorization": f"Bearer {token_b}", "X-Organization-Id": str(org_id)})
+        fail_res = await client.post(
+            "/api/v1/organisations/commander/transfer",
+            json={"new_commander_user_id": str(user_a), "former_commander_role_id": former_role_id},
+            headers={"Authorization": f"Bearer {token_b}", "X-Organization-Id": str(org_id)},
+        )
         assert fail_res.status_code == 403
         
         # A transfers to B
-        transfer_res = await client.post("/api/v1/organisations/commander/transfer", json={"new_commander_user_id": str(user_b), "former_commander_role": "ADMIN"}, headers={"Authorization": f"Bearer {token_a}", "X-Organization-Id": str(org_id)})
-        assert transfer_res.status_code == 200
+        transfer_res = await client.post(
+            "/api/v1/organisations/commander/transfer",
+            json={"new_commander_user_id": str(user_b), "former_commander_role_id": former_role_id},
+            headers={"Authorization": f"Bearer {token_a}", "X-Organization-Id": str(org_id)},
+        )
+        assert transfer_res.status_code == 200, transfer_res.text
         
         # Check A is not commander
         me_a_after = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token_a}", "X-Organization-Id": str(org_id)})

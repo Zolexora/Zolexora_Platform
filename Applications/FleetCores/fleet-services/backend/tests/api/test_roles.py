@@ -37,6 +37,7 @@ async def test_roles_flow(monkeypatch):
         # 1. Direct DB Setup for Commander and Org
         user1_id = uuid.uuid4()
         org_id = uuid.uuid4()
+        commander_member_id = uuid.uuid4()
         
         async with AsyncSessionLocal() as db:
             async with rls_bypass(db):
@@ -48,7 +49,7 @@ async def test_roles_flow(monkeypatch):
                 await db.execute(text("""
                     INSERT INTO organisation_members (id, organisation_id, user_id, status, is_creator, is_commander, created_at, updated_at)
                     VALUES (:mid, :oid, :uid, 'ACTIVE', true, true, now(), now())
-                """), {"mid": uuid.uuid4(), "oid": org_id, "uid": user1_id})
+                """), {"mid": commander_member_id, "oid": org_id, "uid": user1_id})
                 
                 await db.commit()
 
@@ -112,6 +113,13 @@ async def test_roles_flow(monkeypatch):
             headers={"Authorization": f"Bearer {token1}", "X-Organization-Id": str(org_id)}
         )
         assert assign_res.status_code == 200
+
+        fake_invite = await client.post(
+            "/api/v1/organisations/members/invite",
+            json={"email": "nobody@example.com", "role_code": "DISPATCHER"},
+            headers={"Authorization": f"Bearer {token1}", "X-Organization-Id": str(org_id)},
+        )
+        assert fake_invite.status_code == 410
 
         # Removing a role is rejected; role changes retain history and leave exactly
         # one active assignment for the member.
@@ -184,6 +192,33 @@ async def test_roles_flow(monkeypatch):
         assert "operations.bookings.view" in updated_perms # from role
         assert "fleet.vehicles.view" in updated_perms # from grant
         assert "operations.dispatch.view" not in updated_perms # restricted
+
+        # Commander transfer assigns the former Commander a valid role in the same
+        # transaction as transferring Commander authority.
+        transfer_res = await client.post(
+            "/api/v1/organisations/commander/transfer",
+            json={
+                "new_commander_user_id": str(user2_id),
+                "former_commander_role_id": role_id,
+            },
+            headers={"Authorization": f"Bearer {token1}", "X-Organization-Id": str(org_id)},
+        )
+        assert transfer_res.status_code == 200, transfer_res.text
+
+        old_commander_access = await client.get(
+            "/api/v1/organisations/me/effective-permissions",
+            headers={"Authorization": f"Bearer {token1}", "X-Organization-Id": str(org_id)},
+        )
+        assert old_commander_access.status_code == 200
+        assert old_commander_access.json()["is_commander"] is False
+        assert old_commander_access.json()["role_id"] == role_id
+
+        new_commander_access = await client.get(
+            "/api/v1/organisations/me/effective-permissions",
+            headers={"Authorization": f"Bearer {token2}", "X-Organization-Id": str(org_id)},
+        )
+        assert new_commander_access.status_code == 200
+        assert new_commander_access.json()["is_commander"] is True
 
 
 @pytest.mark.asyncio

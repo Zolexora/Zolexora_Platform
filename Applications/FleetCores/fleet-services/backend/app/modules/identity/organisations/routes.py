@@ -19,7 +19,6 @@ from app.core.config import settings
 from app.db.session import get_db, rls_bypass
 from app.modules.identity.organisations.models import Organisation
 from app.modules.identity.organisations.schemas import (
-    MemberInviteRequest,
     MemberResponse,
     OnboardingRequest,
     OnboardingResponse,
@@ -31,7 +30,6 @@ from app.modules.identity.organisations.schemas import (
 from app.modules.identity.organisations.service import (
     complete_onboarding,
     get_organisation_by_id,
-    invite_member,
     list_organisation_members,
     transfer_commander,
 )
@@ -201,15 +199,11 @@ async def get_members(
 
 @router.post("/organisations/members/invite")
 async def invite_new_member(
-    req: MemberInviteRequest,
     user: AuthenticatedUser = Depends(require_permission("users.manage")),
-    db: AsyncSession = Depends(get_db),
 ):
-    return await invite_member(
-        org_id=user.organisation_id,
-        actor_id=user.id,
-        req=req,
-        db=db,
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Email invitations are not supported here. Use Settings > Members & access to create an account with an organisation role.",
     )
 
 @router.post("/organisations/commander/transfer")
