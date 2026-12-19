@@ -501,6 +501,7 @@ async def list_duties(
     search: Optional[str] = None,
     date_from: Optional[datetime.datetime] = None,
     date_to: Optional[datetime.datetime] = None,
+    booking_id: Optional[uuid.UUID] = None,
 ) -> list[DutyResponse]:
     scope = await resolve_operational_scope(ctx, ctx.db)
     ensure_staff_duty_permission(
@@ -525,6 +526,8 @@ async def list_duties(
         vendor_vehicles = select(Vehicle.id).where(Vehicle.organisation_id == ctx.organisation_id, Vehicle.vendor_id == vendor_id)
         vendor_drivers = select(Driver.id).where(Driver.organisation_id == ctx.organisation_id, Driver.vendor_id == vendor_id)
         stmt = stmt.where(or_(Duty.vehicle_id.in_(vendor_vehicles), Duty.driver_id.in_(vendor_drivers)))
+    if booking_id:
+        stmt = stmt.where(Duty.booking_id == booking_id)
     if date_from:
         stmt = stmt.where(Duty.scheduled_start_time >= date_from)
     if date_to:

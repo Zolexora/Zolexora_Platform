@@ -165,7 +165,6 @@ __all__.extend([
     "VendorStatus",
     "VendorType"
 ])
-
 __all__.extend([
     "AuditLog", "Customer", "Booking", "BookingSequence", "RideRequest", "Duty", "DutyAssignment", "Trip", "TripEvent", "VehicleDriverAssignment",
     "BillingRecord", "FinancialSnapshot", "FinancialSnapshotLine", "RateCard", "RateCardVersion", "RateCardRule",

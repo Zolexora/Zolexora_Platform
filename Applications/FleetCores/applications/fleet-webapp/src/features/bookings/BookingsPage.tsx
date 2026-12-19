@@ -206,6 +206,12 @@ function createEmptyRequest(
 type BookingTab = 'bookings' | 'requests';
 type StatusFilter = 'ALL' | BookingOperationalStatus;
 type BookingCreationAction = 'request' | 'bulk';
+interface BookingPageResponse {
+  items: Booking[];
+  total: number;
+  status_counts: Partial<Record<BookingOperationalStatus, number>>;
+}
+const BOOKINGS_PAGE_SIZE = 100;
 interface BookingRateCardVersion {
   id: string;
   version_number: number;
@@ -491,13 +497,18 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   });
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [bookingsSkip, setBookingsSkip] = useState(0);
   const [exportDateFrom, setExportDateFrom] = useState('');
   const [exportDateTo, setExportDateTo] = useState('');
+  const exportFromIso = parseExportDate(exportDateFrom);
+  const exportToIso = parseExportDate(exportDateTo);
   const exportFromDatePickerRef = useRef<HTMLInputElement>(null);
   const exportToDatePickerRef = useRef<HTMLInputElement>(null);
   const [exportServiceCode, setExportServiceCode] = useState('');
   const [exportTemplateId, setExportTemplateId] = useState('');
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [isExportingData, setIsExportingData] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
   const [addDutyForm, setAddDutyForm] = useState({ driver_id: '', vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
@@ -522,6 +533,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const [cancelConfirm, setCancelConfirm] = useState<Booking | null>(null);
   const [captainBooking, setCaptainBooking] = useState<Booking | null>(null);
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
+  const [externalSelectedBookings, setExternalSelectedBookings] = useState<Booking[]>([]);
   const [bulkCreateDutiesOnConfirm, setBulkCreateDutiesOnConfirm] = useState(true);
   const [bulkVehicleId, setBulkVehicleId] = useState('');
   const [isRostersOpen, setIsRostersOpen] = useState(false);
@@ -680,16 +692,49 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')),
   });
 
-  const { data: bookings, isLoading: isBookingsLoading } = useQuery({
-    queryKey: ['bookings'],
-    queryFn: () => fetchAllPages<Booking>('/api/v1/bookings'),
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setBookingsSkip(0);
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const bookingPageParams = new URLSearchParams({
+    skip: String(bookingsSkip),
+    limit: String(BOOKINGS_PAGE_SIZE),
+  });
+  if (activeTab === 'requests') bookingPageParams.set('requests_only', 'true');
+  else if (statusFilter !== 'ALL') bookingPageParams.set('status', statusFilter);
+  if (debouncedSearch) bookingPageParams.set('search', debouncedSearch);
+  const { data: bookingPage, isLoading: isBookingsLoading } = useQuery({
+    queryKey: ['bookings', 'page', activeTab, statusFilter, debouncedSearch, bookingsSkip],
+    queryFn: () => apiClient<BookingPageResponse>(`/api/v1/bookings/page?${bookingPageParams.toString()}`),
     enabled: true,
   });
+  const bookings = bookingPage?.items ?? [];
+  const editRangeParams = new URLSearchParams({
+    start_date: editRangeFrom.slice(0, 10),
+    end_date: editRangeTo.slice(0, 10),
+  });
+  if (editRangeServiceCode) editRangeParams.set('booking_type', editRangeServiceCode);
+  const { data: editRangeBookings = [] } = useQuery({
+    queryKey: ['bookings', 'edit-range', editRangeFrom, editRangeTo, editRangeServiceCode],
+    queryFn: () => fetchAllPages<Booking>(`/api/v1/bookings?${editRangeParams.toString()}`, 1000),
+    enabled: isBulkEditOpen && selectedBookingIds.length === 0 && Boolean(editRangeFrom && editRangeTo),
+  });
+  useEffect(() => {
+    setSelectedBookingIds([]);
+  }, [activeTab, statusFilter, debouncedSearch, bookingsSkip]);
 
+  const exportDutyParams = new URLSearchParams();
+  if (exportFromIso) exportDutyParams.set('date_from', `${exportFromIso}T00:00:00+05:30`);
+  if (exportToIso) exportDutyParams.set('date_to', `${exportToIso}T23:59:59+05:30`);
+  const exportDutyQuery = exportDutyParams.toString();
   const { data: exportDuties = [], isLoading: isExportDutiesLoading } = useQuery({
-    queryKey: ['duties', 'booking-export'],
-    queryFn: () => fetchAllPages<Duty>('/api/v1/duties'),
-    enabled: canViewDuties,
+    queryKey: ['duties', 'booking-export', exportFromIso, exportToIso],
+    queryFn: () => fetchAllPages<Duty>(exportDutyQuery ? `/api/v1/duties?${exportDutyQuery}` : '/api/v1/duties', 1000),
+    enabled: showExportMenu && canViewDuties,
   });
   const exportDutiesByBooking: Record<string, Duty[]> = {};
   for (const duty of exportDuties) {
@@ -698,7 +743,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
 
   const { data: bookingDuties = [], isLoading: isBookingDutiesLoading } = useQuery({
     queryKey: ['duties', 'booking', selectedBooking?.id],
-    queryFn: () => fetchAllPages<Duty>('/api/v1/duties'),
+    queryFn: () => apiClient<Duty[]>(`/api/v1/duties?booking_id=${selectedBooking?.id}&limit=1000`),
     enabled: Boolean(selectedBooking),
     select: (duties) => duties.filter((duty) => duty.booking_id === selectedBooking?.id),
   });
@@ -744,7 +789,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     queryFn: () => getMasterSheet('CARGO'),
   });
 
-  const bookingRequests = bookings?.filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED');
+  const bookingRequests = bookings;
   const isRequestsLoading = isBookingsLoading;
 
   // Map internal customer UUID → public Zolexora ID and name for display
@@ -1311,20 +1356,31 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   }, [initialAction, canCreateBookings, canViewBookings, canAccessRosters, canEditBookings]);
 
   useEffect(() => {
-    if (handledInitialBookingIds.current || initialBookingIds.length === 0 || !bookings?.length) return;
-    const existingIds = new Set(bookings.map((booking) => booking.id));
-    setSelectedBookingIds(initialBookingIds.filter((id) => existingIds.has(id)));
+    if (handledInitialBookingIds.current || initialBookingIds.length === 0 || !bookingPage) return;
     handledInitialBookingIds.current = true;
-  }, [initialBookingIds, bookings]);
+    const currentBookings = new Map(bookings.map((booking) => [booking.id, booking]));
+    const missingIds = initialBookingIds.filter((id) => !currentBookings.has(id));
+    void Promise.allSettled(missingIds.map((id) => apiClient<Booking>(`/api/v1/bookings/${id}`))).then((results) => {
+      const external = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+      const availableIds = new Set([...currentBookings.keys(), ...external.map((booking) => booking.id)]);
+      setExternalSelectedBookings(external);
+      setSelectedBookingIds(initialBookingIds.filter((id) => availableIds.has(id)));
+    });
+  }, [initialBookingIds, bookingPage, bookings]);
 
   useEffect(() => {
-    if (!initialBookingId || handledInitialBookingId.current === initialBookingId || !bookings?.length) return;
+    if (!initialBookingId || handledInitialBookingId.current === initialBookingId || !bookingPage || isBookingsLoading) return;
     const booking = bookings.find((item) => item.id === initialBookingId);
-    if (!booking) return;
     handledInitialBookingId.current = initialBookingId;
-    if (canEditBookings && booking.status === 'CONFIRMED') openAmendment(booking);
-    else openProfile(booking);
-  }, [initialBookingId, bookings]);
+    const openInitialBooking = (item: Booking) => {
+      if (canEditBookings && item.status === 'CONFIRMED') openAmendment(item);
+      else openProfile(item);
+    };
+    if (booking) openInitialBooking(booking);
+    else void apiClient<Booking>(`/api/v1/bookings/${initialBookingId}`).then(openInitialBooking).catch(() => {
+      toast.error('Could not load the requested booking');
+    });
+  }, [initialBookingId, bookingPage, isBookingsLoading, bookings, canEditBookings]);
 
   // Passenger & cargo row helpers
   const passengers = requestForm.route_info?.passengers || [];
@@ -1353,46 +1409,13 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const updateStops = (next: BookingStop[]) =>
     setRequestForm((prev) => ({ ...prev, stops: next }));
 
-  // Filter logic
-  const filteredBookings = bookings?.filter((b) => {
-    const matchStatus = statusFilter === 'ALL' || b.status === statusFilter;
-    const q = search.toLowerCase();
-    const routeAddr = getRouteAddresses(b);
-    const matchSearch = !q || (
-      b.booking_number.toLowerCase().includes(q) ||
-      routeAddr.pickup.toLowerCase().includes(q) ||
-      routeAddr.drop.toLowerCase().includes(q) ||
-      String(b.route_info?.route_code || '').toLowerCase().includes(q) ||
-      (b.customer_id ? (customerMap[b.customer_id] || '') : '').toLowerCase().includes(q)
-    );
-    return matchStatus && matchSearch;
-  });
-
-  const filteredRequests = bookingRequests?.filter((r) => {
-    const q = search.toLowerCase();
-    const routeAddr = getRouteAddresses(r);
-    return !q || (
-      r.booking_number.toLowerCase().includes(q) ||
-      routeAddr.pickup.toLowerCase().includes(q) ||
-      routeAddr.drop.toLowerCase().includes(q) ||
-      String(r.route_info?.route_code || '').toLowerCase().includes(q) ||
-      (r.customer_id ? (customerMap[r.customer_id] || '') : '').toLowerCase().includes(q)
-    );
-  });
+  // The API returns the requested status/search slice, so the table only filters one page.
+  const filteredBookings = bookings;
+  const filteredRequests = bookingRequests;
 
   const selectedExportService = exportServices.find((service) => service.code === exportServiceCode);
   const selectedExportTemplate = exportTemplates.find((template) => template.id === exportTemplateId && template.template_type === 'MIS' && template.service_id === selectedExportService?.id);
-  const exportFromIso = parseExportDate(exportDateFrom);
-  const exportToIso = parseExportDate(exportDateTo);
   const hasInvalidExportDate = exportFromIso === null || exportToIso === null;
-  const exportBookings = (bookings ?? []).filter((booking) => {
-    if (exportServiceCode && booking.booking_type !== exportServiceCode) return false;
-    const date = new Date(booking.duty_start_time);
-    if (Number.isNaN(date.getTime())) return !exportFromIso && !exportToIso;
-    const localDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-    return (!exportFromIso || localDate >= exportFromIso) && (!exportToIso || localDate <= exportToIso);
-  });
-
   const selectedIdSet = new Set(selectedBookingIds);
   const toggleBookingSelection = (id: string) =>
     setSelectedBookingIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -1404,7 +1427,11 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   };
   const visibleBookingsList = filteredBookings ?? [];
   const visibleRequestsList = filteredRequests ?? [];
-  const selectedBookingsObjs = visibleBookingsList.filter((b) => selectedIdSet.has(b.id));
+  const selectedBookingsObjs = [...new Map(
+    [...visibleBookingsList, ...externalSelectedBookings]
+      .filter((booking) => selectedIdSet.has(booking.id))
+      .map((booking) => [booking.id, booking]),
+  ).values()];
   const selectedDraftOrReqIds = selectedBookingsObjs
     .filter((b) => b.status === 'DRAFT' || b.status === 'REQUESTED')
     .map((b) => b.id);
@@ -1416,7 +1443,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   );
   const editRangeStart = editRangeFrom ? new Date(editRangeFrom).getTime() : Number.NaN;
   const editRangeEnd = editRangeTo ? new Date(editRangeTo).getTime() : Number.NaN;
-  const rangeEditableBookings = (bookings ?? []).filter((booking) => {
+  const rangeEditableBookings = editRangeBookings.filter((booking) => {
     if (!['DRAFT', 'REQUESTED', 'CONFIRMED'].includes(booking.status)) return false;
     if (editRangeServiceCode && booking.booking_type !== editRangeServiceCode) return false;
     const start = new Date(booking.duty_start_time).getTime();
@@ -1715,18 +1742,37 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                   </label>}
                   <button
                     type="button"
-                    disabled={exportBookings.length === 0 || isExportDutiesLoading || hasInvalidExportDate || Boolean(exportFromIso && exportToIso && exportFromIso > exportToIso)}
-                    onClick={() => {
-                      downloadBookingsCSV(exportBookings, customerMap, {
-                        PASSENGER: passengerMasterSheet,
-                        CARGO: cargoMasterSheet,
-                      }, undefined, passengerExportModes, selectedExportService, exportDutiesByBooking, selectedExportTemplate);
-                      setShowExportMenu(false);
+                    disabled={isExportingData || isExportDutiesLoading || hasInvalidExportDate || Boolean(exportFromIso && exportToIso && exportFromIso > exportToIso)}
+                    onClick={async () => {
+                      setIsExportingData(true);
+                      try {
+                        const params = new URLSearchParams();
+                        if (exportServiceCode) params.set('booking_type', exportServiceCode);
+                        if (exportFromIso) params.set('start_date', exportFromIso);
+                        if (exportToIso) params.set('end_date', exportToIso);
+                        const query = params.toString();
+                        const rows = await fetchAllPages<Booking>(query ? `/api/v1/bookings?${query}` : '/api/v1/bookings', 1000);
+                        const matchedRows = rows.filter((booking) => {
+                          const date = new Date(booking.duty_start_time);
+                          if (Number.isNaN(date.getTime())) return !exportFromIso && !exportToIso;
+                          const localDate = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+                          return (!exportFromIso || localDate >= exportFromIso) && (!exportToIso || localDate <= exportToIso);
+                        });
+                        downloadBookingsCSV(matchedRows, customerMap, {
+                          PASSENGER: passengerMasterSheet,
+                          CARGO: cargoMasterSheet,
+                        }, undefined, passengerExportModes, selectedExportService, exportDutiesByBooking, selectedExportTemplate);
+                        setShowExportMenu(false);
+                      } catch (error) {
+                        toast.error(error instanceof Error ? error.message : 'Could not export bookings');
+                      } finally {
+                        setIsExportingData(false);
+                      }
                     }}
                     className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Download className="h-3.5 w-3.5" />
-                    Export Data ({exportBookings.length})
+                    {isExportingData ? 'Preparing export…' : `Export Data (${bookingPage?.total ?? 0} matching)`}
                   </button>
                 </div>
               </div>
@@ -1804,6 +1850,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
             <button
               onClick={() => {
                 setActiveTab('bookings');
+                setBookingsSkip(0);
                 setSelectedBookingIds([]);
               }}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
@@ -1815,6 +1862,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
             <button
               onClick={() => {
                 setActiveTab('requests');
+                setBookingsSkip(0);
                 setSelectedBookingIds([]);
               }}
               className={`px-4 py-2 rounded-lg text-sm font-semibold transition ${
@@ -1843,7 +1891,10 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
             {STATUS_FILTERS.map((f) => (
               <button
                 key={f.value}
-                onClick={() => setStatusFilter(f.value)}
+                onClick={() => {
+                  setStatusFilter(f.value);
+                  setBookingsSkip(0);
+                }}
                 className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                   statusFilter === f.value
                     ? 'bg-navy-600 text-white'
@@ -1851,13 +1902,13 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                 }`}
               >
                 {f.label}
-                {f.value !== 'ALL' && bookings && (
+                {f.value !== 'ALL' && bookingPage && (
                   <span className="ml-1.5 opacity-70">
-                    ({bookings.filter((b) => b.status === f.value).length})
+                    ({bookingPage.status_counts[f.value] ?? 0})
                   </span>
                 )}
-                {f.value === 'ALL' && bookings && (
-                  <span className="ml-1.5 opacity-70">({bookings.length})</span>
+                {f.value === 'ALL' && bookingPage && (
+                  <span className="ml-1.5 opacity-70">({bookingPage.total})</span>
                 )}
               </button>
             ))}
@@ -2326,6 +2377,27 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           </table>
           </div>
           <YatraaGoIntakePanel />
+        </div>
+      )}
+      {!modalOnly && bookingPage && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3 text-xs text-slate-400">
+          <span>
+            Showing {bookingPage.total === 0 ? 0 : bookingsSkip + 1}–{bookingsSkip + bookings.length} of {bookingPage.total} bookings
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={bookingsSkip === 0 || isBookingsLoading}
+              onClick={() => setBookingsSkip((skip) => Math.max(0, skip - BOOKINGS_PAGE_SIZE))}
+              className="rounded-md border border-slate-700 px-3 py-1.5 font-medium text-slate-200 disabled:opacity-40"
+            >Previous</button>
+            <button
+              type="button"
+              disabled={isBookingsLoading || bookingsSkip + bookings.length >= bookingPage.total}
+              onClick={() => setBookingsSkip((skip) => skip + BOOKINGS_PAGE_SIZE)}
+              className="rounded-md border border-slate-700 px-3 py-1.5 font-medium text-slate-200 disabled:opacity-40"
+            >Next</button>
+          </div>
         </div>
       )}
       </>}

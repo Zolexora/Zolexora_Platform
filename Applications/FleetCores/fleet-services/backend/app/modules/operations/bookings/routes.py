@@ -1,6 +1,7 @@
 import uuid
+from datetime import date
 from typing import Optional
-from fastapi import APIRouter, Body, Depends, Query, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
 
 from app.auth.dependencies import (
     OrgContext,
@@ -71,11 +72,38 @@ async def bulk_create_duties(
 async def list_bookings(
     status: Optional[BookingStatus] = None,
     customer_id: Optional[uuid.UUID] = None,
+    search: Optional[str] = Query(None, max_length=100),
+    start_date: Optional[date] = None,
+    end_date: Optional[date] = None,
+    booking_type: Optional[str] = Query(None, max_length=64),
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=1000),
     ctx: OrgContext = Depends(require_org_permission("operations.bookings.view")),
 ):
-    return await service.list_bookings(ctx, status, customer_id, skip, limit)
+    if start_date and end_date and start_date > end_date:
+        raise HTTPException(status_code=422, detail="start_date must be on or before end_date")
+    return await service.list_bookings(
+        ctx, status, customer_id, skip, limit, search, start_date, end_date, booking_type
+    )
+
+
+@router.get("/page")
+async def list_bookings_page(
+    status: Optional[BookingStatus] = None,
+    requests_only: bool = False,
+    search: Optional[str] = Query(None, max_length=100),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
+    ctx: OrgContext = Depends(require_org_permission("operations.bookings.view")),
+):
+    return await service.list_bookings_page(
+        ctx,
+        status_filter=status,
+        requests_only=requests_only,
+        search=search,
+        skip=skip,
+        limit=limit,
+    )
 
 
 @router.get("/{booking_id}", response_model=BookingResponse)

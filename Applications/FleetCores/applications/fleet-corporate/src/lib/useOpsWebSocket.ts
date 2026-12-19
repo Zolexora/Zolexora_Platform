@@ -110,6 +110,16 @@ export function useOpsWebSocket(orgId: string | null | undefined) {
 
       // Invalidate relevant React Query keys on operational events
       const ev = msg.event ?? '';
+      if (ev === 'operations.changed') {
+        qc.invalidateQueries({ queryKey: ['duties'] });
+        qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });
+        qc.invalidateQueries({ queryKey: ['trip'] });
+        qc.invalidateQueries({ queryKey: ['trip-events'] });
+        qc.invalidateQueries({ queryKey: ['bookings'] });
+        qc.invalidateQueries({ queryKey: ['mobile-bookings'] });
+        qc.invalidateQueries({ queryKey: ['passenger-bookings'] });
+        qc.invalidateQueries({ queryKey: ['fastag-reconciliation'] });
+      }
       if (ev.startsWith('duty.')) {
         qc.invalidateQueries({ queryKey: ['duties'] });
         qc.invalidateQueries({ queryKey: ['mobile-dispatch-board'] });

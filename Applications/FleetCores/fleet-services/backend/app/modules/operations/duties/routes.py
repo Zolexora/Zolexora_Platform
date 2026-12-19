@@ -60,13 +60,14 @@ async def list_duties(
     search: Optional[str] = Query(None, max_length=120),
     date_from: Optional[datetime.datetime] = None,
     date_to: Optional[datetime.datetime] = None,
+    booking_id: Optional[uuid.UUID] = None,
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=1000),
     ctx: OrgContext = Depends(get_org_context),
 ):
     return await service.list_duties(
         ctx, status, driver_id, vehicle_id, vendor_id, skip, limit,
-        search=search, date_from=date_from, date_to=date_to,
+        search=search, date_from=date_from, date_to=date_to, booking_id=booking_id,
     )
 
 

@@ -153,39 +153,19 @@ function playSOSBeep() {
 interface DispatchBoardResponse {
   organisation_id: string;
   total_active: number;
+  filtered_total: number;
   page_count: number;
+  status_counts: Partial<Record<DutyLifecycleStatus | 'ASSIGNED' | 'ACCEPTED' | 'DRIVER_ACCEPTANCE_PENDING', number>>;
   lanes: Partial<Record<DutyLifecycleStatus, DispatchBoardItem[]>>;
 }
 
 const DISPATCH_BOARD_PAGE_SIZE = 200;
 
-async function fetchDispatchBoard(): Promise<DispatchBoardResponse> {
-  const lanes: Partial<Record<DutyLifecycleStatus, DispatchBoardItem[]>> = {};
-  const seenDutyIds = new Set<string>();
-  let organisationId = '';
-  let totalActive = 0;
-  let skip = 0;
-
-  do {
-    const page = await apiClient<DispatchBoardResponse>(
-      `/api/v1/dispatch/board?skip=${skip}&limit=${DISPATCH_BOARD_PAGE_SIZE}`,
-    );
-    organisationId = page.organisation_id;
-    totalActive = page.total_active;
-    for (const lane of Object.keys(page.lanes) as DutyLifecycleStatus[]) {
-      const target = (lanes[lane] ??= []);
-      for (const duty of page.lanes[lane] ?? []) {
-        if (!seenDutyIds.has(duty.id)) {
-          seenDutyIds.add(duty.id);
-          target.push(duty);
-        }
-      }
-    }
-    if (page.page_count === 0) break;
-    skip += page.page_count;
-  } while (skip < totalActive);
-
-  return { organisation_id: organisationId, total_active: totalActive, page_count: seenDutyIds.size, lanes };
+async function fetchDispatchBoard(skip: number, search: string, stage: 'ALL' | DutyLifecycleStatus): Promise<DispatchBoardResponse> {
+  const params = new URLSearchParams({ skip: String(skip), limit: String(DISPATCH_BOARD_PAGE_SIZE) });
+  if (search.trim()) params.set('search', search.trim());
+  if (stage !== 'ALL') params.set('stage', stage);
+  return apiClient<DispatchBoardResponse>(`/api/v1/dispatch/board?${params.toString()}`);
 }
 
 export function DispatchPage() {
@@ -203,13 +183,14 @@ export function DispatchPage() {
   const [selectedAllocatedIds, setSelectedAllocatedIds] = useState<string[]>([]);
   const [selectedCompletionIds, setSelectedCompletionIds] = useState<string[]>([]);
   const [isCompletionSectionOpen, setIsCompletionSectionOpen] = useState(false);
+  const [dispatchSkip, setDispatchSkip] = useState(0);
 
   const [wsPollInterval, setWsPollInterval] = useState<number | false>(15000);
 
   // Query dispatch board items (backend returns `{ organisation_id, total_active, lanes }`)
   const { data: boardData, refetch, isFetching } = useQuery({
-    queryKey: ['dispatch-board'],
-    queryFn: fetchDispatchBoard,
+    queryKey: ['dispatch-board', dispatchSkip, searchQuery, selectedStage],
+    queryFn: () => fetchDispatchBoard(dispatchSkip, searchQuery, selectedStage),
     refetchInterval: wsPollInterval, // Disabled when WebSocket is connected
   });
 
@@ -361,12 +342,17 @@ export function DispatchPage() {
         : raw;
     }
     return result;
-  }, [boardData, searchQuery]);
+  }, [boardData]);
 
   const totalDutiesCount = useMemo(
-    () => STATUS_COLUMNS.reduce((acc, col) => acc + columnItemsMap[col.key].length, 0),
-    [columnItemsMap]
+    () => boardData?.total_active ?? 0,
+    [boardData?.total_active]
   );
+  const dutyCountForStage = (stage: DutyLifecycleStatus) => stage === 'ALLOCATED'
+    ? (boardData?.status_counts.ASSIGNED ?? 0)
+      + (boardData?.status_counts.ACCEPTED ?? 0)
+      + (boardData?.status_counts.DRIVER_ACCEPTANCE_PENDING ?? 0)
+    : boardData?.status_counts[stage] ?? 0;
 
   const isBoardDutyDispatchable = (d: DispatchBoardItem) =>
     Boolean(d.driver_id && d.vehicle_id && (d.status === 'ASSIGNED' || d.status === 'ACCEPTED'));
@@ -408,8 +394,8 @@ export function DispatchPage() {
   });
   const inProgressCount = [
     'STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP',
-  ].reduce((total, stage) => total + columnItemsMap[stage as DutyLifecycleStatus].length, 0);
-  const completedCount = columnItemsMap.DUTY_COMPLETED.length;
+  ].reduce((total, stage) => total + dutyCountForStage(stage as DutyLifecycleStatus), 0);
+  const completedCount = dutyCountForStage('DUTY_COMPLETED');
 
   return (
     <div className="space-y-6 pb-4">
@@ -576,14 +562,20 @@ export function DispatchPage() {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setDispatchSkip(0);
+              }}
               placeholder="Search duty, booking, customer, driver or vehicle"
               className="w-full rounded-lg border border-[var(--border)] bg-[var(--page-bg)] py-2.5 pl-9 pr-8 text-sm text-[var(--ink)] placeholder:text-[var(--muted)] focus:border-[var(--accent)] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                onClick={() => {
+                  setSearchQuery('');
+                  setDispatchSkip(0);
+                }}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--muted)] hover:text-[var(--ink)]"
                 aria-label="Clear filter"
               >
@@ -609,7 +601,10 @@ export function DispatchPage() {
         <div className="flex items-center gap-2 overflow-x-auto border-t border-[var(--border)] pt-3 pb-0.5">
           <button
             type="button"
-            onClick={() => setSelectedStage('ALL')}
+            onClick={() => {
+              setSelectedStage('ALL');
+              setDispatchSkip(0);
+            }}
             className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
               selectedStage === 'ALL'
               ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--ink)]'
@@ -623,13 +618,16 @@ export function DispatchPage() {
           </button>
 
           {STATUS_COLUMNS.map((col) => {
-            const count = columnItemsMap[col.key].length;
+            const count = dutyCountForStage(col.key);
             const active = selectedStage === col.key;
             return (
               <button
                 key={col.key}
                 type="button"
-                onClick={() => setSelectedStage(active ? 'ALL' : col.key)}
+                onClick={() => {
+                  setSelectedStage(active ? 'ALL' : col.key);
+                  setDispatchSkip(0);
+                }}
                 className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
                   active
                     ? col.badgeClass
@@ -648,6 +646,26 @@ export function DispatchPage() {
       </div>
 
       {/* Each duty stage occupies a full-width row. */}
+      <div className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs text-[var(--muted)]">
+        <span>
+          Showing {boardData?.page_count ? dispatchSkip + 1 : 0}–{dispatchSkip + (boardData?.page_count ?? 0)} of {boardData?.filtered_total ?? 0} duties
+        </span>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={dispatchSkip === 0 || isFetching}
+            onClick={() => setDispatchSkip((skip) => Math.max(0, skip - DISPATCH_BOARD_PAGE_SIZE))}
+            className="rounded-md border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--ink)] disabled:opacity-40"
+          >Previous</button>
+          <button
+            type="button"
+            disabled={isFetching || dispatchSkip + (boardData?.page_count ?? 0) >= (boardData?.filtered_total ?? 0)}
+            onClick={() => setDispatchSkip((skip) => skip + DISPATCH_BOARD_PAGE_SIZE)}
+            className="rounded-md border border-[var(--border)] px-2.5 py-1.5 font-medium text-[var(--ink)] disabled:opacity-40"
+          >Next</button>
+        </div>
+      </div>
+
       {visibleColumns.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--border)] bg-[var(--surface)] py-16 text-center">
           <Inbox className="h-9 w-9 text-slate-600 mb-3" />
@@ -684,7 +702,7 @@ export function DispatchPage() {
                   </div>
                   <span className="flex shrink-0 items-center gap-3">
                     <span className={`rounded-full border px-2.5 py-0.5 font-mono text-xs font-bold ${col.badgeClass}`}>
-                      {itemsInCol.length}
+                      {dutyCountForStage(col.key)}
                     </span>
                     <ChevronDown className={`h-4 w-4 text-[var(--muted)] transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
                   </span>

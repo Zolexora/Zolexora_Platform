@@ -6,20 +6,11 @@ from fastapi import WebSocket, status
 
 logger = logging.getLogger("zolexora.websocket")
 
-# Events carrying org-wide live telemetry or financial/compliance details.
-_PRIVILEGED_EVENTS = frozenset({
-    "trip.location",
-    "trip.exception",
-    "eway_bill.expiring",
-    "fastag.toll_synced",
-})
-
-
 class ConnectionManager:
     def __init__(self):
         # Maps organisation_id -> List of active WebSockets
         self.active_connections: Dict[uuid.UUID, List[WebSocket]] = {}
-        # Maps id(socket) -> whether socket holds unrestricted dispatch/tracking telemetry access
+        # Maps id(socket) -> whether socket may receive organization-wide event details.
         self._privileged_sockets: Dict[int, bool] = {}
 
     async def connect(self, websocket: WebSocket, org_id: uuid.UUID, *, privileged_ops: bool = True):
@@ -44,6 +35,11 @@ class ConnectionManager:
                 del self.active_connections[org_id]
         logger.info(f"WebSocket disconnected for org {org_id}")
 
+    def set_privileged(self, websocket: WebSocket, privileged_ops: bool) -> None:
+        """Updates a connected socket after its permissions and scope are revalidated."""
+        if id(websocket) in self._privileged_sockets:
+            self._privileged_sockets[id(websocket)] = privileged_ops
+
     async def disconnect_org(self, org_id: uuid.UUID) -> None:
         """Forcibly disconnect all WebSockets for an organisation (e.g., on suspension)."""
         sockets = list(self.active_connections.get(org_id, ()))
@@ -64,14 +60,18 @@ class ConnectionManager:
             "organisation_id": str(org_id),
             "data": data,
         })
-        restricted_event = event_type in _PRIVILEGED_EVENTS
-
         dead_sockets = []
         for socket in list(self.active_connections[org_id]):
-            if restricted_event and not self._privileged_sockets.get(id(socket), False):
-                continue
+            privileged = self._privileged_sockets.get(id(socket), False)
+            # Scoped users need to know when to refresh, but event names and entity IDs
+            # can reveal activity outside their assigned client/vendor/OU scope.
+            message = payload if privileged else json.dumps({
+                "event": "operations.changed",
+                "organisation_id": str(org_id),
+                "data": {},
+            })
             try:
-                await socket.send_text(payload)
+                await socket.send_text(message)
             except Exception as e:
                 logger.warning(f"Error sending WebSocket event {event_type}: {e}")
                 dead_sockets.append(socket)

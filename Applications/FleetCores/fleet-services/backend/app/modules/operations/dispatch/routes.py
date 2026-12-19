@@ -3,7 +3,7 @@ import logging
 import time
 import uuid
 from typing import Optional
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect, status
+from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSocketDisconnect, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,11 +22,42 @@ from app.modules.operations.duties.service import apply_duty_search_filter, enri
 
 logger = logging.getLogger("zolexora.dispatch")
 router = APIRouter(tags=["Dispatch"])
+_OPS_SOCKET_PERMISSIONS = (
+    "operations.dispatch.view",
+    "operations.tracking.view",
+    "operations.duties.view",
+    "operations.bookings.view",
+)
+
+
+async def _validate_ops_socket(token: str, org_id: uuid.UUID) -> bool:
+    """Revalidate the session, membership, permissions, and event detail scope."""
+    identity = await identity_from_token(token)
+    async with AsyncSessionLocal() as db, db.begin():
+        row = await resolve_membership(db, identity, org_id)
+        if not row or row["organisation_id"] != org_id:
+            raise ValueError("not a member of this organisation")
+        auth_user = await build_authenticated_user(db, identity, row)
+        if not any(auth_user.has_permission(perm) for perm in _OPS_SOCKET_PERMISSIONS):
+            raise ValueError("insufficient permissions for operations channel")
+        scope = await resolve_operational_scope(auth_user, db)
+        has_org_wide_live_access = (
+            auth_user.has_permission("operations.dispatch.view")
+            or auth_user.has_permission("operations.tracking.view")
+        )
+        has_unrestricted_scope = scope.is_unrestricted or (
+            not scope.is_ou_restricted
+            and scope.driver_id is None
+            and scope.vendor_id is None
+            and scope.client_id is None
+        )
+        return has_org_wide_live_access and has_unrestricted_scope
 
 
 @router.get("/api/v1/dispatch/board")
 async def get_dispatch_board(
     search: Optional[str] = Query(None, max_length=100),
+    stage: Optional[str] = Query(None, max_length=32),
     skip: int = Query(0, ge=0),
     limit: int = Query(200, ge=1, le=500),
     ctx: CurrentUserContext = Depends(require_permission("operations.dispatch.view")),
@@ -49,9 +80,30 @@ async def get_dispatch_board(
         select(func.count(Duty.id)).where(*base_filters), ctx.organisation_id, search
     )
     total_active = (await db.execute(count_stmt)).scalar_one()
+    grouped_statuses = (await db.execute(
+        select(Duty.status, func.count(Duty.id))
+        .where(*base_filters)
+        .group_by(Duty.status)
+    )).all()
+    status_counts = {duty_status.value: count for duty_status, count in grouped_statuses}
+
+    page_filters = list(base_filters)
+    if stage == "ALLOCATED":
+        page_filters.append(Duty.status.in_(
+            [DutyStatus.ASSIGNED, DutyStatus.ACCEPTED, DutyStatus.DRIVER_ACCEPTANCE_PENDING]
+        ))
+    elif stage:
+        try:
+            page_filters.append(Duty.status == DutyStatus(stage))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Unknown dispatch stage") from exc
+    filtered_total_stmt = apply_duty_search_filter(
+        select(func.count(Duty.id)).where(*page_filters), ctx.organisation_id, search
+    )
+    filtered_total = (await db.execute(filtered_total_stmt)).scalar_one()
 
     stmt = apply_duty_search_filter(
-        select(Duty).where(*base_filters), ctx.organisation_id, search
+        select(Duty).where(*page_filters), ctx.organisation_id, search
     )
     stmt = stmt.order_by(desc(Duty.scheduled_start_time), desc(Duty.id)).offset(skip).limit(limit)
     res = await db.execute(stmt)
@@ -77,7 +129,9 @@ async def get_dispatch_board(
     return {
         "organisation_id": ctx.organisation_id,
         "total_active": total_active,
+        "filtered_total": filtered_total,
         "page_count": len(all_duties),
+        "status_counts": status_counts,
         "lanes": board,
     }
 
@@ -91,37 +145,12 @@ async def websocket_ops_endpoint(websocket: WebSocket, org_id: uuid.UUID):
     """
     await websocket.accept()
     token: Optional[str] = None
-    is_privileged_ops = False
     try:
         msg = await asyncio.wait_for(websocket.receive_json(), timeout=5)
         token = msg.get("token") if isinstance(msg, dict) and msg.get("type") == "auth" else None
         if not token:
             raise ValueError("first message must be an auth message")
-        identity = await identity_from_token(token)
-        async with AsyncSessionLocal() as db, db.begin():
-            row = await resolve_membership(db, identity, org_id)
-            if not row or row["organisation_id"] != org_id:
-                raise ValueError("not a member of this organisation")
-            auth_user = await build_authenticated_user(db, identity, row)
-            ops_perms = (
-                "operations.dispatch.view",
-                "operations.tracking.view",
-                "operations.duties.view",
-                "operations.bookings.view",
-            )
-            if not any(auth_user.has_permission(perm) for perm in ops_perms):
-                raise ValueError("insufficient permissions for operations channel")
-            scope = await resolve_operational_scope(auth_user, db)
-            is_privileged_ops = scope.is_unrestricted or (
-                not scope.is_ou_restricted
-                and scope.driver_id is None
-                and scope.vendor_id is None
-                and scope.client_id is None
-                and (
-                    auth_user.has_permission("operations.dispatch.view")
-                    or auth_user.has_permission("operations.tracking.view")
-                )
-            )
+        is_privileged_ops = await _validate_ops_socket(token, org_id)
     except Exception as e:
         logger.warning(f"WebSocket auth rejected: {e}")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
@@ -132,22 +161,23 @@ async def websocket_ops_endpoint(websocket: WebSocket, org_id: uuid.UUID):
     last_revalidated = time.monotonic()
     try:
         while True:
-            # Keep socket alive and respond to client pings; periodically re-verify session/membership.
-            data = await websocket.receive_text()
+            # Revalidation runs on a server timer too, so a client cannot keep an
+            # authorized socket alive indefinitely by stopping its heartbeat.
+            try:
+                data = await asyncio.wait_for(websocket.receive_text(), timeout=60.0)
+            except asyncio.TimeoutError:
+                data = None
+            now = time.monotonic()
+            if token and now - last_revalidated >= 60.0:
+                last_revalidated = now
+                try:
+                    refreshed_privilege = await _validate_ops_socket(token, org_id)
+                    ws_manager.set_privileged(websocket, refreshed_privilege)
+                except Exception:
+                    await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
+                    ws_manager.disconnect(websocket, org_id)
+                    break
             if data == "ping":
-                now = time.monotonic()
-                if token and now - last_revalidated >= 60.0:
-                    last_revalidated = now
-                    try:
-                        refreshed_identity = await identity_from_token(token)
-                        async with AsyncSessionLocal() as db, db.begin():
-                            refreshed_row = await resolve_membership(db, refreshed_identity, org_id)
-                        if not refreshed_row or refreshed_row["organisation_id"] != org_id:
-                            await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-                            break
-                    except Exception:
-                        await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
-                        break
                 await websocket.send_text("pong")
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket, org_id)

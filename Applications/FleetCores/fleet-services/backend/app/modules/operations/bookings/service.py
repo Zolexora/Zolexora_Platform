@@ -7,7 +7,7 @@ from typing import Any, Optional
 
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import and_, or_, select
+from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
@@ -1818,22 +1818,105 @@ async def list_bookings(
     customer_id: Optional[uuid.UUID] = None,
     skip: int = 0,
     limit: int = 50,
+    search: Optional[str] = None,
+    start_date: Optional[datetime.date] = None,
+    end_date: Optional[datetime.date] = None,
+    booking_type: Optional[str] = None,
 ) -> list[BookingResponse]:
-    stmt = select(Booking).where(
+    filters = [
         Booking.service_provider_id == ctx.organisation_id,
         Booking.is_template.is_(False),
-    )
+    ]
     scope = await resolve_operational_scope(ctx, ctx.db)
     scope_clause = booking_scope_clause(scope, ctx.organisation_id)
     if scope_clause is not None:
-        stmt = stmt.where(scope_clause)
+        filters.append(scope_clause)
     if status_filter:
-        stmt = stmt.where(Booking.status == status_filter)
+        filters.append(Booking.status == status_filter)
     if customer_id:
-        stmt = stmt.where(Booking.customer_id == customer_id)
-    stmt = stmt.order_by(Booking.booking_number.desc()).limit(limit).offset(skip)
+        filters.append(Booking.customer_id == customer_id)
+    if start_date:
+        filters.append(Booking.duty_start_time >= datetime.datetime.combine(start_date, datetime.time.min, tzinfo=IST))
+    if end_date:
+        filters.append(Booking.duty_start_time < datetime.datetime.combine(end_date + datetime.timedelta(days=1), datetime.time.min, tzinfo=IST))
+    if booking_type:
+        filters.append(Booking.booking_type == booking_type)
+    if search and (term := search.strip()):
+        pattern = f"%{term}%"
+        client_match = select(Client.id).where(
+            Client.id == Booking.customer_id,
+            Client.name.ilike(pattern),
+        ).exists()
+        filters.append(or_(
+            Booking.booking_number.ilike(pattern),
+            cast(Booking.route_info, Text).ilike(pattern),
+            client_match,
+        ))
+    stmt = select(Booking).where(*filters)
+    stmt = stmt.order_by(Booking.booking_number.desc(), Booking.id.desc()).limit(limit).offset(skip)
     res = await ctx.db.execute(stmt)
     return [BookingResponse.model_validate(b) for b in res.scalars().all()]
+
+
+async def list_bookings_page(
+    ctx: OrgContext,
+    *,
+    status_filter: Optional[BookingStatus] = None,
+    requests_only: bool = False,
+    search: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 100,
+) -> dict[str, Any]:
+    """Return a bounded, scoped booking page and matching status totals."""
+    base_filters = [
+        Booking.service_provider_id == ctx.organisation_id,
+        Booking.is_template.is_(False),
+    ]
+    scope = await resolve_operational_scope(ctx, ctx.db)
+    scope_clause = booking_scope_clause(scope, ctx.organisation_id)
+    if scope_clause is not None:
+        base_filters.append(scope_clause)
+    if search and (term := search.strip()):
+        pattern = f"%{term}%"
+        client_match = select(Client.id).where(
+            Client.id == Booking.customer_id,
+            Client.name.ilike(pattern),
+        ).exists()
+        base_filters.append(or_(
+            Booking.booking_number.ilike(pattern),
+            cast(Booking.route_info, Text).ilike(pattern),
+            client_match,
+        ))
+
+    count_filters = list(base_filters)
+    filters = list(base_filters)
+    if requests_only:
+        count_filters.append(Booking.status.in_([BookingStatus.DRAFT, BookingStatus.REQUESTED]))
+        filters.append(Booking.status.in_([BookingStatus.DRAFT, BookingStatus.REQUESTED]))
+    elif status_filter is not None:
+        filters.append(Booking.status == status_filter)
+
+    total = (await ctx.db.execute(
+        select(func.count(Booking.id)).where(*filters)
+    )).scalar_one()
+    grouped_statuses = (await ctx.db.execute(
+        select(Booking.status, func.count(Booking.id))
+        .where(*count_filters)
+        .group_by(Booking.status)
+    )).all()
+    status_counts = {status.value: count for status, count in grouped_statuses}
+    result = await ctx.db.execute(
+        select(Booking)
+        .where(*filters)
+        .order_by(Booking.booking_number.desc(), Booking.id.desc())
+        .offset(skip)
+        .limit(limit)
+    )
+    return {
+        "items": [BookingResponse.model_validate(booking) for booking in result.scalars().all()],
+        "total": total,
+        "status_counts": status_counts,
+    }
 
 
 async def get_booking(ctx: OrgContext, booking_id: uuid.UUID) -> BookingResponse:

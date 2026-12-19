@@ -10,13 +10,14 @@ import uuid
 
 from fastapi import HTTPException
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 import pytest
 
 from app.auth import dependencies, zolexora
 from app.core.config import settings
 from app.core.websocket import ConnectionManager
 from app.db.base import Base
-from app.db.session import _apply_tenant_context, clear_tenant_context, rls_bypass, set_tenant_context
+from app.db.session import AsyncSessionLocal, _apply_tenant_context, clear_tenant_context, rls_bypass, set_tenant_context
 from app.main import app
 from app.modules.core.platform import admin_routes
 from app.modules.identity.organisations import routes as org_routes
@@ -46,6 +47,22 @@ class _DummyScalarResult:
         if isinstance(self._value, list):
             return self._value[0] if self._value else None
         return self._value
+
+
+@pytest.mark.asyncio
+async def test_tenant_scoped_foreign_keys_are_migrated():
+    async with AsyncSessionLocal() as db:
+        result = await db.execute(text(
+            "SELECT count(*) FROM pg_constraint "
+            "WHERE connamespace = current_schema()::regnamespace "
+            "AND contype = 'f' AND convalidated AND conname LIKE 'fk_tenant_%'"
+        ))
+        trigger_result = await db.execute(text(
+            "SELECT count(*) FROM pg_trigger "
+            "WHERE NOT tgisinternal AND tgname LIKE 'trg_party_role_%'"
+        ))
+    assert result.scalar_one() >= 42
+    assert trigger_result.scalar_one() >= 10
 
 
 @pytest.fixture(autouse=True)
@@ -207,7 +224,7 @@ async def test_resolve_membership_track1_checks_active_org_and_suspend_invalidat
 
 
 @pytest.mark.asyncio
-async def test_websocket_manager_filters_privileged_events_and_disconnects_org():
+async def test_websocket_manager_sanitizes_events_for_scoped_sockets_and_disconnects_org():
     mgr = ConnectionManager()
     org_id = uuid.uuid4()
     priv_msgs: list[str] = []
@@ -233,8 +250,15 @@ async def test_websocket_manager_filters_privileged_events_and_disconnects_org()
     await mgr.broadcast_to_org(org_id, "duty.dispatched", {"duty_id": "d1"})
 
     assert len(priv_msgs) == 5
-    assert len(limited_msgs) == 1
-    assert '"duty.dispatched"' in limited_msgs[0]
+    assert len(limited_msgs) == 5
+    assert all('"event": "operations.changed"' in message for message in limited_msgs)
+    assert all('"duty_id"' not in message and '"booking_number"' not in message for message in limited_msgs)
+
+    mgr.set_privileged(limited_ws, True)
+    await mgr.broadcast_to_org(org_id, "duty.dispatched", {"duty_id": "d2"})
+    assert '"duty.dispatched"' in limited_msgs[-1]
+
+    mgr.set_privileged(limited_ws, False)
 
     await mgr.disconnect_org(org_id)
     assert org_id not in mgr.active_connections

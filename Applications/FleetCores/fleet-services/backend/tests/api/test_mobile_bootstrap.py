@@ -224,6 +224,15 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert booking_res.status_code == 201
         booking_id = booking_res.json()["id"]
 
+        booking_page = await client.get(
+            "/api/v1/bookings/page?search=Peenya%20Industrial%20Area&limit=10",
+            headers=owner_headers,
+        )
+        assert booking_page.status_code == 200, booking_page.text
+        assert booking_page.json()["total"] == 1
+        assert booking_page.json()["items"][0]["id"] == booking_id
+        assert booking_page.json()["status_counts"]["DRAFT"] == 1
+
         confirm_res = await client.post(f"/api/v1/bookings/{booking_id}/confirm", headers=owner_headers)
         assert confirm_res.status_code == 200, confirm_res.text
 
@@ -275,8 +284,17 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert board_res.status_code == 200
         assert board_res.json()["page_count"] <= 200
         assert board_res.json()["total_active"] >= board_res.json()["page_count"]
+        assert board_res.json()["status_counts"]["ASSIGNED"] >= 1
         allocated = board_res.json()["lanes"]["ALLOCATED"]
         assert any(item["id"] == duty_id and item["driver"]["id"] == combo_driver_id for item in allocated)
+
+        allocated_page = await client.get(
+            "/api/v1/dispatch/board?stage=ALLOCATED&limit=1",
+            headers=owner_headers,
+        )
+        assert allocated_page.status_code == 200
+        assert allocated_page.json()["filtered_total"] >= 1
+        assert allocated_page.json()["lanes"]["ALLOCATED"]
 
         board_page = await client.get("/api/v1/dispatch/board?limit=1", headers=owner_headers)
         assert board_page.status_code == 200
