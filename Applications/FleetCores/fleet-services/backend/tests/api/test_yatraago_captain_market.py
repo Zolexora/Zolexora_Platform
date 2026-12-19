@@ -208,10 +208,11 @@ async def test_yatraago_corporate_and_captain_market_live_db():
             assert done_corp.status_code == 200, done_corp.text
             assert done_corp.json()["status"] == "COMPLETED"
 
-            # Verify linked Corporate Booking auto-synced to COMPLETED and Payable generated
+            # A captain's report is recorded, but staff closeout must complete the booking
+            # and prepare any payable after service requirements and duty permissions pass.
             bk_after = await client.get(f"/api/v1/bookings/{claim['booking_id']}", headers=corp_headers)
             assert bk_after.status_code == 200, bk_after.text
-            assert bk_after.json()["status"] == "COMPLETED"
+            assert bk_after.json()["status"] == "IN_PROGRESS"
 
             payables_res = await client.get("/api/v1/payables", headers=corp_headers)
             assert payables_res.status_code == 200, payables_res.text
@@ -219,9 +220,7 @@ async def test_yatraago_corporate_and_captain_market_live_db():
                 (p for p in payables_res.json() if p["reference_number"] == f"CAP-{corp_cap['request_number']}"),
                 None,
             )
-            assert cap_pay is not None, payables_res.json()
-            assert cap_pay["status"] == "APPROVED"
-            assert float(cap_pay["grand_total"]) == 750.0
+            assert cap_pay is None, payables_res.json()
     finally:
         async with AsyncSessionLocal() as db:
             async with rls_bypass(db):

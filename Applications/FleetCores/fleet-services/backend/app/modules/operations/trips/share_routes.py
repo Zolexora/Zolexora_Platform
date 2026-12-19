@@ -78,6 +78,11 @@ async def create_share_link(
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
     await ensure_trip_share_access(ctx, trip, db)
+    if trip.status in (TripStatus.TRIP_COMPLETED, TripStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Tracking links cannot be issued for completed or cancelled trips.",
+        )
 
     # Re-use existing token if still valid
     now = datetime.datetime.now(datetime.timezone.utc)

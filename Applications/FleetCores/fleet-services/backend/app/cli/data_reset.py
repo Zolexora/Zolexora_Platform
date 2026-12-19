@@ -30,6 +30,7 @@ def get_tenant_tables():
         "financial_snapshots",
         "trip_events",
         "trips",
+        "trip_sequences",
         "duty_assignments",
         "duties",
         "bookings",

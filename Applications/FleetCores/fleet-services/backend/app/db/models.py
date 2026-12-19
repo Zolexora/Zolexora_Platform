@@ -94,7 +94,7 @@ from app.modules.operations.bookings.models import Booking, BookingSequence
 from app.modules.operations.bookings.export_templates import BookingExportTemplate
 from app.modules.operations.duties.models import Duty, DutyAssignment
 from app.modules.operations.ride_requests.models import RideRequest
-from app.modules.operations.trips.models import Trip, TripEvent
+from app.modules.operations.trips.models import Trip, TripEvent, TripSequence
 from app.modules.operations.vehicle_driver_assignments.models import VehicleDriverAssignment
 
 __all__ = [
@@ -166,7 +166,7 @@ __all__.extend([
     "VendorType"
 ])
 __all__.extend([
-    "AuditLog", "Customer", "Booking", "BookingSequence", "RideRequest", "Duty", "DutyAssignment", "Trip", "TripEvent", "VehicleDriverAssignment",
+    "AuditLog", "Customer", "Booking", "BookingSequence", "RideRequest", "Duty", "DutyAssignment", "Trip", "TripEvent", "TripSequence", "VehicleDriverAssignment",
     "BillingRecord", "FinancialSnapshot", "FinancialSnapshotLine", "RateCard", "RateCardVersion", "RateCardRule",
     "Expense", "Invoice", "InvoiceLine", "InvoiceTaxLine",
     "FinancialAdjustmentNote", "FinancialAdjustmentNoteLine", "FinancialAdjustmentNoteTaxLine",

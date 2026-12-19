@@ -271,8 +271,9 @@ async def test_read_rate_card_csv_rows_skips_blank_lines_and_rejects_extra_cells
             self.filename = filename
             self._payload = payload
 
-        async def read(self) -> bytes:
-            return self._payload
+        async def read(self, size: int = -1) -> bytes:
+            self.read_size = size
+            return self._payload if size < 0 else self._payload[:size]
 
     csv_with_blanks = (
         "rate_card_name,client_id,service_id,vendor_code,calculated_value_column,base_amount\n"
@@ -289,6 +290,11 @@ async def test_read_rate_card_csv_rows_skips_blank_lines_and_rejects_extra_cells
     ).encode("utf-8")
     with pytest.raises(HTTPException, match="extra column"):
         await _read_rate_card_csv_rows(_FakeUpload("client.csv", csv_with_extra_cell), "CUSTOMER")
+
+    oversized_upload = _FakeUpload("client.csv", b"x" * 1_000_010)
+    with pytest.raises(HTTPException, match="between 1 byte and 1 MB"):
+        await _read_rate_card_csv_rows(oversized_upload, "CUSTOMER")
+    assert oversized_upload.read_size == 1_000_001
 
 
 def test_financial_engine_matches_jsonb_deciding_factor_from_booking_record():

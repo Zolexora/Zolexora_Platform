@@ -17,6 +17,21 @@ def _now() -> datetime.datetime:
     return datetime.datetime.now(datetime.timezone.utc)
 
 
+class TripSequence(Base):
+    __tablename__ = "trip_sequences"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["organisation_id"], ["organisations.id"], ondelete="CASCADE",
+            name="fk_trip_sequences_organisation_id_organisations",
+        ),
+        PrimaryKeyConstraint("organisation_id", "year", name="pk_trip_sequences"),
+    )
+
+    organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    year: Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+
 class Trip(Base):
     __tablename__ = 'trips'
     __table_args__ = (

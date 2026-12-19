@@ -805,7 +805,7 @@ def _parse_csv_bool(raw: str) -> bool:
 async def _read_rate_card_csv_rows(source: UploadFile, side: str) -> list[dict[str, str]]:
     if not source.filename or not source.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=422, detail=f"Upload a {side.lower()} .csv file")
-    raw = await source.read()
+    raw = await source.read(1_000_001)
     if not raw or len(raw) > 1_000_000:
         raise HTTPException(status_code=422, detail=f"{side.title()} CSV must be between 1 byte and 1 MB")
     try:

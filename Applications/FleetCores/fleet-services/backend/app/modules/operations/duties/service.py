@@ -1,5 +1,6 @@
 from collections import OrderedDict
 import datetime
+import logging
 import time
 import uuid
 from typing import Optional
@@ -66,6 +67,8 @@ from app.modules.operations.duties.schemas import (
     SlaSafetyAuditRow,
     SlaSafetyReportResponse,
 )
+
+logger = logging.getLogger("zolexora.duties")
 
 
 _PIN_FAILURES: OrderedDict[tuple[uuid.UUID, uuid.UUID], tuple[int, float]] = OrderedDict()
@@ -1267,7 +1270,15 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         except HTTPException as exc:
             skipped_reasons.append(f"{duty.duty_number}: {exc.detail}")
         except Exception as exc:
-            skipped_reasons.append(f"{duty.duty_number}: finance preparation failed ({exc})")
+            logger.error(
+                "Bulk duty completion finance preparation failed (organisation_id=%s, duty_id=%s, error_type=%s)",
+                ctx.organisation_id,
+                duty.id,
+                type(exc).__name__,
+            )
+            skipped_reasons.append(
+                f"{duty.duty_number}: finance preparation failed; check server logs."
+            )
 
     if completed:
         completed_booking_ids = {duty.booking_id for duty in completed if duty.booking_id}

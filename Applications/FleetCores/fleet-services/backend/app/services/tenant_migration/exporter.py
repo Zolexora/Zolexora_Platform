@@ -30,6 +30,7 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
         "d.organisation_id = :org_id",
     ),
     "trips": ("public.trips t", "t.organisation_id = :org_id"),
+    "trip_sequences": ("public.trip_sequences t", "t.organisation_id = :org_id"),
     "trip_events": (
         "public.trip_events t JOIN public.trips tr ON tr.id = t.trip_id",
         "tr.organisation_id = :org_id",

@@ -5,6 +5,7 @@ import uuid
 from typing import Optional
 from fastapi import HTTPException, status
 from sqlalchemy import desc, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -27,7 +28,7 @@ from app.modules.operations.bookings.enums import BookingServiceType, BookingSta
 from app.modules.operations.bookings.models import Booking
 from app.modules.operations.bookings.service import append_booking_audit
 from app.modules.operations.duties.models import Duty, DutyStatus
-from app.modules.operations.trips.models import Trip, TripEvent, TripStatus
+from app.modules.operations.trips.models import Trip, TripEvent, TripSequence, TripStatus
 from app.modules.operations.trips.completion import validate_trip_completion_data
 from app.modules.operations.trips.schemas import (
     TripCompleteRequest,
@@ -39,6 +40,23 @@ from app.modules.operations.trips.schemas import (
 )
 
 logger = logging.getLogger(__name__)
+IST = datetime.timezone(datetime.timedelta(hours=5, minutes=30))
+
+
+async def _next_trip_number(db: AsyncSession, organisation_id: uuid.UUID) -> str:
+    """Allocate a collision-free trip number atomically for this organisation and year."""
+    year = datetime.datetime.now(IST).year
+    stmt = (
+        pg_insert(TripSequence)
+        .values(organisation_id=organisation_id, year=year, last_seq=1)
+        .on_conflict_do_update(
+            index_elements=[TripSequence.organisation_id, TripSequence.year],
+            set_={"last_seq": TripSequence.last_seq + 1},
+        )
+        .returning(TripSequence.last_seq)
+    )
+    seq = (await db.execute(stmt)).scalar_one()
+    return f"TR-{year}-{seq:06d}"
 
 
 def _extract_coords(location: object) -> tuple[Optional[float], Optional[float]]:
@@ -243,7 +261,7 @@ async def start_trip(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="A trip has already been initialized for this duty")
 
     now = datetime.datetime.now(datetime.timezone.utc)
-    trip_num = f"TR-{now.year}-{uuid.uuid4().hex[:6].upper()}"
+    trip_num = await _next_trip_number(db, org_id)
 
     booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
     if booking and getattr(booking, "status", None) == BookingStatus.CANCELLED:
@@ -416,6 +434,11 @@ async def complete_trip(
         trip.notes = req.notes
 
     trip.status = TripStatus.TRIP_COMPLETED
+    if trip.share_token and trip.share_token_expires_at:
+        trip.share_token_expires_at = min(
+            trip.share_token_expires_at,
+            now + datetime.timedelta(hours=24),
+        )
 
     # Record completion milestone
     end_lat, end_lng = _extract_coords(req.end_location)

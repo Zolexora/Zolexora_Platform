@@ -1,6 +1,5 @@
 from collections import OrderedDict
 import datetime
-from decimal import Decimal
 import secrets
 import time
 import uuid
@@ -21,8 +20,6 @@ from app.db.session import clear_tenant_context, get_db, rls_bypass, set_tenant_
 from app.modules.crm.clients.models import Client, ClientStatus
 from app.modules.crm.party_writer import save_party_role
 from app.modules.identity.organisations.models import Organisation
-from app.modules.finance.payables.enums import PayableStatus
-from app.modules.finance.payables.models import Payable, PayableLine
 from app.modules.operations.bookings import service as bookings_service
 from app.modules.operations.bookings.enums import BookingServiceType, BookingStatus
 from app.modules.operations.bookings.models import Booking
@@ -543,7 +540,7 @@ async def _sync_corporate_captain_progress(
     ride: RideRequest,
     actor_user_id: uuid.UUID,
 ) -> None:
-    """Propagate Captain trip milestones back to a linked Corporate Booking & Payable."""
+    """Record captain progress without bypassing organization booking closeout."""
     if ride.kind != "CORPORATE_CAPTAIN_REQUEST" or not ride.booking_id or not ride.organisation_id:
         return
     booking = (
@@ -570,37 +567,10 @@ async def _sync_corporate_captain_progress(
         booking.status = BookingStatus.IN_PROGRESS
         bookings_service.append_booking_audit(booking, "CAPTAIN_STARTED", actor_user_id)
     elif ride.status == "COMPLETED":
-        if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.REQUESTED):
-            booking.status = BookingStatus.COMPLETED
-            bookings_service.append_booking_audit(booking, "CAPTAIN_COMPLETED", actor_user_id)
-        if ride.offered_fare is not None and Decimal(str(ride.offered_fare)) > 0:
-            ref = f"CAP-{ride.request_number}"
-            existing = (
-                await db.execute(
-                    select(Payable.id).where(
-                        Payable.organisation_id == ride.organisation_id,
-                        Payable.reference_number == ref,
-                    )
-                )
-            ).scalar_one_or_none()
-            if not existing:
-                amount = Decimal(str(ride.offered_fare)).quantize(Decimal("0.01"))
-                payable = Payable(
-                    organisation_id=ride.organisation_id,
-                    reference_number=ref,
-                    subtotal=amount,
-                    grand_total=amount,
-                    status=PayableStatus.APPROVED,
-                    notes=f"Captain payout for {ride.request_number} ({ride.captain_name or ride.captain_user_id})",
-                    created_by_user_id=actor_user_id,
-                )
-                payable.lines.append(
-                    PayableLine(
-                        description=f"Captain Trip {ride.request_number}: {ride.pickup_address} -> {ride.drop_address}"[:255],
-                        amount=amount,
-                    )
-                )
-                db.add(payable)
+        # This endpoint is authenticated as the external captain. The captain's
+        # completion is evidence for staff review, not authorization to satisfy
+        # service-configured requirements, complete a duty, or approve payment.
+        bookings_service.append_booking_audit(booking, "CAPTAIN_COMPLETION_REPORTED", actor_user_id)
 
 
 @router.post("/api/v1/captain-market/requests/{request_id}/status", response_model=RideRequestResponse)

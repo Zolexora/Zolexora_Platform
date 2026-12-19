@@ -19,12 +19,13 @@ from app.modules.operations.trips.schemas import TripCompleteRequest, TripStartR
 from app.modules.operations.trips.service import complete_trip, start_trip
 
 
-def _make_scalar_result(*, first=None, all_items=None):
+def _make_scalar_result(*, first=None, all_items=None, scalar_one=None):
     scalars = MagicMock()
     scalars.first.return_value = first
     scalars.all.return_value = list(all_items or [])
     result = MagicMock()
     result.scalars.return_value = scalars
+    result.scalar_one.return_value = scalar_one
     return result
 
 
@@ -126,6 +127,8 @@ async def test_complete_trip_records_closeout_without_completing_duty_or_booking
         waiting_minutes=0,
         status=TripStatus.IN_TRANSIT,
         operational_receipts=[],
+        share_token="passenger-token",
+        share_token_expires_at=now + datetime.timedelta(hours=72),
         created_at=now,
         updated_at=now,
     )
@@ -177,6 +180,7 @@ async def test_complete_trip_records_closeout_without_completing_duty_or_booking
         res = await complete_trip(org_id, trip_id, actor_id, req, db)
 
     assert res.status == TripStatus.TRIP_COMPLETED
+    assert trip.share_token_expires_at <= datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(hours=24)
     assert res.total_distance_km == Decimal("42.50")
     assert duty.status == DutyStatus.ARRIVED_DROP
     assert booking.status == BookingStatus.IN_PROGRESS
@@ -273,6 +277,7 @@ async def test_start_trip_moves_dispatched_duty_to_started_before_arrived_pickup
         side_effect=[
             _make_scalar_result(first=duty),
             _make_scalar_result(first=None),
+            _make_scalar_result(scalar_one=1),
             _make_scalar_result(first=booking),
             _make_scalar_result(first=booking),
         ]

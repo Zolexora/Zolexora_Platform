@@ -9,6 +9,7 @@ from app.auth.dependencies import get_current_active_organisation
 from app.db.session import get_db
 from app.modules.operations.trips import routes as trips_routes
 from app.modules.operations.trips.enums import TripStatus
+from app.modules.operations.trips import share_routes
 
 
 @pytest.mark.asyncio
@@ -44,3 +45,36 @@ async def test_trip_list_validates_status_and_pagination(monkeypatch):
     assert observed["status_filter"] is TripStatus.IN_TRANSIT
     assert observed["limit"] == 500
     assert observed["offset"] == 0
+
+
+@pytest.mark.asyncio
+async def test_completed_trip_cannot_issue_or_renew_tracking_link(monkeypatch):
+    trip = SimpleNamespace(
+        id=uuid.uuid4(),
+        organisation_id=uuid.uuid4(),
+        status=TripStatus.TRIP_COMPLETED,
+    )
+
+    class _Result:
+        def scalars(self):
+            return self
+
+        def first(self):
+            return trip
+
+    class _FakeDb:
+        async def execute(self, _stmt):
+            return _Result()
+
+    async def _allow_access(*_args):
+        return None
+
+    monkeypatch.setattr(share_routes, "ensure_trip_share_access", _allow_access)
+    ctx = SimpleNamespace(organisation_id=trip.organisation_id, user_id=uuid.uuid4())
+
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await share_routes.create_share_link(trip.id, ctx, _FakeDb())
+
+    assert exc.value.status_code == 409

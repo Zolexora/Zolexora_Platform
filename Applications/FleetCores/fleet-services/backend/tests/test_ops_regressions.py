@@ -29,6 +29,9 @@ class _DummyScalarResult:
     def scalar_one_or_none(self):
         return self._value
 
+    def scalar_one(self):
+        return self._value
+
     def scalars(self):
         return self
 
@@ -91,6 +94,7 @@ async def test_trip_started_broadcast_omits_share_token_and_complete_enum_is_tri
         side_effect=[
             _DummyScalarResult(duty),
             _DummyScalarResult(None),  # no existing Trip
+            _DummyScalarResult(1),  # allocated trip sequence
             _DummyScalarResult(booking),
         ]
     )

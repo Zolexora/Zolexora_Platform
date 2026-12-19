@@ -175,6 +175,86 @@ async def test_bulk_dispatch_duties_requires_permission(monkeypatch):
     assert exc.value.status_code == 403
 
 
+@pytest.mark.asyncio
+async def test_bulk_complete_hides_unexpected_finance_error_details(monkeypatch, caplog):
+    from app.modules.finance.invoices import routes as invoice_routes
+
+    org_id = uuid.uuid4()
+    duty_id = uuid.uuid4()
+    booking_id = uuid.uuid4()
+    duty = SimpleNamespace(
+        id=duty_id,
+        organisation_id=org_id,
+        booking_id=booking_id,
+        duty_number="DT-2026-000099",
+        status=DutyStatus.DISPATCHED,
+    )
+    booking = SimpleNamespace(id=booking_id)
+
+    class _Result:
+        def __init__(self, rows):
+            self.rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return self.rows
+
+    class _NestedTransaction:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_args):
+            return False
+
+    class _FakeDb:
+        def __init__(self):
+            self.calls = 0
+
+        async def execute(self, _stmt):
+            self.calls += 1
+            return _Result(([duty], [], [booking])[self.calls - 1])
+
+        def begin_nested(self):
+            return _NestedTransaction()
+
+    async def _noop(*_args, **_kwargs):
+        return None
+
+    def _noop_sync(*_args, **_kwargs):
+        return None
+
+    async def _fake_preload(*_args, **_kwargs):
+        return {}
+
+    async def _raise_finance_error(*_args, **_kwargs):
+        raise RuntimeError("database constraint leaked detail")
+
+    monkeypatch.setattr(duties_service, "resolve_operational_scope", _noop)
+    monkeypatch.setattr(duties_service, "ensure_duty_access", _noop)
+    monkeypatch.setattr(duties_service, "ensure_safe_drop_satisfied", _noop)
+    monkeypatch.setattr(duties_service, "validate_booking_completion_requirements", _noop)
+    monkeypatch.setattr(duties_service, "_audit", _noop_sync)
+    monkeypatch.setattr(invoice_routes, "preload_trip_invoice_context", _fake_preload)
+    monkeypatch.setattr(invoice_routes, "auto_generate_trip_invoice", _raise_finance_error)
+
+    ctx = SimpleNamespace(
+        db=_FakeDb(),
+        organisation_id=org_id,
+        user_id=uuid.uuid4(),
+        is_commander=True,
+    )
+    response = await duties_service.bulk_complete_duties(ctx, [duty_id])
+
+    assert response.completed_count == 0
+    assert response.skipped_count == 1
+    assert "finance preparation failed" in response.skipped_reasons[0]
+    assert "database constraint leaked detail" not in response.skipped_reasons[0]
+    assert "error_type=RuntimeError" in caplog.text
+    assert "database constraint leaked detail" not in caplog.text
+
+
 def test_bulk_dispatch_route_registered():
     paths = {(getattr(r, "path", None), tuple(sorted(getattr(r, "methods", None) or []))) for r in duties_router.routes}
     assert ("/api/v1/duties/bulk-dispatch", ("POST",)) in paths
