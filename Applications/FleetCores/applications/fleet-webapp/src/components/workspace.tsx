@@ -16,7 +16,7 @@ import { PLANS } from './PricingGrid';
 const PRODUCTS = [
   { id: 'SP_PASSENGER', title: 'Passenger' },
   { id: 'SP_CARGO', title: 'Cargo' },
-  { id: 'CLIENT', title: 'Client workspace' },
+  { id: 'CLIENT', title: 'Service Recipient workspace' },
 ] as const;
 
 const ADD_ONS = [
@@ -92,7 +92,7 @@ export function WorkspaceSetup() {
   const organisationId = businessSession?.org?.zolexora_org_id || authMe?.zolexora_org_id;
   const plan = PLANS[selectedPlan];
   const spSelected = products.some((product) => product.startsWith('SP_'));
-  const workspaceType: WorkspaceType = products.includes('CLIENT') && !spSelected ? 'CLIENT' : 'SERVICE_PROVIDER';
+  const workspaceType: WorkspaceType = products.includes('CLIENT') && !spSelected ? 'SERVICE_RECIPIENT' : 'SERVICE_PROVIDER';
   const planPrice = billing === 'yearly' ? plan.yearlyMonthlyPrice : plan.monthlyPrice;
   const finalPlanAmount = billing === 'yearly' ? plan.yearlyTotalAmount : plan.monthlyPriceAmount;
   const toggle = (items: string[], id: string, update: (next: string[]) => void) => update(items.includes(id) ? items.filter((item) => item !== id) : [...items, id]);

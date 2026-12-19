@@ -122,7 +122,7 @@ export function resolvePersonas(bootstrap: MobileBootstrapResponse | null): {
   }
 
   const { me, effective_permissions, driver, vendor } = bootstrap;
-  if (me.workspace_type === 'CLIENT') {
+  if (me.workspace_type === 'SERVICE_RECIPIENT') {
     return { primary: 'client', available: ['client'] };
   }
 

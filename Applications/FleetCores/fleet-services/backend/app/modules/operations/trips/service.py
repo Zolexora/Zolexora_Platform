@@ -91,7 +91,7 @@ async def _ensure_trip_tracking_read_access(
     if (
         ctx.has_permission("operations.tracking.view")
         or ctx.has_permission("operations.dispatch.view")
-        or ctx.workspace_type == "CLIENT"
+        or ctx.workspace_type == "SERVICE_RECIPIENT"
         or scope.client_id
     ):
         if trip.duty_id and (scope.is_ou_restricted or scope.is_persona_scoped):

@@ -1,9 +1,10 @@
 import enum
 import uuid
-from sqlalchemy import Enum, ForeignKey, Index, String, text
+from sqlalchemy import Enum, ForeignKey, Index, String, text, select
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base, TimestampMixin
+from app.modules.crm.clients.models import Party, PartyProfile
 
 class VendorStatus(str, enum.Enum):
     ACTIVE = "ACTIVE"
@@ -20,49 +21,20 @@ class VendorType(str, enum.Enum):
     OTHER = "OTHER"
 
 
-class Vendor(Base, TimestampMixin):
-    __tablename__ = "vendors"
+_vendor_selectable = select(
+    Party.id.label("id"), Party.organisation_id.label("organisation_id"), Party.name.label("name"),
+    Party.contact_person.label("contact_person"), Party.email.label("email"), Party.phone.label("phone"),
+    Party.address.label("address"), PartyProfile.zolexora_id.label("zolexora_id"),
+    PartyProfile.vendor_code.label("vendor_code"), PartyProfile.vendor_type.label("vendor_type"),
+    PartyProfile.gstin.label("gstin"), PartyProfile.pan.label("pan"),
+    PartyProfile.bank_account_name.label("bank_account_name"), PartyProfile.bank_account_number.label("bank_account_number"),
+    PartyProfile.bank_ifsc.label("bank_ifsc"), PartyProfile.bank_name.label("bank_name"),
+    PartyProfile.vendor_status.label("status"), PartyProfile.vendor_notes.label("notes"),
+    Party.created_at.label("created_at"), Party.updated_at.label("updated_at"),
+).join(PartyProfile, (PartyProfile.id == Party.id) & (PartyProfile.organisation_id == Party.organisation_id)).where(PartyProfile.is_vendor.is_(True)).subquery("vendor_party_records")
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
-    organisation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, index=True)
-    # Stable public identity shared with AuthGuard. Keep `id` as the internal FK.
-    zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    vendor_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    name: Mapped[str] = mapped_column(String(160), nullable=False)
-    vendor_type: Mapped[VendorType] = mapped_column(Enum(VendorType, name="vendor_type", create_type=False), nullable=False)
-    contact_person: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    email: Mapped[str | None] = mapped_column(String(160), nullable=True)
-    phone: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    address: Mapped[str | None] = mapped_column(String, nullable=True)
-    gstin: Mapped[str | None] = mapped_column(String(15), nullable=True)
-    pan: Mapped[str | None] = mapped_column(String(10), nullable=True)
-    bank_account_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    bank_account_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    bank_ifsc: Mapped[str | None] = mapped_column(String(20), nullable=True)
-    bank_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    status: Mapped[VendorStatus] = mapped_column(Enum(VendorStatus, name="vendor_status", create_type=False), default=VendorStatus.ACTIVE, nullable=False)
-    notes: Mapped[str | None] = mapped_column(String, nullable=True)
 
-    __table_args__ = (
-        Index(
-            "uq_vendors_org_vendor_code",
-            "organisation_id",
-            "vendor_code",
-            unique=True,
-            postgresql_where=text("vendor_code IS NOT NULL"),
-        ),
-        Index(
-            "uq_vendors_org_zolexora_id",
-            "organisation_id",
-            "zolexora_id",
-            unique=True,
-            postgresql_where=text("zolexora_id IS NOT NULL AND zolexora_id <> ''"),
-        ),
-        Index(
-            "uq_vendors_org_gstin",
-            "organisation_id",
-            "gstin",
-            unique=True,
-            postgresql_where=text("gstin IS NOT NULL AND gstin <> ''"),
-        ),
-    )
+class Vendor(Base):
+    """Read model for the vendor role, selected directly from Party tables."""
+    __table__ = _vendor_selectable
+    __mapper_args__ = {"primary_key": [_vendor_selectable.c.id]}

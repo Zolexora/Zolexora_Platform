@@ -58,7 +58,7 @@ async def test_bulk_update_vehicles_rejects_noop_rows_and_updates_operating_unit
                 return _ScalarResult([])
             if "FROM vehicles" in sql:
                 return _ScalarResult([vehicle])
-            if "FROM vendors" in sql:
+            if "vendor_party_records" in sql:
                 return _ScalarResult([])
             if "FROM operating_units" in sql:
                 return _ScalarResult([parent_ou, sub_ou])

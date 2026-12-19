@@ -125,8 +125,8 @@ export function DashboardPage() {
 
   const isClientExperience =
     (serviceConfig.client && !serviceConfig.service_provider) ||
-    authMe?.workspace_type === 'CLIENT' ||
-    organisation?.workspace_type === 'CLIENT' ||
+    authMe?.workspace_type === 'SERVICE_RECIPIENT' ||
+    organisation?.workspace_type === 'SERVICE_RECIPIENT' ||
     (authMe?.role_code || '').trim().toLowerCase() === 'client';
 
   // Permission flags (only render widgets the caller actually has rights to inspect)

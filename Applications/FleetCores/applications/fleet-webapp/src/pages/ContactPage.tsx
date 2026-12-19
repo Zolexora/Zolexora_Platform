@@ -7,7 +7,7 @@ export function ContactPage() {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [company, setCompany] = useState('');
-  const [roleType, setRoleType] = useState<'SERVICE_PROVIDER' | 'CLIENT'>('SERVICE_PROVIDER');
+  const [roleType, setRoleType] = useState<'SERVICE_PROVIDER' | 'SERVICE_RECIPIENT'>('SERVICE_PROVIDER');
   const [notes, setNotes] = useState('');
 
   return (
@@ -113,7 +113,7 @@ export function ContactPage() {
                   {(
                     [
                       ['SERVICE_PROVIDER', 'Service Provider'],
-                      ['CLIENT', 'Client'],
+                      ['SERVICE_RECIPIENT', 'Service Recipient'],
                     ] as const
                   ).map(([val, label]) => (
                     <button

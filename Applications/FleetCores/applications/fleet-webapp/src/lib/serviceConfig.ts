@@ -20,7 +20,7 @@ export function resolveServiceConfig(
       client: saved.client ?? false,
     };
   }
-  if (workspaceType === 'CLIENT') {
+  if (workspaceType === 'SERVICE_RECIPIENT') {
     return {
       service_provider: false,
       cargo: false,

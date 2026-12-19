@@ -271,7 +271,7 @@ async def test_ou_supervisor_blocked_on_cross_unit_vehicle_in_csv_and_single_con
     class _FakeDb:
         async def execute(self, stmt):
             sql = str(stmt)
-            if "FROM clients" in sql:
+            if "client_party_records" in sql:
                 return _DualResult([SimpleNamespace(id=cust_id, client_code="C1", zolexora_id="C1")])
             if "FROM organisation_services" in sql:
                 return _DualResult([SimpleNamespace(code="ETS", client_id=cust_id, operating_unit_id=ou_a)])

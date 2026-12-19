@@ -55,7 +55,18 @@ from app.modules.fleet.vehicles.models import Vehicle, VehicleTransferRequest
 from app.modules.fleet.drivers.models import Driver
 from app.modules.core.audit.models import AuditLog
 from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceVerification
-from app.modules.crm.clients.models import Client, ClientLocation, ClientLocationOUHistory, ClientStatus
+from app.modules.crm.clients.models import (
+    Party,
+    PartyProfile,
+    Client,
+    PartyLocation,
+    PartyOperatingUnit,
+    OperatingUnitsHistory,
+    ClientLocation,
+    ClientOperatingUnit,
+    ClientLocationOUHistory,
+    ClientStatus,
+)
 from app.modules.crm.customers.models import Customer
 from app.modules.crm.vendors.models import Vendor, VendorStatus, VendorType
 from app.modules.finance.billing.models import (
@@ -75,7 +86,7 @@ from app.modules.finance.invoices.models import (
     InvoiceLine,
     InvoiceTaxLine,
 )
-from app.modules.finance.payables.models import Payable, PayableLine, Settlement, VendorSettlementStatement
+from app.modules.finance.payables.models import Payable, PayableLine, Settlement, PartySettlementStatement, VendorSettlementStatement
 from app.modules.finance.payments.models import Payment, PaymentAllocation, PaymentEvent
 from app.modules.finance.pl.models import FinancialAuditLog, FinancialPeriod
 from app.modules.finance.toll_statements.models import TollStatement
@@ -141,8 +152,14 @@ __all__ = [
 
 __all__.extend([
     "Client",
+    "Party",
+    "PartyProfile",
     "ClientLocation",
+    "ClientOperatingUnit",
     "ClientLocationOUHistory",
+    "PartyLocation",
+    "PartyOperatingUnit",
+    "OperatingUnitsHistory",
     "ClientStatus",
     "Vendor",
     "VendorStatus",
@@ -154,7 +171,7 @@ __all__.extend([
     "BillingRecord", "FinancialSnapshot", "FinancialSnapshotLine", "RateCard", "RateCardVersion", "RateCardRule",
     "Expense", "Invoice", "InvoiceLine", "InvoiceTaxLine",
     "FinancialAdjustmentNote", "FinancialAdjustmentNoteLine", "FinancialAdjustmentNoteTaxLine",
-    "Payable", "PayableLine", "Settlement", "VendorSettlementStatement",
+    "Payable", "PayableLine", "Settlement", "PartySettlementStatement", "VendorSettlementStatement",
     "Payment", "PaymentAllocation", "PaymentEvent", "FinancialPeriod", "FinancialAuditLog",
     "TollStatement",
     "ComplianceRequirement", "ComplianceRecord", "ComplianceVerification",

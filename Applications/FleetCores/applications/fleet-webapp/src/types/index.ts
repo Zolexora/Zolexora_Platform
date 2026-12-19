@@ -1,4 +1,4 @@
-export type WorkspaceType = 'SERVICE_PROVIDER' | 'CLIENT';
+export type WorkspaceType = 'SERVICE_PROVIDER' | 'SERVICE_RECIPIENT';
 
 export interface Organisation {
   id: string;

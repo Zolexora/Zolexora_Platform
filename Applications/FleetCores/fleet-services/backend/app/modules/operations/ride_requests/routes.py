@@ -19,6 +19,7 @@ from app.auth.dependencies import (
 )
 from app.db.session import clear_tenant_context, get_db, rls_bypass, set_tenant_context
 from app.modules.crm.clients.models import Client, ClientStatus
+from app.modules.crm.party_writer import save_party_role
 from app.modules.identity.organisations.models import Organisation
 from app.modules.finance.payables.enums import PayableStatus
 from app.modules.finance.payables.models import Payable, PayableLine
@@ -323,14 +324,27 @@ async def take_yatraago_request(
     ).scalars().first()
     if not client:
         client = Client(
+            id=uuid.uuid4(),
             organisation_id=ctx.organisation_id,
             client_code="YATRAAGO",
             name="YatraaGo Riders",
             status=ClientStatus.ACTIVE,
             notes="Auto-created client account for claimed YatraaGo rider requests",
         )
-        ctx.db.add(client)
+        await save_party_role(
+            ctx.db,
+            role="client",
+            organisation_id=ctx.organisation_id,
+            party_id=client.id,
+            values={
+                "name": client.name,
+                "client_code": client.client_code,
+                "status": client.status,
+                "notes": client.notes,
+            },
+        )
         await ctx.db.flush()
+        client = (await ctx.db.execute(select(Client).where(Client.id == client.id))).scalar_one()
 
     org_service = (
         await ctx.db.execute(

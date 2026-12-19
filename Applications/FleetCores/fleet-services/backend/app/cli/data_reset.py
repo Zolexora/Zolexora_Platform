@@ -15,6 +15,7 @@ def get_tenant_tables():
         "compliance_verifications",
         "compliance_records",
         "expenses",
+        "party_settlement_statements",
         "settlements",
         "payable_lines",
         "payables",
@@ -38,8 +39,11 @@ def get_tenant_tables():
         "rate_cards",
         "vehicles",
         "drivers",
-        "vendors",
-        "customers",
+        "operating_units_history",
+        "party_operating_units",
+        "party_locations",
+        "party_profiles",
+        "parties",
         "audit_logs"
     ]
 

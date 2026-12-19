@@ -3,13 +3,15 @@ import uuid
 from typing import Any, Optional
 from fastapi import HTTPException, status
 from pydantic import ValidationError
-from sqlalchemy import desc, select
+from sqlalchemy import desc, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.zolexora import reserve_or_verify_partner_id
 from app.modules.core.audit.models import AuditLog
 from app.modules.crm.vendors.models import Vendor, VendorStatus, VendorType
+from app.modules.crm.clients.models import Client
+from app.modules.crm.party_writer import save_party_role
 from app.modules.crm.vendors.schemas import (
     VendorAuditHistoryEntry,
     VendorBulkCreateResponse,
@@ -61,6 +63,27 @@ def _normalize_public_id(raw: Optional[str]) -> Optional[str]:
         return None
     value = raw.strip()
     return value.lower() if "@" in value else value.upper()
+
+
+async def _matching_client_party_id(
+    org_id: uuid.UUID, gstin: Optional[str], pan: Optional[str], zolexora_id: Optional[str], db: AsyncSession
+) -> Optional[uuid.UUID]:
+    identifiers = []
+    if gstin:
+        identifiers.append(Client.gstin == gstin.strip().upper())
+    if pan:
+        identifiers.append(Client.pan == pan.strip().upper())
+    normalized_id = _normalize_public_id(zolexora_id)
+    if normalized_id:
+        identifiers.append(Client.zolexora_id == normalized_id)
+    if not identifiers:
+        return None
+    ids = set((await db.execute(select(Client.id).where(
+        Client.organisation_id == org_id, or_(*identifiers)
+    ))).scalars().all())
+    if len(ids) > 1:
+        raise HTTPException(status_code=409, detail="Party identity is ambiguous; reconcile matching client records first")
+    return next(iter(ids), None)
 
 
 async def _ensure_unique_zolexora_id(
@@ -171,7 +194,13 @@ async def create_vendor(
     vendor, audit = _build_vendor_and_audit(org_id=org_id, actor_id=actor_id, req=req)
     if public_id:
         vendor.zolexora_id = public_id
-    db.add(vendor)
+    vendor.id = await _matching_client_party_id(org_id, vendor.gstin, vendor.pan, vendor.zolexora_id, db) or vendor.id
+    audit.entity_id = vendor.id
+    values = {field: getattr(vendor, field) for field in (
+        "name", "contact_person", "email", "phone", "address", "zolexora_id", "vendor_code", "vendor_type",
+        "gstin", "pan", "bank_account_name", "bank_account_number", "bank_ifsc", "bank_name", "status", "notes",
+    )}
+    await save_party_role(db, role="vendor", organisation_id=org_id, party_id=vendor.id, values=values)
     db.add(audit)
 
     try:
@@ -182,8 +211,8 @@ async def create_vendor(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Vendor with GSTIN / Aadhaar No '{req.gstin}' already exists",
         )
-    await db.refresh(vendor)
-    return VendorResponse.model_validate(vendor)
+    saved = (await db.execute(select(Vendor).where(Vendor.id == vendor.id, Vendor.organisation_id == org_id))).scalar_one()
+    return VendorResponse.model_validate(saved)
 
 
 async def bulk_create_vendors(
@@ -227,6 +256,26 @@ async def bulk_create_vendors(
         )
         existing_gstins = {g for g in res.scalars().all() if g}
 
+    candidate_pans = {req.pan.strip().upper() for _, req in parsed_rows if req.pan}
+    candidate_zids = {_normalize_public_id(req.zolexora_id) for _, req in parsed_rows if req.zolexora_id}
+    client_filters = []
+    if candidate_gstins:
+        client_filters.append(Client.gstin.in_({value.strip().upper() for value in candidate_gstins}))
+    if candidate_pans:
+        client_filters.append(Client.pan.in_(candidate_pans))
+    if candidate_zids:
+        client_filters.append(Client.zolexora_id.in_(candidate_zids))
+    client_party_matches: dict[tuple[str, str], set[uuid.UUID]] = {}
+    if client_filters:
+        client_rows = (await db.execute(select(
+            Client.id, Client.gstin, Client.pan, Client.zolexora_id
+        ).where(Client.organisation_id == org_id, or_(*client_filters)))).all()
+        for client_id, gstin, pan, zolexora_id in client_rows:
+            for key in (gstin and ("gstin", gstin.strip().upper()), pan and ("pan", pan.strip().upper()),
+                        zolexora_id and ("zid", _normalize_public_id(zolexora_id))):
+                if key:
+                    client_party_matches.setdefault(key, set()).add(client_id)
+
     seen_gstins: set[str] = set()
     for idx, req in parsed_rows:
         if req.gstin and (req.gstin in existing_gstins or req.gstin in seen_gstins):
@@ -242,7 +291,25 @@ async def bulk_create_vendors(
             seen_gstins.add(req.gstin)
 
         vendor, audit = _build_vendor_and_audit(org_id=org_id, actor_id=actor_id, req=req)
-        db.add(vendor)
+        matching_ids: set[uuid.UUID] = set()
+        for key in (
+            req.gstin and ("gstin", req.gstin.strip().upper()),
+            req.pan and ("pan", req.pan.strip().upper()),
+            req.zolexora_id and ("zid", _normalize_public_id(req.zolexora_id)),
+        ):
+            if key:
+                matching_ids.update(client_party_matches.get(key, set()))
+        if len(matching_ids) > 1:
+            errors.append(VendorBulkItemError(row=idx, name=req.name, error="Party identity is ambiguous; reconcile matching client records first"))
+            continue
+        if matching_ids:
+            vendor.id = next(iter(matching_ids))
+            audit.entity_id = vendor.id
+        values = {field: getattr(vendor, field) for field in (
+            "name", "contact_person", "email", "phone", "address", "zolexora_id", "vendor_code", "vendor_type",
+            "gstin", "pan", "bank_account_name", "bank_account_number", "bank_ifsc", "bank_name", "status", "notes",
+        )}
+        await save_party_role(db, role="vendor", organisation_id=org_id, party_id=vendor.id, values=values)
         db.add(audit)
         created_vendors.append(vendor)
 
@@ -352,6 +419,7 @@ async def update_vendor(
         )
     old_values: dict[str, Any] = {}
     new_values: dict[str, Any] = {}
+    changed_values: dict[str, Any] = {}
     for field, val in update_data.items():
         if val is None:
             continue
@@ -363,6 +431,7 @@ async def update_vendor(
         if old_value != val:
             old_values[field] = _audit_value(field, old_value)
             new_values[field] = _audit_value(field, val)
+            changed_values[field] = val
             setattr(vendor, field, val)
 
     if old_values:
@@ -385,9 +454,11 @@ async def update_vendor(
             },
         ))
 
+    if changed_values:
+        await save_party_role(db, role="vendor", organisation_id=org_id, party_id=vendor_id, values=changed_values, only=set(changed_values))
     await db.commit()
-    await db.refresh(vendor)
-    return VendorResponse.model_validate(vendor)
+    saved = (await db.execute(select(Vendor).where(Vendor.id == vendor_id, Vendor.organisation_id == org_id))).scalar_one()
+    return VendorResponse.model_validate(saved)
 
 
 async def delete_vendor(
@@ -407,6 +478,7 @@ async def delete_vendor(
 
     previous_status = vendor.status
     vendor.status = VendorStatus.INACTIVE
+    await save_party_role(db, role="vendor", organisation_id=org_id, party_id=vendor_id, values={"status": vendor.status}, only={"status"})
     audit = AuditLog(
         id=uuid.uuid4(),
         organisation_id=org_id,

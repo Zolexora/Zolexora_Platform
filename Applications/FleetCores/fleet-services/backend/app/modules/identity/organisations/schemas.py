@@ -19,7 +19,7 @@ class OrganisationBase(BaseModel):
     organisation_type: OrganisationType = Field(..., description="Legal classification of organisation")
     workspace_type: WorkspaceType = Field(
         default=WorkspaceType.SERVICE_PROVIDER,
-        description="Interface mode for this workspace: SERVICE_PROVIDER or CLIENT",
+        description="Interface mode for this workspace: SERVICE_PROVIDER or SERVICE_RECIPIENT",
     )
 
 

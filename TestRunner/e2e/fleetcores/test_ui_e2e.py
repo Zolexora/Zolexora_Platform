@@ -510,7 +510,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             },
             "organisation": {
                 "id": ORG_ID,
-                "name": "Client Portal Corp" if workspace_type == "CLIENT" else "Apex Fleet Services",
+                "name": "Service Recipient Corp" if workspace_type == "SERVICE_RECIPIENT" else "Apex Fleet Services",
                 "organisation_type": "Private Limited Company",
                 "workspace_type": workspace_type,
                 "zolexora_org_id": "ZX-SP-001",
@@ -529,10 +529,10 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                 "capabilities": {"passenger_transport": True, "cargo_transport": True},
                 "extensions": {
                     "service_config": {
-                        "service_provider": workspace_type != "CLIENT",
-                        "cargo": workspace_type != "CLIENT",
-                        "passenger": workspace_type != "CLIENT",
-                        "client": workspace_type == "CLIENT",
+                        "service_provider": workspace_type != "SERVICE_RECIPIENT",
+                        "cargo": workspace_type != "SERVICE_RECIPIENT",
+                        "passenger": workspace_type != "SERVICE_RECIPIENT",
+                        "client": workspace_type == "SERVICE_RECIPIENT",
                     }
                 },
             },
@@ -1636,7 +1636,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
         finally:
             fresh_ctx.close()
 
-        # B. Client Workspace renders Special Client Dashboard with live stats (no static '—' placeholders)
+        # B. Service Recipient workspace renders its dashboard with live stats.
         client_state = _make_initial_state()
         client_state["bookings"] = [
             {
@@ -1659,13 +1659,13 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             is_commander=True,
             role_code="CLIENT",
             permissions=["operations.bookings.view", "operations.bookings.create", "operations.duties.view", "finance.billing.view"],
-            workspace_type="CLIENT",
+            workspace_type="SERVICE_RECIPIENT",
         )
         try:
             cpage = client_ctx.new_page()
             cpage.goto(f"{WEB_URL}/dashboard", wait_until="domcontentloaded")
             cpage.wait_for_selector("text=Client Portal", timeout=20000)
-            cpage.wait_for_selector("text=Welcome, Client Portal Corp", timeout=15000)
+            cpage.wait_for_selector("text=Welcome, Service Recipient Corp", timeout=15000)
             cpage.wait_for_selector("text=BK-CL-001", timeout=15000)
             self.assertEqual(cpage.locator("text=—").count(), 0)
             self.assertEqual(client_errors, [], f"Client dashboard errors: {client_errors}")

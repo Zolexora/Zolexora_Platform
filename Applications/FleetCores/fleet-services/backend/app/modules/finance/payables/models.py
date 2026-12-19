@@ -23,7 +23,7 @@ class Payable(Base):
         ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='SET NULL', name='fk_payables_duty_id_duties'),
         ForeignKeyConstraint(['financial_snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_payables_financial_snapshot_id_financial_snapshots'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payables_organisation_id_organisations'),
-        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_payables_vendor_id_vendors'),
+        ForeignKeyConstraint(['vendor_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payables_vendor_id_vendors'),
         PrimaryKeyConstraint('id', name='pk_payables'),
         Index('ix_payables_driver_id', 'driver_id'),
         Index('ix_payables_organisation_id', 'organisation_id'),
@@ -87,16 +87,16 @@ class Settlement(Base):
     created_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
 
 
-class VendorSettlementStatement(Base):
-    __tablename__ = 'vendor_settlement_statements'
+class PartySettlementStatement(Base):
+    __tablename__ = 'party_settlement_statements'
     __table_args__ = (
-        ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_vendor_settlement_statements_organisation_id_organisations'),
-        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_vendor_settlement_statements_vendor_id_vendors'),
-        PrimaryKeyConstraint('id', name='pk_vendor_settlement_statements'),
-        UniqueConstraint('organisation_id', 'statement_number', name='uq_vendor_settlement_num'),
-        Index('ix_vendor_settlement_statements_organisation_id', 'organisation_id'),
-        Index('ix_vendor_settlement_statements_statement_number', 'statement_number'),
-        Index('ix_vendor_settlement_statements_vendor_id', 'vendor_id')
+        ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_party_settlement_statements_organisation_id_organisations'),
+        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_party_settlement_statements_party_id_party_profiles'),
+        PrimaryKeyConstraint('id', name='pk_party_settlement_statements'),
+        UniqueConstraint('organisation_id', 'statement_number', name='uq_party_settlement_num'),
+        Index('ix_party_settlement_statements_organisation_id', 'organisation_id'),
+        Index('ix_party_settlement_statements_statement_number', 'statement_number'),
+        Index('ix_party_settlement_statements_party_id', 'party_id')
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -110,8 +110,11 @@ class VendorSettlementStatement(Base):
     currency: Mapped[str] = mapped_column(String(3), default='INR', nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
-    vendor_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    vendor_id: Mapped[uuid.UUID] = mapped_column('party_id', Uuid, nullable=False)
     period_start: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
     period_end: Mapped[Optional[datetime.datetime]] = mapped_column(DateTime(True))
     pdf_url: Mapped[Optional[str]] = mapped_column(String(512))
     created_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+
+
+VendorSettlementStatement = PartySettlementStatement

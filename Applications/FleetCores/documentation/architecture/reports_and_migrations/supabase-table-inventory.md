@@ -20,10 +20,10 @@
 ## Tenant Data Plane Tables (PostgreSQL Fallback Architecture)
 | Table | Purpose | Referenced By | Action |
 |-------|---------|---------------|--------|
-| `customers` | Master data | `app/modules/customers/` | **REVIEW** |
+| `parties` | Shared Service Recipient and Service Provider identity | `app/modules/crm/clients/`, `app/modules/crm/vendors/` | **KEEP** |
+| `party_profiles` | Client/vendor roles and role-specific profile fields | `app/modules/crm/clients/`, `app/modules/crm/vendors/` | **KEEP** |
 | `vehicles` | Master data | `app/modules/vehicles/` | **REVIEW** |
 | `drivers` | Master data | `app/modules/drivers/` | **REVIEW** |
-| `vendors` | Master data | `app/modules/vendors/` | **REVIEW** |
 | `bookings` | Operations | `app/modules/bookings/` | **REVIEW** |
 | `booking_requests` | Operations | `app/modules/bookings/` | **REVIEW** |
 | `duties` | Operations | `app/modules/duties/` | **REVIEW** |
@@ -42,7 +42,7 @@
 | `payables` | Financials | `app/modules/payables/` | **REVIEW** |
 | `payable_lines` | Financials | `app/modules/payables/` | **REVIEW** |
 | `settlements` | Financials | `app/modules/payables/` | **REVIEW** |
-| `vendor_settlement_statements`| Financials | `app/modules/payables/`| **REVIEW** |
+| `party_settlement_statements`| Financials | `app/modules/payables/`| **REVIEW** |
 | `expenses` | Financials | `app/modules/expenses/` | **REVIEW** |
 | `financial_snapshots` | Financials | `app/modules/billing/` | **REVIEW** |
 | `financial_snapshot_lines` | Financials | `app/modules/billing/` | **REVIEW** |

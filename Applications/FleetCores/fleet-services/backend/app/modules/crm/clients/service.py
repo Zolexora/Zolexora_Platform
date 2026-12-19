@@ -9,6 +9,8 @@ from sqlalchemy.exc import IntegrityError
 from app.auth.zolexora import reserve_or_verify_partner_id
 from app.core.tenant import TenantContext
 from app.modules.crm.clients.models import Client, ClientLocation, ClientOperatingUnit, ClientLocationOUHistory
+from app.modules.crm.vendors.models import Vendor
+from app.modules.crm.party_writer import save_party_role
 from app.modules.crm.clients.repository import ClientRepository, ClientLocationRepository, ClientOperatingUnitRepository, ClientLocationOUHistoryRepository
 from app.modules.crm.clients.schemas import (
     ClientBulkCreateResponse, ClientBulkItemError, ClientResponse,
@@ -161,7 +163,28 @@ class ClientService:
         await self._ensure_unique_tax_ids(payload["gstin"], payload["pan"])
         await self._ensure_unique_zolexora_id(payload["zolexora_id"])
         try:
-            return await self.client_repo.create(**payload)
+            identifiers = []
+            if payload.get("gstin"):
+                identifiers.append(Vendor.gstin == payload["gstin"])
+            if payload.get("pan"):
+                identifiers.append(Vendor.pan == payload["pan"])
+            if payload.get("zolexora_id"):
+                identifiers.append(Vendor.zolexora_id == payload["zolexora_id"])
+            if identifiers:
+                matching_ids = set((await self.db.execute(
+                    select(Vendor.id).where(
+                        Vendor.organisation_id == self.tenant.organisation_id,
+                        or_(*identifiers),
+                    )
+                )).scalars().all())
+                if len(matching_ids) > 1:
+                    raise HTTPException(status_code=409, detail="Party identity is ambiguous; reconcile matching vendor records first")
+                if matching_ids:
+                    payload["id"] = next(iter(matching_ids))
+            party_id = payload.pop("id", uuid.uuid4())
+            await save_party_role(self.db, role="client", organisation_id=self.tenant.organisation_id, party_id=party_id, values=payload)
+            await self.db.flush()
+            return (await self.db.execute(select(Client).where(Client.id == party_id, Client.organisation_id == self.tenant.organisation_id))).scalar_one()
         except IntegrityError:
             await self.db.rollback()
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Client code, GSTIN, or PAN conflict")
@@ -212,6 +235,25 @@ class ClientService:
         seen_gstins: set[str] = set()
         seen_pans: set[str] = set()
 
+        candidate_zids = {_normalize_public_id(req.zolexora_id) for _, req in parsed_rows if req.zolexora_id}
+        vendor_filters = []
+        if candidate_gstins:
+            vendor_filters.append(Vendor.gstin.in_({value.strip().upper() for value in candidate_gstins}))
+        if candidate_pans:
+            vendor_filters.append(Vendor.pan.in_({value.strip().upper() for value in candidate_pans}))
+        if candidate_zids:
+            vendor_filters.append(Vendor.zolexora_id.in_(candidate_zids))
+        vendor_party_matches: dict[tuple[str, str], set[uuid.UUID]] = {}
+        if vendor_filters:
+            vendor_rows = (await self.db.execute(select(
+                Vendor.id, Vendor.gstin, Vendor.pan, Vendor.zolexora_id
+            ).where(Vendor.organisation_id == org_id, or_(*vendor_filters)))).all()
+            for vendor_id, gstin, pan, zolexora_id in vendor_rows:
+                for key in (gstin and ("gstin", gstin.strip().upper()), pan and ("pan", pan.strip().upper()),
+                            zolexora_id and ("zid", _normalize_public_id(zolexora_id))):
+                    if key:
+                        vendor_party_matches.setdefault(key, set()).add(vendor_id)
+
         for idx, req in parsed_rows:
             if req.gstin and (req.gstin in existing_gstins or req.gstin in seen_gstins):
                 errors.append(
@@ -253,7 +295,25 @@ class ClientService:
                 credit_limit=req.credit_limit if req.credit_limit is not None else 0.0,
                 notes=req.notes.strip() if req.notes else None,
             )
-            self.db.add(client)
+            matching_ids: set[uuid.UUID] = set()
+            for key in (
+                req.gstin and ("gstin", req.gstin.strip().upper()),
+                req.pan and ("pan", req.pan.strip().upper()),
+                req.zolexora_id and ("zid", _normalize_public_id(req.zolexora_id)),
+            ):
+                if key:
+                    matching_ids.update(vendor_party_matches.get(key, set()))
+            if len(matching_ids) > 1:
+                errors.append(ClientBulkItemError(row=idx, name=req.name, error="Party identity is ambiguous; reconcile matching vendor records first"))
+                continue
+            if matching_ids:
+                client.id = next(iter(matching_ids))
+            values = {key: getattr(client, key) for key in (
+                "name", "contact_person", "email", "phone", "billing_address", "zolexora_id", "client_code",
+                "gstin", "pan", "payment_terms_days", "credit_limit", "status", "is_zolexora_user",
+                "zolexora_org_id", "notes",
+            )}
+            await save_party_role(self.db, role="client", organisation_id=org_id, party_id=client.id, values=values)
             created_clients.append(client)
 
         if created_clients:
@@ -296,7 +356,12 @@ class ClientService:
         )
         await self._ensure_unique_zolexora_id(update_data.get("zolexora_id"), exclude_client_id=client_id)
         try:
-            client = await self.client_repo.update(client_id, **update_data)
+            current = await self.get_client(client_id)
+            await save_party_role(self.db, role="client", organisation_id=self.tenant.organisation_id, party_id=client_id, values=update_data, only=set(update_data))
+            await self.db.flush()
+            for field, value in update_data.items():
+                setattr(current, field, value)
+            client = current
         except IntegrityError:
             await self.db.rollback()
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Client code, GSTIN, or PAN conflict")

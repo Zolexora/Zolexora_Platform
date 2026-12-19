@@ -7,8 +7,8 @@ from app.db.base import Base
 # Maps each exported tenant table to (FROM alias + JOINs, WHERE clause on :org_id).
 # Order respects parent-before-child dependencies.
 TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
-    "clients": ("public.clients t", "t.organisation_id = :org_id"),
-    "vendors": ("public.vendors t", "t.organisation_id = :org_id"),
+    "parties": ("public.parties t", "t.organisation_id = :org_id"),
+    "party_profiles": ("public.party_profiles t", "t.organisation_id = :org_id"),
     "drivers": ("public.drivers t", "t.organisation_id = :org_id"),
     "vehicles": ("public.vehicles t", "t.organisation_id = :org_id"),
     "rate_cards": ("public.rate_cards t", "t.organisation_id = :org_id"),

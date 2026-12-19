@@ -13,8 +13,9 @@ class OrganisationStatus(str, enum.Enum):
 
 
 class WorkspaceType(str, enum.Enum):
+    """Organisation-level interface mode."""
     SERVICE_PROVIDER = "SERVICE_PROVIDER"
-    CLIENT = "CLIENT"
+    SERVICE_RECIPIENT = "SERVICE_RECIPIENT"
 
 
 class OrganisationType(str, enum.Enum):

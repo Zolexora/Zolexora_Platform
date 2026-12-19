@@ -20,7 +20,7 @@ def _now() -> datetime.datetime:
 class BillingRecord(Base):
     __tablename__ = 'billing_records'
     __table_args__ = (
-        ForeignKeyConstraint(['customer_id'], ['clients.id'], ondelete='RESTRICT', name='fk_billing_records_customer_id_clients'),
+        ForeignKeyConstraint(['customer_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_billing_records_customer_id_clients'),
         ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='RESTRICT', name='fk_billing_records_duty_id_duties'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_billing_records_organisation_id_organisations'),
         ForeignKeyConstraint(['snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_billing_records_snapshot_id_financial_snapshots'),
@@ -53,7 +53,7 @@ class FinancialSnapshot(Base):
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_financial_snapshots_organisation_id_organisations'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='RESTRICT', name='fk_financial_snapshots_rate_card_version_id_rate_card_versions'),
         ForeignKeyConstraint(['trip_id'], ['trips.id'], ondelete='SET NULL', name='fk_financial_snapshots_trip_id_trips'),
-        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_financial_snapshots_vendor_id_vendors'),
+        ForeignKeyConstraint(['vendor_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_financial_snapshots_vendor_id_vendors'),
         CheckConstraint("side IN ('CUSTOMER', 'VENDOR')", name='ck_financial_snapshots_side'),
         CheckConstraint("(side = 'CUSTOMER' AND vendor_id IS NULL) OR (side = 'VENDOR' AND vendor_id IS NOT NULL)", name='ck_financial_snapshots_side_vendor'),
         PrimaryKeyConstraint('id', name='pk_financial_snapshots'),
@@ -114,7 +114,7 @@ class RateCard(Base):
     __tablename__ = 'rate_cards'
     __table_args__ = (
         CheckConstraint('length(TRIM(BOTH FROM name)) >= 2 AND length(TRIM(BOTH FROM name)) <= 160', name='ck_rate_cards_ck_rate_card_name_len'),
-        ForeignKeyConstraint(['customer_id'], ['clients.id'], ondelete='SET NULL', name='fk_rate_cards_customer_id_clients'),
+        ForeignKeyConstraint(['customer_id'], ['party_profiles.id'], ondelete='SET NULL', name='fk_rate_cards_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_rate_cards_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_rate_cards'),
         Index('ix_rate_cards_customer_id', 'customer_id'),
@@ -156,7 +156,7 @@ class RateCardRule(Base):
     __tablename__ = 'rate_card_rules'
     __table_args__ = (
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='CASCADE', name='fk_rate_card_rules_rate_card_version_id_rate_card_versions'),
-        ForeignKeyConstraint(['vendor_id'], ['vendors.id'], ondelete='RESTRICT', name='fk_rate_card_rules_vendor_id_vendors'),
+        ForeignKeyConstraint(['vendor_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_rate_card_rules_vendor_id_vendors'),
         CheckConstraint("side IN ('CUSTOMER', 'VENDOR')", name='ck_rate_card_rules_side'),
         CheckConstraint("(side = 'CUSTOMER' AND vendor_id IS NULL) OR (side = 'VENDOR' AND vendor_id IS NOT NULL)", name='ck_rate_card_rules_side_vendor'),
         CheckConstraint("application_mode IN ('STACK', 'EXCLUSIVE')", name='ck_rate_card_rules_application_mode'),

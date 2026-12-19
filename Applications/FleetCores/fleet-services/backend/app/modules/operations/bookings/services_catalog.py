@@ -60,7 +60,7 @@ class OrganisationService(Base):
     )
     operating_unit_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     client_id: Mapped[Optional[uuid.UUID]] = mapped_column(
-        Uuid, ForeignKey("clients.id", ondelete="RESTRICT"), nullable=True
+        Uuid, ForeignKey("party_profiles.id", ondelete="RESTRICT"), nullable=True
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     code: Mapped[str] = mapped_column(String(64), nullable=False)

@@ -20,7 +20,7 @@ def _now() -> datetime.datetime:
 class Payment(Base):
     __tablename__ = 'payments'
     __table_args__ = (
-        ForeignKeyConstraint(['customer_id'], ['clients.id'], ondelete='RESTRICT', name='fk_payments_customer_id_clients'),
+        ForeignKeyConstraint(['customer_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payments_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payments_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_payments'),
         Index('ix_payments_customer_id', 'customer_id'),

@@ -12,7 +12,7 @@ export enum DutyStatus {
   CANCELLED = 'CANCELLED',
 }
 
-export type WorkspaceType = 'SERVICE_PROVIDER' | 'CLIENT';
+export type WorkspaceType = 'SERVICE_PROVIDER' | 'SERVICE_RECIPIENT';
 
 export type MobilePersona =
   | 'driver'

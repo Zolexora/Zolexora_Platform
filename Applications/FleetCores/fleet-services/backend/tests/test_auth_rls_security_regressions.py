@@ -382,9 +382,9 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
         "tenant_migrations",
         "tenant_provisioning_jobs",
         "payment_events",
-        "client_locations",
-        "client_location_ou_history",
-        "client_operating_units",
+        "party_locations",
+        "operating_units_history",
+        "party_operating_units",
         "operating_unit_locations",
         "operating_unit_members",
     }

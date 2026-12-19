@@ -157,12 +157,12 @@ export function ClientDashboardLayout() {
             </button>
             <div className="hidden md:flex items-center gap-2 rounded-full border border-cyan-700/30 bg-cyan-900/20 px-3 py-1 text-xs font-medium text-cyan-400">
               <span className="h-2 w-2 rounded-full bg-cyan-400 animate-pulse" />
-              Client Workspace
+              Service Recipient Workspace
             </div>
 
             <TopRightProfileMenu
               displayName={authMe?.full_name || user?.email || 'Authenticated User'}
-              organisationName={organisation?.name || 'Client Workspace'}
+              organisationName={organisation?.name || 'Service Recipient Workspace'}
               legalName={accountName}
               zolexoraId={accountId}
               personalSignedIn={personalSignedIn}

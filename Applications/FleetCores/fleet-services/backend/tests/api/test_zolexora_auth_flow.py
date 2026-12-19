@@ -58,7 +58,7 @@ async def test_invalid_or_missing_token_is_401():
 async def test_mobile_bootstrap_resolves_driver_and_vendor_by_zolexora_id():
     from sqlalchemy import update
     from app.db.session import AsyncSessionLocal, rls_bypass
-    from app.modules.crm.vendors.models import Vendor
+    from app.modules.crm.clients.models import PartyProfile
     from app.modules.fleet.drivers.models import Driver
     from app.modules.identity.organisations.membership_models import MemberStatus, OrganisationMember
 
@@ -98,7 +98,7 @@ async def test_mobile_bootstrap_resolves_driver_and_vendor_by_zolexora_id():
         async with AsyncSessionLocal() as db:
             async with rls_bypass(db):
                 await db.execute(update(Driver).where(Driver.id == drv_id).values(zolexora_id=drv_zxid))
-                await db.execute(update(Vendor).where(Vendor.id == vnd_id).values(zolexora_id=vnd_zxid))
+                await db.execute(update(PartyProfile).where(PartyProfile.id == vnd_id).values(zolexora_id=vnd_zxid))
                 for uid in (drv_uid, vnd_uid):
                     db.add(
                         OrganisationMember(

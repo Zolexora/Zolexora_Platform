@@ -21,7 +21,7 @@ class Driver(Base, TimestampMixin):
     zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
-        ForeignKey("vendors.id", ondelete="RESTRICT"),
+        ForeignKey("party_profiles.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )

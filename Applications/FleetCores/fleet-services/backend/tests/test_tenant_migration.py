@@ -74,9 +74,14 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO clients (id, organisation_id, name, payment_terms_days, credit_limit, status, created_at, updated_at) "
-                    "VALUES (:id, :org, 'Mig Client', 30, 0, 'ACTIVE', NOW(), NOW())"
+                    "INSERT INTO parties (id, organisation_id, name, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Client', NOW(), NOW())"
                 ),
+                {"id": client_id, "org": org_id},
+            )
+            await s.execute(
+                text("INSERT INTO party_profiles (id, organisation_id, is_client, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
+                     "VALUES (:id, :org, true, 'ACTIVE', 30, 0, NOW(), NOW())"),
                 {"id": client_id, "org": org_id},
             )
             await s.execute(
@@ -116,8 +121,14 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             vendor_id = uuid4()
             await s.execute(
                 text(
-                    "INSERT INTO vendors (id, organisation_id, name, vendor_type, status, created_at, updated_at) "
-                    "VALUES (:id, :org, 'Mig Fleet Supplier', 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
+                    "INSERT INTO parties (id, organisation_id, name, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Fleet Supplier', NOW(), NOW())"
+                ),
+                {"id": vendor_id, "org": org_id},
+            )
+            await s.execute(
+                text("INSERT INTO party_profiles (id, organisation_id, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
+                     "VALUES (:id, :org, true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
                 ),
                 {"id": vendor_id, "org": org_id},
             )
@@ -182,7 +193,6 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 await s.execute(text("DELETE FROM rate_cards WHERE id = :id"), {"id": rc_id})
                 await s.execute(text("DELETE FROM drivers WHERE id = :id"), {"id": driver_id})
                 await s.execute(text("DELETE FROM vehicles WHERE id = :id"), {"id": vehicle_id})
-                await s.execute(text("DELETE FROM vendors WHERE id = :id"), {"id": vendor_id})
-                await s.execute(text("DELETE FROM clients WHERE id = :id"), {"id": client_id})
+                await s.execute(text("DELETE FROM parties WHERE id IN (:vendor_id, :client_id)"), {"vendor_id": vendor_id, "client_id": client_id})
                 await s.execute(text("DELETE FROM organisations WHERE id = :id"), {"id": org_id})
                 await s.commit()

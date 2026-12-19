@@ -249,9 +249,7 @@ async def test_yatraago_corporate_and_captain_market_live_db():
                         {"org": org_id},
                     )
                     await db.execute(text("DELETE FROM rate_cards WHERE organisation_id = :org"), {"org": org_id})
-                    await db.execute(text("DELETE FROM vendors WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM organisation_services WHERE organisation_id = :org"), {"org": org_id})
-                    await db.execute(text("DELETE FROM clients WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM role_assignments WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM organisation_members WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM organisation_roles WHERE organisation_id = :org"), {"org": org_id})
