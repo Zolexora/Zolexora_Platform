@@ -196,3 +196,41 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 await s.execute(text("DELETE FROM parties WHERE id IN (:vendor_id, :client_id)"), {"vendor_id": vendor_id, "client_id": client_id})
                 await s.execute(text("DELETE FROM organisations WHERE id = :id"), {"id": org_id})
                 await s.commit()
+
+
+def test_exporter_and_data_reset_cover_unified_and_recent_tenant_tables():
+    from app.cli.data_reset import get_tenant_tables
+    from app.services.tenant_migration.exporter import TENANT_TABLE_QUERIES
+
+    exported = set(TENANT_TABLE_QUERIES.keys())
+    reset = set(get_tenant_tables())
+    expected_recent = {
+        "operating_units",
+        "operating_unit_locations",
+        "operating_unit_members",
+        "operating_units_history",
+        "party_locations",
+        "party_operating_units",
+        "party_settlement_statements",
+        "vehicle_driver_assignments",
+        "vehicle_transfer_requests",
+        "booking_field_schemas",
+        "booking_export_templates",
+        "ride_requests",
+        "trip_sequences",
+        "fastag_transactions",
+        "financial_periods",
+        "financial_adjustment_notes",
+        "financial_adjustment_note_lines",
+        "financial_adjustment_note_tax_lines",
+        "toll_statements",
+        "compliance_requirements",
+    }
+    assert expected_recent <= exported
+    assert expected_recent <= reset
+    # Every exported tenant table must also be cleared by data_reset.
+    assert exported <= reset
+    # Global webhook-dedupe log belongs in reset, not per-tenant export.
+    assert "payment_events" not in exported
+    assert "payment_events" in reset
+

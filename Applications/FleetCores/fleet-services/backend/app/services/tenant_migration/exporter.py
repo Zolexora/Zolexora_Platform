@@ -7,10 +7,20 @@ from app.db.base import Base
 # Maps each exported tenant table to (FROM alias + JOINs, WHERE clause on :org_id).
 # Order respects parent-before-child dependencies.
 TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
+    "operating_units": ("public.operating_units t", "t.organisation_id = :org_id"),
+    "operating_unit_locations": ("public.operating_unit_locations t", "t.organisation_id = :org_id"),
+    "operating_unit_members": ("public.operating_unit_members t", "t.organisation_id = :org_id"),
+    "operating_units_history": ("public.operating_units_history t", "t.organisation_id = :org_id"),
     "parties": ("public.parties t", "t.organisation_id = :org_id"),
     "party_profiles": ("public.party_profiles t", "t.organisation_id = :org_id"),
+    "party_locations": ("public.party_locations t", "t.organisation_id = :org_id"),
+    "party_operating_units": ("public.party_operating_units t", "t.organisation_id = :org_id"),
     "drivers": ("public.drivers t", "t.organisation_id = :org_id"),
     "vehicles": ("public.vehicles t", "t.organisation_id = :org_id"),
+    "vehicle_driver_assignments": ("public.vehicle_driver_assignments t", "t.organisation_id = :org_id"),
+    "vehicle_transfer_requests": ("public.vehicle_transfer_requests t", "t.organisation_id = :org_id"),
+    "booking_field_schemas": ("public.booking_field_schemas t", "t.organisation_id = :org_id"),
+    "booking_export_templates": ("public.booking_export_templates t", "t.organisation_id = :org_id"),
     "rate_cards": ("public.rate_cards t", "t.organisation_id = :org_id"),
     "rate_card_versions": (
         "public.rate_card_versions t JOIN public.rate_cards rc ON rc.id = t.rate_card_id",
@@ -24,17 +34,20 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
     ),
     "booking_sequences": ("public.booking_sequences t", "t.service_provider_id = :org_id"),
     "bookings": ("public.bookings t", "t.service_provider_id = :org_id"),
+    "ride_requests": ("public.ride_requests t", "t.organisation_id = :org_id"),
     "duties": ("public.duties t", "t.organisation_id = :org_id"),
     "duty_assignments": (
         "public.duty_assignments t JOIN public.duties d ON d.id = t.duty_id",
         "d.organisation_id = :org_id",
     ),
-    "trips": ("public.trips t", "t.organisation_id = :org_id"),
     "trip_sequences": ("public.trip_sequences t", "t.organisation_id = :org_id"),
+    "trips": ("public.trips t", "t.organisation_id = :org_id"),
     "trip_events": (
         "public.trip_events t JOIN public.trips tr ON tr.id = t.trip_id",
         "tr.organisation_id = :org_id",
     ),
+    "fastag_transactions": ("public.fastag_transactions t", "t.organisation_id = :org_id"),
+    "financial_periods": ("public.financial_periods t", "t.organisation_id = :org_id"),
     "financial_snapshots": ("public.financial_snapshots t", "t.organisation_id = :org_id"),
     "financial_snapshot_lines": (
         "public.financial_snapshot_lines t JOIN public.financial_snapshots fs ON fs.id = t.snapshot_id",
@@ -50,11 +63,23 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
         "public.invoice_tax_lines t JOIN public.invoices inv ON inv.id = t.invoice_id",
         "inv.organisation_id = :org_id",
     ),
+    "financial_adjustment_notes": ("public.financial_adjustment_notes t", "t.organisation_id = :org_id"),
+    "financial_adjustment_note_lines": (
+        "public.financial_adjustment_note_lines t "
+        "JOIN public.financial_adjustment_notes fan ON fan.id = t.note_id",
+        "fan.organisation_id = :org_id",
+    ),
+    "financial_adjustment_note_tax_lines": (
+        "public.financial_adjustment_note_tax_lines t "
+        "JOIN public.financial_adjustment_notes fan ON fan.id = t.note_id",
+        "fan.organisation_id = :org_id",
+    ),
     "payments": ("public.payments t", "t.organisation_id = :org_id"),
     "payment_allocations": (
         "public.payment_allocations t JOIN public.payments p ON p.id = t.payment_id",
         "p.organisation_id = :org_id",
     ),
+    "party_settlement_statements": ("public.party_settlement_statements t", "t.organisation_id = :org_id"),
     "payables": ("public.payables t", "t.organisation_id = :org_id"),
     "payable_lines": (
         "public.payable_lines t JOIN public.payables py ON py.id = t.payable_id",
@@ -64,7 +89,9 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
         "public.settlements t JOIN public.payables py ON py.id = t.payable_id",
         "py.organisation_id = :org_id",
     ),
+    "toll_statements": ("public.toll_statements t", "t.organisation_id = :org_id"),
     "expenses": ("public.expenses t", "t.organisation_id = :org_id"),
+    "compliance_requirements": ("public.compliance_requirements t", "t.organisation_id = :org_id"),
     "compliance_records": ("public.compliance_records t", "t.organisation_id = :org_id"),
     "compliance_verifications": ("public.compliance_verifications t", "t.organisation_id = :org_id"),
     "financial_audit_logs": ("public.financial_audit_logs t", "t.organisation_id = :org_id"),
