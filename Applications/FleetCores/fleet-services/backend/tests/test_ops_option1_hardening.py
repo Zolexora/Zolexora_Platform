@@ -44,6 +44,9 @@ class _DummyResult:
     def scalar_one_or_none(self):
         return self._value
 
+    def scalar_one(self):
+        return self._value
+
     def scalars(self):
         return self
 
@@ -208,7 +211,14 @@ async def test_trip_blocks_cancelled_booking_and_post_completion_mutations(monke
     )
     cancelled_booking = SimpleNamespace(id=booking_id, status=BookingStatus.CANCELLED)
     db_start = AsyncMock()
-    db_start.execute = AsyncMock(side_effect=[_DummyResult(duty), _DummyResult(None), _DummyResult(cancelled_booking)])
+    db_start.execute = AsyncMock(
+        side_effect=[
+            _DummyResult(duty),
+            _DummyResult(None),
+            _DummyResult(1),
+            _DummyResult(cancelled_booking),
+        ]
+    )
     with pytest.raises(HTTPException) as exc_start:
         await trips_service.start_trip(
             org_id=org_id,
@@ -525,6 +535,27 @@ async def test_roster_validations_permissions_and_cross_client_guard(monkeypatch
             ctx=ctx_cmd,
         )
     assert exc_time.value.status_code == 422
+
+    # Roster CSV imports reject excessive rows before querying or writing rosters.
+    too_many_rows_csv = (
+        "route_code,route_name,shift_label,shift_time,weekdays,stop_type,address,drop_address\n"
+        + "".join(
+            f"R-LIMIT,Route Limit,Shift A,08:30,0,PICKUP,Point {idx},Point B\n"
+            for idx in range(rosters_routes.MAX_ROSTER_CSV_ROWS + 1)
+        )
+    )
+    with pytest.raises(HTTPException) as exc_rows:
+        await rosters_routes.import_rosters_csv(
+            rosters_routes.RosterCsvImportRequest(customer_id=cust_id, csv_text=too_many_rows_csv),
+            ctx=ctx_cmd,
+        )
+    assert exc_rows.value.status_code == 422
+
+    with pytest.raises(ValueError, match="CSV must not exceed"):
+        rosters_routes.RosterCsvImportRequest(
+            customer_id=cust_id,
+            csv_text="x" * (rosters_routes.MAX_ROSTER_CSV_BYTES + 1),
+        )
 
     # import_rosters_csv blocks cross-client overwrite (409)
     good_csv = (

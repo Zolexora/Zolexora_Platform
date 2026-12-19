@@ -28,8 +28,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Verify FleetCores
+  verify-backend:
+    name: Verify FleetCores (Backend)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -42,12 +42,16 @@ jobs:
           project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
           path: /FleetCores
           environment: test
-      - uses: ./.github/actions/setup-node
-        with:
-          node-version: '22'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Cache uv dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-fleetcores-${{ runner.os }}-${{ hashFiles('Applications/FleetCores/fleet-services/backend/uv.lock') }}
+          restore-keys: |
+            uv-fleetcores-${{ runner.os }}-
       - name: Install locked backend development dependencies
         working-directory: Applications/FleetCores/fleet-services/backend
         run: |
@@ -72,7 +76,17 @@ jobs:
         env:
           INFISICAL_ENV: test
           NODE_ENV: test
-        run: bash ../../../../CmdHelper/setup/fleet-test.sh
+        run: bash ../../../../CmdHelper/setup/fleet-test.sh --durations=15
+
+  verify-frontend:
+    name: Verify FleetCores (Web & Mobile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node
+        with:
+          node-version: '22'
       - name: Build web applications
         run: |
           pnpm --filter "@zolexora/fleet-webapp..." run build
@@ -84,7 +98,7 @@ jobs:
           pnpm --filter @zolexora/yatraago-capt run typecheck
 
   images:
-    needs: verify
+    needs: [verify-backend, verify-frontend]
     uses: ./.github/workflows/reusable-docker-ghcr.yml
     with:
       product: fleetcores

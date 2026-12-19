@@ -47,7 +47,7 @@ async def mock_auth_gateway(request, monkeypatch):
         dependencies.invalidate_auth_caches()
 
 
-@pytest.fixture(autouse=True)
+@pytest_asyncio.fixture(scope="session", autouse=True)
 async def cleanup_engine():
     yield
     await engine.dispose()
