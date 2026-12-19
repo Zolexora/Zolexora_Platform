@@ -232,8 +232,8 @@ async def _enrich_payables(db: AsyncSession, payables: List[Payable]) -> List[Pa
 
 @router.get("", response_model=List[PayableResponse])
 async def list_payables(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_PAYABLE_VIEW_DEP),
 ):

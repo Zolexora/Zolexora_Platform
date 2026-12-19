@@ -115,7 +115,7 @@ async def add_trip_event(
 async def list_trip_events(
     trip_id: uuid.UUID,
     event_type: Optional[str] = None,
-    limit: int = 50,
+    limit: int = Query(50, ge=1, le=500),
     ctx: CurrentUserContext = Depends(get_current_active_organisation),
     db: AsyncSession = Depends(get_db),
 ):
@@ -125,7 +125,7 @@ async def list_trip_events(
         trip_id=trip_id,
         db=db,
         event_type=event_type,
-        limit=min(max(limit, 1), 500),
+        limit=limit,
     )
 
 

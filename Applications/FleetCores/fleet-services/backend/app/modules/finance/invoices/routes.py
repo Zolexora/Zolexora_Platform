@@ -1,7 +1,7 @@
 import uuid
 from decimal import Decimal
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -549,8 +549,8 @@ async def create_invoice(
 
 @router.get("", response_model=List[InvoiceResponse])
 async def list_invoices(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_BILLING_VIEW_DEP),
 ):

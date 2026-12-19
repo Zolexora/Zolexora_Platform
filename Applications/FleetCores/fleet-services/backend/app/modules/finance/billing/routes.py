@@ -793,6 +793,17 @@ _CSV_OPTIONAL_CONDITION_FIELDS = {
 }
 
 
+def _format_validation_error(exc: Exception) -> str:
+    if isinstance(exc, ValidationError):
+        parts = []
+        for err in exc.errors(include_url=False, include_input=False):
+            loc = ".".join(str(x) for x in err.get("loc", ()))
+            msg = err.get("msg", "Invalid value")
+            parts.append(f"{loc}: {msg}" if loc else msg)
+        return "; ".join(parts) or "Invalid input"
+    return str(exc)
+
+
 def _parse_csv_bool(raw: str) -> bool:
     norm = raw.strip().lower()
     if norm in ("true", "1", "yes", "y"):
@@ -1017,7 +1028,10 @@ async def import_rate_card_csv(
                 },
             })
         except (ValidationError, ValueError) as exc:
-            raise HTTPException(status_code=422, detail=f"Row {row_number}: {exc}") from exc
+            raise HTTPException(
+                status_code=422,
+                detail=f"Row {row_number}: {_format_validation_error(exc)}",
+            ) from exc
         if side == "CUSTOMER":
             if row.get("vendor_name") or row.get("vendor_code") or row.get("vendor_id"):
                 raise HTTPException(status_code=422, detail=f"Row {row_number}: customer rules cannot set vendor columns")
@@ -1070,7 +1084,10 @@ async def import_rate_card_csv(
             ),
         )
     except (ValidationError, ValueError) as exc:
-        raise HTTPException(status_code=422, detail=f"Invalid rate card metadata: {exc}") from exc
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid rate card metadata: {_format_validation_error(exc)}",
+        ) from exc
     rate_card = await create_rate_card(payload, ctx)
     return {"rate_card": rate_card, "rule_count": len(rows), "vendor_schedule_count": len(vendor_rules)}
 

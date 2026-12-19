@@ -180,8 +180,8 @@ async def list_records(
     entity_type: Optional[ComplianceEntityType] = None,
     entity_id: Optional[uuid.UUID] = None,
     status: Optional[ComplianceStatus] = None,
-    skip: int = 0,
-    limit: int = 200,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=500),
     current_user: AuthenticatedUser = Depends(_COMPLIANCE_VIEW_DEP),
     db: AsyncSession = Depends(get_db),
 ):

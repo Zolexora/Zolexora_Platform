@@ -4,7 +4,7 @@ import io
 import uuid
 from decimal import Decimal, InvalidOperation
 from typing import List
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -170,8 +170,8 @@ async def create_payment(
 
 @router.get("", response_model=List[PaymentResponse])
 async def list_payments(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
     current_org_user: AuthenticatedUser = Depends(_PAYMENT_VIEW_DEP),
 ):
