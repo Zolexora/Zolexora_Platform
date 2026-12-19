@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     Boolean, DateTime, Enum, ForeignKey, Integer,
-    String, Text, UniqueConstraint, Index,
+    String, Text, UniqueConstraint, Index, text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -281,8 +281,15 @@ class RoleAssignment(Base, TimestampMixin):
     )
 
     __table_args__ = (
-        # Only one active assignment per member per org
-        UniqueConstraint("organisation_id", "member_id", name="uq_active_role_assignment"),
+        # Preserve assignment history while allowing exactly one current assignment.
+        Index(
+            "uq_active_role_assignment",
+            "organisation_id",
+            "member_id",
+            unique=True,
+            postgresql_where=text("is_active IS TRUE"),
+            sqlite_where=text("is_active = 1"),
+        ),
         Index("ix_role_assignment_member", "member_id"),
     )
 

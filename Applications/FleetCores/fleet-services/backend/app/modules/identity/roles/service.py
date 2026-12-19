@@ -366,7 +366,7 @@ async def assign_role_to_member(
     actor_id: uuid.UUID,
     req: AssignRoleRequest,
     db: AsyncSession,
-) -> Optional[RoleAssignment]:
+) -> RoleAssignment:
     # Validate member belongs to org
     member_stmt = select(OrganisationMember).where(
         OrganisationMember.id == member_id,
@@ -375,23 +375,6 @@ async def assign_role_to_member(
     member = (await db.execute(member_stmt)).scalar_one_or_none()
     if not member:
         raise HTTPException(status_code=404, detail="Member not found in this organisation.")
-
-    # Deactivate existing assignment
-    existing_stmt = select(RoleAssignment).where(
-        RoleAssignment.member_id == member_id,
-        RoleAssignment.organisation_id == org_id,
-        RoleAssignment.is_active,
-    )
-    existing = (await db.execute(existing_stmt)).scalar_one_or_none()
-    if existing:
-        existing.is_active = False
-        await _audit(db, org_id, actor_id, "ROLE_REMOVED", "role_assignment", existing.id,
-                     {"member_id": str(member_id), "role_id": str(existing.role_id)})
-
-    if req.role_id is None:
-        # Unassign only
-        await db.commit()
-        return None
 
     # Validate role belongs to same org and is active
     role_stmt = select(OrganisationRole).where(
@@ -412,6 +395,27 @@ async def assign_role_to_member(
     version = (await db.execute(version_stmt)).scalar_one_or_none()
     if not version:
         raise HTTPException(status_code=500, detail="Role version integrity error.")
+
+    existing_stmt = select(RoleAssignment).where(
+        RoleAssignment.member_id == member_id,
+        RoleAssignment.organisation_id == org_id,
+        RoleAssignment.is_active,
+    )
+    existing = (await db.execute(existing_stmt)).scalar_one_or_none()
+    if existing:
+        existing.is_active = False
+        await _audit(
+            db,
+            org_id,
+            actor_id,
+            "ROLE_REMOVED",
+            "role_assignment",
+            existing.id,
+            {"member_id": str(member_id), "role_id": str(existing.role_id)},
+        )
+        # Flush deactivation before inserting the replacement active row so
+        # Postgres never sees two is_active=true rows on uq_active_role_assignment.
+        await db.flush()
 
     assignment = RoleAssignment(
         id=uuid.uuid4(),

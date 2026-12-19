@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.identity.organisations.models import Organisation, OrganisationStatus
 from app.modules.identity.organisations.membership_models import OrganisationInvitation, OrganisationMember, MemberStatus
+from app.modules.identity.roles.models import OrganisationRole, RoleAssignment, RoleStatus
 from app.modules.identity.organisations.schemas import (
     MemberInviteRequest,
     MemberResponse,
@@ -65,16 +66,32 @@ async def complete_onboarding(
                 )
             ).scalars().first()
             if member is None:
-                member = OrganisationMember(
-                    id=uuid.uuid4(),
-                    organisation_id=existing.id,
-                    user_id=user_id,
-                    status=MemberStatus.ACTIVE,
-                    is_creator=False,
-                    is_commander=False,
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="You are not a member of this workspace. Ask its Commander to invite you with a role.",
                 )
-                db.add(member)
-            elif member.status != MemberStatus.ACTIVE:
+
+            if not member.is_commander:
+                assignment = (
+                    await db.execute(
+                        select(RoleAssignment.id)
+                        .join(OrganisationRole, OrganisationRole.id == RoleAssignment.role_id)
+                        .where(
+                            RoleAssignment.organisation_id == existing.id,
+                            RoleAssignment.member_id == member.id,
+                            RoleAssignment.is_active.is_(True),
+                            OrganisationRole.organisation_id == existing.id,
+                            OrganisationRole.status == RoleStatus.ACTIVE,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if assignment is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail="This member has no active workspace role. Ask its Commander to assign a role before retrying.",
+                    )
+
+            if member.status != MemberStatus.ACTIVE:
                 member.status = MemberStatus.ACTIVE
             role_code = "COMMANDER" if member.is_commander else "MEMBER"
             await db.commit()

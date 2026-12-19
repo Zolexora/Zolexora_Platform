@@ -54,7 +54,7 @@ export interface EffectivePermissionsResponse {
 }
 
 export interface AssignRoleRequest {
-  role_id: string | null;
+  role_id: string;
 }
 
 export interface OverrideCreateRequest {

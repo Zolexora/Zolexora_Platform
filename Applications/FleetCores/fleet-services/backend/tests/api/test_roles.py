@@ -5,6 +5,10 @@ from app.main import app
 import uuid
 from app.db.session import AsyncSessionLocal, rls_bypass
 from app.modules.identity.organisations.membership_models import OrganisationMember, MemberStatus
+from app.modules.identity.organisations.models import OrganisationType
+from app.modules.identity.organisations.schemas import OnboardingRequest
+from app.modules.identity.organisations.service import complete_onboarding
+from fastapi import HTTPException
 from auth_support import token as make_test_token
 
 @pytest.fixture(autouse=True)
@@ -109,6 +113,35 @@ async def test_roles_flow(monkeypatch):
         )
         assert assign_res.status_code == 200
 
+        # Removing a role is rejected; role changes retain history and leave exactly
+        # one active assignment for the member.
+        unassign_res = await client.put(
+            f"/api/v1/organisations/members/{member2_id}/role",
+            json={"role_id": None},
+            headers={"Authorization": f"Bearer {token1}", "X-Organization-Id": str(org_id)},
+        )
+        assert unassign_res.status_code == 422
+
+        reassign_res = await client.put(
+            f"/api/v1/organisations/members/{member2_id}/role",
+            json={"role_id": role_id},
+            headers={"Authorization": f"Bearer {token1}", "X-Organization-Id": str(org_id)},
+        )
+        assert reassign_res.status_code == 200, reassign_res.text
+        async with AsyncSessionLocal() as db:
+            async with rls_bypass(db):
+                assignment_counts = (
+                    await db.execute(
+                        text(
+                            "SELECT count(*) AS total, count(*) FILTER (WHERE is_active) AS active "
+                            "FROM role_assignments WHERE organisation_id = :org AND member_id = :member"
+                        ),
+                        {"org": org_id, "member": member2_id},
+                    )
+                ).one()
+                assert assignment_counts.total == 2
+                assert assignment_counts.active == 1
+
         # 7. Check member permissions
         eff_res_mem = await client.get(
             "/api/v1/organisations/me/effective-permissions",
@@ -151,3 +184,51 @@ async def test_roles_flow(monkeypatch):
         assert "operations.bookings.view" in updated_perms # from role
         assert "fleet.vehicles.view" in updated_perms # from grant
         assert "operations.dispatch.view" not in updated_perms # restricted
+
+
+@pytest.mark.asyncio
+async def test_existing_workspace_link_does_not_create_member_without_role():
+    user_id = uuid.uuid4()
+    org_id = uuid.uuid4()
+    org_handle = f"member-link-{uuid.uuid4().hex[:12]}@zolexora.com"
+    async with AsyncSessionLocal() as db:
+        async with rls_bypass(db):
+            await db.execute(
+                text(
+                    "INSERT INTO organisations "
+                    "(id, name, organisation_type, status, zolexora_org_id, created_at, updated_at) "
+                    "VALUES (:id, 'Roleless Link Test', :type, 'ACTIVE', :handle, now(), now())"
+                ),
+                {"id": org_id, "type": OrganisationType.PVT_LTD.value, "handle": org_handle},
+            )
+            await db.commit()
+
+    try:
+        req = OnboardingRequest(
+            name="Roleless Link Test",
+            organisation_type=OrganisationType.PVT_LTD,
+        )
+        async with AsyncSessionLocal() as db:
+            with pytest.raises(HTTPException) as exc:
+                await complete_onboarding(
+                    user_id=user_id,
+                    req=req,
+                    db=db,
+                    zolexora_org_id=org_handle,
+                )
+        assert exc.value.status_code == 403
+
+        async with AsyncSessionLocal() as db:
+            async with rls_bypass(db):
+                count = (
+                    await db.execute(
+                        text("SELECT count(*) FROM organisation_members WHERE organisation_id = :org"),
+                        {"org": org_id},
+                    )
+                ).scalar_one()
+                assert count == 0
+    finally:
+        async with AsyncSessionLocal() as db:
+            async with rls_bypass(db):
+                await db.execute(text("DELETE FROM organisations WHERE id = :org"), {"org": org_id})
+                await db.commit()

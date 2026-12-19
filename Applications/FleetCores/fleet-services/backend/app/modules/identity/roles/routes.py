@@ -189,8 +189,6 @@ async def assign_member_role(
 ):
     result = await assign_role_to_member(user.organisation_id, member_id, user.id, req, db)
     invalidate_auth_caches(org_id=user.organisation_id)
-    if result is None:
-        return {"message": "Role unassigned successfully."}
     return {"message": "Role assigned successfully.", "assignment_id": str(result.id)}
 
 

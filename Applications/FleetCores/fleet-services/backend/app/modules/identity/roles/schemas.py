@@ -124,7 +124,7 @@ class RoleResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 class AssignRoleRequest(BaseModel):
-    role_id: Optional[uuid.UUID] = None  # null = unassign
+    role_id: uuid.UUID
 
 
 class RoleAssignmentResponse(BaseModel):
