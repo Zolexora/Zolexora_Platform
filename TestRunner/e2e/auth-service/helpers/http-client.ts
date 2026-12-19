@@ -68,6 +68,16 @@ export class TestHarness {
 
   /** Provisions a scoped member under `orgId` via v2 `/api/v1/organizations/:org/members`. */
   public async inviteEmployee(orgId: string, email: string, password: string, extra: Record<string, unknown> = {}) {
+    let orgRoleId = extra.org_role_id;
+    if (orgRoleId === undefined) {
+      const rolesRes = await fetch(`${this.baseUrl}/api/v1/organizations/${encodeURIComponent(orgId)}/roles`, {
+        headers: this.platformAdminAuth(),
+      });
+      if (rolesRes.ok) {
+        const { roles } = await rolesRes.json();
+        orgRoleId = roles.find((r: any) => r.key === "member" && r.scope === "org")?.id;
+      }
+    }
     return fetch(`${this.baseUrl}/api/v1/organizations/${encodeURIComponent(orgId)}/members`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...this.platformAdminAuth() },
@@ -75,6 +85,7 @@ export class TestHarness {
         email,
         password,
         product_scope: (extra.product_scope as string | undefined) ?? "fleetcores",
+        ...(orgRoleId ? { org_role_id: orgRoleId } : {}),
         ...extra,
       }),
     });

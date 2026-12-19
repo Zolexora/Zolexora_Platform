@@ -184,6 +184,7 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
         phone_number: "+919876500111",
         alt_phone: "+919876500222",
         password: NEW_PASSWORD,
+        org_role_id: await roleId(deneb.orgId, "member"),
         product_roles: { fleetcores: driverRole.id },
         overrides: [{ permission: "org:team:view", effect: "grant" }],
       });
@@ -200,6 +201,7 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
         email: "bad.staff@gmail.com",
         password: NEW_PASSWORD,
         product_scope: "fleetcores",
+        org_role_id: await roleId(deneb.orgId, "member"),
       });
       expect(blockedStaff.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
 
@@ -256,7 +258,7 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
         org_id: orgAcc.orgId,
         employees: [
           { legal_name: "Acme Client", email: "acme.client@gmail.com", phone_number: "+919876500333", password: NEW_PASSWORD, org_role_id: clientRole.id },
-          { legal_name: "Blocked Webmail Staff", email: "bad.corp@gmail.com", password: NEW_PASSWORD, role: "member" },
+          { legal_name: "Blocked Webmail Staff", email: "bad.corp@gmail.com", password: NEW_PASSWORD, org_role_id: await roleId(orgAcc.orgId, "member") },
         ],
       });
       expect(bulkRes.statusCode).toBe(201);
@@ -283,7 +285,7 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
       const m = await inject("POST", `/api/v1/organizations/${orgAcc.orgId}/members`, orgAcc.headers, {
         email: `admin@${orgAcc.orgId.split("@")[0]}.test`,
         password: NEW_PASSWORD,
-        role: "admin",
+        org_role_id: await roleId(orgAcc.orgId, "admin"),
         product_scope: "org",
       });
       expect(m.statusCode).toBe(201);

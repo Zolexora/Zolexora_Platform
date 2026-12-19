@@ -131,6 +131,7 @@ export function BulkCreateMembersModal({
       if (!legal_name) error = 'Missing Legal Name';
       else if (!phone_number && !email) error = 'Need Phone or Email';
       else if (!resolvedRole) error = roleCell ? `Unknown role "${roleCell}"` : 'Missing Role';
+      else if (resolvedRole.scope !== 'org' && !memberFallbackOrgRoleId) error = 'Enable org Member role first';
       else if (password.length < 12) error = 'Password < 12 chars';
 
       out.push({
@@ -146,7 +147,7 @@ export function BulkCreateMembersModal({
       });
     }
     return out;
-  }, [rawCsv, assignableRoles]);
+  }, [rawCsv, assignableRoles, memberFallbackOrgRoleId]);
 
   const validRows = useMemo(() => parsedRows.filter((r) => !r.error && r.resolvedRole), [parsedRows]);
 

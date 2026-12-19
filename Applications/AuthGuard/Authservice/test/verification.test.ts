@@ -263,10 +263,13 @@ describe("Verification", () => {
     });
 
     it("only payout managers add accounts; an admin without org:payouts:manage is blocked", async () => {
+      const adminRoleId = (await inject("GET", `/api/v1/organizations/${org}/roles`, owner()))
+        .json()
+        .roles.find((role: any) => role.key === "admin" && role.scope === "org").id;
       const res = await inject("POST", `/api/v1/organizations/${org}/members`, owner(), {
         email: "mgr@meena.example",
         password: TEST_PASSWORDS.standard,
-        role: "admin",
+        org_role_id: adminRoleId,
         product_scope: "org",
       });
       expect(res.statusCode).toBe(201);

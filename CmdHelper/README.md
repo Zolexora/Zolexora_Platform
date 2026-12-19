@@ -14,6 +14,7 @@ CmdHelper/
 │   └── assign-admin.py                    # Grant platform-admin role to a user
 ├── db/
 │   ├── auth-service-schema.sql            # Central auth-service schema
+│   ├── auth-service-require-member-role.sql # Remove roleless members; enforce valid roles
 │   ├── auth-service-migrate-fleetcores.sql # Rename AuthGuard scopes and permissions
 │   ├── migrate-auth-fleetcores.sh          # Apply the migration through Infisical
 │   ├── migrate-schemas.sql

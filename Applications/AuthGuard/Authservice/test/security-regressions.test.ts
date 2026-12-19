@@ -36,6 +36,17 @@ describe("Security regressions", () => {
       expect(res.statusCode).toBe(401);
     });
 
+    it("rejects member creation without an explicit organisation role ID", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: membersUrl,
+        headers: adminAuth(),
+        payload: { email: "missing.role@acme-corp.com", password: TEST_PASSWORDS.standard, product_scope: "fleetcores" },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().code).toBe("AUTH_MEMBER_ROLE_REQUIRED");
+    });
+
     it("rejects personal accounts, members without invite rights, admins of other orgs, and forged tokens", async () => {
       const consumerHdrs = await bearerFor(app, ACCOUNTS.consumer.zx);
       const secondOrgHdrs = await bearerFor(app, ACCOUNTS.secondOrg.zx);
@@ -48,7 +59,12 @@ describe("Security regressions", () => {
         method: "POST",
         url: membersUrl,
         headers: adminAuth(),
-        payload: { email: "plain.staff@acme-corp.com", password: TEST_PASSWORDS.standard, role: "member", product_scope: "fleetcores" },
+        payload: {
+          email: "plain.staff@acme-corp.com",
+          password: TEST_PASSWORDS.standard,
+          org_role_id: (await app.inject({ method: "GET", url: `/api/v1/organizations/${ORG}/roles`, headers: adminAuth() })).json().roles.find((role: any) => role.key === "member" && role.scope === "org").id,
+          product_scope: "fleetcores",
+        },
       });
       expect(plainRes.statusCode).toBe(201);
       const plainHdrs = await bearerFor(app, plainRes.json().employee.zolexora_id, "fleetcores");
@@ -69,7 +85,11 @@ describe("Security regressions", () => {
         method: "POST",
         url: membersUrl,
         headers: adminAuth(),
-        payload: { email: "dispatcher@zolexora.com", password: "AttackerPassword123!" },
+        payload: {
+          email: "dispatcher@zolexora.com",
+          password: "AttackerPassword123!",
+          org_role_id: (await app.inject({ method: "GET", url: `/api/v1/organizations/${ORG}/roles`, headers: adminAuth() })).json().roles.find((role: any) => role.key === "member" && role.scope === "org").id,
+        },
       });
       expect(res.statusCode).toBe(409);
       const emp = await repo.getAccountByEmail("dispatcher@zolexora.com");
@@ -83,12 +103,13 @@ describe("Security regressions", () => {
 
     it("cannot grant a role the caller does not hold (manager creating an admin)", async () => {
       const roles = (await app.inject({ method: "GET", url: `/api/v1/organizations/${ORG}/roles`, headers: adminAuth() })).json().roles;
-      const adminRole = roles.find((r: any) => r.key === "admin");
+      const adminRole = roles.find((r: any) => r.key === "admin" && r.scope === "org");
+      const memberRole = roles.find((r: any) => r.key === "member" && r.scope === "org");
       const dispatcherHdrs = await bearerFor(app, ACCOUNTS.dispatcher.zx, "fleetcores");
       const res = await app.inject({ method: "POST", url: membersUrl, headers: dispatcherHdrs, payload: { ...payload, org_role_id: adminRole.id } });
       expect(res.statusCode).toBe(403);
       // A plain member is fine for a manager.
-      const ok = await app.inject({ method: "POST", url: membersUrl, headers: dispatcherHdrs, payload });
+      const ok = await app.inject({ method: "POST", url: membersUrl, headers: dispatcherHdrs, payload: { ...payload, org_role_id: memberRole.id } });
       expect(ok.statusCode).toBe(201);
     });
   });

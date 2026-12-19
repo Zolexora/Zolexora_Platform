@@ -4,7 +4,8 @@ name: zolexora-auth-service
 # No defaults: Compose refuses to start if a required key is missing.
 # Databases are the two Supabase projects referenced in Infisical (no local Postgres container);
 # set them up with CmdHelper/db/auth-service-{upgrade-users,schema,admin-schema}.sql, then
-# CmdHelper/db/auth-service-upgrade-identity.sql (businesses, roles, sessions, verification; safe to re-run).
+# CmdHelper/db/auth-service-upgrade-identity.sql and auth-service-require-member-role.sql.
+# The latter removes legacy members without valid org roles and enforces role integrity.
 services:
   auth-service:
     image: ${AUTH_SERVICE_IMAGE:-ghcr.io/zolexora/zolexora-auth-service:latest}

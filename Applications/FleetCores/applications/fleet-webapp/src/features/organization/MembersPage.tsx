@@ -113,9 +113,14 @@ export function MembersPage() {
     });
   }, [zolexoraOrgId, rolesFetched, roles, catalog, canManageRoles, queryClient]);
 
-  // Unified assignable roles: Client, Driver, Vendor + custom roles (hides Owner and legacy Admin/Manager/Member)
+  // Offer the predefined Member role as an explicit fallback so every new
+  // member receives a visible organisation role assignment.
   const assignableRoles = useMemo(
-    () => roles.filter((r) => !r.disabled && r.key !== 'owner' && !isLegacyHiddenRole(r)),
+    () => roles.filter((r) =>
+      !r.disabled
+      && r.key !== 'owner'
+      && (!isLegacyHiddenRole(r) || (r.scope === 'org' && r.key === 'member')),
+    ),
     [roles],
   );
   const memberFallbackOrgRole = useMemo(
@@ -158,17 +163,21 @@ export function MembersPage() {
 
   const resolveRolePayload = (roleId: string) => {
     const role = assignableRoles.find((r) => r.id === roleId);
-    if (!role) return {};
+    if (!role) throw new Error('Select a valid role before creating this member.');
     if (role.scope === 'org') return { org_role_id: role.id };
+    if (!memberFallbackOrgRole) {
+      throw new Error('The built-in Member organisation role must be enabled to assign a FleetCores role.');
+    }
     return {
-      ...(memberFallbackOrgRole ? { org_role_id: memberFallbackOrgRole.id } : {}),
+      org_role_id: memberFallbackOrgRole.id,
       product_roles: { [role.scope]: role.id },
     };
   };
 
   const createMemberMutation = useMutation({
     mutationFn: async () => {
-      const rolePayload = selectedCreateRole ? resolveRolePayload(selectedCreateRole.id) : {};
+      if (!selectedCreateRole) throw new Error('Select a role before creating this member.');
+      const rolePayload = resolveRolePayload(selectedCreateRole.id);
       const overrides = canOverride
         ? [
             ...[...extraGrants].filter((p) => !baseRolePermSet.has(p)).map((permission) => ({ permission, effect: 'grant' as const })),
@@ -368,7 +377,7 @@ export function MembersPage() {
               const isOwner = orgRole?.key === 'owner';
               const displayRole = isOwner
                 ? 'Owner'
-                : fleetcoresRole?.name || (orgRole ? `${orgRole.name} (Organisation)` : 'No role assigned');
+                : fleetcoresRole?.name || (orgRole ? `${orgRole.name} (Organisation)` : 'Role integrity error');
               const legalDisplay = member.legal_name || member.display_name || member.email || member.phone_number || member.zolexora_id;
               return (
                 <tr key={member.id} className="hover:bg-slate-800/40 transition">
@@ -497,6 +506,10 @@ export function MembersPage() {
         subtitle={`Create a Client, Driver, Vendor, or Staff login belonging to ${zolexoraOrgId}. Client, Driver, and Vendor profiles sync automatically.`}
         onSubmit={(e) => {
           e.preventDefault();
+          if (!selectedCreateRole) {
+            toast.error('Select a role before creating this member.');
+            return;
+          }
           if (customZolexoraId.trim() && zolexoraIdCheck.available === false) {
             toast.error(zolexoraIdCheck.reason || 'Chosen Zolexora ID is not available.');
             return;
@@ -510,6 +523,7 @@ export function MembersPage() {
               type="submit"
               disabled={
                 createMemberMutation.isPending ||
+                !selectedCreateRole ||
                 Boolean(customZolexoraId.trim() && (zolexoraIdCheck.checking || zolexoraIdCheck.available === false))
               }
               className="rounded-xl bg-cyan-600 px-4 py-2 text-sm font-semibold text-white hover:bg-cyan-500 disabled:opacity-50 transition"
@@ -537,6 +551,7 @@ export function MembersPage() {
             <SearchableSelect
               className={`${inputCls} mt-1.5`}
               value={selectedCreateRole?.id || ''}
+              required
               onChange={(e) => {
                 setCreateRoleId(e.target.value);
                 setExtraGrants(new Set());
@@ -544,7 +559,9 @@ export function MembersPage() {
               }}
             >
               {assignableRoles.map((r) => (
-                <option key={r.id} value={r.id}>{r.name}</option>
+                <option key={r.id} value={r.id}>
+                  {r.scope === 'org' ? `${r.name} (Organisation)` : r.name}
+                </option>
               ))}
             </SearchableSelect>
           </label>

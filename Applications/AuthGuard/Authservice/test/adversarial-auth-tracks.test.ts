@@ -16,6 +16,11 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
   const VALID_EMP_PASS = TEST_PASSWORDS.standard;
   const VALID_ADMIN_PASS = TEST_PASSWORDS.admin;
 
+  const memberRoleId = async () =>
+    (await app.inject({ method: "GET", url: `/api/v1/organizations/${VALID_ORG}/roles`, headers: orgAdminAuth() }))
+      .json()
+      .roles.find((role: any) => role.key === "member" && role.scope === "org").id;
+
   beforeEach(async () => {
     repo = new InMemoryAuthRepository();
     app = await buildTestApp(repo);
@@ -144,6 +149,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
 
     it("T2-ADV-03: Blocks all 20 public webmail domains for corporate member creation across cases", async () => {
       expect(BLOCKED_WEBMAIL_DOMAINS.length).toBe(20);
+      const orgRoleId = await memberRoleId();
 
       for (const domain of BLOCKED_WEBMAIL_DOMAINS) {
         for (const candidateDomain of [domain, domain.toUpperCase(), domain.slice(0, 2).toUpperCase() + domain.slice(2)]) {
@@ -151,7 +157,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
             method: "POST",
             url: `/api/v1/organizations/${VALID_ORG}/members`,
             headers: orgAdminAuth(),
-            payload: { email: `employee@${candidateDomain}`, password: "CorporateStaffPass2026!", product_scope: "fleetcores" },
+            payload: { email: `employee@${candidateDomain}`, password: "CorporateStaffPass2026!", org_role_id: orgRoleId, product_scope: "fleetcores" },
           });
           expect(res.statusCode).toBe(400);
           expect(res.json().code).toBe("AUTH_WEBMAIL_DOMAIN_FORBIDDEN");
@@ -160,11 +166,12 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
     });
 
     it("T2-ADV-04: Probes perimeter evasion attempts on webmail domains", async () => {
+      const orgRoleId = await memberRoleId();
       const resSubdomain = await app.inject({
         method: "POST",
         url: `/api/v1/organizations/${VALID_ORG}/members`,
         headers: orgAdminAuth(),
-        payload: { email: "user@mail.gmail.com", password: "CorporateStaffPass2026!", product_scope: "fleetcores" },
+        payload: { email: "user@mail.gmail.com", password: "CorporateStaffPass2026!", org_role_id: orgRoleId, product_scope: "fleetcores" },
       });
       expect(typeof resSubdomain.statusCode).toBe("number");
 
@@ -172,7 +179,7 @@ describe("Adversarial & Empirical Probing: Two-Track Auth & Scoped Members (v2)"
         method: "POST",
         url: `/api/v1/organizations/${VALID_ORG}/members`,
         headers: orgAdminAuth(),
-        payload: { email: "contact@notgmail.com", password: "CorporateStaffPass2026!", product_scope: "fleetcores" },
+        payload: { email: "contact@notgmail.com", password: "CorporateStaffPass2026!", org_role_id: orgRoleId, product_scope: "fleetcores" },
       });
       expect(resLegit.statusCode).toBe(201);
       expect(resLegit.json().success).toBe(true);

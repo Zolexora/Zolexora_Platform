@@ -121,7 +121,6 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
         phone_number: e164.optional(),
         alt_phone: e164.optional(),
         password: z.unknown(),
-        role: z.enum(["owner", "admin", "manager", "member"]).optional(),
         org_role_id: id.optional(),
         product_roles: z.record(productScope, id).optional(),
         overrides: z.array(z.object({ permission: z.string(), effect: z.enum(["grant", "block"]) }).strict()).max(100).optional(),
@@ -130,6 +129,9 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
     );
 
     if (!b.email && !b.phone_number) throw badRequest("Give an email or a phone number.");
+    if (!b.org_role_id) {
+      throw badRequest("An organisation role ID is required when creating a member.", "AUTH_MEMBER_ROLE_REQUIRED");
+    }
 
     const productKeys = Object.keys(b.product_roles ?? {});
     const inferredScope =
@@ -137,9 +139,7 @@ export async function teamRoutes(app: FastifyInstance, d: BusinessDeps) {
       productKeys[0] ??
       (req.user?.product && req.user.product !== "myaccount" ? req.user.product : "fleetcores");
 
-    const orgRole = b.org_role_id
-      ? await orgRoleOr404(actor, b.org_role_id, "org")
-      : await d.team.getBuiltInRole(actor.org.id, b.role ?? "member");
+    const orgRole = await orgRoleOr404(actor, b.org_role_id, "org");
     if (isOwnerRole(orgRole)) {
       throw badRequest("Members cannot be created with the owner role.", "AUTH_OWNER_NEEDS_ZOLEXORA_ACCOUNT");
     }
