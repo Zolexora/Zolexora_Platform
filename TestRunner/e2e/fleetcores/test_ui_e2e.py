@@ -1530,7 +1530,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                 self.assertEqual(page.locator("button:has-text('Bulk Import')").count(), 0)
 
             page.goto(f"{WEB_URL}/settings/members?tab=clients", wait_until="domcontentloaded")
-            page.wait_for_selector("h2:has-text('Members & Logins')", timeout=20000)
+            page.wait_for_selector("input[aria-label='Search members']", timeout=20000)
             self.assertGreater(page.locator("button:has-text('Create Member & Login')").count(), 0)
 
             # 2. GPS & Tracking pages + FormModal dialogs
@@ -1714,7 +1714,7 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.get_by_role("button", name="Cancel").click()
 
             page.goto(f"{WEB_URL}/settings/members", wait_until="domcontentloaded")
-            page.wait_for_selector("h2:has-text('Members & Logins')", timeout=15000)
+            page.wait_for_selector("input[aria-label='Search members']", timeout=15000)
             self.assertEqual(page.get_by_role("button", name="Drivers", exact=True).count(), 0)
             self.assertEqual(page.get_by_role("button", name="Vendors", exact=True).count(), 0)
             self.assertEqual(page.get_by_role("button", name="Clients", exact=True).count(), 0)

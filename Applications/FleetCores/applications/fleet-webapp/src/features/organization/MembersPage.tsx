@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Users,
   Shield,
   ShieldAlert,
   Key,
@@ -294,20 +293,9 @@ export function MembersPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <div>
-          <h2 className="text-2xl font-semibold text-white flex items-center gap-2">
-            <Users className="h-6 w-6 text-cyan-400" />
-            Members &amp; Logins
-          </h2>
-          <p className="mt-1 text-sm text-slate-400">
-            Create staff, Client, Driver, and Vendor accounts with login credentials and custom permissions ({' '}
-            <span className="font-mono text-slate-300">{zolexoraOrgId}</span>).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative w-64 sm:w-72">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[240px]">
+          <div className="relative flex-1 max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
               type="text"
@@ -333,25 +321,25 @@ export function MembersPage() {
               {filteredMembers.length} / {members.length}
             </span>
           )}
-          {canInvite && (
-            <>
-              <button
-                type="button"
-                onClick={() => setShowBulkModal(true)}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-              >
-                <Upload className="h-4 w-4" /> Bulk Create
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowCreateModal(true)}
-                className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
-              >
-                <Key className="h-4 w-4" /> Create Member &amp; Login
-              </button>
-            </>
-          )}
         </div>
+        {canInvite && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setShowBulkModal(true)}
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+            >
+              <Upload className="h-4 w-4" /> Bulk Create
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateModal(true)}
+              className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+            >
+              <Key className="h-4 w-4" /> Create Member &amp; Login
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Unified Members Directory */}
