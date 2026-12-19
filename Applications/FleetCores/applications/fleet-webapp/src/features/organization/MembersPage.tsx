@@ -10,6 +10,7 @@ import {
   Eye,
   Check,
   Search,
+  X,
   Upload,
   ExternalLink,
 } from 'lucide-react';
@@ -59,6 +60,7 @@ export function MembersPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [explainMemberId, setExplainMemberId] = useState<string | null>(null);
+  const [memberSearch, setMemberSearch] = useState('');
 
   // Unified Create Member & Login state (Staff, Client, Driver, Vendor — scoped to fleetcores)
   const [legalName, setLegalName] = useState('');
@@ -231,6 +233,26 @@ export function MembersPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
+  const filteredMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return members;
+    return members.filter((member) => {
+      const roleText = member.roles.map((r) => `${r.name} ${r.key}`).join(' ');
+      return [
+        member.legal_name,
+        member.display_name,
+        member.zolexora_id,
+        member.email,
+        member.phone_number,
+        member.alt_phone,
+        member.status,
+        roleText,
+      ]
+        .filter(Boolean)
+        .some((value) => String(value).toLowerCase().includes(q));
+    });
+  }, [members, memberSearch]);
+
   if (!zolexoraOrgId) {
     return (
       <div className="rounded-2xl border border-slate-800 bg-slate-900/40 p-8 text-sm text-slate-300">
@@ -304,6 +326,36 @@ export function MembersPage() {
         )}
       </div>
 
+      {/* Search Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative flex-1 min-w-[240px] max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            type="text"
+            value={memberSearch}
+            onChange={(e) => setMemberSearch(e.target.value)}
+            placeholder="Search name, Zolexora ID, email, phone, role, or status…"
+            aria-label="Search members"
+            className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-9 pr-8 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+          />
+          {memberSearch && (
+            <button
+              type="button"
+              onClick={() => setMemberSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+        {memberSearch.trim() && (
+          <span className="text-xs text-slate-400">
+            Showing {filteredMembers.length} of {members.length}
+          </span>
+        )}
+      </div>
+
       {/* Unified Members Directory */}
       <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900/50">
         <table className="min-w-full divide-y divide-slate-800 text-sm">
@@ -318,7 +370,13 @@ export function MembersPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-800">
-            {members.map((member) => {
+            {filteredMembers.length === 0 ? (
+              <tr>
+                <td colSpan={6} className="px-5 py-8 text-center text-sm text-slate-400">
+                  {memberSearch.trim() ? `No members match "${memberSearch.trim()}".` : 'No members found.'}
+                </td>
+              </tr>
+            ) : filteredMembers.map((member) => {
               const orgRole = member.roles.find((r) => r.scope === 'org');
               const fleetcoresRole = member.roles.find((r) => r.scope === 'fleetcores');
               const isOwner = orgRole?.key === 'owner';
