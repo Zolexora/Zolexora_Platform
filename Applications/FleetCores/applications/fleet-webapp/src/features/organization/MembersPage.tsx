@@ -306,54 +306,52 @@ export function MembersPage() {
           </p>
         </div>
 
-        {canInvite && (
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => setShowBulkModal(true)}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
-            >
-              <Upload className="h-4 w-4" /> Bulk Create
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowCreateModal(true)}
-              className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
-            >
-              <Key className="h-4 w-4" /> Create Member &amp; Login
-            </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative w-64 sm:w-72">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={memberSearch}
+              onChange={(e) => setMemberSearch(e.target.value)}
+              placeholder="Search name, ID, email, phone, role…"
+              aria-label="Search members"
+              className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-9 pr-8 text-xs text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
+            />
+            {memberSearch && (
+              <button
+                type="button"
+                onClick={() => setMemberSearch('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
-        )}
-      </div>
-
-      {/* Search Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="relative flex-1 min-w-[240px] max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input
-            type="text"
-            value={memberSearch}
-            onChange={(e) => setMemberSearch(e.target.value)}
-            placeholder="Search name, Zolexora ID, email, phone, role, or status…"
-            aria-label="Search members"
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 py-2 pl-9 pr-8 text-sm text-white placeholder-slate-500 focus:border-cyan-500 focus:outline-none"
-          />
-          {memberSearch && (
-            <button
-              type="button"
-              onClick={() => setMemberSearch('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          {memberSearch.trim() && (
+            <span className="text-xs text-slate-400 whitespace-nowrap">
+              {filteredMembers.length} / {members.length}
+            </span>
+          )}
+          {canInvite && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(true)}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-900 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-800"
+              >
+                <Upload className="h-4 w-4" /> Bulk Create
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCreateModal(true)}
+                className="inline-flex items-center gap-2 rounded-lg bg-cyan-600 px-4 py-2 text-xs font-semibold text-white hover:bg-cyan-500"
+              >
+                <Key className="h-4 w-4" /> Create Member &amp; Login
+              </button>
+            </>
           )}
         </div>
-        {memberSearch.trim() && (
-          <span className="text-xs text-slate-400">
-            Showing {filteredMembers.length} of {members.length}
-          </span>
-        )}
       </div>
 
       {/* Unified Members Directory */}
@@ -382,7 +380,7 @@ export function MembersPage() {
               const isOwner = orgRole?.key === 'owner';
               const displayRole = isOwner
                 ? 'Owner'
-                : fleetcoresRole?.name || (orgRole && !isLegacyHiddenRole(orgRole) ? orgRole.name : 'Unassigned');
+                : fleetcoresRole?.name || (orgRole ? `${orgRole.name} (Organisation)` : 'No role assigned');
               const legalDisplay = member.legal_name || member.display_name || member.email || member.phone_number || member.zolexora_id;
               return (
                 <tr key={member.id} className="hover:bg-slate-800/40 transition">
