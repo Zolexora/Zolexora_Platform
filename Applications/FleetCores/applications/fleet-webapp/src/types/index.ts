@@ -635,7 +635,6 @@ export interface BookingBulkItemError {
 export interface BookingBulkCreateResponse {
   created_count: number;
   failed_count: number;
-  created: Booking[];
   errors: BookingBulkItemError[];
 }
 

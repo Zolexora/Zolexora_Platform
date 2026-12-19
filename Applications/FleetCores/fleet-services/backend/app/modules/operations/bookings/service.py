@@ -1781,7 +1781,6 @@ async def bulk_create_bookings(
         ctx.db.add(booking)
         created_bookings.append(booking)
 
-    serialized_created: list[BookingResponse] = []
     if created_bookings:
         try:
             await ctx.db.flush()
@@ -1790,24 +1789,28 @@ async def bulk_create_bookings(
                     ctx.db, ctx.organisation_id, ctx.user_id, "BOOKING_CREATED", "booking", b.id,
                     {"booking_number": b.booking_number, "customer_id": str(b.customer_id) if b.customer_id else None, "source": "BULK_CSV"},
                 )
-            serialized_created = [BookingResponse.model_validate(b) for b in created_bookings]
             await ctx.db.commit()
         except Exception as exc:
             await ctx.db.rollback()
+            logger.error(
+                "Bulk booking import persistence failed (organisation_id=%s, booking_count=%d, error_type=%s)",
+                ctx.organisation_id,
+                len(created_bookings),
+                type(exc).__name__,
+            )
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"CSV upload rejected due to database validation error (0 bookings imported): {exc}",
+                detail="CSV upload rejected due to a database validation error (0 bookings imported).",
             ) from exc
         await ws_manager.broadcast_to_org(
             ctx.organisation_id,
             "bookings.bulk_created",
-            {"count": len(serialized_created)},
+            {"count": len(created_bookings)},
         )
 
     return BookingBulkCreateResponse(
-        created_count=len(serialized_created),
+        created_count=len(created_bookings),
         failed_count=0,
-        created=serialized_created,
         errors=[],
     )
 

@@ -18,6 +18,14 @@ def test_booking_bulk_create_accepts_up_to_50000_rows_and_rejects_more():
         BookingBulkCreateRequest(bookings=[*rows, {}])
 
 
+def test_booking_bulk_create_response_contains_counts_and_errors_only():
+    from app.modules.operations.bookings.schemas import BookingBulkCreateResponse
+
+    response = BookingBulkCreateResponse(created_count=50000, failed_count=0, errors=[])
+
+    assert response.model_dump() == {"created_count": 50000, "failed_count": 0, "errors": []}
+
+
 def test_service_code_is_not_a_client_input_field():
     payload = ServiceCatalogCreate.model_validate({
         "name": "Airport Transfer",

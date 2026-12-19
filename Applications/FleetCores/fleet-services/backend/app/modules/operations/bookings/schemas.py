@@ -193,7 +193,6 @@ class BookingBulkCreateRequest(BaseModel):
 class BookingBulkCreateResponse(BaseModel):
     created_count: int
     failed_count: int
-    created: list[BookingResponse]
     errors: list[BookingBulkItemError]
 
 
