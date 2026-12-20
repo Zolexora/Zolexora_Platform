@@ -269,11 +269,41 @@ async def test_resolve_membership_employee_uses_single_query_when_active(monkeyp
     db.execute = AsyncMock(return_value=_MappingResult(expected))
 
     identity = dependencies.AuthenticatedIdentity(
-        id=uid, email="emp@fleet.test", zolexora_org_id="ZX-ORG-1111-2222-3333"
+        id=uid,
+        email="emp@fleet.test",
+        zolexora_org_id="ZX-ORG-1111-2222-3333",
+        is_business_session=True,
+        auth_role="Dispatcher",
     )
     row = await dependencies.resolve_membership(db, identity, None)
     assert row == expected
     assert db.execute.await_count == 1
+    assert "organisation_members" in str(db.execute.await_args.args[0])
+
+
+async def test_resolve_membership_employee_without_assignment_is_not_provisioned(monkeypatch):
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def fake_rls_bypass(db):
+        yield
+
+    class _MappingResult:
+        def mappings(self):
+            return self
+
+        def first(self):
+            return None
+
+    monkeypatch.setattr(dependencies, "rls_bypass", fake_rls_bypass)
+    db = AsyncMock()
+    db.execute = AsyncMock(return_value=_MappingResult())
+    identity = dependencies.AuthenticatedIdentity(
+        id=uuid.uuid4(), zolexora_org_id="ZX-ORG-NO-ROLE"
+    )
+
+    assert await dependencies.resolve_membership(db, identity, None) is None
+    assert db.execute.await_count == 0
 
 
 async def test_org_admin_or_commander_rejects_default_profile_view():

@@ -48,6 +48,9 @@ router = APIRouter(prefix="/api/v1/rosters", tags=["Shift Rosters"])
 
 
 _SHIFT_TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+MAX_ROSTER_CSV_BYTES = 1_000_000
+MAX_ROSTER_CSV_ROWS = 5_000
+MAX_ROSTER_CSV_ROUTES = 500
 
 
 def _validate_weekdays_list(value: Optional[List[int]]) -> Optional[List[int]]:
@@ -149,6 +152,13 @@ class RosterCsvImportRequest(BaseModel):
     default_booking_type: str = Field(default="ETS", min_length=1, max_length=64)
     default_duration_minutes: int = Field(default=120, ge=15, le=720)
     update_existing: bool = True
+
+    @field_validator("csv_text")
+    @classmethod
+    def validate_csv_size(cls, value: str) -> str:
+        if len(value.encode("utf-8")) > MAX_ROSTER_CSV_BYTES:
+            raise ValueError(f"CSV must not exceed {MAX_ROSTER_CSV_BYTES} bytes")
+        return value
 
 
 class RosterCsvImportResponse(BaseModel):
@@ -671,7 +681,12 @@ async def import_rosters_csv(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty or invalid CSV header")
 
     grouped: Dict[str, List[Dict[str, str]]] = defaultdict(list)
-    for raw_row in reader:
+    for row_number, raw_row in enumerate(reader, start=1):
+        if row_number > MAX_ROSTER_CSV_ROWS:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Roster CSV supports at most {MAX_ROSTER_CSV_ROWS} data rows",
+            )
         row = {str(k).strip().lower(): (str(v).strip() if v is not None else "") for k, v in raw_row.items() if k}
         rc = (row.get("route_code") or "").upper()
         addr = row.get("address") or row.get("pickup_address") or ""
@@ -679,6 +694,11 @@ async def import_rosters_csv(
             continue
         row["_resolved_address"] = addr
         grouped[rc].append(row)
+        if len(grouped) > MAX_ROSTER_CSV_ROUTES:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Roster CSV supports at most {MAX_ROSTER_CSV_ROUTES} routes",
+            )
 
     if not grouped:
         raise HTTPException(

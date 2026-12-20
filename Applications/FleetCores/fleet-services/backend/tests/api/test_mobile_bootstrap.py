@@ -109,7 +109,16 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert pd_res.status_code == 201
 
         # 1. Driver-only caller
-        drv_headers = auth(token(driver_uid, driver_email.upper(), org_id=zx_org))
+        drv_headers = auth(
+            token(
+                driver_uid,
+                driver_email.upper(),
+                org_id=zx_org,
+                account_type="member",
+                role="Driver",
+                is_business_session=True,
+            )
+        )
         drv_boot = await client.get("/api/v1/auth/mobile-bootstrap", headers=drv_headers)
         assert drv_boot.status_code == 200
         assert drv_boot.json()["driver"]["email"] == driver_email
@@ -117,7 +126,16 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert (await client.get("/api/v1/vendors/me", headers=drv_headers)).status_code == 404
 
         # 2. Vendor-only caller
-        vnd_headers = auth(token(vendor_uid, vendor_email, org_id=zx_org))
+        vnd_headers = auth(
+            token(
+                vendor_uid,
+                vendor_email,
+                org_id=zx_org,
+                account_type="member",
+                role="Vendor",
+                is_business_session=True,
+            )
+        )
         vnd_boot = await client.get("/api/v1/auth/mobile-bootstrap", headers=vnd_headers)
         assert vnd_boot.status_code == 200
         assert vnd_boot.json()["driver"] is None
@@ -126,7 +144,16 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert (await client.get("/api/v1/drivers/me", headers=vnd_headers)).status_code == 404
 
         # 3. Driver-cum-Vendor caller
-        cmb_headers = auth(token(combo_uid, combo_email, org_id=zx_org))
+        cmb_headers = auth(
+            token(
+                combo_uid,
+                combo_email,
+                org_id=zx_org,
+                account_type="member",
+                role="Driver",
+                is_business_session=True,
+            )
+        )
         cmb_boot = await client.get("/api/v1/auth/mobile-bootstrap", headers=cmb_headers)
         assert cmb_boot.status_code == 200
         assert cmb_boot.json()["driver"]["email"] == combo_email
@@ -135,7 +162,17 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert (await client.get("/api/v1/vendors/me", headers=cmb_headers)).status_code == 200
 
         # 4. Phone-only driver caller
-        ph_headers = auth(token(phone_driver_uid, None, phone_number=phone_only, org_id=zx_org))
+        ph_headers = auth(
+            token(
+                phone_driver_uid,
+                None,
+                phone_number=phone_only,
+                org_id=zx_org,
+                account_type="member",
+                role="Driver",
+                is_business_session=True,
+            )
+        )
         ph_boot = await client.get("/api/v1/auth/mobile-bootstrap", headers=ph_headers)
         assert ph_boot.status_code == 200
         assert ph_boot.json()["driver"]["phone"] == phone_only
@@ -350,6 +387,9 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
                 tracker_uid,
                 f"tracker-{uuid.uuid4().hex[:6]}@mob.test",
                 org_id=zx_org,
+                account_type="member",
+                role="Tracker",
+                is_business_session=True,
                 permissions=["fleetcores:operations_tracking:view"],
             )
         )

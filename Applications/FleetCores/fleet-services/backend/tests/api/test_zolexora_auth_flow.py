@@ -10,7 +10,7 @@ def auth(t: str) -> dict:
     return {"Authorization": f"Bearer {t}"}
 
 
-async def test_employee_joins_linked_workspace_and_admin_links_it():
+async def test_employee_needs_provisioned_role_before_joining_linked_workspace():
     zx_org = f"ZX-ORG-{uuid.uuid4().hex[:4].upper()}-TEST-0001"
     owner, admin, employee = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -42,11 +42,33 @@ async def test_employee_joins_linked_workspace_and_admin_links_it():
         )
         assert res.status_code == 200
 
-        # Employee now lands in the linked workspace, whatever X-Organization-Id says
+        # Linking a workspace does not let an identity with no AuthGuard role enter.
         me = await client.get("/api/v1/auth/me", headers={**emp, "X-Organization-Id": str(uuid.uuid4())})
-        assert me.json()["organisation_id"] == org_id
-        assert me.json()["is_commander"] is False
-        assert (await client.get("/api/v1/organisations/me", headers=emp)).json()["id"] == org_id
+        assert me.json()["organisation_id"] is None
+        assert (await client.get("/api/v1/organisations/me", headers=emp)).status_code == 403
+
+        from app.db.session import AsyncSessionLocal, rls_bypass
+        from sqlalchemy import text
+
+        async with AsyncSessionLocal() as db:
+            async with rls_bypass(db):
+                member_count = (await db.execute(
+                    text("SELECT count(*) FROM organisation_members WHERE organisation_id = :org AND user_id = :user"),
+                    {"org": org_id, "user": employee},
+                )).scalar_one()
+        assert member_count == 0
+
+        # AuthGuard members carry their required organisation role in the business session.
+        assigned_emp = auth(token(
+            employee,
+            "driver@fleet.test",
+            org_id=zx_org,
+            account_type="member",
+            role="Dispatcher",
+            is_business_session=True,
+        ))
+        joined = await client.get("/api/v1/organisations/me", headers=assigned_emp)
+        assert joined.status_code == 200 and joined.json()["id"] == org_id
 
 
 async def test_invalid_or_missing_token_is_401():

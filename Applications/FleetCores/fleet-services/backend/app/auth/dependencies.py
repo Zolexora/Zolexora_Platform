@@ -192,9 +192,9 @@ async def resolve_membership(
 ) -> Optional[Dict[str, Any]]:
     """The caller's ACTIVE membership, or None.
 
-    Employee logins (org_id handle in the token) belong to exactly the FleetCores organisation linked to
-    that org handle by a platform admin; the auth service vouches for org membership, so the
-    FleetCores membership is created on first login. X-Organization-Id is ignored for them.
+    Employee logins (org_id handle in the token) belong only to a linked workspace and an AuthGuard
+    business session with an assigned organisation role. The local membership row is a tenant identity
+    mirror; business-session permissions remain authoritative in AuthGuard. X-Organization-Id is ignored.
     Public users pick among their memberships with X-Organization-Id (default: oldest).
     """
     use_cache = settings.ENVIRONMENT != "test"
@@ -211,6 +211,8 @@ async def resolve_membership(
 
     async with rls_bypass(db):
         if identity.zolexora_org_id:
+            if not identity.is_business_session or not identity.auth_role or not identity.auth_role.strip():
+                return None
             row = (await db.execute(
                 text(
                     f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
@@ -225,7 +227,8 @@ async def resolve_membership(
                 if use_cache:
                     _lru_set(_MEMBERSHIP_CACHE, cache_key, res_dict, now)
                 return res_dict
-            # First employee login: auto-provision membership once when the org is linked.
+            # AuthGuard requires a role when it creates a business member. Do not mirror
+            # incomplete identities into the FleetCores tenant membership table.
             org = (await db.execute(
                 text("SELECT id FROM public.organisations WHERE upper(zolexora_org_id) = :z AND status = 'ACTIVE'"),
                 {"z": normalized_zolexora_org_id},
