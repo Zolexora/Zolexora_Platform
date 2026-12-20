@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Building2,
@@ -68,6 +68,7 @@ function formatDate(iso: string) {
 export function TenantsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [offset, setOffset] = useState(0);
   const [confirmSuspendOrg, setConfirmSuspendOrg] = useState<Organisation | null>(null);
@@ -75,17 +76,23 @@ export function TenantsPage() {
 
   // Quota form state
   const [quotaTier, setQuotaTier] = useState('STANDARD');
-  const [quotaMembers, setQuotaMembers] = useState(50);
-  const [quotaVehicles, setQuotaVehicles] = useState(100);
-  const [quotaDuties, setQuotaDuties] = useState(1000);
+  const [quotaMembers, setQuotaMembers] = useState('50');
+  const [quotaVehicles, setQuotaVehicles] = useState('100');
+  const [quotaDuties, setQuotaDuties] = useState('1000');
+  const [quotaError, setQuotaError] = useState('');
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => setSearchTerm(search.trim()), 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [search]);
 
   const params = new URLSearchParams({ limit: '50', offset: String(offset) });
-  if (search.trim()) params.set('search', search.trim());
+  if (searchTerm) params.set('search', searchTerm);
   if (statusFilter !== 'ALL') params.set('status', statusFilter);
   const { data: page, isLoading, error, refetch } = useQuery<{
     items: Organisation[]; total: number; limit: number; offset: number;
   }>({
-    queryKey: ['admin-orgs', search.trim(), statusFilter, offset],
+    queryKey: ['admin-orgs', searchTerm, statusFilter, offset],
     queryFn: () => apiClient(`/api/v1/admin/organisations?${params.toString()}`),
     retry: false,
   });
@@ -146,14 +153,29 @@ export function TenantsPage() {
       max_duties_per_month: 1000,
     };
     setQuotaTier(q.tier);
-    setQuotaMembers(q.max_members);
-    setQuotaVehicles(q.max_vehicles);
-    setQuotaDuties(q.max_duties_per_month);
+    setQuotaMembers(String(q.max_members));
+    setQuotaVehicles(String(q.max_vehicles));
+    setQuotaDuties(String(q.max_duties_per_month));
+    setQuotaError('');
   };
 
   const handleSaveQuota = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingQuotaOrg) return;
+    const values = [
+      { value: quotaMembers, max: 10000, label: 'Members' },
+      { value: quotaVehicles, max: 50000, label: 'Vehicles' },
+      { value: quotaDuties, max: 1000000, label: 'Monthly duties' },
+    ];
+    const invalid = values.find(({ value, max }) => {
+      const parsed = Number(value);
+      return !value.trim() || !Number.isInteger(parsed) || parsed < 1 || parsed > max;
+    });
+    if (invalid) {
+      setQuotaError(`${invalid.label} must be a whole number within the allowed range.`);
+      return;
+    }
+    setQuotaError('');
     updateQuotaMutation.mutate({
       id: editingQuotaOrg.id,
       quota: {
@@ -212,6 +234,7 @@ export function TenantsPage() {
           <input
             value={search}
             onChange={e => { setSearch(e.target.value); setOffset(0); }}
+            maxLength={120}
             placeholder="Search organisations by name or type…"
             className="w-full rounded-xl border border-silver-800 bg-brand-near pl-9 pr-4 py-2.5 text-sm text-white placeholder-silver-700 focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500"
           />
@@ -378,7 +401,7 @@ export function TenantsPage() {
               Organisation: <strong className="text-white">{editingQuotaOrg.name}</strong>
             </p>
 
-            <form onSubmit={handleSaveQuota} className="mt-5 space-y-4">
+            <form noValidate onSubmit={handleSaveQuota} className="mt-5 space-y-4">
               <div>
                 <label className="block text-xs font-medium text-silver-400 mb-1">Service Tier</label>
                 <select
@@ -398,10 +421,12 @@ export function TenantsPage() {
                   <label className="block text-xs font-medium text-silver-400 mb-1">Max Users / Members</label>
                   <input
                     type="number"
+                    required
                     min="1"
                     max="10000"
+                    step="1"
                     value={quotaMembers}
-                    onChange={e => setQuotaMembers(Number(e.target.value))}
+                    onChange={e => { setQuotaMembers(e.target.value); setQuotaError(''); }}
                     className="w-full rounded-xl border border-silver-800 bg-brand-black px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                   />
                 </div>
@@ -409,10 +434,12 @@ export function TenantsPage() {
                   <label className="block text-xs font-medium text-silver-400 mb-1">Max Fleet Vehicles</label>
                   <input
                     type="number"
+                    required
                     min="1"
                     max="50000"
+                    step="1"
                     value={quotaVehicles}
-                    onChange={e => setQuotaVehicles(Number(e.target.value))}
+                    onChange={e => { setQuotaVehicles(e.target.value); setQuotaError(''); }}
                     className="w-full rounded-xl border border-silver-800 bg-brand-black px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                   />
                 </div>
@@ -422,13 +449,17 @@ export function TenantsPage() {
                 <label className="block text-xs font-medium text-silver-400 mb-1">Max Monthly Duties</label>
                 <input
                   type="number"
+                  required
                   min="1"
                   max="1000000"
+                  step="1"
                   value={quotaDuties}
-                  onChange={e => setQuotaDuties(Number(e.target.value))}
+                  onChange={e => { setQuotaDuties(e.target.value); setQuotaError(''); }}
                   className="w-full rounded-xl border border-silver-800 bg-brand-black px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
                 />
               </div>
+
+              {quotaError && <p role="alert" className="text-xs text-rose-300">{quotaError}</p>}
 
               <div className="mt-6 flex gap-3 pt-2">
                 <button

@@ -1,0 +1,31 @@
+{
+  "name": "@zolexora/fleet-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "exports": {
+    "./components/Button": "./src/components/Button.tsx",
+    "./components/Card": "./src/components/Card.tsx",
+    "./components/ComplianceBadge": "./src/components/ComplianceBadge.tsx",
+    "./components/Input": "./src/components/Input.tsx",
+    "./components/MilestoneTracker": "./src/components/MilestoneTracker.tsx",
+    "./components/OfflineBanner": "./src/components/OfflineBanner.tsx",
+    "./components/OpsToastBanner": "./src/components/OpsToastBanner.tsx",
+    "./components/StatusBadge": "./src/components/StatusBadge.tsx",
+    "./components/TurnstileWebView": "./src/components/TurnstileWebView.tsx",
+    "./lib/compliance": "./src/lib/compliance.ts",
+    "./lib/personas": "./src/lib/personas.ts",
+    "./lib/theme": "./src/lib/theme.ts",
+    "./types/fleetcores": "./src/types/fleetcores.ts"
+  },
+  "peerDependencies": {
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-webview": "13.15.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.1.17",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-native-webview": "13.15.0"
+  }
+}

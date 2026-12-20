@@ -21,9 +21,6 @@
     "cli:check": "bash ../../CmdHelper/dev/setup-cli-ecosystem.sh --check",
     "cli:setup": "bash ../../CmdHelper/dev/setup-cli-ecosystem.sh",
     "cli:docs": "bash ../../CmdHelper/dev/setup-cli-ecosystem.sh --docs",
-    "ecosystem:check": "bash ../../CmdHelper/dev/setup-cli-ecosystem.sh --check",
-    "ecosystem:setup": "bash ../../CmdHelper/dev/setup-cli-ecosystem.sh",
-    "ecosystem:docs": "bash ../../CmdHelper/dev/setup-cli-ecosystem.sh --docs",
     "dev:mobile": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/fleet-corporate run dev",
     "dev:mobile:c": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/fleet-corporate run dev",
     "dev:mobile:u": "bash ../../CmdHelper/setup/with-infisical.sh . pnpm --filter @zolexora/yatraago-user run dev",
@@ -35,8 +32,5 @@
     "mobile:typecheck": "pnpm --filter @zolexora/fleet-corporate run typecheck",
     "mobile:typecheck:u": "pnpm --filter @zolexora/yatraago-user run typecheck",
     "mobile:typecheck:r": "pnpm --filter @zolexora/yatraago-capt run typecheck"
-  },
-  "dependencies": {
-    "sonner": "^2.0.8"
   }
 }

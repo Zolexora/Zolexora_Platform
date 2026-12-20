@@ -19,6 +19,7 @@
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
+    "@zolexora/fleet-mobile": "workspace:*",
     "@tanstack/react-query": "catalog:",
     "@zolexora/utils": "workspace:*",
     "expo": "~54.0.27",
