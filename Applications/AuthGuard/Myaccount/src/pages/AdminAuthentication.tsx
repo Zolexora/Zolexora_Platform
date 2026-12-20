@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Loader2, Shield } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Loader2, Shield } from 'lucide-react';
 import { TurnstileWidget, type TurnstileWidgetRef } from '@zolexora/auth-client/turnstile';
 import { ApiError, apiRequest } from '../lib/api';
 import { getTurnstileSiteKey } from '../lib/env';
@@ -22,6 +22,7 @@ export function AdminAuthentication() {
   const turnstileRef = useRef<TurnstileWidgetRef | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -164,10 +165,29 @@ export function AdminAuthentication() {
             Email
             <input className={`${input} mt-1.5`} type="email" autoComplete="email" autoFocus required value={email} onChange={(event) => setEmail(event.target.value)} />
           </label>
-          <label className="block text-sm font-medium text-[var(--ink)]">
-            Password
-            <input className={`${input} mt-1.5`} type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
-          </label>
+          <div className="block text-sm font-medium text-[var(--ink)]">
+            <label htmlFor="admin-password">Password</label>
+            <div className="relative mt-1.5">
+              <input
+                id="admin-password"
+                className={`${input} pr-11`}
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                required
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <button
+                type="button"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                title={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword((visible) => !visible)}
+                className="absolute inset-y-0 right-0 z-10 inline-flex w-11 items-center justify-center rounded-r-xl text-[var(--muted)] hover:bg-[var(--surface-soft)] hover:text-[var(--ink)] cursor-pointer"
+              >
+                {showPassword ? <EyeOff className="h-5 w-5" strokeWidth={2} /> : <Eye className="h-5 w-5" strokeWidth={2} />}
+              </button>
+            </div>
+          </div>
           {siteKey && <div className="flex justify-center"><TurnstileWidget ref={turnstileRef} siteKey={siteKey} action="track3-admin-authentication" theme={theme} onVerify={setTurnstileToken} onExpire={() => setTurnstileToken('')} /></div>}
           {error && <p role="alert" className="rounded-xl border border-[var(--danger-border)] bg-[var(--danger-soft)] p-3 text-sm text-[var(--danger)]">{error}</p>}
           <button type="submit" disabled={busy || !requestValid || !siteKey || !turnstileToken} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-[var(--accent-ink)] hover:opacity-90 disabled:opacity-50">
