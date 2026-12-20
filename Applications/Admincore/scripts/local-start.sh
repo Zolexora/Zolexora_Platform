@@ -119,13 +119,76 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
+# Check if anything is already listening on a port; if so, stop it before starting.
+_listening_pids() {
+  local port="$1"
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -tiTCP:"$port" -sTCP:LISTEN 2>/dev/null || true
+  elif command -v fuser >/dev/null 2>&1; then
+    fuser -n tcp "$port" 2>/dev/null | tr ' ' '\n' || true
+  fi
+}
+
+free_port() {
+  local port="$1"
+  local pids=()
+  if ! command -v lsof >/dev/null 2>&1 && ! command -v fuser >/dev/null 2>&1; then
+    echo "Warning: install lsof or fuser to auto-free port $port." >&2
+    return 0
+  fi
+  mapfile -t pids < <(_listening_pids "$port")
+  ((${#pids[@]} == 0)) && return 0
+
+  echo "Port $port is in use (PID: ${pids[*]}). Stopping existing process(es)..."
+  kill -TERM "${pids[@]}" 2>/dev/null || true
+  for _ in 1 2 3 4 5 6; do
+    mapfile -t pids < <(_listening_pids "$port")
+    if ((${#pids[@]} == 0)); then
+      echo "Port $port is now free."
+      return 0
+    fi
+    sleep 0.5
+  done
+  echo "Force-stopping stubborn process(es) on port $port (PID: ${pids[*]})..."
+  kill -KILL "${pids[@]}" 2>/dev/null || true
+  sleep 0.2
+  if [[ -n "$(_listening_pids "$port")" ]]; then
+    echo "Error: could not free port $port." >&2
+    exit 1
+  fi
+  echo "Port $port is now free."
+}
+
+FRONTEND_PORT=3095
+BACKEND_PORT=4041
+if [[ -n "${ADMINCORE_API_PROXY_TARGET:-}" ]]; then
+  _proxy_port="$(python3 -c 'import sys; from urllib.parse import urlsplit; p = urlsplit(sys.argv[1]).port; print(p or "")' "$ADMINCORE_API_PROXY_TARGET" 2>/dev/null || true)"
+  [[ -n "$_proxy_port" ]] && BACKEND_PORT="$_proxy_port"
+fi
+
+probe_url() {
+  local url="$1"
+  if ! command -v curl >/dev/null 2>&1; then
+    echo "unknown (curl not installed)"
+    return 0
+  fi
+  local code
+  code="$(curl -sS -o /dev/null -w "%{http_code}" --max-time 3 "$url" 2>/dev/null || echo "000")"
+  if [[ "$code" == "000" ]]; then
+    echo "unreachable"
+  else
+    echo "HTTP $code"
+  fi
+}
+
 case " $SERVICES " in
   *" backend "*)
+    free_port "$BACKEND_PORT"
     bash Applications/Admincore/scripts/api-setup.sh
-    echo "Starting Admincore API (port 4041)..."
+    echo "Starting Admincore API (port $BACKEND_PORT)..."
     setsid env PYTHONPATH=Applications/Admincore/backend \
       Applications/Admincore/backend/.venv/bin/python -m uvicorn app.main:app \
-      --reload --reload-dir Applications/Admincore/backend/app --host 127.0.0.1 --port 4041 \
+      --reload --reload-dir Applications/Admincore/backend/app --host 127.0.0.1 --port "$BACKEND_PORT" \
       --app-dir Applications/Admincore/backend &
     PIDS+=("$!")
     ;;
@@ -133,9 +196,10 @@ esac
 
 case " $SERVICES " in
   *" frontend "*)
+    free_port "$FRONTEND_PORT"
     ensure_shared_packages
-    echo "Starting Admincore frontend (port 3095)..."
-    setsid bash -c 'cd Applications/Admincore/frontend && exec node node_modules/next/dist/bin/next dev -p 3095' &
+    echo "Starting Admincore frontend (port $FRONTEND_PORT)..."
+    setsid bash -c "cd Applications/Admincore/frontend && exec node node_modules/next/dist/bin/next dev -p $FRONTEND_PORT" &
     PIDS+=("$!")
     ;;
 esac
@@ -147,13 +211,29 @@ fi
 
 echo "======================================"
 echo "Services are starting! (Press Ctrl+C to stop all)"
+echo "- Environment: $INFISICAL_ENV"
 case " $SERVICES " in
-  *" frontend "*) echo "- Admincore: http://localhost:3095" ;;
+  *" frontend "*)
+    echo "- Admincore: http://localhost:$FRONTEND_PORT (API proxy: $ADMINCORE_API_PROXY_TARGET)"
+    ;;
 esac
 case " $SERVICES " in
-  *" backend "*) echo "- Admincore API: http://localhost:4041/api" ;;
+  *" backend "*)
+    echo "- Admincore API: http://127.0.0.1:$BACKEND_PORT/api"
+    [[ -n "${CORS_ORIGINS:-}" ]] && echo "- CORS_ORIGINS: $CORS_ORIGINS"
+    ;;
 esac
-echo "- AuthGuard must be running separately."
+if [[ -n "${AUTH_SERVICE_PUBLIC_URL:-}" ]]; then
+  echo "- AuthGuard: $AUTH_SERVICE_PUBLIC_URL ($(probe_url "${AUTH_SERVICE_PUBLIC_URL%/}/health"))"
+elif [[ -n "${AUTH_SERVICE_URL:-}" ]]; then
+  echo "- AuthGuard: $AUTH_SERVICE_URL ($(probe_url "${AUTH_SERVICE_URL%/}/health"))"
+fi
+if [[ -n "${MYACCOUNT_PUBLIC_URL:-}" ]]; then
+  echo "- MyAccount: $MYACCOUNT_PUBLIC_URL ($(probe_url "${MYACCOUNT_PUBLIC_URL%/}"))"
+fi
+if [[ "${CODESPACES:-}" == "true" ]]; then
+  echo "- Codespace: check VS Code Ports tab for port $FRONTEND_PORT mapping (must be localhost:$FRONTEND_PORT for OAuth/CSRF)."
+fi
 echo "======================================"
 
 if [[ "${#PIDS[@]}" -eq 1 ]]; then
