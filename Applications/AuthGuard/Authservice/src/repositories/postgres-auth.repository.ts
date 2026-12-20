@@ -282,6 +282,40 @@ export class PostgresAuthRepository implements IAuthRepository {
     };
   }
 
+  public async listPlatformAdmins(): Promise<PlatformAdminRecord[]> {
+    const res = await this.adminDb.query(
+      `SELECT id, zolexora_id, username, email, password_hash, role, permissions, is_platform_admin, status
+       FROM platform_admin_users ORDER BY email`,
+    );
+    return res.rows.map((row) => ({ ...row, permissions: Array.isArray(row.permissions) ? row.permissions : [], is_platform_admin: Boolean(row.is_platform_admin) }));
+  }
+
+  public async createPlatformAdmin(data: Pick<PlatformAdminRecord, "zolexora_id" | "username" | "email" | "password_hash" | "role" | "permissions">): Promise<PlatformAdminRecord | null> {
+    try {
+      const res = await this.adminDb.query(
+        `INSERT INTO platform_admin_users (zolexora_id, username, email, password_hash, role, permissions, is_platform_admin, status)
+         VALUES ($1, $2, $3, $4, $5, $6, true, 'active')
+         RETURNING id, zolexora_id, username, email, password_hash, role, permissions, is_platform_admin, status`,
+        [data.zolexora_id, data.username, data.email, data.password_hash, data.role, JSON.stringify(data.permissions)],
+      );
+      const row = res.rows[0];
+      return row ? { ...row, permissions: Array.isArray(row.permissions) ? row.permissions : [], is_platform_admin: Boolean(row.is_platform_admin) } : null;
+    } catch (err) {
+      if (isUniqueViolation(err)) return null;
+      throw err;
+    }
+  }
+
+  public async updatePlatformAdmin(id: string, role: string, status: PlatformAdminRecord["status"]): Promise<PlatformAdminRecord | null> {
+    const res = await this.adminDb.query(
+      `UPDATE platform_admin_users SET role = $2, status = $3 WHERE id = $1::uuid
+       RETURNING id, zolexora_id, username, email, password_hash, role, permissions, is_platform_admin, status`,
+      [id, role, status],
+    );
+    const row = res.rows[0];
+    return row ? { ...row, permissions: Array.isArray(row.permissions) ? row.permissions : [], is_platform_admin: Boolean(row.is_platform_admin) } : null;
+  }
+
   // Revocation
   public async revokeToken(
     targetId: string,

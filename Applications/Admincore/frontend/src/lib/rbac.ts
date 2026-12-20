@@ -14,5 +14,6 @@ export function pagePermission(pathname: string): string[] | null {
   }
   if (pathname === '/catalog') return ['admincore:catalog:read'];
   if (pathname === '/admin-audit') return ['admincore:audit:read'];
+  if (pathname === '/users') return ['admincore:admins:manage'];
   return null;
 }

@@ -105,6 +105,15 @@ export default function Sidebar({ isCollapsed, setIsCollapsed, permissions }: Si
       permission: ['admincore:audit:read'],
       badgeColor: 'bg-[var(--surface-soft)] text-[var(--ink)] border-[var(--border)]',
     },
+    {
+      href: '/users',
+      label: 'Administrator users',
+      shortLabel: 'Admins',
+      icon: KeyIcon,
+      badge: 'RBAC',
+      permission: ['admincore:admins:manage'],
+      badgeColor: 'bg-[var(--accent-soft)] text-[var(--accent)] border-[var(--border)]',
+    },
   ];
   const visibleNavItems = navItems.filter((item) => item.permission.every((permission) => permissions.has(permission)));
 

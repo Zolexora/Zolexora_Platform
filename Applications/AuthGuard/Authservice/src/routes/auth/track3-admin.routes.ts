@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { verifyPassword } from "@zolexora/utils";
+import { hashPassword, verifyPassword } from "@zolexora/utils";
 import { createAuthMiddleware } from "../../middleware/auth.middleware.js";
 import { IAuthRepository } from "../../repositories/types.js";
 import { TurnstileService } from "../../services/turnstile.service.js";
@@ -13,6 +13,7 @@ import { CipherService } from "../../services/cipher.service.js";
 import { SecurityStore } from "../../stores/security.store.js";
 import { assertPasswordSize, getRemoteIp, getTurnstileToken } from "./request.js";
 import { parse } from "../business/context.js";
+import { ADMINCORE_PERMISSION, requireAdmincorePermission } from "../../rbac/admincore-permissions.js";
 
 const ADMINCORE_PRODUCT = "zolexora-admincore";
 
@@ -42,6 +43,7 @@ export async function track3AdminRoutes(
 ) {
   const tags = ["Platform Admin"];
   const authenticate = createAuthMiddleware({ tokenService: opts.tokenService, repo: opts.repo });
+  const adminRoles = ["superadmin", "operations_admin", "security_reviewer", "security_config_admin", "email_operator", "auditor"] as const;
   const allowedOrigins = new Set(
     opts.allowedRedirectOrigins.map((value) => {
       try {
@@ -66,6 +68,54 @@ export async function track3AdminRoutes(
     }
     return parsed.toString();
   };
+
+  app.get("/api/v1/admin/platform-admins", { preHandler: [authenticate] }, async (req) => {
+    requireAdmincorePermission(req, ADMINCORE_PERMISSION.adminsManage);
+    const admins = await opts.repo.listPlatformAdmins();
+    return { admins: admins.map(({ id, username, email, role, status, is_platform_admin }) => ({ id, username, email, role, status, is_platform_admin })) };
+  });
+
+  app.post("/api/v1/admin/platform-admins", { preHandler: [authenticate] }, async (req) => {
+    requireAdmincorePermission(req, ADMINCORE_PERMISSION.adminsManage);
+    const body = parse(z.object({
+      username: z.string().trim().min(3).max(80).regex(/^[a-zA-Z0-9_.-]+$/),
+      email: z.string().trim().email().max(254),
+      password: z.string().min(12).max(1024),
+      role: z.enum(adminRoles),
+    }).strict(), req.body);
+    const email = body.email.toLowerCase();
+    const admin = await opts.repo.createPlatformAdmin({
+      zolexora_id: email,
+      username: body.username.toLowerCase(),
+      email,
+      password_hash: await hashPassword(body.password),
+      role: body.role,
+      permissions: ["*"],
+    });
+    if (!admin) throw new AppError({ statusCode: 409, code: "AUTH_ADMIN_EXISTS", message: "An administrator already uses that email or username." });
+    return { admin: { id: admin.id, username: admin.username, email: admin.email, role: admin.role, status: admin.status, is_platform_admin: admin.is_platform_admin } };
+  });
+
+  app.patch<{ Params: { id: string } }>("/api/v1/admin/platform-admins/:id", { preHandler: [authenticate] }, async (req) => {
+    requireAdmincorePermission(req, ADMINCORE_PERMISSION.adminsManage);
+    const { id } = parse(z.object({ id: z.string().uuid() }), req.params);
+    const body = parse(z.object({ role: z.enum(adminRoles), status: z.enum(["active", "suspended", "deactivated"]) }).strict(), req.body);
+    const target = await opts.repo.getAdminById(id);
+    if (!target) throw new AppError({ statusCode: 404, code: "AUTH_ADMIN_NOT_FOUND", message: "Administrator not found." });
+    if (target.id === req.user?.uid && (body.status !== "active" || body.role !== "superadmin")) {
+      throw new AppError({ statusCode: 400, code: "AUTH_ADMIN_SELF_CHANGE", message: "You cannot suspend or demote your own account." });
+    }
+    if (target.role === "superadmin" && target.status === "active" && (body.role !== "superadmin" || body.status !== "active")) {
+      const activeSuperadmins = (await opts.repo.listPlatformAdmins()).filter((admin) => admin.role === "superadmin" && admin.status === "active");
+      if (activeSuperadmins.length <= 1) throw new AppError({ statusCode: 400, code: "AUTH_LAST_SUPERADMIN", message: "At least one active superadmin must remain." });
+    }
+    const updated = await opts.repo.updatePlatformAdmin(target.id, body.role, body.status);
+    if (!updated) throw new AppError({ statusCode: 404, code: "AUTH_ADMIN_NOT_FOUND", message: "Administrator not found." });
+    if (body.status !== "active" || target.role !== body.role) {
+      await opts.repo.revokeToken(target.id, "user_all_tokens", "Platform administrator access changed", req.user?.uid ?? target.id);
+    }
+    return { admin: { id: updated.id, username: updated.username, email: updated.email, role: updated.role, status: updated.status, is_platform_admin: updated.is_platform_admin } };
+  });
 
   // Validate the exact redirect before MyAccount displays its password form.
   // The result reveals only whether this callback is allowed, not the allowlist.

@@ -21,6 +21,7 @@ export const ADMINCORE_PERMISSION = {
   catalogRead: "admincore:catalog:read",
   catalogManage: "admincore:catalog:manage",
   auditRead: "admincore:audit:read",
+  adminsManage: "admincore:admins:manage",
 } as const;
 
 export type AdmincorePermission = typeof ADMINCORE_PERMISSION[keyof typeof ADMINCORE_PERMISSION];

@@ -112,6 +112,9 @@ export interface IAuthRepository {
   // Track 2: Platform Admin
   getAdminByIdentifier(identifier: string): Promise<PlatformAdminRecord | null>;
   getAdminById(id: string): Promise<PlatformAdminRecord | null>;
+  listPlatformAdmins(): Promise<PlatformAdminRecord[]>;
+  createPlatformAdmin(data: Pick<PlatformAdminRecord, "zolexora_id" | "username" | "email" | "password_hash" | "role" | "permissions">): Promise<PlatformAdminRecord | null>;
+  updatePlatformAdmin(id: string, role: string, status: PlatformAdminRecord["status"]): Promise<PlatformAdminRecord | null>;
 
   // Revocation & Sessions
   revokeToken(

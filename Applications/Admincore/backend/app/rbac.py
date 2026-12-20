@@ -24,6 +24,7 @@ IDENTITY_CONFIGURE = "admincore:identity:configure"
 CATALOG_READ = "admincore:catalog:read"
 CATALOG_MANAGE = "admincore:catalog:manage"
 AUDIT_READ = "admincore:audit:read"
+ADMINS_MANAGE = "admincore:admins:manage"
 
 ADMINCORE_PERMISSIONS = frozenset({
     ACCOUNTS_READ,
@@ -45,6 +46,7 @@ ADMINCORE_PERMISSIONS = frozenset({
     CATALOG_READ,
     CATALOG_MANAGE,
     AUDIT_READ,
+    ADMINS_MANAGE,
 })
 
 def effective_permissions(admin: dict) -> frozenset[str]:
