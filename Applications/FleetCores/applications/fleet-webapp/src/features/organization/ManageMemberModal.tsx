@@ -63,19 +63,25 @@ export function ManageMemberModal({
   const currentOrgRole = member?.roles.find((r) => r.scope === 'org');
   const currentFleetRole = member?.roles.find((r) => r.scope === 'fleetcores');
 
+  const memberId = member?.id ?? null;
+
+  useEffect(() => {
+    if (!memberId) return;
+    setTab(canManage ? 'profile' : 'access');
+    setPermSearch('');
+    setNewPassword('');
+    setConfirmRemove(false);
+  }, [memberId, canManage]);
+
   useEffect(() => {
     if (!member) return;
-    setTab(canManage ? 'profile' : 'access');
     setLegalName(member.legal_name || member.display_name || '');
     setPhone(member.phone_number || '');
     setAltPhone(member.alt_phone || '');
     setEmail(member.email || '');
     setOrgRoleId(member.roles.find((r) => r.scope === 'org')?.role_id || '');
     setFleetRoleId(member.roles.find((r) => r.scope === 'fleetcores')?.role_id || '');
-    setPermSearch('');
-    setNewPassword('');
-    setConfirmRemove(false);
-  }, [member, canManage]);
+  }, [member]);
 
   const orgRoles = useMemo(
     () => roles.filter((r) => r.scope === 'org' && !r.disabled && r.key !== 'owner'),

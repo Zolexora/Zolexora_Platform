@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 from pydantic import BaseModel, Field, ConfigDict
+from app.modules.identity.roles.models import RoleStatus
 
 
 # ---------------------------------------------------------------------------
@@ -200,5 +201,5 @@ class MemberWithRoleResponse(BaseModel):
     is_creator: bool
     role_id: Optional[uuid.UUID] = None
     role_name: Optional[str] = None
-    role_status: Optional[str] = None
+    role_status: Optional[RoleStatus] = None
     created_at: datetime

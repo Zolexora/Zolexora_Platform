@@ -646,10 +646,86 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
                             }),
                         )
                     else:
-                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "roles": []}))
+                        route.fulfill(
+                            status=200,
+                            content_type="application/json",
+                            body=json.dumps({
+                                "success": True,
+                                "roles": [
+                                    {
+                                        "id": "role-org-member",
+                                        "scope": "org",
+                                        "key": "member",
+                                        "name": "Member",
+                                        "built_in": True,
+                                        "disabled": False,
+                                        "permissions": ["org:profile:view"],
+                                        "blocks": [],
+                                        "members": 1,
+                                    },
+                                    {
+                                        "id": "role-fc-driver",
+                                        "scope": "fleetcores",
+                                        "key": "driver",
+                                        "name": "Driver",
+                                        "built_in": False,
+                                        "disabled": False,
+                                        "permissions": ["fleetcores:compliance_records:verify"],
+                                        "blocks": [],
+                                        "members": 1,
+                                    },
+                                ],
+                            }),
+                        )
                     return
                 if "/members" in url and "/organizations/" in url:
-                    route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "members": []}))
+                    central_members = state.setdefault(
+                        "central_members",
+                        [
+                            {
+                                "id": "member-e2e-1",
+                                "organization_id": ORG_ID,
+                                "user_id": None,
+                                "employee_id": None,
+                                "status": "active",
+                                "kind": "employee",
+                                "zolexora_id": "driver.e2e@zolexora.com",
+                                "email": "driver.e2e@example.com",
+                                "phone_number": "+919876543210",
+                                "alt_phone": None,
+                                "legal_name": "E2E Driver One",
+                                "display_name": "E2E Driver One",
+                                "roles": [
+                                    {"scope": "org", "role_id": "role-org-member", "key": "member", "name": "Member", "built_in": True},
+                                    {"scope": "fleetcores", "role_id": "role-fc-driver", "key": "driver", "name": "Driver", "built_in": False},
+                                ],
+                                "overrides": [],
+                            }
+                        ],
+                    )
+                    if method == "PATCH":
+                        body = route.request.post_data_json or {}
+                        target = central_members[0]
+                        for k in ("legal_name", "email", "phone_number", "alt_phone", "status"):
+                            if k in body:
+                                target[k] = body[k]
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "member": target}))
+                    elif method == "PUT" and "/overrides" in url:
+                        body = route.request.post_data_json or {}
+                        target = central_members[0]
+                        target["overrides"] = [o for o in target["overrides"] if o["permission_key"] != body.get("permission")]
+                        if body.get("effect"):
+                            target["overrides"].append({"permission_key": body["permission"], "effect": body["effect"]})
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True}))
+                    elif method == "PUT" and "/roles/" in url:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True}))
+                    elif method == "POST" and "/reset-password" in url:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True}))
+                    elif method == "DELETE":
+                        state["central_members"] = []
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True}))
+                    else:
+                        route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "members": central_members}))
                     return
                 if "/invites" in url and "/organizations/" in url:
                     route.fulfill(status=200, content_type="application/json", body=json.dumps({"success": True, "invites": []}))
@@ -1727,6 +1803,25 @@ class TestFleetCoresLiveUiE2E(unittest.TestCase):
             page.wait_for_selector("text=Bulk Create Members", timeout=15000)
             page.wait_for_selector("text=Download Template", timeout=15000)
             page.get_by_role("button", name="Cancel").click()
+
+            # In-app ManageMemberModal: Profile, Roles & Permissions, Security & Status
+            page.wait_for_selector("text=E2E Driver One", timeout=15000)
+            page.locator("tr:has-text('E2E Driver One') button[aria-label='Actions']").click()
+            page.get_by_role("menuitem", name="Edit & Manage Access").click()
+            page.wait_for_selector("text=Manage E2E Driver One", timeout=15000)
+            page.get_by_label("Legal Name").fill("E2E Driver Updated")
+            page.get_by_role("button", name="Save Profile").click()
+            page.wait_for_selector("text=Manage E2E Driver Updated", timeout=15000)
+            page.get_by_role("button", name="Roles & Permissions", exact=True).click()
+            page.wait_for_selector("text=Permission Overrides", timeout=15000)
+            page.get_by_role("button", name="fleetcores:finance_rate_cards:create").click()
+            page.wait_for_selector("text=+granted", timeout=15000)
+            page.get_by_role("button", name="Security & Status", exact=True).click()
+            page.wait_for_selector("text=Suspend Member", timeout=15000)
+            page.get_by_role("button", name="Suspend Member", exact=True).click()
+            page.wait_for_selector("text=Reactivate Member", timeout=15000)
+            page.get_by_role("button", name="Close", exact=True).click()
+            page.wait_for_selector("tr:has-text('E2E Driver Updated'):has-text('suspended')", timeout=15000)
 
             page.goto(f"{WEB_URL}/compliance", wait_until="domcontentloaded")
             page.wait_for_selector("h2:has-text('Compliance & Party Management')", timeout=15000)

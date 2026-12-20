@@ -183,6 +183,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 assert report["tables"]["rate_card_versions"]["source_count"] == 1
                 assert TenantRuntimeValidator(importer).run_validation()["success"] is True
         finally:
+            await s.rollback()
             async with rls_bypass(s):
                 await s.execute(text("DELETE FROM trip_events WHERE id = :id"), {"id": event_id})
                 await s.execute(text("DELETE FROM trips WHERE id = :id"), {"id": trip_id})

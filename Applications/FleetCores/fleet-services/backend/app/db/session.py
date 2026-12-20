@@ -107,8 +107,12 @@ async def rls_bypass(db: AsyncSession):
     db.info["_rls_bypass_depth"] = depth + 1
     if depth == 0:
         await db.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
+    body_failed = False
     try:
         yield
+    except BaseException:
+        body_failed = True
+        raise
     finally:
         new_depth = max(0, int(db.info.get("_rls_bypass_depth", 1)) - 1)
         if new_depth == 0:
@@ -117,6 +121,8 @@ async def rls_bypass(db: AsyncSession):
                 try:
                     await db.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
                 except Exception as exc:
+                    if not body_failed:
+                        raise
                     logger.debug("RLS bypass cleanup deferred to transaction rollback: %s", exc)
         else:
             db.info["_rls_bypass_depth"] = new_depth

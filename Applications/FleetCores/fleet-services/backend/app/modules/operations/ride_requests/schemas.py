@@ -2,6 +2,8 @@ import datetime
 import uuid
 from typing import Any, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field
+from app.modules.operations.bookings.enums import BookingStatus
+from app.modules.operations.duties.schemas import DutyStatus
 
 
 RideKind = Literal["YATRAAGO_RIDE", "CORPORATE_CAPTAIN_REQUEST"]
@@ -74,9 +76,9 @@ class RideRequestResponse(BaseModel):
     source_organisation_name: Optional[str] = None
     booking_id: Optional[uuid.UUID] = None
     booking_number: Optional[str] = None
-    booking_status: Optional[str] = None
+    booking_status: Optional[BookingStatus] = None
     duty_id: Optional[uuid.UUID] = None
-    duty_status: Optional[str] = None
+    duty_status: Optional[DutyStatus] = None
     captain_user_id: Optional[uuid.UUID] = None
     captain_name: Optional[str] = None
     captain_phone: Optional[str] = None

@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Load isolated test configuration from Infisical
         uses: ./.github/actions/infisical
         with:
@@ -42,11 +42,11 @@ jobs:
           project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
           path: /FleetCores
           environment: test
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Cache uv dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/uv
           key: uv-fleetcores-${{ runner.os }}-${{ hashFiles('Applications/FleetCores/fleet-services/backend/uv.lock') }}
@@ -95,7 +95,7 @@ jobs:
           - shard: 4-unit-and-db
             args: tests --ignore=tests/api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Load isolated test configuration from Infisical
         uses: ./.github/actions/infisical
         with:
@@ -104,11 +104,11 @@ jobs:
           project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
           path: /FleetCores
           environment: test
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Cache uv dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/uv
           key: uv-fleetcores-${{ runner.os }}-${{ hashFiles('Applications/FleetCores/fleet-services/backend/uv.lock') }}
@@ -132,7 +132,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node
         with:
           node-version: '22'
@@ -183,7 +183,7 @@ jobs:
       run:
         working-directory: Applications/FleetCores/fleet-services/backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Load staging database configuration from Infisical
         uses: ./.github/actions/infisical
         with:
@@ -192,7 +192,7 @@ jobs:
           project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
           path: /FleetCores
           environment: staging
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install locked migration dependencies
