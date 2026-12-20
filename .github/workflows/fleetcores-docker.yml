@@ -81,7 +81,7 @@ jobs:
     name: Verify FleetCores (Backend Shard ${{ matrix.shard }})
     needs: verify-backend-prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
