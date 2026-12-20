@@ -12,6 +12,7 @@ import {
   X,
   Upload,
   ExternalLink,
+  Settings2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuth } from '../auth/useAuth';
@@ -21,12 +22,14 @@ import { RowActionsMenu } from '../../components/RowActionsMenu';
 import { ZolexoraIdStatus, type ZolexoraIdCheckState } from '../../components/ZolexoraIdStatus';
 import { hasAnyPermission } from '../../lib/permissions';
 import { BulkCreateMembersModal } from './BulkCreateMembersModal';
+import { ManageMemberModal } from './ManageMemberModal';
 import {
   createEmployeeDirect,
   getMemberAccess,
   getPermissionCatalog,
   listCentralMembers,
   listCentralRoles,
+  type CentralMember,
   type CentralRole,
 } from '../../lib/authServiceApi';
 import { apiClient } from '../../lib/api';
@@ -59,6 +62,7 @@ export function MembersPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [explainMemberId, setExplainMemberId] = useState<string | null>(null);
+  const [manageMemberId, setManageMemberId] = useState<string | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
 
   // Unified Create Member & Login state (Staff, Client, Driver, Vendor — scoped to fleetcores)
@@ -151,6 +155,11 @@ export function MembersPage() {
   const baseRolePermSet = useMemo(
     () => new Set(selectedCreateRole?.permissions || []),
     [selectedCreateRole],
+  );
+
+  const managedMember: CentralMember | null = useMemo(
+    () => (manageMemberId ? members.find((m) => m.id === manageMemberId) ?? null : null),
+    [members, manageMemberId],
   );
 
   const refreshTeam = () => {
@@ -431,10 +440,17 @@ export function MembersPage() {
                           onClick: () => setExplainMemberId(member.id),
                         },
                         {
+                          key: 'manage-local',
+                          label: 'Edit & Manage Access',
+                          icon: <Settings2 className="h-3.5 w-3.5" />,
+                          tone: 'cyan',
+                          hidden: !(!isOwner && (canManage || canAssignProductRole || canOverride)),
+                          onClick: () => setManageMemberId(member.id),
+                        },
+                        {
                           key: 'manage',
                           label: 'Manage in MyAccount',
                           icon: <ExternalLink className="h-3.5 w-3.5" />,
-                          tone: 'cyan',
                           hidden: !(!isOwner && (canManage || canAssignProductRole || canOverride)),
                           href: `${MYACCOUNT_PUBLIC_URL()}/members?member=${encodeURIComponent(member.id)}`,
                           target: '_blank',
@@ -717,6 +733,19 @@ export function MembersPage() {
           queryClient.invalidateQueries({ queryKey: ['customers'] });
           queryClient.invalidateQueries({ queryKey: ['drivers'] });
         }}
+      />
+
+      <ManageMemberModal
+        member={managedMember}
+        orgId={zolexoraOrgId}
+        roles={roles}
+        allCatalogPerms={allCatalogPerms}
+        capabilities={capabilities}
+        canManage={canManage}
+        canAssignProductRole={canAssignProductRole}
+        canOverride={canOverride}
+        onClose={() => setManageMemberId(null)}
+        onUpdated={refreshTeam}
       />
     </div>
   );
