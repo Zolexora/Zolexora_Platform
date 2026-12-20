@@ -89,12 +89,26 @@ fi
 
 cleanup() {
   local exit_status=$?
-  trap - EXIT INT TERM
+  trap - EXIT INT TERM HUP
   echo -e "\nStopping local services..."
   for pid in "${PIDS[@]}"; do
-    kill -INT -- "-$pid" 2>/dev/null || true
+    kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  for _ in 1 2 3 4 5 6; do
+    local alive=0
+    for pid in "${PIDS[@]}"; do
+      if kill -0 -- "-$pid" 2>/dev/null; then
+        alive=1
+        break
+      fi
+    done
+    ((alive == 0)) && break
+    sleep 0.5
   done
   for pid in "${PIDS[@]}"; do
+    if kill -0 -- "-$pid" 2>/dev/null; then
+      kill -KILL -- "-$pid" 2>/dev/null || true
+    fi
     wait "$pid" 2>/dev/null || true
   done
   echo "All local services stopped."
