@@ -19,10 +19,12 @@ if [[ ! -x "$PYTHON" ]]; then
 fi
 
 cd "$BACKEND"
-echo "[fleet-test] $(date -u +%H:%M:%SZ) alembic upgrade head"
-timeout 120 "$PYTHON" -m alembic upgrade head
-echo "[fleet-test] $(date -u +%H:%M:%SZ) seed_platform_templates"
-timeout 120 "$PYTHON" -m app.modules.identity.roles.seed_platform_templates
+if [[ "${SKIP_DB_PREP:-0}" != "1" ]]; then
+  echo "[fleet-test] $(date -u +%H:%M:%SZ) alembic upgrade head"
+  timeout 120 "$PYTHON" -m alembic upgrade head
+  echo "[fleet-test] $(date -u +%H:%M:%SZ) seed_platform_templates"
+  timeout 120 "$PYTHON" -m app.modules.identity.roles.seed_platform_templates
+fi
 if [[ $# -eq 0 ]]; then
   set -- tests
 fi

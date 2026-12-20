@@ -28,10 +28,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  verify-backend:
-    name: Verify FleetCores (Backend)
+  verify-backend-prepare:
+    name: Verify FleetCores (Backend Lint & DB Prep)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Load isolated test configuration from Infisical
@@ -57,8 +57,11 @@ jobs:
         run: |
           python -m pip install --disable-pip-version-check 'uv==0.4.25'
           uv sync --frozen
-      - name: Validate backend and migration graph
+      - name: Validate backend, migration graph, and prepare test DB
         working-directory: Applications/FleetCores/fleet-services/backend
+        env:
+          INFISICAL_ENV: test
+          NODE_ENV: test
         run: |
           set -euo pipefail
           uv run python -m compileall -q app tests
@@ -71,12 +74,58 @@ jobs:
             echo "::error title=Invalid migration graph::FleetCores must have exactly one Alembic head."
             exit 1
           }
-      - name: Run backend test suite
+          timeout 120 uv run alembic upgrade head
+          timeout 120 uv run python -m app.modules.identity.roles.seed_platform_templates
+
+  verify-backend:
+    name: Verify FleetCores (Backend Shard ${{ matrix.shard }})
+    needs: verify-backend-prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1-ou
+            args: tests/api/test_operating_unit_scoping.py
+          - shard: 2-gap
+            args: tests/api/test_gap_features.py
+          - shard: 3-api
+            args: tests/api --ignore=tests/api/test_operating_unit_scoping.py --ignore=tests/api/test_gap_features.py
+          - shard: 4-unit-and-db
+            args: tests --ignore=tests/api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Load isolated test configuration from Infisical
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: c4ac7d07-f26f-4fb8-bd04-6d3e037079f9
+          path: /FleetCores
+          environment: test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Cache uv dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/uv
+          key: uv-fleetcores-${{ runner.os }}-${{ hashFiles('Applications/FleetCores/fleet-services/backend/uv.lock') }}
+          restore-keys: |
+            uv-fleetcores-${{ runner.os }}-
+      - name: Install locked backend development dependencies
+        working-directory: Applications/FleetCores/fleet-services/backend
+        run: |
+          python -m pip install --disable-pip-version-check 'uv==0.4.25'
+          uv sync --frozen
+      - name: Run backend test shard
         working-directory: Applications/FleetCores/fleet-services/backend
         env:
           INFISICAL_ENV: test
           NODE_ENV: test
-        run: bash ../../../../CmdHelper/setup/fleet-test.sh
+          SKIP_DB_PREP: '1'
+        run: bash ../../../../CmdHelper/setup/fleet-test.sh ${{ matrix.args }}
 
   verify-frontend:
     name: Verify FleetCores (Web & Mobile)
@@ -98,7 +147,7 @@ jobs:
           pnpm --filter @zolexora/yatraago-capt run typecheck
 
   images:
-    needs: [verify-backend, verify-frontend]
+    needs: [verify-backend-prepare, verify-backend, verify-frontend]
     uses: ./.github/workflows/reusable-docker-ghcr.yml
     with:
       product: fleetcores
