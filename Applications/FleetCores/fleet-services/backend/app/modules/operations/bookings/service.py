@@ -15,7 +15,6 @@ from sqlalchemy.orm.attributes import flag_modified
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
 from app.core.tenant_quotas import ensure_quota_capacity
-from app.core.geocoding import geocoding_service
 from app.core.time_engine import (
     DEFAULT_DUTY_DURATION,
     IST,
@@ -664,23 +663,6 @@ def _standard_field_validation_payload(
     return standard_values, master_values
 
 
-async def _geocode_route_items(ri: dict[str, Any]) -> None:
-    for array_key in ("passengers", "cargo_items"):
-        for item in ri.get(array_key) or []:
-            if not isinstance(item, dict):
-                continue
-            p_addr = str(item.get("pickup_address") or "").strip()
-            if p_addr and (item.get("pickup_lat") is None or item.get("pickup_lng") is None):
-                p_geo = await geocoding_service.geocode(p_addr)
-                if p_geo:
-                    item["pickup_lat"], item["pickup_lng"] = p_geo.latitude, p_geo.longitude
-            d_addr = str(item.get("drop_address") or "").strip()
-            if d_addr and (item.get("drop_lat") is None or item.get("drop_lng") is None):
-                d_geo = await geocoding_service.geocode(d_addr)
-                if d_geo:
-                    item["drop_lat"], item["drop_lng"] = d_geo.latitude, d_geo.longitude
-
-
 async def create_booking(
     ctx: OrgContext,
     req: BookingCreate,
@@ -757,7 +739,6 @@ async def create_booking(
     validate_booking_standard_fields(resolved_schema, standard_values)
     from app.modules.operations.booking_field_schemas.master_sheet import validate_master_db_column_rules
     await validate_master_db_column_rules(ctx.db, ctx.organisation_id, master_values, category=req.service_type.value)
-    await _geocode_route_items(ri)
 
     data = req.model_dump(exclude={"status"})
     data["duty_start_time"] = normalize_utc(data.get("duty_start_time"))
@@ -985,7 +966,6 @@ async def update_booking(ctx: OrgContext, booking_id: uuid.UUID, req: BookingUpd
             booking.route_info if isinstance(booking.route_info, dict) else {}, data["route_info"]
         )
         normalized_route = _normalize_route_info(booking.service_type.value, merged_route)
-        await _geocode_route_items(normalized_route)
         data["route_info"] = normalized_route
     for json_key in ("vehicle_requirements", "driver_requirements"):
         if json_key in data and data[json_key] is not None:
