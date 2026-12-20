@@ -6,6 +6,7 @@ if [[ "${INFISICAL_ENV:-}" != "test" ]]; then
   exit 1
 fi
 export NODE_ENV=test
+export PYTHONUNBUFFERED=1
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -18,9 +19,12 @@ if [[ ! -x "$PYTHON" ]]; then
 fi
 
 cd "$BACKEND"
-"$PYTHON" -m alembic upgrade head
-"$PYTHON" -m app.modules.identity.roles.seed_platform_templates
+echo "[fleet-test] $(date -u +%H:%M:%SZ) alembic upgrade head"
+timeout 120 "$PYTHON" -m alembic upgrade head
+echo "[fleet-test] $(date -u +%H:%M:%SZ) seed_platform_templates"
+timeout 120 "$PYTHON" -m app.modules.identity.roles.seed_platform_templates
 if [[ $# -eq 0 ]]; then
   set -- tests
 fi
-exec "$PYTHON" -m pytest -q "$@"
+echo "[fleet-test] $(date -u +%H:%M:%SZ) pytest $*"
+exec "$PYTHON" -m pytest -v -o faulthandler_timeout=90 --durations=15 "$@"

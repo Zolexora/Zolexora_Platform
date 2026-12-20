@@ -76,7 +76,7 @@ jobs:
         env:
           INFISICAL_ENV: test
           NODE_ENV: test
-        run: bash ../../../../CmdHelper/setup/fleet-test.sh --durations=15
+        run: bash ../../../../CmdHelper/setup/fleet-test.sh
 
   verify-frontend:
     name: Verify FleetCores (Web & Mobile)
