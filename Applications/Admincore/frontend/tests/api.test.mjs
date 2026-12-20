@@ -40,14 +40,13 @@ test('no session means no Authorization header', async () => {
 
 test('401 sends the user back to the login form', async () => {
   nextResponse = { status: 401, body: { detail: 'Invalid or expired session' } };
-  const res = await fetchAccounts();
+  await assert.rejects(fetchAccounts(), /Invalid or expired session/);
   assert.deepStrictEqual(events, [SESSION_EXPIRED_EVENT]);
-  assert.strictEqual(res.accounts.length, 0);
 });
 
 test('403 does not sign the user out', async () => {
   nextResponse = { status: 403, body: {} };
-  await fetchAccounts();
+  await assert.rejects(fetchAccounts(), /API error 403 on \/api\/accounts/);
   assert.deepStrictEqual(events, []);
 });
 
