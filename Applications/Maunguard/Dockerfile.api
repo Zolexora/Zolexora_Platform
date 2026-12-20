@@ -3,14 +3,15 @@ WORKDIR /repo
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY Applications/Maunguard/services/backend/package.json ./Applications/Maunguard/services/backend/package.json
-RUN pnpm --filter @zolexora/maunguard-backend... install --frozen-lockfile --prod --ignore-scripts
+RUN pnpm --filter @zolexora/maunkavach-backend... install --frozen-lockfile --prod --ignore-scripts
 
 FROM node:22-alpine AS runner
 WORKDIR /app
 RUN addgroup -S appgroup && adduser -S appuser -G appgroup
 COPY --from=builder /repo/node_modules ./node_modules
-COPY --from=builder /repo/Applications/Maunguard/services/backend/node_modules ./node_modules
-COPY --chown=appuser:appgroup Applications/Maunguard/services/backend/ .
+COPY --from=builder /repo/Applications/Maunguard/services/backend/node_modules ./Applications/Maunguard/services/backend/node_modules
+COPY --chown=appuser:appgroup Applications/Maunguard/services/backend/ ./Applications/Maunguard/services/backend/
+WORKDIR /app/Applications/Maunguard/services/backend
 USER appuser
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --retries=3 \

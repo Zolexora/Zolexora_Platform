@@ -3,7 +3,7 @@ WORKDIR /repo
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY Applications/Maunguard/apps/web/package.json ./Applications/Maunguard/apps/web/package.json
-RUN pnpm --filter @zolexora/maunguard-web... install --frozen-lockfile --ignore-scripts
+RUN pnpm --filter @zolexora/maunkavach-web... install --frozen-lockfile --ignore-scripts
 COPY Applications/Maunguard/apps/web/ ./Applications/Maunguard/apps/web/
 RUN pnpm --dir Applications/Maunguard/apps/web build
 
