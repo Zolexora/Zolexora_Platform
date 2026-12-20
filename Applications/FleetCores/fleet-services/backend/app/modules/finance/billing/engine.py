@@ -89,12 +89,15 @@ class FinancialEngine:
             cargo_items = ri.get("cargo_items") if isinstance(ri.get("cargo_items"), list) else []
             pax_count = len(pax_list) if pax_list else (ri.get("count") or ri.get("passenger_count") or 0)
             cargo_weight = (
-                sum(float(i.get("weight_kg") or 0) for i in cargo_items if isinstance(i, dict))
+                sum(
+                    (Decimal(str(i.get("weight_kg") or 0)) for i in cargo_items if isinstance(i, dict)),
+                    Decimal("0"),
+                )
                 if cargo_items
-                else (ri.get("weight_kg") or 0)
+                else Decimal(str(ri.get("weight_kg") or 0))
             )
             facts["passenger_count"] = Decimal(str(pax_count))
-            facts["cargo_weight_kg"] = Decimal(str(cargo_weight))
+            facts["cargo_weight_kg"] = cargo_weight
             facts["stop_count"] = Decimal(str(len(booking.stops or [])))
             facts["custom_fields"] = booking.custom_fields if isinstance(booking.custom_fields, dict) else {}
             facts["booking_record"] = {

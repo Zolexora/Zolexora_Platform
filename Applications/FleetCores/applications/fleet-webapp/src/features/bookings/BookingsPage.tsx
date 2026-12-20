@@ -684,13 +684,16 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const effectiveShowRequirements = showRequirements || (isCreateMode && (hasVisibleVehicleSubFields || hasVisibleDriverSubFields));
   const effectiveShowStops = showStops || (isCreateMode && hasVisibleStopsSubFields);
 
-  const { data: rosterVehicles = [] } = useQuery({
+  const { data: bookingVehicles = [] } = useQuery({
     queryKey: ['vehicles', 'bookings-limit-1000'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=1000'),
     enabled:
-      isRequestModalOpen &&
-      (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number')),
+      Boolean(selectedBooking?.status === 'CONFIRMED' || canConfirmBookings || canBulkCreateDuties) ||
+      (isRequestModalOpen &&
+        (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number'))),
   });
+  const rosterVehicles = bookingVehicles;
+  const dutyVehicles = bookingVehicles;
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -752,12 +755,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     queryKey: ['drivers', 'booking-form'],
     queryFn: () => fetchAllPages<Driver>('/api/v1/drivers', 200, 100),
     enabled: Boolean(selectedBooking?.status === 'CONFIRMED'),
-  });
-
-  const { data: dutyVehicles = [] } = useQuery({
-    queryKey: ['vehicles', 'bookings-limit-1000'],
-    queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=1000'),
-    enabled: Boolean(selectedBooking?.status === 'CONFIRMED' || canConfirmBookings || canBulkCreateDuties),
   });
 
   const addDutyMutation = useMutation({

@@ -4,6 +4,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from datetime import datetime
 from decimal import Decimal
+from app.modules.crm.clients.models import ClientStatus
 
 
 def _validate_gstin_or_aadhaar(v: Optional[str]) -> Optional[str]:
@@ -39,7 +40,7 @@ class ClientBase(BaseModel):
     pan: Optional[str] = Field(None, max_length=10)
     payment_terms_days: Optional[int] = 30
     credit_limit: Optional[Decimal] = Decimal('0.0')
-    status: Optional[str] = "ACTIVE"
+    status: Optional[ClientStatus] = ClientStatus.ACTIVE
     is_zolexora_user: bool = False
     zolexora_org_id: Optional[str] = Field(None, max_length=64)
     notes: Optional[str] = None
@@ -70,7 +71,7 @@ class ClientUpdate(BaseModel):
     pan: Optional[str] = Field(None, max_length=10)
     payment_terms_days: Optional[int] = None
     credit_limit: Optional[Decimal] = None
-    status: Optional[str] = None
+    status: Optional[ClientStatus] = None
     is_zolexora_user: Optional[bool] = None
     zolexora_org_id: Optional[str] = Field(None, max_length=64)
     notes: Optional[str] = None

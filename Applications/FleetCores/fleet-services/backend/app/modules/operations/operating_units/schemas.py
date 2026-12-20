@@ -2,11 +2,12 @@ import uuid
 from typing import Optional
 from pydantic import BaseModel, ConfigDict
 from datetime import datetime
+from app.modules.operations.operating_units.models import OperatingUnitStatus
 
 class OperatingUnitBase(BaseModel):
     code: str
     name: str
-    status: Optional[str] = "ACTIVE"
+    status: Optional[OperatingUnitStatus] = OperatingUnitStatus.ACTIVE
     parent_operating_unit_id: Optional[uuid.UUID] = None
 
 class OperatingUnitCreate(OperatingUnitBase):
@@ -15,7 +16,7 @@ class OperatingUnitCreate(OperatingUnitBase):
 class OperatingUnitUpdate(BaseModel):
     code: Optional[str] = None
     name: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[OperatingUnitStatus] = None
     parent_operating_unit_id: Optional[uuid.UUID] = None
 
 class OperatingUnitResponse(OperatingUnitBase):
@@ -37,7 +38,7 @@ class OperatingUnitLocationBase(BaseModel):
     postal_code: Optional[str] = None
     latitude: Optional[str] = None
     longitude: Optional[str] = None
-    status: Optional[str] = "ACTIVE"
+    status: Optional[OperatingUnitStatus] = OperatingUnitStatus.ACTIVE
 
 class OperatingUnitLocationCreate(OperatingUnitLocationBase):
     pass
