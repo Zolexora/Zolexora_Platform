@@ -134,10 +134,10 @@ class TenantDataExporter:
     async def iter_table_batches(
         self, table_name: str, batch_size: int = 1000
     ) -> AsyncIterator[List[Dict[str, Any]]]:
-        """Stream tenant rows in bounded batches from a server-side cursor."""
+        """Yield tenant rows in bounded batches without server-side cursors (PgBouncer-safe)."""
         if batch_size < 1:
             raise ValueError("batch_size must be positive")
         query = text(build_tenant_table_query(table_name, "t.*"))
-        result = await self.db.stream(query, {"org_id": self.organisation_id})
-        async for rows in result.mappings().partitions(batch_size):
+        result = await self.db.execute(query, {"org_id": self.organisation_id})
+        for rows in result.mappings().partitions(batch_size):
             yield [dict(row) for row in rows]

@@ -8,13 +8,8 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-# Disable both asyncpg's and SQLAlchemy's prepared statement caches and use unnamed
-# statements so pooled connections work safely with Supabase PgBouncer (:6543).
-connect_args = {
-    "statement_cache_size": 0,
-    "prepared_statement_cache_size": 0,
-    "prepared_statement_name_func": lambda: "",
-}
+# Disable asyncpg's statement cache for Supabase PgBouncer (:6543) transaction mode.
+connect_args = {"statement_cache_size": 0}
 # Enable SSL for remote Postgres instances (Render, Supabase, Neon, etc.)
 if "localhost" not in settings.DATABASE_URL and "127.0.0.1" not in settings.DATABASE_URL:
     connect_args["ssl"] = "require"
