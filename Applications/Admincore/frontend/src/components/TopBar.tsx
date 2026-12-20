@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { usePathname } from 'next/navigation';
 import { fetchSystemHealth, fetchDatabaseHealth } from '@/lib/api';
-import { useAuth } from '@zolexora/auth-client/react';
+import { useAdminAuth } from './AuthGate';
 import { useTheme } from './ThemeProvider';
 import { MenuIcon, RefreshIcon } from './icons';
 
@@ -20,12 +20,16 @@ export default function TopBar({
   permissions,
 }: TopBarProps) {
   const pathname = usePathname();
-  const { user, signOut } = useAuth();
+  const { user, signOut } = useAdminAuth();
   const { theme, toggleTheme } = useTheme();
   const [healthStatus, setHealthStatus] = useState<'healthy' | 'degraded' | 'unhealthy' | 'unconfigured'>('healthy');
   const [environment, setEnvironment] = useState<string>('Development');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastCheck, setLastCheck] = useState<string>('');
+
+  const handleSignOut = () => {
+    void signOut();
+  };
 
   const loadHealth = async () => {
     setIsRefreshing(true);
@@ -173,7 +177,7 @@ export default function TopBar({
         </div>
 
         <button
-          onClick={() => signOut()}
+          onClick={() => void handleSignOut()}
           title={user?.email ? `Signed in as ${user.email}` : undefined}
           className="px-3 py-1 rounded-lg bg-[var(--surface-solid)] hover:bg-[var(--surface-soft)] border border-[var(--border)] text-[var(--ink)] hover:text-[var(--ink)] text-xs font-medium transition-colors"
         >

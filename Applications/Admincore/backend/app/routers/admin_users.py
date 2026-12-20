@@ -10,9 +10,9 @@ router = APIRouter(prefix="/api/admin/users", tags=["Administrator users"])
 
 
 @router.get("")
-async def list_users(authorization: str = Header(""), admin: dict = Depends(auth.require_platform_admin)) -> JSONResponse:
+async def list_users(request: Request, authorization: str = Header(""), admin: dict = Depends(auth.require_platform_admin)) -> JSONResponse:
     assert_permission(admin, ADMINS_MANAGE)
-    return await _forward("GET", f"{auth.AUTH_SERVICE_URL}/api/v1/admin/platform-admins", authorization, no_store=True)
+    return await _forward("GET", f"{auth.AUTH_SERVICE_URL}/api/v1/admin/platform-admins", auth.caller_authorization(request, authorization), no_store=True)
 
 
 @router.post("")
@@ -24,7 +24,7 @@ async def create_user(request: Request, authorization: str = Header(""), admin: 
         raise HTTPException(400, "Body must be JSON")
     request.state.audit_action = "admin_user_create"
     request.state.audit_resource = "/api/admin/users"
-    return await _forward("POST", f"{auth.AUTH_SERVICE_URL}/api/v1/admin/platform-admins", authorization, json=payload, no_store=True)
+    return await _forward("POST", f"{auth.AUTH_SERVICE_URL}/api/v1/admin/platform-admins", auth.caller_authorization(request, authorization), json=payload, no_store=True)
 
 
 @router.patch("/{user_id}")
@@ -36,4 +36,4 @@ async def update_user(user_id: str, request: Request, authorization: str = Heade
         raise HTTPException(400, "Body must be JSON")
     request.state.audit_action = "admin_user_update"
     request.state.audit_resource = f"/api/admin/users/{user_id}"
-    return await _forward("PATCH", f"{auth.AUTH_SERVICE_URL}/api/v1/admin/platform-admins/{user_id}", authorization, json=payload, no_store=True)
+    return await _forward("PATCH", f"{auth.AUTH_SERVICE_URL}/api/v1/admin/platform-admins/{user_id}", auth.caller_authorization(request, authorization), json=payload, no_store=True)

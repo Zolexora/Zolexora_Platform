@@ -226,7 +226,8 @@ async def document_url(
         raise HTTPException(400, "Invalid document id")
     request.state.audit_action = "document_url"
     request.state.audit_resource = f"/api/identity/documents/{document_id}/url"
-    return await _forward("POST", f"{auth.AUTH_SERVICE_URL}/api/v1/storage/kyc/signed-url", authorization,
+    return await _forward("POST", f"{auth.AUTH_SERVICE_URL}/api/v1/storage/kyc/signed-url",
+                          auth.caller_authorization(request, authorization),
                           signed_document=True, no_store=True,
                           json={"document_id": document_id, "expiry_seconds": 900})
 
@@ -293,7 +294,7 @@ async def proxy(
     return await _forward(
         request.method,
         f"{auth.AUTH_SERVICE_URL}/api/v1/admin/{path}",
-        authorization,
+        auth.caller_authorization(request, authorization),
         redact_detail=request.method == "GET" and bool(re.fullmatch(rf"verifications/{_UUID}", path)),
         queue=request.method == "GET" and path == "verifications",
         **kwargs,

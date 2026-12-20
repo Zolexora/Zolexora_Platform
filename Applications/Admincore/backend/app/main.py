@@ -23,6 +23,7 @@ from .routers import (
     audit_router,
     access_router,
     admin_users_router,
+    session_router,
 )
 
 logger = logging.getLogger("admincore")
@@ -104,3 +105,4 @@ app.include_router(identity_router, dependencies=admin_only)  # the auth service
 app.include_router(audit_router, dependencies=admin_only)
 app.include_router(access_router)
 app.include_router(admin_users_router)
+app.include_router(session_router)

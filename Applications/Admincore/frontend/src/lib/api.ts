@@ -27,30 +27,20 @@ import type {
   ProbeResult,
   ProviderSpec,
 } from './types';
-import { SESSION_EXPIRED_EVENT, SESSION_STORAGE_KEY } from '@zolexora/auth-client';
-
-/** Bearer token of the current tab's Admincore administrator session. */
-function authHeader(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const token = JSON.parse(window.sessionStorage.getItem(SESSION_STORAGE_KEY) || 'null')?.token;
-    return token ? { Authorization: `Bearer ${token}` } : {};
-  } catch {
-    return {};
-  }
-}
+import { SESSION_EXPIRED_EVENT } from '@zolexora/auth-client';
 
 /**
  * Generic JSON fetch wrapper with timeout and error handling.
+ * Authentication uses the HttpOnly admincore_session cookie (same-origin).
  */
 export async function fetchJson<T>(endpoint: string, options?: RequestInit): Promise<T> {
   const url = endpoint;
   try {
     const res = await fetch(url, {
       ...options,
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
-        ...authHeader(),
         ...(options?.headers || {}),
       },
       cache: 'no-store',

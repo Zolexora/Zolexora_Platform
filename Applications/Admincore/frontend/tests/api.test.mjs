@@ -1,40 +1,33 @@
 import test, { beforeEach } from 'node:test';
 import assert from 'node:assert';
-import { SESSION_EXPIRED_EVENT, SESSION_STORAGE_KEY } from '@zolexora/auth-client';
+import { SESSION_EXPIRED_EVENT } from '@zolexora/auth-client';
 import { createConnection, deleteConnection, fetchAccounts, fetchDatabaseHealth, fetchEmailQuotas, fetchSystemHealth } from '../src/lib/api.ts';
 
 let calls;
 let events;
 let nextResponse;
 
-// Minimal browser: sessionStorage with a signed-in admin session, and an event sink.
+// Minimal browser event sink; session auth lives in the HttpOnly cookie.
 beforeEach(() => {
   calls = [];
   events = [];
   nextResponse = { status: 200, body: {} };
-  const store = { [SESSION_STORAGE_KEY]: JSON.stringify({ token: 'admin-token' }) };
   globalThis.window = {
-    sessionStorage: { getItem: (k) => store[k] ?? null },
     dispatchEvent: (e) => events.push(e.type),
   };
   globalThis.fetch = async (url, init) => {
-    calls.push({ url, headers: init.headers });
+    calls.push({ url, credentials: init.credentials, headers: init.headers });
     const { status, body } = nextResponse;
     if (status === 0) throw new TypeError('fetch failed');
     return { ok: status < 400, status, json: async () => body, text: async () => (body === undefined ? '' : JSON.stringify(body)) };
   };
 });
 
-test('calls the API on the same origin with the admin bearer token', async () => {
+test('calls the API on the same origin using credentials cookie and no Authorization header', async () => {
   nextResponse.body = { providers: [], timestamp: 't' };
   await fetchEmailQuotas();
   assert.strictEqual(calls[0].url, '/api/email/quotas');
-  assert.strictEqual(calls[0].headers.Authorization, 'Bearer admin-token');
-});
-
-test('no session means no Authorization header', async () => {
-  globalThis.window.sessionStorage.getItem = () => null;
-  await fetchEmailQuotas();
+  assert.strictEqual(calls[0].credentials, 'same-origin');
   assert.strictEqual(calls[0].headers.Authorization, undefined);
 });
 

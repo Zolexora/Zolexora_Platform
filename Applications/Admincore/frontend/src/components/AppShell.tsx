@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import Sidebar from './Sidebar';
 import TopBar from './TopBar';
 import { CloseIcon } from './icons';
-import { useAuth } from '@zolexora/auth-client/react';
+import { useAdminAuth } from './AuthGate';
 import { fetchJson } from '@/lib/api';
 import { pagePermission, type AdmincoreAccess } from '@/lib/rbac';
 
@@ -17,7 +17,7 @@ interface AppShellProps {
 
 export default function AppShell({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { user } = useAuth();
+  const { user } = useAdminAuth();
   const [permissions, setPermissions] = useState<ReadonlySet<string> | null>(null);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
