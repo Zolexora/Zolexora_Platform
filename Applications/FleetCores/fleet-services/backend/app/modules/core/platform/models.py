@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, DateTime, ForeignKey, Enum, Integer, Text
+from sqlalchemy import CheckConstraint, Column, String, DateTime, ForeignKey, Enum, Integer, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.sql import func
 from app.db.base import Base
@@ -151,6 +151,13 @@ class PlatformAdmin(Base):
 
 class TenantQuota(Base):
     __tablename__ = "tenant_quotas"
+    __table_args__ = (
+        CheckConstraint("tier IN ('FREE', 'STANDARD', 'PRO', 'ENTERPRISE')", name="ck_tenant_quotas_tier"),
+        CheckConstraint(
+            "max_members >= 1 AND max_vehicles >= 1 AND max_duties_per_month >= 1",
+            name="ck_tenant_quotas_positive_limits",
+        ),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     organisation_id = Column(UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)

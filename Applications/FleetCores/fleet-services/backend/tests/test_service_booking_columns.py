@@ -682,6 +682,9 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
     from app.modules.operations.bookings.schemas import BookingBulkActionRequest
     from app.modules.operations.duties.schemas import DutyStatus
 
+    async def allow_quota(*_args, **_kwargs):
+        return None
+
     org_id = uuid.uuid4()
     cust_id = uuid.uuid4()
     user_id = uuid.uuid4()
@@ -781,6 +784,7 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
         pass
 
     monkeypatch.setattr(booking_service, "select_rate_card_version", fake_select_rc)
+    monkeypatch.setattr(booking_service, "ensure_quota_capacity", allow_quota)
     monkeypatch.setattr(booking_service, "resolve_driver_for_vehicle", fake_resolve_driver)
     monkeypatch.setattr(booking_service.ws_manager, "broadcast_to_org", fake_broadcast)
 

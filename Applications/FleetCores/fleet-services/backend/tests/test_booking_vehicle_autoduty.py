@@ -145,11 +145,15 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     async def _noop_broadcast(*_args, **_kwargs):
         return None
 
+    async def _allow_quota(*_args, **_kwargs):
+        return None
+
     monkeypatch.setattr(bookings_service, "resolve_operational_scope", _noop_scope)
     monkeypatch.setattr(bookings_service, "ensure_booking_access", _noop_access)
     monkeypatch.setattr(bookings_service, "ensure_vehicle_access", _noop_access)
     monkeypatch.setattr(bookings_service, "resolve_driver_for_vehicle", _fake_resolve_driver)
     monkeypatch.setattr(bookings_service, "record_audit", lambda *_a, **_k: None)
+    monkeypatch.setattr(bookings_service, "ensure_quota_capacity", _allow_quota)
     monkeypatch.setattr(bookings_service.ws_manager, "broadcast_to_org", _noop_broadcast)
 
     ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())

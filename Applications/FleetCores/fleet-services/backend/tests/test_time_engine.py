@@ -176,6 +176,9 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
     }
     duties: list[object] = []
 
+    async def allow_quota(*_args, **_kwargs):
+        return None
+
     class _FakeDb:
         async def execute(self, stmt):
             sql = str(stmt)
@@ -226,6 +229,7 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
     monkeypatch.setattr(duty_service, "_ensure_in_org", _noop)
     monkeypatch.setattr(duty_service, "_audit", lambda *_a, **_k: None)
     monkeypatch.setattr(duty_service, "enrich_duties", _fake_enrich)
+    monkeypatch.setattr(duty_service, "ensure_quota_capacity", allow_quota)
     monkeypatch.setattr(duty_service.ws_manager, "broadcast_to_org", _noop)
 
     ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())
@@ -482,6 +486,9 @@ async def test_bulk_confirm_rejects_overlapping_bookings_for_same_vehicle(monkey
     )
     by_id = {b1.id: b1, b2.id: b2}
 
+    async def allow_quota(*_args, **_kwargs):
+        return None
+
     class _DualResult:
         def __init__(self, rows):
             self._rows = list(rows)
@@ -525,6 +532,7 @@ async def test_bulk_confirm_rejects_overlapping_bookings_for_same_vehicle(monkey
     monkeypatch.setattr(bookings_service, "resolve_driver_for_vehicle", _noop)
     monkeypatch.setattr(bookings_service, "select_rate_card_version", _fake_rc)
     monkeypatch.setattr(bookings_service, "record_audit", lambda *_a, **_k: None)
+    monkeypatch.setattr(bookings_service, "ensure_quota_capacity", allow_quota)
 
     ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())
     with pytest.raises(HTTPException) as exc:

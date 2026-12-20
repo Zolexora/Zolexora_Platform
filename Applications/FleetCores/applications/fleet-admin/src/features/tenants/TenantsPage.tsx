@@ -69,6 +69,7 @@ export function TenantsPage() {
   const qc = useQueryClient();
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [offset, setOffset] = useState(0);
   const [confirmSuspendOrg, setConfirmSuspendOrg] = useState<Organisation | null>(null);
   const [editingQuotaOrg, setEditingQuotaOrg] = useState<Organisation | null>(null);
 
@@ -78,9 +79,20 @@ export function TenantsPage() {
   const [quotaVehicles, setQuotaVehicles] = useState(100);
   const [quotaDuties, setQuotaDuties] = useState(1000);
 
-  const { data: orgs = [], isLoading, error, refetch } = useQuery<Organisation[]>({
-    queryKey: ['admin-orgs'],
-    queryFn: () => apiClient<Organisation[]>('/api/v1/admin/organisations'),
+  const params = new URLSearchParams({ limit: '50', offset: String(offset) });
+  if (search.trim()) params.set('search', search.trim());
+  if (statusFilter !== 'ALL') params.set('status', statusFilter);
+  const { data: page, isLoading, error, refetch } = useQuery<{
+    items: Organisation[]; total: number; limit: number; offset: number;
+  }>({
+    queryKey: ['admin-orgs', search.trim(), statusFilter, offset],
+    queryFn: () => apiClient(`/api/v1/admin/organisations?${params.toString()}`),
+    retry: false,
+  });
+  const orgs = page?.items ?? [];
+  const { data: counts } = useQuery<{total_tenants: number; active_tenants: number; suspended_tenants: number}>({
+    queryKey: ['admin-stats'],
+    queryFn: () => apiClient('/api/v1/admin/stats'),
     retry: false,
   });
 
@@ -89,6 +101,7 @@ export function TenantsPage() {
       apiClient(`/api/v1/admin/organisations/${id}/${action}`, { method: 'POST' }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['admin-orgs'] });
+      qc.invalidateQueries({ queryKey: ['admin-stats'] });
       setConfirmSuspendOrg(null);
     },
     onError: (e: Error) => window.alert(e.message),
@@ -152,20 +165,6 @@ export function TenantsPage() {
     });
   };
 
-  const filtered = orgs.filter(o => {
-    const matchSearch =
-      o.name.toLowerCase().includes(search.toLowerCase()) ||
-      o.organisation_type.toLowerCase().includes(search.toLowerCase());
-    const matchStatus = statusFilter === 'ALL' || o.status === statusFilter;
-    return matchSearch && matchStatus;
-  });
-
-  const counts = {
-    total: orgs.length,
-    active: orgs.filter(o => o.status === 'ACTIVE').length,
-    suspended: orgs.filter(o => o.status === 'SUSPENDED').length,
-  };
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -188,9 +187,9 @@ export function TenantsPage() {
       {/* Stats */}
       <div className="grid grid-cols-3 gap-4">
         {[
-          { label: 'Total Tenants', value: counts.total, icon: Building2 },
-          { label: 'Active', value: counts.active, icon: ShieldCheck },
-          { label: 'Suspended', value: counts.suspended, icon: ShieldOff },
+          { label: 'Total Tenants', value: counts?.total_tenants ?? '—', icon: Building2 },
+          { label: 'Active', value: counts?.active_tenants ?? '—', icon: ShieldCheck },
+          { label: 'Suspended', value: counts?.suspended_tenants ?? '—', icon: ShieldOff },
         ].map(({ label, value, icon: Icon }) => (
           <div key={label} className="rounded-xl border border-silver-900/60 bg-brand-near/60 p-4">
             <div className="flex items-center gap-3">
@@ -212,7 +211,7 @@ export function TenantsPage() {
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-silver-600" />
           <input
             value={search}
-            onChange={e => setSearch(e.target.value)}
+            onChange={e => { setSearch(e.target.value); setOffset(0); }}
             placeholder="Search organisations by name or type…"
             className="w-full rounded-xl border border-silver-800 bg-brand-near pl-9 pr-4 py-2.5 text-sm text-white placeholder-silver-700 focus:border-navy-500 focus:outline-none focus:ring-1 focus:ring-navy-500"
           />
@@ -220,7 +219,7 @@ export function TenantsPage() {
         <div className="relative">
           <select
             value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value)}
+            onChange={e => { setStatusFilter(e.target.value); setOffset(0); }}
             className="appearance-none rounded-xl border border-silver-800 bg-brand-near px-4 py-2.5 pr-8 text-sm text-silver-300 focus:border-navy-500 focus:outline-none"
           >
             <option value="ALL">All Statuses</option>
@@ -246,7 +245,7 @@ export function TenantsPage() {
           <div className="flex items-center justify-center py-16 text-silver-500 text-sm">
             <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Loading tenants…
           </div>
-        ) : filtered.length === 0 ? (
+        ) : orgs.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-16 text-silver-600">
             <Building2 className="mb-3 h-8 w-8" />
             <p className="text-sm">
@@ -266,7 +265,7 @@ export function TenantsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-silver-900/40">
-              {filtered.map(org => (
+              {orgs.map(org => (
                 <tr key={org.id} className="hover:bg-silver-900/20 transition">
                   <td className="px-5 py-3.5">
                     <div className="flex items-center gap-3">
@@ -348,6 +347,14 @@ export function TenantsPage() {
             </tbody>
           </table>
         )}
+      </div>
+
+      <div className="flex items-center justify-between text-xs text-silver-500">
+        <span>{page?.total ?? 0} organisations · showing {page?.total ? offset + 1 : 0}–{Math.min(offset + orgs.length, page?.total ?? 0)}</span>
+        <div className="flex gap-2">
+          <button disabled={offset === 0 || isLoading} onClick={() => setOffset(Math.max(0, offset - 50))} className="rounded-lg border border-silver-800 px-3 py-1.5 disabled:opacity-40">Previous</button>
+          <button disabled={!page || offset + page.limit >= page.total || isLoading} onClick={() => setOffset(offset + 50)} className="rounded-lg border border-silver-800 px-3 py-1.5 disabled:opacity-40">Next</button>
+        </div>
       </div>
 
       {/* Quota Management Modal */}

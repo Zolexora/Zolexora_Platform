@@ -14,6 +14,7 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.auth.dependencies import OrgContext
 from app.core.audit import record_audit
+from app.core.tenant_quotas import ensure_quota_capacity
 from app.core.geocoding import geocoding_service
 from app.core.time_engine import (
     DEFAULT_DUTY_DURATION,
@@ -2247,6 +2248,12 @@ async def _create_duties_for_confirmed_bookings(
                 Duty.booking_id.in_(booking_ids),
             )
         )).scalars().all()
+    )
+    await ensure_quota_capacity(
+        ctx.db,
+        ctx.organisation_id,
+        "duties",
+        sum(1 for booking in bookings if booking.id not in existing_duty_bids),
     )
     now = datetime.datetime.now(datetime.timezone.utc)
     year = datetime.datetime.now(IST).year

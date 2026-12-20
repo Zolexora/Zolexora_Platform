@@ -235,15 +235,27 @@ async def resolve_membership(
             )).scalar()
             if not org:
                 return None
-            await db.execute(
-                text("""
-                    INSERT INTO public.organisation_members
-                        (id, organisation_id, user_id, status, is_creator, is_commander, created_at, updated_at)
-                    VALUES (:id, :o, :u, 'ACTIVE', false, false, NOW(), NOW())
-                    ON CONFLICT (organisation_id, user_id) DO NOTHING
-                """),
-                {"id": uuid.uuid4(), "o": org, "u": identity.id},
-            )
+            from app.core.tenant_quotas import ensure_quota_capacity, lock_tenant_quota
+
+            await lock_tenant_quota(db, org)
+            existing = (await db.execute(
+                text(
+                    "SELECT id FROM public.organisation_members "
+                    "WHERE user_id = :u AND organisation_id = :o"
+                ),
+                {"u": identity.id, "o": org},
+            )).scalar_one_or_none()
+            if not existing:
+                await ensure_quota_capacity(db, org, "members", 1)
+                await db.execute(
+                    text("""
+                        INSERT INTO public.organisation_members
+                            (id, organisation_id, user_id, status, is_creator, is_commander, created_at, updated_at)
+                        VALUES (:id, :o, :u, 'ACTIVE', false, false, NOW(), NOW())
+                        ON CONFLICT (organisation_id, user_id) DO NOTHING
+                    """),
+                    {"id": uuid.uuid4(), "o": org, "u": identity.id},
+                )
             query, params = (
                 f"SELECT {_MEMBER_COLUMNS} FROM public.organisation_members m "  # nosec B608 - projection is a module constant
                 "JOIN public.organisations o ON o.id = m.organisation_id "

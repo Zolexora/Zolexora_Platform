@@ -16,6 +16,7 @@ from sqlalchemy import select
 
 from app.auth.dependencies import OrgContext, require_org_permission
 from app.core.audit import record_audit
+from app.core.tenant_quotas import ensure_quota_capacity
 from app.core.time_engine import IST, TimeWindow, assert_no_duty_conflicts, resolve_window
 from app.modules.fleet.drivers.models import Driver
 from app.modules.fleet.vehicles.models import Vehicle
@@ -551,6 +552,12 @@ async def generate_duties_from_roster(
                 )
             )
         ).scalars().all()
+    )
+    await ensure_quota_capacity(
+        ctx.db,
+        ctx.organisation_id,
+        "duties",
+        len(candidate_markers - existing_markers),
     )
 
     for offset in range(req.days_ahead):

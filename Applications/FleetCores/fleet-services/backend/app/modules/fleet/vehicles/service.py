@@ -7,6 +7,7 @@ from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.storage import upload_document_to_r2
+from app.core.tenant_quotas import ensure_quota_capacity, quota_snapshot
 from app.core.tenant import TenantContext
 from app.modules.core.audit.models import AuditLog
 from app.modules.crm.vendors.models import Vendor
@@ -269,6 +270,8 @@ async def create_vehicle(
     ownership = req.ownership_type or (VehicleOwnershipType.ATTACHED if resolved_vendor_id else VehicleOwnershipType.OWNED)
     if resolved_vendor_id and req.ownership_type == VehicleOwnershipType.OWNED:
         ownership = VehicleOwnershipType.ATTACHED
+
+    await ensure_quota_capacity(db, org_id, "vehicles", 1)
 
     vehicle = Vehicle(
         id=uuid.uuid4(),
@@ -568,6 +571,7 @@ async def bulk_create_vehicles(
         )
 
     lookup = await _load_bulk_vehicle_context(org_id, db, items)
+    remaining_vehicles, _vehicle_limit = await quota_snapshot(db, org_id, "vehicles")
     existing_regs = set(lookup["existing_by_reg"].keys())
     fastag_owner: dict[str, uuid.UUID] = lookup["fastag_owner"]
     gps_owner: dict[str, uuid.UUID] = lookup["gps_owner"]
@@ -651,6 +655,10 @@ async def bulk_create_vehicles(
                 )
                 continue
 
+            if remaining_vehicles <= 0:
+                errors.append({"row": row_num, "registration_number": reg_clean, "error": "Vehicle quota reached"})
+                continue
+
             vehicle = Vehicle(
                 id=uuid.uuid4(),
                 organisation_id=org_id,
@@ -677,6 +685,7 @@ async def bulk_create_vehicles(
             if gps_clean:
                 seen_gps_in_batch.add(gps_clean)
             succeeded += 1
+            remaining_vehicles -= 1
         except Exception as e:
             reg = getattr(item, "registration_number", f"row-{row_num}")
             errors.append({"row": row_num, "registration_number": str(reg), "error": str(e)})
@@ -720,6 +729,7 @@ async def bulk_update_vehicles(
         )
 
     lookup = await _load_bulk_vehicle_context(org_id, db, items)
+    remaining_vehicles, _vehicle_limit = await quota_snapshot(db, org_id, "vehicles") if create_missing else (0, 0)
     existing_by_reg: dict[str, Vehicle] = lookup["existing_by_reg"]
     fastag_owner: dict[str, uuid.UUID] = lookup["fastag_owner"]
     gps_owner: dict[str, uuid.UUID] = lookup["gps_owner"]
@@ -751,6 +761,9 @@ async def bulk_update_vehicles(
                     errors.append(
                         {"row": row_num, "registration_number": reg_clean, "error": f"Vehicle '{reg_clean}' not found"}
                     )
+                    continue
+                if remaining_vehicles <= 0:
+                    errors.append({"row": row_num, "registration_number": reg_clean, "error": "Vehicle quota reached"})
                     continue
 
                 _ou_spec, resolved_ou_id, ou_err = _resolve_bulk_ou(
@@ -851,6 +864,7 @@ async def bulk_update_vehicles(
                 if gps_clean:
                     seen_gps[gps_clean] = new_id
                 succeeded += 1
+                remaining_vehicles -= 1
                 continue
 
             if scope is not None:

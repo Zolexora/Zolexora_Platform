@@ -1,8 +1,8 @@
 import uuid
-from typing import List, Optional
+from typing import List, Literal, Optional
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 
@@ -13,6 +13,7 @@ from app.modules.identity.organisations.models import Organisation, Organisation
 from app.modules.identity.organisations.membership_models import OrganisationMember
 from app.modules.identity.organisations.schemas import ZOLEXORA_ORG_ID_PATTERN
 from app.modules.core.platform.models import PlatformAuditLog, TenantQuota
+from app.core.tenant_quotas import lock_tenant_quota
 
 router = APIRouter(prefix="/api/v1/admin", tags=["Platform Admin Management"])
 
@@ -24,17 +25,23 @@ class AdminMeResponse(BaseModel):
 
 
 class QuotaSchema(BaseModel):
-    tier: str = "STANDARD"
+    tier: Literal["FREE", "STANDARD", "PRO", "ENTERPRISE"] = "STANDARD"
     max_members: int = 50
     max_vehicles: int = 100
     max_duties_per_month: int = 1000
 
 
 class QuotaUpdateRequest(BaseModel):
-    tier: Optional[str] = None
-    max_members: Optional[int] = None
-    max_vehicles: Optional[int] = None
-    max_duties_per_month: Optional[int] = None
+    tier: Optional[Literal["FREE", "STANDARD", "PRO", "ENTERPRISE"]] = None
+    max_members: Optional[int] = Field(None, ge=1, le=10000)
+    max_vehicles: Optional[int] = Field(None, ge=1, le=50000)
+    max_duties_per_month: Optional[int] = Field(None, ge=1, le=1000000)
+
+    @model_validator(mode="after")
+    def require_an_update(self):
+        if all(value is None for value in self.model_dump().values()):
+            raise ValueError("At least one quota value must be provided")
+        return self
 
 
 class MemberItem(BaseModel):
@@ -60,7 +67,25 @@ class AdminOrganisationResponse(BaseModel):
     member_count: int = 0
     zolexora_org_id: Optional[str] = None
     quota: Optional[QuotaSchema] = None
-    members: Optional[List[MemberItem]] = None
+
+
+class AdminOrganisationPage(BaseModel):
+    items: List[AdminOrganisationResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminMemberItem(MemberItem):
+    organisation_name: str
+    organisation_status: str
+
+
+class AdminMemberPage(BaseModel):
+    items: List[AdminMemberItem]
+    total: int
+    limit: int
+    offset: int
 
 
 class PlatformStatsResponse(BaseModel):
@@ -107,24 +132,38 @@ async def get_platform_stats(
     )
 
 
-@router.get("/organisations", response_model=List[AdminOrganisationResponse])
+@router.get("/organisations", response_model=AdminOrganisationPage)
 async def list_admin_organisations(
-    include_members: bool = Query(False),
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
+    search: Optional[str] = Query(None, min_length=1, max_length=120),
+    status_filter: Optional[OrganisationStatus] = Query(None, alias="status"),
     db: AsyncSession = Depends(get_db),
     admin: AuthenticatedIdentity = Depends(require_platform_admin),
 ):
+    filters = []
+    if search and search.strip():
+        pattern = f"%{search.strip()}%"
+        filters.append((Organisation.name.ilike(pattern)) | (Organisation.organisation_type.ilike(pattern)))
+    if status_filter is not None:
+        filters.append(Organisation.status == status_filter)
+
     async with rls_bypass(db):
+        total = (await db.execute(
+            select(func.count(Organisation.id)).where(*filters)
+        )).scalar_one()
         orgs_query = await db.execute(
-            select(Organisation).order_by(desc(Organisation.created_at)).offset(offset).limit(limit)
+            select(Organisation)
+            .where(*filters)
+            .order_by(desc(Organisation.created_at), desc(Organisation.id))
+            .offset(offset)
+            .limit(limit)
         )
         organisations = orgs_query.scalars().all()
         org_ids = [org.id for org in organisations]
 
         counts_map = {}
         quotas_map = {}
-        members_map = {}
         if org_ids:
             counts_query = await db.execute(
                 select(OrganisationMember.organisation_id, func.count(OrganisationMember.id))
@@ -137,25 +176,6 @@ async def list_admin_organisations(
                 select(TenantQuota).where(TenantQuota.organisation_id.in_(org_ids))
             )
             quotas_map = {q.organisation_id: q for q in quotas_query.scalars().all()}
-
-            if include_members:
-                members_query = await db.execute(
-                    select(OrganisationMember)
-                    .where(OrganisationMember.organisation_id.in_(org_ids))
-                    .order_by(desc(OrganisationMember.created_at))
-                )
-                for m in members_query.scalars().all():
-                    members_map.setdefault(m.organisation_id, []).append(
-                        MemberItem(
-                            id=str(m.id),
-                            organisation_id=str(m.organisation_id),
-                            user_id=str(m.user_id),
-                            status=m.status.value if hasattr(m.status, "value") else str(m.status),
-                            is_creator=m.is_creator,
-                            is_commander=m.is_commander,
-                            created_at=m.created_at,
-                        )
-                    )
 
     response = []
     for org in organisations:
@@ -183,11 +203,43 @@ async def list_admin_organisations(
                 member_count=counts_map.get(org.id, 0),
                 zolexora_org_id=org.zolexora_org_id,
                 quota=quota_data,
-                members=members_map.get(org.id) if include_members else None,
             )
         )
 
-    return response
+    return AdminOrganisationPage(items=response, total=total, limit=limit, offset=offset)
+
+
+@router.get("/members", response_model=AdminMemberPage)
+async def list_admin_members(
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    db: AsyncSession = Depends(get_db),
+    admin: AuthenticatedIdentity = Depends(require_platform_admin),
+):
+    async with rls_bypass(db):
+        total = (await db.execute(select(func.count(OrganisationMember.id)))).scalar_one()
+        rows = (await db.execute(
+            select(OrganisationMember, Organisation.name, Organisation.status)
+            .join(Organisation, Organisation.id == OrganisationMember.organisation_id)
+            .order_by(desc(OrganisationMember.created_at), desc(OrganisationMember.id))
+            .offset(offset)
+            .limit(limit)
+        )).all()
+    items = [
+        AdminMemberItem(
+            id=str(member.id),
+            organisation_id=str(member.organisation_id),
+            organisation_name=org_name,
+            organisation_status=org_status.value if hasattr(org_status, "value") else str(org_status),
+            user_id=str(member.user_id),
+            status=member.status.value if hasattr(member.status, "value") else str(member.status),
+            is_creator=member.is_creator,
+            is_commander=member.is_commander,
+            created_at=member.created_at,
+        )
+        for member, org_name, org_status in rows
+    ]
+    return AdminMemberPage(items=items, total=total, limit=limit, offset=offset)
 
 
 class ZolexoraOrgLink(BaseModel):
@@ -318,7 +370,10 @@ async def update_organisation_quota(
     admin: AuthenticatedIdentity = Depends(require_platform_admin),
 ):
     async with rls_bypass(db):
-        org_query = await db.execute(select(Organisation).where(Organisation.id == organisation_id))
+        await lock_tenant_quota(db, organisation_id)
+        org_query = await db.execute(
+            select(Organisation).where(Organisation.id == organisation_id).with_for_update()
+        )
         org = org_query.scalar_one_or_none()
         if not org:
             raise HTTPException(status_code=404, detail="Organisation not found")
@@ -327,23 +382,18 @@ async def update_organisation_quota(
         quota = query.scalar_one_or_none()
 
         if not quota:
+            values = req.model_dump(exclude_none=True)
             quota = TenantQuota(
                 organisation_id=organisation_id,
-                tier=req.tier or "STANDARD",
-                max_members=req.max_members or 50,
-                max_vehicles=req.max_vehicles or 100,
-                max_duties_per_month=req.max_duties_per_month or 1000,
+                tier=values.get("tier", "STANDARD"),
+                max_members=values.get("max_members", 50),
+                max_vehicles=values.get("max_vehicles", 100),
+                max_duties_per_month=values.get("max_duties_per_month", 1000),
             )
             db.add(quota)
         else:
-            if req.tier is not None:
-                quota.tier = req.tier
-            if req.max_members is not None:
-                quota.max_members = req.max_members
-            if req.max_vehicles is not None:
-                quota.max_vehicles = req.max_vehicles
-            if req.max_duties_per_month is not None:
-                quota.max_duties_per_month = req.max_duties_per_month
+            for field, value in req.model_dump(exclude_none=True).items():
+                setattr(quota, field, value)
 
         audit = PlatformAuditLog(
             user_id=admin.id,
@@ -351,7 +401,11 @@ async def update_organisation_quota(
             event_type="ORGANISATION_QUOTA_UPDATED",
             entity_type="tenant_quotas",
             entity_id=str(organisation_id),
-            payload=f"Updated quota for org {organisation_id}: tier={quota.tier}, max_members={quota.max_members}, max_vehicles={quota.max_vehicles}",
+            payload=(
+                f"Updated quota for org {organisation_id}: tier={quota.tier}, "
+                f"max_members={quota.max_members}, max_vehicles={quota.max_vehicles}, "
+                f"max_duties_per_month={quota.max_duties_per_month}"
+            ),
         )
         db.add(audit)
         await db.flush()

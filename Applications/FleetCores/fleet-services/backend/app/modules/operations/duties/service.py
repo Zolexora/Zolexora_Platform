@@ -13,6 +13,7 @@ from app.core.audit import record_audit
 from app.core.passenger_notify import notify_passengers_for_duty
 from app.core.push import send_duty_assigned_push, send_duty_dispatched_push
 from app.core.time_engine import assert_no_duty_conflicts, normalize_utc, resolve_window
+from app.core.tenant_quotas import ensure_quota_capacity
 from app.core.websocket import ws_manager
 from app.modules.core.devices.models import DeviceToken
 from app.modules.crm.clients.models import Client
@@ -267,6 +268,8 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
         vehicle_id=req.vehicle_id,
         driver_id=driver_id,
     )
+
+    await ensure_quota_capacity(ctx.db, ctx.organisation_id, "duties", 1)
 
     duty = Duty(
         duty_number=f"DTY-{datetime.datetime.now().year}-{uuid.uuid4().hex[:8].upper()}",
