@@ -294,6 +294,9 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
 
   describe("OAuth2 PKCE Central SSO", () => {
     it("issues a single-use S256 PKCE code for allowed redirect_uri and exchanges it for ES256 tokens", async () => {
+      const allowedOrigin = process.env.OAUTH_ALLOWED_REDIRECT_ORIGINS?.split(",")[0]?.trim();
+      if (!allowedOrigin) throw new Error("OAUTH_ALLOWED_REDIRECT_ORIGINS is required from Infisical.");
+      const redirectUri = `${allowedOrigin}/auth/callback`;
       const login = (await post("/login", { email: "consumer@clarityfi.app", password: TEST_PASSWORDS.standard, ...TS })).json();
       const verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-extra";
       const challenge = createHash("sha256").update(verifier).digest("base64url");
@@ -304,7 +307,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
         headers: { authorization: `Bearer ${login.access_token}` },
         payload: {
           product: "fleetcores",
-          redirect_uri: "http://localhost:3000/auth/callback",
+          redirect_uri: redirectUri,
           code_challenge: challenge,
           code_challenge_method: "S256",
         },
@@ -321,7 +324,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
           grant_type: "authorization_code",
           code,
           code_verifier: "wrong-verifier-value-that-is-at-least-43-chars-long",
-          redirect_uri: "http://localhost:3000/auth/callback",
+          redirect_uri: redirectUri,
         },
       });
       expect(badVerifier.statusCode).toBe(401);
@@ -334,7 +337,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
           grant_type: "authorization_code",
           code,
           code_verifier: verifier,
-          redirect_uri: "http://localhost:3000/auth/callback",
+          redirect_uri: redirectUri,
         },
       });
       expect(replay.statusCode).toBe(401);
@@ -346,7 +349,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
         headers: { authorization: `Bearer ${login.access_token}` },
         payload: {
           product: "fleetcores",
-          redirect_uri: "http://localhost:3000/auth/callback",
+          redirect_uri: redirectUri,
           code_challenge: challenge,
         },
       });
@@ -357,7 +360,7 @@ describe("Track 1 — Unified Account Auth & OAuth2 PKCE", () => {
           grant_type: "authorization_code",
           code: authRes2.json().code,
           code_verifier: verifier,
-          redirect_uri: "http://localhost:3000/auth/callback",
+          redirect_uri: redirectUri,
         },
       });
       expect(tok.statusCode).toBe(200);

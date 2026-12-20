@@ -33,6 +33,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Load AuthGuard test configuration from Infisical
+        uses: ./.github/actions/infisical
+        with:
+          client-id: ${{ secrets.INFISICAL_CLIENT_ID }}
+          client-secret: ${{ secrets.INFISICAL_CLIENT_SECRET }}
+          project-id: 188824cd-59ce-468f-b60f-f2da7aeefe63
+          path: /
+          environment: test
       - uses: ./.github/actions/setup-node
         with:
           node-version: '22'

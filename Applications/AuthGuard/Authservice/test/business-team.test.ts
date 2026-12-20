@@ -223,10 +223,12 @@ describe("Businesses, scoped members and RBAC (v2)", () => {
       expect(mktLogin.json().code).toBe("AUTH_PRODUCT_SCOPE_FORBIDDEN");
 
       // Driver tries OAuth PKCE authorize for Marketplace -> 403 AUTH_PRODUCT_SCOPE_FORBIDDEN
+      const allowedOrigin = process.env.OAUTH_ALLOWED_REDIRECT_ORIGINS?.split(",")[0]?.trim();
+      if (!allowedOrigin) throw new Error("OAUTH_ALLOWED_REDIRECT_ORIGINS is required from Infisical.");
       const challenge = createHash("sha256").update("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk-extra").digest("base64url");
       const mktOauth = await inject("POST", "/api/v1/oauth/authorize", bearer(fleetcoresLogin.json().access_token), {
         product: "marketplace",
-        redirect_uri: "http://localhost:3000/callback",
+        redirect_uri: `${allowedOrigin}/callback`,
         code_challenge: challenge,
       });
       expect(mktOauth.statusCode).toBe(403);
