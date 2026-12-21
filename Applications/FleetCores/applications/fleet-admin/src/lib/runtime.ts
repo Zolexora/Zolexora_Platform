@@ -16,5 +16,5 @@ export function runtimeEnv(key: string): string {
 
 export const AUTH_SERVICE_PUBLIC_URL = () =>
   (runtimeEnv('FLEETCORES_AUTH_SERVICE_PUBLIC_URL') || runtimeEnv('AUTH_SERVICE_PUBLIC_URL')).replace(/\/$/, '');
-export const TURNSTILE_SITE_KEY = () =>
-  runtimeEnv('FLEETCORES_TURNSTILE_SITE_KEY') || runtimeEnv('TURNSTILE_SITE_KEY');
+export const MYACCOUNT_PUBLIC_URL = () =>
+  runtimeEnv('MYACCOUNT_PUBLIC_URL') || runtimeEnv('VITE_MYACCOUNT_PUBLIC_URL');

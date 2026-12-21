@@ -43,7 +43,7 @@ FleetCores has no auth of its own: every app signs in through `Applications/Auth
 | App | Login | Vault keys |
 |---|---|---|
 | fleet-webapp | `/authentication` opens the shared MyAccount OAuth2 PKCE page for personal users, organisation owners, and FleetCores members; `/auth/callback` returns to FleetCores | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL`, `VITE_API_BASE_URL` |
-| fleet-admin | Track 3 platform-admin login | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY` |
+| fleet-admin | Platform-admin OAuth2 PKCE through MyAccount and AuthGuard | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `MYACCOUNT_PUBLIC_URL` |
 | fleet-corporate | Corporate app (`Zolexora Fleetcores Corporate`); Track 2 employee login (Turnstile in a WebView, token in the device keystore) | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
 | yatraago-user | User app (`YatraaGo`; currently shares the existing mobile workflows) | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
 | yatraago-capt | Rider app (`YatraaGo Captain`; currently shares the existing mobile workflows) | `FLEETCORES_AUTH_SERVICE_PUBLIC_URL`, `FLEETCORES_TURNSTILE_SITE_KEY`, `EXPO_PUBLIC_API_BASE_URL` |
