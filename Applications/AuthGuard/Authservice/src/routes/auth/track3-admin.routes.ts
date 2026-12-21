@@ -61,7 +61,8 @@ export async function track3AdminRoutes(
     } catch {
       throw new AppError({ statusCode: 400, code: "OAUTH_INVALID_REDIRECT_URI", message: "Invalid redirect_uri." });
     }
-    const localHttp = parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname);
+    const host = parsed.hostname.toLowerCase();
+    const localHttp = parsed.protocol === "http:" && (host === "localhost" || host === "127.0.0.1" || host.endsWith(".localhost"));
     if ((!localHttp && parsed.protocol !== "https:") || !allowedOrigins.has(parsed.origin) ||
       parsed.pathname !== "/auth/callback" || parsed.search || parsed.hash) {
       throw new AppError({ statusCode: 400, code: "OAUTH_REDIRECT_FORBIDDEN", message: "Admincore callback URI is not allowed." });

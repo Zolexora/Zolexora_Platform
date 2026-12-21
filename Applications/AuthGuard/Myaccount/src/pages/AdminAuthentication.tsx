@@ -4,11 +4,33 @@ import { ArrowLeft, Eye, EyeOff, Loader2, Shield } from 'lucide-react';
 import { TurnstileWidget, type TurnstileWidgetRef } from '@zolexora/auth-client/turnstile';
 import { ApiError, apiRequest } from '../lib/api';
 import { getTurnstileSiteKey } from '../lib/env';
-import { safeReturnTo } from '../lib/returnTo';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useTheme } from '../components/ThemeContext';
 
 const ADMINCORE_PRODUCT = 'zolexora-admincore';
+
+function parseAdminCallback(raw: string): URL | null {
+  try {
+    const parsed = new URL(raw.trim());
+    const host = parsed.hostname.toLowerCase();
+    const localHttp =
+      parsed.protocol === 'http:' &&
+      (host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost'));
+    if (
+      (!localHttp && parsed.protocol !== 'https:') ||
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== '/auth/callback' ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
 
 export function AdminAuthentication() {
   const [searchParams] = useSearchParams();
@@ -27,18 +49,8 @@ export function AdminAuthentication() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [callbackStatus, setCallbackStatus] = useState<'checking' | 'valid' | 'invalid' | 'unavailable'>('checking');
-  const safeCallback = typeof window === 'undefined'
-    ? null
-    : safeReturnTo(redirectUri, window.location.origin);
-  let validCallback = false;
-  if (safeCallback) {
-    try {
-      const callback = new URL(safeCallback, window.location.origin);
-      validCallback = callback.pathname === '/auth/callback' && !callback.search && !callback.hash;
-    } catch {
-      validCallback = false;
-    }
-  }
+  const parsedCallback = parseAdminCallback(redirectUri);
+  const validCallback = parsedCallback !== null;
   const parametersValid = product === ADMINCORE_PRODUCT && validCallback &&
     /^[A-Za-z0-9_-]{16,128}$/.test(state) &&
     /^[A-Za-z0-9_-]{43,128}$/.test(codeChallenge) && codeChallengeMethod === 'S256';
@@ -62,14 +74,7 @@ export function AdminAuthentication() {
     });
     return () => { active = false; };
   }, [parametersValid, product, redirectUri]);
-  let backTarget = '/';
-  if (safeCallback) {
-    try {
-      backTarget = `${new URL(safeCallback, window.location.origin).origin}/`;
-    } catch {
-      backTarget = '/';
-    }
-  }
+  const backTarget = requestValid && parsedCallback ? `${parsedCallback.origin}/` : '/';
 
   const resetSecurityCheck = () => {
     setTurnstileToken('');
