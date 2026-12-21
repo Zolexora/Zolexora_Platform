@@ -563,7 +563,7 @@ async def _sync_corporate_captain_progress(
     })
     booking.metadata_ = meta
 
-    if ride.status == "IN_PROGRESS" and booking.status in (BookingStatus.CONFIRMED, BookingStatus.REQUESTED):
+    if ride.status == "IN_PROGRESS" and booking.status == BookingStatus.CONFIRMED:
         booking.status = BookingStatus.IN_PROGRESS
         bookings_service.append_booking_audit(booking, "CAPTAIN_STARTED", actor_user_id)
     elif ride.status == "COMPLETED":

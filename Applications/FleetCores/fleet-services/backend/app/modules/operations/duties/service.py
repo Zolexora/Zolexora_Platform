@@ -941,7 +941,7 @@ async def sync_booking_status_for_duty(
     if not booking:
         return
     if target_duty_status in (DutyStatus.STARTED, DutyStatus.IN_TRANSIT):
-        if booking.status in (BookingStatus.CONFIRMED, BookingStatus.REQUESTED):
+        if booking.status == BookingStatus.CONFIRMED:
             booking.status = BookingStatus.IN_PROGRESS
         return
     if target_duty_status == DutyStatus.DUTY_COMPLETED:
@@ -959,7 +959,7 @@ async def sync_booking_status_for_duty(
             .all()
         )
         if statuses and all(st == DutyStatus.DUTY_COMPLETED for st in statuses):
-            if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.REQUESTED):
+            if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS):
                 booking.status = BookingStatus.COMPLETED
 
 
@@ -1105,6 +1105,19 @@ async def bulk_dispatch_duties(
     for duty in ordered:
         await ensure_duty_access(ctx, ctx.db, duty, scope=scope)
 
+    booking_ids = {d.booking_id for d in ordered if d.booking_id}
+    booking_statuses: dict[uuid.UUID, BookingStatus] = {}
+    if booking_ids:
+        status_rows = (
+            await ctx.db.execute(
+                select(Booking.id, Booking.status).where(
+                    Booking.service_provider_id == ctx.organisation_id,
+                    Booking.id.in_(booking_ids),
+                )
+            )
+        ).all()
+        booking_statuses = dict(status_rows)
+
     now = datetime.datetime.now(datetime.timezone.utc)
     dispatched_duties: list[Duty] = []
     skipped_count = 0
@@ -1119,6 +1132,9 @@ async def bulk_dispatch_duties(
     for duty in ordered:
         if duty.status not in (DutyStatus.ASSIGNED, DutyStatus.ACCEPTED):
             _add_skip(f"{duty.duty_number}: status is {duty.status.value} (must be ASSIGNED or ACCEPTED)")
+            continue
+        if booking_statuses.get(duty.booking_id) == BookingStatus.CANCELLED:
+            _add_skip(f"{duty.duty_number}: cannot dispatch a duty for a CANCELLED booking")
             continue
         if not duty.driver_id or not duty.vehicle_id:
             _add_skip(f"{duty.duty_number}: assign both driver and vehicle before dispatching")
@@ -1233,6 +1249,9 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         if duty.booking_id and duty.booking_id not in bookings:
             skipped_reasons.append(f"{duty.duty_number}: Booking not found for duty")
             continue
+        if duty.booking_id and getattr(bookings.get(duty.booking_id), "status", None) == BookingStatus.CANCELLED:
+            skipped_reasons.append(f"{duty.duty_number}: cannot complete a duty for a CANCELLED booking")
+            continue
         try:
             async with ctx.db.begin_nested():
                 booking = bookings.get(duty.booking_id)
@@ -1299,7 +1318,7 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
             for booking_id, statuses in statuses_by_booking.items():
                 booking = bookings.get(booking_id)
                 if booking and statuses and all(value == DutyStatus.DUTY_COMPLETED for value in statuses):
-                    if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS, BookingStatus.REQUESTED):
+                    if booking.status in (BookingStatus.CONFIRMED, BookingStatus.IN_PROGRESS):
                         booking.status = BookingStatus.COMPLETED
         await ctx.db.commit()
         await ws_manager.broadcast_to_org(
