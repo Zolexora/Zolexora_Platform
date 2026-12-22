@@ -535,7 +535,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [externalSelectedBookings, setExternalSelectedBookings] = useState<Booking[]>([]);
   const [bulkCreateDutiesOnConfirm, setBulkCreateDutiesOnConfirm] = useState(true);
-  const [bulkVehicleId, setBulkVehicleId] = useState('');
   const [isRostersOpen, setIsRostersOpen] = useState(false);
   const [isBulkEditOpen, setIsBulkEditOpen] = useState(false);
   const [editRangeFrom, setEditRangeFrom] = useState('');
@@ -1072,11 +1071,9 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     mutationFn: ({
       bookingIds,
       createDuties = true,
-      vehicleId,
     }: {
       bookingIds: string[];
       createDuties?: boolean;
-      vehicleId?: string;
     }) =>
       apiClient<{
         confirmed_count: number;
@@ -1090,7 +1087,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
           body: JSON.stringify({
             booking_ids: bookingIds,
             create_duties: createDuties,
-            ...(vehicleId ? { vehicle_id: vehicleId } : {}),
           }),
         },
       ),
@@ -1098,7 +1094,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       setSelectedBookingIds([]);
-      setBulkVehicleId('');
       const msg =
         `Confirmed ${res.confirmed_count} booking(s) · Created ${res.created_duties_count} duty/duties` +
         (res.skipped_count ? ` (${res.skipped_count} skipped)` : '');
@@ -1116,10 +1111,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const bulkCreateDutiesMutation = useMutation({
     mutationFn: ({
       bookingIds,
-      vehicleId,
     }: {
       bookingIds: string[];
-      vehicleId?: string;
     }) =>
       apiClient<{
         confirmed_count: number;
@@ -1129,14 +1122,12 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
         method: 'POST',
         body: JSON.stringify({
           booking_ids: bookingIds,
-          ...(vehicleId ? { vehicle_id: vehicleId } : {}),
         }),
       }),
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['bookings'] });
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       setSelectedBookingIds([]);
-      setBulkVehicleId('');
       toast.success(
         `Created ${res.created_duties_count} duty/duties` +
           (res.skipped_count ? ` (${res.skipped_count} already had duties)` : ''),
@@ -1573,23 +1564,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     .map((b) => b.id);
   const selectedRequestIds = visibleRequestsList.filter((r) => selectedIdSet.has(r.id)).map((r) => r.id);
   const bulkActionPending = bulkConfirmMutation.isPending || bulkCreateDutiesMutation.isPending;
-  const activeBulkVehicles = dutyVehicles.filter((vehicle) => vehicle.status !== 'DECOMMISSIONED');
-  const renderBulkVehicleSelect = () => (
-    <select
-      aria-label="Fallback vehicle for duties"
-      value={bulkVehicleId}
-      disabled={bulkActionPending}
-      onChange={(e) => setBulkVehicleId(e.target.value)}
-      className="h-8 rounded-lg border border-slate-700 bg-slate-950 px-2.5 text-xs text-slate-200 focus:border-navy-500 focus:outline-none disabled:opacity-50"
-    >
-      <option value="">Use booking vehicle (or fallback...)</option>
-      {activeBulkVehicles.map((vehicle) => (
-        <option key={vehicle.id} value={vehicle.id}>
-          {vehicle.registration_number} · {vehicle.make || vehicle.vehicle_type}
-        </option>
-      ))}
-    </select>
-  );
 
   const nightShiftAuto = isIstNightShift(requestForm.duty_start_time);
   const escortChecked = requestForm.escort_required ?? nightShiftAuto;
@@ -1947,10 +1921,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                   <button
                     type="button"
                     disabled={bulkActionPending}
-                    onClick={() => {
-                      setSelectedBookingIds([]);
-                      setBulkVehicleId('');
-                    }}
+                    onClick={() => setSelectedBookingIds([])}
                     className="text-xs text-slate-400 hover:text-white disabled:opacity-40"
                   >
                     Clear selection
@@ -1978,7 +1949,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                           />
                           Create duties
                         </label>
-                        {bulkCreateDutiesOnConfirm && renderBulkVehicleSelect()}
                         <button
                           type="button"
                           disabled={bulkActionPending}
@@ -1986,7 +1956,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                             bulkConfirmMutation.mutate({
                               bookingIds: selectedDraftOrReqIds,
                               createDuties: bulkCreateDutiesOnConfirm,
-                              vehicleId: bulkCreateDutiesOnConfirm ? bulkVehicleId || undefined : undefined,
                             })
                           }
                           className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-2 text-xs font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
@@ -2004,14 +1973,12 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                         <p className="mt-1 text-xs text-slate-400">{selectedConfirmedIds.length} selected confirmed bookings can be converted into duties.</p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        {renderBulkVehicleSelect()}
                         <button
                           type="button"
                           disabled={bulkActionPending}
                           onClick={() =>
                             bulkCreateDutiesMutation.mutate({
                               bookingIds: selectedConfirmedIds,
-                              vehicleId: bulkVehicleId || undefined,
                             })
                           }
                           className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
@@ -2227,7 +2194,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                     />
                     Create duties
                   </label>
-                  {bulkCreateDutiesOnConfirm && renderBulkVehicleSelect()}
                   <button
                     type="button"
                     disabled={bulkActionPending}
@@ -2235,7 +2201,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                       bulkConfirmMutation.mutate({
                         bookingIds: selectedRequestIds,
                         createDuties: bulkCreateDutiesOnConfirm,
-                        vehicleId: bulkCreateDutiesOnConfirm ? bulkVehicleId || undefined : undefined,
                       })
                     }
                     className="inline-flex items-center gap-1.5 rounded-lg bg-navy-600 px-3 py-1.5 font-semibold text-white hover:bg-navy-500 disabled:opacity-50"
