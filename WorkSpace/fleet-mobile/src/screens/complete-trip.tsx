@@ -147,7 +147,7 @@ export function CompleteTripScreen({ tripId, dutyId, dutiesService, location, is
 
   // Expenses
   const [endOdometer, setEndOdometer] = useState('');
-  const [toll, setToll] = useState('');
+  const [tolls, setTolls] = useState<Array<{ toll_name: string; amount: string }>>([]);
   const [fuel, setFuel] = useState('');
   const [parking, setParking] = useState('');
   const [waiting, setWaiting] = useState('');
@@ -155,7 +155,6 @@ export function CompleteTripScreen({ tripId, dutyId, dutiesService, location, is
   // e-POD
   const [podUris, setPodUris] = useState<string[]>([]);      // up to 5 photos
   const [signatureData, setSignatureData] = useState('');    // SVG path JSON
-  const [deliveryOtp, setDeliveryOtp] = useState('');        // 4-6 digit OTP from recipient
   const [podNotes, setPodNotes] = useState('');
   const [notes, setNotes] = useState('');
   const [completionValues, setCompletionValues] = useState<Record<string, unknown>>({});
@@ -189,19 +188,27 @@ export function CompleteTripScreen({ tripId, dutyId, dutiesService, location, is
         else extraUrls.push(res.pod_attachment_url);
       }
 
-      // Build enriched POD metadata stored in pod_notes field
+      // Build enriched POD metadata stored in pod_notes field (no unverified client OTP flag).
       const podMeta = JSON.stringify({
         signature: signatureData || null,
-        delivery_otp_verified: deliveryOtp.length >= 4,
         extra_photo_urls: extraUrls,
         gps: coords ? { lat: coords.latitude, lng: coords.longitude } : null,
         submitted_at: submittedAt,
         notes: podNotes || null,
       });
 
+      const validTolls = tolls
+        .filter((item) => item.toll_name.trim() && item.amount.trim() !== '')
+        .map((item) => ({
+          toll_name: item.toll_name.trim(),
+          amount: Math.max(0, parseFloat(item.amount) || 0),
+        }));
+      const totalToll = validTolls.reduce((sum, item) => sum + item.amount, 0);
+
       return dutiesService.completeTrip(tripId!, {
         end_odometer: parseFloat(endOdometer),
-        toll_amount: toll ? parseFloat(toll) : 0,
+        toll_amount: totalToll,
+        tolls: validTolls,
         fuel_amount: fuel ? parseFloat(fuel) : 0,
         parking_amount: parking ? parseFloat(parking) : 0,
         waiting_minutes: waiting ? parseInt(waiting, 10) : 0,
@@ -300,7 +307,38 @@ export function CompleteTripScreen({ tripId, dutyId, dutiesService, location, is
           {/* Expenses */}
           <Card style={styles.section}>
             <Text style={styles.sectionTitle}>Trip Expenses</Text>
-            <AmountField label="Toll (₹)" icon="🛣️" value={toll} onChange={setToll} />
+            <View style={{ marginBottom: 10 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                <Text style={styles.podSubLabel}>
+                  🛣️ Tolls (₹{tolls.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0).toFixed(2)})
+                </Text>
+                <TouchableOpacity onPress={() => setTolls((prev) => [...prev, { toll_name: '', amount: '' }])}>
+                  <Text style={{ color: theme.colors.primary, fontSize: 12, fontWeight: '700' }}>+ Add Toll</Text>
+                </TouchableOpacity>
+              </View>
+              {tolls.map((item, idx) => (
+                <View key={idx} style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+                  <TextInput
+                    style={[amtStyles.input, { flex: 2, borderBottomWidth: 1, borderBottomColor: theme.colors.border, paddingVertical: 6 }]}
+                    placeholder="Toll plaza name"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={item.toll_name}
+                    onChangeText={(text) => setTolls((prev) => prev.map((row, i) => (i === idx ? { ...row, toll_name: text } : row)))}
+                  />
+                  <TextInput
+                    style={[amtStyles.input, { flex: 1, borderBottomWidth: 1, borderBottomColor: theme.colors.border, paddingVertical: 6 }]}
+                    keyboardType="decimal-pad"
+                    placeholder="₹ 0"
+                    placeholderTextColor={theme.colors.textMuted}
+                    value={item.amount}
+                    onChangeText={(text) => setTolls((prev) => prev.map((row, i) => (i === idx ? { ...row, amount: text } : row)))}
+                  />
+                  <TouchableOpacity onPress={() => setTolls((prev) => prev.filter((_, i) => i !== idx))}>
+                    <Text style={{ color: theme.colors.textMuted, fontSize: 16, paddingHorizontal: 4 }}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
             <AmountField label="Fuel (₹)" icon="⛽" value={fuel} onChange={setFuel} />
             <AmountField label="Parking (₹)" icon="🅿️" value={parking} onChange={setParking} />
             <AmountField label="Waiting (min)" icon="⏱️" value={waiting} onChange={setWaiting} />
@@ -331,15 +369,6 @@ export function CompleteTripScreen({ tripId, dutyId, dutiesService, location, is
 
             {/* Recipient Signature */}
             <SignaturePad onSave={setSignatureData} />
-
-            {/* Trip Closure OTP / Employee PIN */}
-            <View style={{ marginTop: 14 }}>
-              <Text style={styles.podSubLabel}>Trip Closure OTP / Employee PIN (optional)</Text>
-              <TextInput style={styles.otpInput} keyboardType="number-pad" placeholder="e.g. 4821"
-                placeholderTextColor={theme.colors.textMuted} value={deliveryOtp}
-                onChangeText={v => setDeliveryOtp(v.replace(/\D/g, '').slice(0, 6))}
-                maxLength={6} />
-            </View>
 
             {/* Trip Sheet Notes */}
             <TextInput style={[styles.notesInput, { marginTop: 14 }]}

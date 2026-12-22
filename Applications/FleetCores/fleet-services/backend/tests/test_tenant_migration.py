@@ -148,14 +148,14 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO trips (id, trip_number, organisation_id, duty_id, driver_id, vehicle_id, start_odometer, start_location, end_location, toll_amount, fuel_amount, parking_amount, waiting_minutes, status, operational_receipts, created_at, updated_at) "
-                    "VALUES (:id, :tn, :org, :did, :drid, :vid, 100, '{}'::jsonb, '{}'::jsonb, 0, 0, 0, 0, 'IN_TRANSIT', '[]'::jsonb, NOW(), NOW())"
+                    "INSERT INTO booking_trips (id, trip_number, organisation_id, duty_id, driver_id, vehicle_id, start_odometer, start_location, end_location, toll_amount, tolls, fuel_amount, parking_amount, waiting_minutes, status, operational_receipts, created_at, updated_at) "
+                    "VALUES (:id, :tn, :org, :did, :drid, :vid, 100, '{}'::jsonb, '{}'::jsonb, 0, '[]'::jsonb, 0, 0, 0, 'IN_TRANSIT', '[]'::jsonb, NOW(), NOW())"
                 ),
                 {"id": trip_id, "tn": f"TR-{trip_id.hex[:6]}", "org": org_id, "did": duty_id, "drid": driver_id, "vid": vehicle_id},
             )
             await s.execute(
                 text(
-                    "INSERT INTO trip_events (id, trip_id, event_type, timestamp) VALUES (:id, :tid, 'TRIP_STARTED', NOW())"
+                    "INSERT INTO booking_trip_events (id, trip_id, event_type, timestamp) VALUES (:id, :tid, 'TRIP_STARTED', NOW())"
                 ),
                 {"id": event_id, "tid": trip_id},
             )
@@ -179,14 +179,14 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 assert report["counts_match"] is True, report["details"]
                 assert report["financials_match"] is True, report["details"]
                 assert report["tables"]["bookings"]["source_count"] == 1
-                assert report["tables"]["trip_events"]["source_count"] == 1
+                assert report["tables"]["booking_trip_events"]["source_count"] == 1
                 assert report["tables"]["rate_card_versions"]["source_count"] == 1
                 assert TenantRuntimeValidator(importer).run_validation()["success"] is True
         finally:
             await s.rollback()
             async with rls_bypass(s):
-                await s.execute(text("DELETE FROM trip_events WHERE id = :id"), {"id": event_id})
-                await s.execute(text("DELETE FROM trips WHERE id = :id"), {"id": trip_id})
+                await s.execute(text("DELETE FROM booking_trip_events WHERE id = :id"), {"id": event_id})
+                await s.execute(text("DELETE FROM booking_trips WHERE id = :id"), {"id": trip_id})
                 await s.execute(text("DELETE FROM duties WHERE id = :id"), {"id": duty_id})
                 await s.execute(text("DELETE FROM bookings WHERE id = :id"), {"id": booking_id})
                 await s.execute(text("DELETE FROM booking_sequences WHERE service_provider_id = :org"), {"org": org_id})
@@ -218,7 +218,7 @@ def test_exporter_and_data_reset_cover_unified_and_recent_tenant_tables():
         "booking_field_schemas",
         "booking_export_templates",
         "ride_requests",
-        "trip_sequences",
+        "booking_trip_sequences",
         "fastag_transactions",
         "financial_periods",
         "financial_adjustment_notes",

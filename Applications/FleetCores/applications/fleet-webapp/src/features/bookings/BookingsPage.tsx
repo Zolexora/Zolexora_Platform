@@ -511,7 +511,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const [isExportingData, setIsExportingData] = useState(false);
   const [showImportMenu, setShowImportMenu] = useState(false);
   const [selectedBooking, setSelectedBooking] = useState<Booking | null>(null);
-  const [addDutyForm, setAddDutyForm] = useState({ driver_id: '', vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
+  const [addDutyForm, setAddDutyForm] = useState({ vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
   const [showAddDutyForm, setShowAddDutyForm] = useState(false);
   const [guardNameInput, setGuardNameInput] = useState('');
   const [guardSaveMsg, setGuardSaveMsg] = useState('');
@@ -750,18 +750,12 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     select: (duties) => duties.filter((duty) => duty.booking_id === selectedBooking?.id),
   });
 
-  const { data: dutyDrivers = [] } = useQuery({
-    queryKey: ['drivers', 'booking-form'],
-    queryFn: () => fetchAllPages<Driver>('/api/v1/drivers', 200, 100),
-    enabled: Boolean(selectedBooking?.status === 'CONFIRMED'),
-  });
-
   const addDutyMutation = useMutation({
     mutationFn: ({ booking, form }: { booking: Booking; form: typeof addDutyForm }) =>
       apiClient<Duty>(`/api/v1/bookings/${booking.id}/create-duty`, {
         method: 'POST',
         body: JSON.stringify({
-          ...form,
+          vehicle_id: form.vehicle_id,
           scheduled_start_time: new Date(form.scheduled_start_time).toISOString(),
           scheduled_end_time: new Date(form.scheduled_end_time).toISOString(),
         }),
@@ -769,7 +763,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['duties'] });
       toast.success('Additional duty created');
-      setAddDutyForm({ driver_id: '', vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
+      setAddDutyForm({ vehicle_id: '', scheduled_start_time: '', scheduled_end_time: '' });
       setShowAddDutyForm(false);
     },
     onError: (err: Error) => toast.error(err.message),
@@ -2657,7 +2651,6 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                         type="button"
                         onClick={() => {
                           setAddDutyForm({
-                            driver_id: '',
                             vehicle_id: '',
                             scheduled_start_time: toLocalDateTimeInput(selectedBooking.duty_start_time),
                             scheduled_end_time: toLocalDateTimeInput(selectedBooking.duty_end_time),
@@ -2701,19 +2694,13 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
                         addDutyMutation.mutate({ booking: selectedBooking, form: addDutyForm });
                       }}
                     >
-                      <label className="space-y-1 text-[11px] text-slate-400">
-                        Driver
-                        <select required value={addDutyForm.driver_id} onChange={(event) => setAddDutyForm({ ...addDutyForm, driver_id: event.target.value })} className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white">
-                          <option value="">Select driver</option>
-                          {dutyDrivers.filter((driver) => driver.status !== 'INACTIVE').map((driver) => <option key={driver.id} value={driver.id}>{driver.full_name}{driver.phone ? ` · ${driver.phone}` : ''}</option>)}
-                        </select>
-                      </label>
-                      <label className="space-y-1 text-[11px] text-slate-400">
+                      <label className="space-y-1 text-[11px] text-slate-400 sm:col-span-2">
                         Vehicle
                         <select required value={addDutyForm.vehicle_id} onChange={(event) => setAddDutyForm({ ...addDutyForm, vehicle_id: event.target.value })} className="w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-white">
                           <option value="">Select vehicle</option>
                           {dutyVehicles.filter((vehicle) => vehicle.status !== 'DECOMMISSIONED').map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.registration_number} · {vehicle.make || vehicle.vehicle_type}</option>)}
                         </select>
+                        <span className="block text-[10px] text-slate-500">Driver is auto-assigned from Vehicle–Driver Pairing for the scheduled start time.</span>
                       </label>
                       <label className="space-y-1 text-[11px] text-slate-400">
                         Scheduled start

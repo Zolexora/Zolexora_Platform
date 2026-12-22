@@ -52,7 +52,7 @@ class FinancialSnapshot(Base):
         ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='SET NULL', name='fk_financial_snapshots_duty_id_duties'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_financial_snapshots_organisation_id_organisations'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='RESTRICT', name='fk_financial_snapshots_rate_card_version_id_rate_card_versions'),
-        ForeignKeyConstraint(['trip_id'], ['trips.id'], ondelete='SET NULL', name='fk_financial_snapshots_trip_id_trips'),
+        ForeignKeyConstraint(['trip_id'], ['booking_trips.id'], ondelete='SET NULL', name='fk_financial_snapshots_trip_id_trips'),
         ForeignKeyConstraint(['vendor_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_financial_snapshots_vendor_id_vendors'),
         CheckConstraint("side IN ('CUSTOMER', 'VENDOR')", name='ck_financial_snapshots_side'),
         CheckConstraint("(side = 'CUSTOMER' AND vendor_id IS NULL) OR (side = 'VENDOR' AND vendor_id IS NOT NULL)", name='ck_financial_snapshots_side_vendor'),

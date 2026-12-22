@@ -165,6 +165,7 @@ async def test_complete_trip_records_closeout_without_completing_duty_or_booking
             _make_scalar_result(first=trip),
             _make_scalar_result(first=duty),
             _make_scalar_result(first=booking),
+            _make_scalar_result(first=None),
             _make_scalar_result(first=booking),
         ]
     )

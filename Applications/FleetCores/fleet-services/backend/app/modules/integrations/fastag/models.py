@@ -22,7 +22,7 @@ class FastagTransaction(Base):
     __table_args__ = (
         ForeignKeyConstraint(["organisation_id"], ["organisations.id"], ondelete="RESTRICT", name="fk_fastag_org"),
         ForeignKeyConstraint(["vehicle_id"], ["vehicles.id"], ondelete="SET NULL", name="fk_fastag_vehicle"),
-        ForeignKeyConstraint(["trip_id"], ["trips.id"], ondelete="SET NULL", name="fk_fastag_trip"),
+        ForeignKeyConstraint(["trip_id"], ["booking_trips.id"], ondelete="SET NULL", name="fk_fastag_trip"),
         PrimaryKeyConstraint("id", name="pk_fastag_transactions"),
         UniqueConstraint("organisation_id", "transaction_ref", name="uq_fastag_org_ref"),
         Index("ix_fastag_transactions_organisation_id", "organisation_id"),

@@ -396,10 +396,42 @@ async def test_pairing_auto_syncs_open_unassigned_duties():
         drv2_id: SimpleNamespace(id=drv2_id, organisation_id=org_id, full_name="Sumit", phone="+919900002222", zolexora_id="DRV-20"),
     }
     duties = [
-        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh1_id, driver_id=None, status=DutyStatus.UNASSIGNED),
-        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh1_id, driver_id=existing_drv_id, status=DutyStatus.UNASSIGNED),
-        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh1_id, driver_id=None, status=DutyStatus.CANCELLED),
-        SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, vehicle_id=veh2_id, driver_id=None, status=DutyStatus.UNASSIGNED),
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            vehicle_id=veh1_id,
+            driver_id=None,
+            status=DutyStatus.UNASSIGNED,
+            scheduled_start_time=now,
+            scheduled_end_time=now + datetime.timedelta(hours=2),
+        ),
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            vehicle_id=veh1_id,
+            driver_id=existing_drv_id,
+            status=DutyStatus.UNASSIGNED,
+            scheduled_start_time=now,
+            scheduled_end_time=now + datetime.timedelta(hours=2),
+        ),
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            vehicle_id=veh1_id,
+            driver_id=None,
+            status=DutyStatus.CANCELLED,
+            scheduled_start_time=now,
+            scheduled_end_time=now + datetime.timedelta(hours=2),
+        ),
+        SimpleNamespace(
+            id=uuid.uuid4(),
+            organisation_id=org_id,
+            vehicle_id=veh2_id,
+            driver_id=None,
+            status=DutyStatus.UNASSIGNED,
+            scheduled_start_time=now,
+            scheduled_end_time=now + datetime.timedelta(hours=2),
+        ),
     ]
     assignments: list[VehicleDriverAssignment] = []
 

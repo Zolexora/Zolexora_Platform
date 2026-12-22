@@ -180,8 +180,22 @@ async def test_booking_to_duty_lifecycle():
         assert duty["status"] == "UNASSIGNED"
         duty_id = duty["id"]
 
-        # 5. Assign Driver & Vehicle
-        res = await client.post(f"/api/v1/duties/{duty_id}/assign", json={"driver_id": driver_id, "vehicle_id": vehicle_id}, headers=headers)
+        # 5. Pair Driver & Vehicle, then Assign Vehicle to Duty
+        pair_res = await client.post(
+            "/api/v1/operations/vehicle-driver-assignments",
+            json={
+                "vehicle_id": vehicle_id,
+                "driver_id": driver_id,
+                "assigned_at": "2026-10-01T00:00:00Z",
+            },
+            headers=headers,
+        )
+        assert pair_res.status_code == 201, pair_res.text
+        res = await client.post(
+            f"/api/v1/duties/{duty_id}/assign",
+            json={"vehicle_id": vehicle_id},
+            headers=headers,
+        )
         assert res.status_code == 200, res.text
         assert res.json()["status"] == "ASSIGNED"
 

@@ -413,10 +413,14 @@ async def resolve_driver_for_vehicle(
     *,
     at_time: Optional[datetime.datetime] = None,
 ) -> Optional[VehicleDriverAssignment]:
-    """Resolves the assigned driver for a vehicle at `at_time`, falling back to its active pairing."""
+    """Resolves the assigned driver for a vehicle strictly at `at_time`.
+
+    When `at_time` is provided, never falls back to the currently active pairing —
+    a duty scheduled before/after the pairing window must stay UNASSIGNED.
+    """
     target_ts = _normalize_ts(at_time)
     if target_ts is not None:
-        timed = (
+        return (
             await db.execute(
                 select(VehicleDriverAssignment)
                 .where(
@@ -435,8 +439,6 @@ async def resolve_driver_for_vehicle(
                 .limit(1)
             )
         ).scalars().first()
-        if timed:
-            return timed
 
     return (
         await db.execute(
@@ -455,30 +457,45 @@ async def resolve_driver_for_vehicle(
 async def _sync_unassigned_duties_for_pairings(
     db: AsyncSession,
     org_id: uuid.UUID,
-    vehicle_driver_map: dict[uuid.UUID, uuid.UUID],
+    pairings: list[VehicleDriverAssignment],
     *,
     actor_id: Optional[uuid.UUID] = None,
 ) -> list[Duty]:
-    """Fills driver_id and moves open UNASSIGNED duties to ASSIGNED when their vehicle gets an active driver."""
-    if not vehicle_driver_map:
+    """Auto-assigns open UNASSIGNED duties whose scheduled_start_time falls inside a pairing window."""
+    if not pairings:
         return []
+    vehicle_ids = {p.vehicle_id for p in pairings}
     duties = (
         await db.execute(
             select(Duty).where(
                 Duty.organisation_id == org_id,
-                Duty.vehicle_id.in_(list(vehicle_driver_map.keys())),
+                Duty.vehicle_id.in_(list(vehicle_ids)),
                 Duty.driver_id.is_(None),
                 Duty.status == DutyStatus.UNASSIGNED,
             )
         )
     ).scalars().all()
+    pairings_by_vehicle: dict[uuid.UUID, list[VehicleDriverAssignment]] = {}
+    for p in pairings:
+        pairings_by_vehicle.setdefault(p.vehicle_id, []).append(p)
+
     synced: list[Duty] = []
     for duty in duties:
-        drv_id = vehicle_driver_map.get(duty.vehicle_id) if duty.vehicle_id else None
-        if not drv_id:
+        duty_start = _normalize_ts(getattr(duty, "scheduled_start_time", None))
+        if duty_start is None:
             continue
+        matched: Optional[VehicleDriverAssignment] = None
+        for p in pairings_by_vehicle.get(duty.vehicle_id, []):
+            p_start = _normalize_ts(p.assigned_at)
+            p_end = _normalize_ts(p.unassigned_at)
+            if p_start is not None and duty_start >= p_start and (p_end is None or duty_start <= p_end):
+                matched = p
+                break
+        if not matched:
+            continue
+        drv_id = matched.driver_id
         duty_win = resolve_window(
-            getattr(duty, "scheduled_start_time", None) or datetime.datetime.now(datetime.timezone.utc),
+            duty_start,
             getattr(duty, "scheduled_end_time", None),
             default_duration=DEFAULT_DUTY_DURATION,
             label="duty schedule",
@@ -586,15 +603,11 @@ async def create_assignment(
     )
     db.add(row)
     await db.flush()
-    synced_duties = (
-        await _sync_unassigned_duties_for_pairings(
-            db,
-            org_id,
-            {req.vehicle_id: req.driver_id},
-            actor_id=actor_id,
-        )
-        if unassigned_at is None
-        else []
+    synced_duties = await _sync_unassigned_duties_for_pairings(
+        db,
+        org_id,
+        [row],
+        actor_id=actor_id,
     )
     await db.commit()
     await db.refresh(row)
@@ -675,15 +688,11 @@ async def update_assignment(
     if "notes" in fields_set:
         row.notes = req.notes.strip() if req.notes else None
 
-    synced_duties = (
-        await _sync_unassigned_duties_for_pairings(
-            db,
-            org_id,
-            {new_vehicle_id: new_driver_id},
-            actor_id=actor_id,
-        )
-        if new_unassigned_at is None
-        else []
+    synced_duties = await _sync_unassigned_duties_for_pairings(
+        db,
+        org_id,
+        [row],
+        actor_id=actor_id,
     )
     await db.commit()
     await db.refresh(row)
@@ -1126,7 +1135,7 @@ async def bulk_create_assignments(
         synced_duties = await _sync_unassigned_duties_for_pairings(
             db,
             org_id,
-            touched_active_vehicles,
+            batch_rows,
             actor_id=actor_id,
         )
         await db.commit()

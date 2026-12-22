@@ -18,7 +18,7 @@ def _now() -> datetime.datetime:
 
 
 class TripSequence(Base):
-    __tablename__ = "trip_sequences"
+    __tablename__ = "booking_trip_sequences"
     __table_args__ = (
         ForeignKeyConstraint(
             ["organisation_id"], ["organisations.id"], ondelete="CASCADE",
@@ -33,7 +33,7 @@ class TripSequence(Base):
 
 
 class Trip(Base):
-    __tablename__ = 'trips'
+    __tablename__ = 'booking_trips'
     __table_args__ = (
         CheckConstraint('end_odometer IS NULL OR end_odometer >= start_odometer', name='ck_trips_ck_trip_odometer_valid'),
         ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='RESTRICT', name='fk_trips_driver_id_drivers'),
@@ -59,6 +59,7 @@ class Trip(Base):
     start_location: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)
     end_location: Mapped[object] = mapped_column(JSONB, default=dict, nullable=False)
     toll_amount: Mapped[decimal.Decimal] = mapped_column(Numeric(10, 2), default=Decimal('0'), nullable=False)
+    tolls: Mapped[object] = mapped_column(JSONB, default=list, nullable=False, server_default="[]")
     fuel_amount: Mapped[decimal.Decimal] = mapped_column(Numeric(10, 2), default=Decimal('0'), nullable=False)
     parking_amount: Mapped[decimal.Decimal] = mapped_column(Numeric(10, 2), default=Decimal('0'), nullable=False)
     waiting_minutes: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -81,9 +82,9 @@ class Trip(Base):
 
 
 class TripEvent(Base):
-    __tablename__ = 'trip_events'
+    __tablename__ = 'booking_trip_events'
     __table_args__ = (
-        ForeignKeyConstraint(['trip_id'], ['trips.id'], ondelete='CASCADE', name='fk_trip_events_trip_id_trips'),
+        ForeignKeyConstraint(['trip_id'], ['booking_trips.id'], ondelete='CASCADE', name='fk_trip_events_trip_id_trips'),
         PrimaryKeyConstraint('id', name='pk_trip_events'),
         Index('ix_trip_events_trip_id', 'trip_id')
     )

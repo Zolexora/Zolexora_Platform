@@ -264,10 +264,13 @@ async def start_trip(
     trip_num = await _next_trip_number(db, org_id)
 
     booking = (await db.execute(select(Booking).where(Booking.id == duty.booking_id))).scalars().first()
-    if booking and getattr(booking, "status", None) == BookingStatus.CANCELLED:
+    if booking and getattr(booking, "status", None) not in (
+        BookingStatus.CONFIRMED,
+        BookingStatus.IN_PROGRESS,
+    ):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot start trip for a cancelled booking",
+            detail=f"Cannot start trip for a booking in status {booking.status.value}",
         )
     is_passenger = bool(
         booking
@@ -385,8 +388,11 @@ async def complete_trip(
     if not trip:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Trip not found")
 
-    if trip.status == TripStatus.TRIP_COMPLETED:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Trip is already completed")
+    if trip.status in (TripStatus.TRIP_COMPLETED, TripStatus.CANCELLED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Cannot complete trip in status {trip.status.value}",
+        )
 
     # Authoritative Odometer validation
     if req.end_odometer < trip.start_odometer:
@@ -395,7 +401,11 @@ async def complete_trip(
             detail=f"ODOMETER_INVALID: Ending odometer ({req.end_odometer}) cannot be less than starting odometer ({trip.start_odometer})",
         )
 
-    duty_stmt = select(Duty).where(Duty.id == trip.duty_id, Duty.organisation_id == org_id)
+    duty_stmt = (
+        select(Duty)
+        .where(Duty.id == trip.duty_id, Duty.organisation_id == org_id)
+        .with_for_update()
+    )
     duty_res = await db.execute(duty_stmt)
     duty = duty_res.scalars().first()
     booking: Optional[Booking] = None
@@ -415,12 +425,29 @@ async def complete_trip(
 
     completion_data = validate_trip_completion_data(trip.completion_fields or [], req.completion_data)
 
+    serialized_tolls = [
+        {
+            "toll_name": entry.toll_name,
+            "amount": str(entry.amount),
+            "crossed_at": entry.crossed_at.isoformat() if entry.crossed_at else None,
+            "receipt_url": entry.receipt_url,
+            "notes": entry.notes,
+        }
+        for entry in (req.tolls or [])
+    ]
+    computed_toll_total = (
+        sum((entry.amount for entry in req.tolls), start=req.toll_amount * 0)
+        if req.tolls
+        else req.toll_amount
+    )
+
     now = datetime.datetime.now(datetime.timezone.utc)
     trip.end_odometer = req.end_odometer
     trip.total_distance_km = req.end_odometer - trip.start_odometer
     trip.end_timestamp = now
     trip.end_location = req.end_location
-    trip.toll_amount = req.toll_amount
+    trip.tolls = serialized_tolls
+    trip.toll_amount = computed_toll_total
     trip.fuel_amount = req.fuel_amount
     trip.parking_amount = req.parking_amount
     trip.waiting_minutes = req.waiting_minutes
@@ -434,6 +461,18 @@ async def complete_trip(
         trip.notes = req.notes
 
     trip.status = TripStatus.TRIP_COMPLETED
+    # Keep Duty in sync so ops can immediately review and complete without clicking through skipped milestones.
+    if duty and duty.status in (DutyStatus.STARTED, DutyStatus.ARRIVED_PICKUP, DutyStatus.IN_TRANSIT):
+        duty.status = DutyStatus.ARRIVED_DROP
+    # Sync vehicle odometer monotonically upward on completion.
+    if trip.vehicle_id and req.end_odometer is not None:
+        vehicle = (
+            await db.execute(
+                select(Vehicle).where(Vehicle.id == trip.vehicle_id, Vehicle.organisation_id == org_id)
+            )
+        ).scalars().first()
+        if vehicle is not None and (vehicle.odometer_km is None or req.end_odometer > vehicle.odometer_km):
+            vehicle.odometer_km = req.end_odometer
     if trip.share_token and trip.share_token_expires_at:
         trip.share_token_expires_at = min(
             trip.share_token_expires_at,
@@ -516,6 +555,19 @@ async def add_trip_receipt(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot add receipt after trip is {trip.status.value}",
         )
+    if trip.duty_id:
+        booking_status = (
+            await db.execute(
+                select(Booking.status)
+                .join(Duty, Duty.booking_id == Booking.id)
+                .where(Duty.id == trip.duty_id, Duty.organisation_id == org_id)
+            )
+        ).scalar_one_or_none()
+        if booking_status == BookingStatus.CANCELLED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot add receipt for a cancelled booking",
+            )
 
     receipts = list(trip.operational_receipts)
     receipts.append({
@@ -543,7 +595,7 @@ async def upload_pod(
     notes: Optional[str],
     db: AsyncSession,
 ) -> str:
-    stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id)
+    stmt = select(Trip).where(Trip.id == trip_id, Trip.organisation_id == org_id).with_for_update()
     res = await db.execute(stmt)
     trip = res.scalars().first()
     if not trip:
@@ -554,6 +606,19 @@ async def upload_pod(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"Cannot upload POD after trip is {trip.status.value}",
         )
+    if trip.duty_id:
+        booking_status = (
+            await db.execute(
+                select(Booking.status)
+                .join(Duty, Duty.booking_id == Booking.id)
+                .where(Duty.id == trip.duty_id, Duty.organisation_id == org_id)
+            )
+        ).scalar_one_or_none()
+        if booking_status == BookingStatus.CANCELLED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Cannot upload POD for a cancelled booking",
+            )
 
     url = await upload_document_to_r2(
         file_bytes=file_bytes,

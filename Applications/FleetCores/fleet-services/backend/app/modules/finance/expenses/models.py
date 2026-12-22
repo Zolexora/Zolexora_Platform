@@ -22,7 +22,7 @@ class Expense(Base):
         ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='SET NULL', name='fk_expenses_driver_id_drivers'),
         ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='SET NULL', name='fk_expenses_duty_id_duties'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_expenses_organisation_id_organisations'),
-        ForeignKeyConstraint(['trip_id'], ['trips.id'], ondelete='SET NULL', name='fk_expenses_trip_id_trips'),
+        ForeignKeyConstraint(['trip_id'], ['booking_trips.id'], ondelete='SET NULL', name='fk_expenses_trip_id_trips'),
         ForeignKeyConstraint(['vehicle_id'], ['vehicles.id'], ondelete='SET NULL', name='fk_expenses_vehicle_id_vehicles'),
         PrimaryKeyConstraint('id', name='pk_expenses'),
         Index('ix_expenses_driver_id', 'driver_id'),

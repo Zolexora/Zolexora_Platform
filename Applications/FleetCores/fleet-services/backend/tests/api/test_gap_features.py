@@ -163,14 +163,24 @@ async def test_gap_features_end_to_end():
         assert chk.status_code == 200, chk.text
         assert chk.json()["expiring_soon_count"] >= 1
 
-        # 4. Create duty -> assign -> dispatch -> start trip (STARTED) -> arrived-pickup -> in-transit
+        # 4. Pair vehicle & driver, then create duty -> dispatch -> start trip (STARTED) -> arrived-pickup -> in-transit
+        pair_res = await client.post(
+            "/api/v1/operations/vehicle-driver-assignments",
+            json={
+                "vehicle_id": vehicle_id,
+                "driver_id": driver_id,
+                "assigned_at": (now - datetime.timedelta(days=1)).isoformat(),
+            },
+            headers=headers,
+        )
+        assert pair_res.status_code == 201, pair_res.text
+
         duty_res = await client.post(
             "/api/v1/duties",
             json={
                 "booking_id": booking_id,
                 "scheduled_start_time": now.isoformat(),
                 "scheduled_end_time": (now + datetime.timedelta(hours=6)).isoformat(),
-                "driver_id": driver_id,
                 "vehicle_id": vehicle_id,
             },
             headers=headers,
@@ -296,7 +306,6 @@ async def test_gap_features_end_to_end():
                 "booking_id": nb_id,
                 "scheduled_start_time": (now + datetime.timedelta(hours=6)).isoformat(),
                 "scheduled_end_time": (now + datetime.timedelta(hours=8)).isoformat(),
-                "driver_id": driver_id,
                 "vehicle_id": vehicle_id,
             },
             headers=headers,
@@ -419,13 +428,12 @@ async def test_gap_features_end_to_end():
 
         # Step 3: Auto-generate share_token on PASSENGER trip start + notify-passengers PIN/link payload
         csv_duty_id = csv_duty["id"]
-        assert (
-            await client.post(
-                f"/api/v1/duties/{csv_duty_id}/assign",
-                json={"driver_id": driver_id, "vehicle_id": vehicle_id},
-                headers=headers,
-            )
-        ).status_code == 200
+        assign_res = await client.post(
+            f"/api/v1/duties/{csv_duty_id}/assign",
+            json={"vehicle_id": vehicle_id},
+            headers=headers,
+        )
+        assert assign_res.status_code == 200, assign_res.text
         assert (await client.post(f"/api/v1/duties/{csv_duty_id}/dispatch", headers=headers)).status_code == 200
         start_csv = await client.post(
             f"/api/v1/trips/duties/{csv_duty_id}/start",

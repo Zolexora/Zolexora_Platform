@@ -146,7 +146,7 @@ async def public_tracking(
 
     await set_tenant_context(db, trip.organisation_id)
 
-    # Pull latest GPS event from trip_events (most recent location_update)
+    # Pull latest GPS event from booking_trip_events (most recent location_update)
     evt_stmt = (
         select(TripEvent)
         .where(TripEvent.trip_id == trip.id, TripEvent.event_type.in_(["location_update", "GPS_PING"]))

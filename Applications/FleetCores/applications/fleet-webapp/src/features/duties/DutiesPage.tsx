@@ -336,7 +336,6 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
       apiClient<Duty>(`/api/v1/duties/${dutyId}/assign`, {
         method: 'POST',
         body: JSON.stringify({
-          driver_id: data.driver_id || undefined,
           vehicle_id: data.vehicle_id,
           supervisor_id: data.supervisor_id || undefined,
           supervisor_name: data.supervisor_name?.trim() || undefined,
@@ -1511,11 +1510,10 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                   value={assignmentForm.vehicle_id}
                   onChange={(e) => {
                     const nextVehicleId = e.target.value;
-                    const paired = nextVehicleId ? activePairingByVehicle.get(nextVehicleId) : undefined;
                     setAssignmentForm((prev) => ({
                       ...prev,
                       vehicle_id: nextVehicleId,
-                      driver_id: paired ? paired.driver_id : prev.driver_id,
+                      driver_id: '',
                     }));
                   }}
                   className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
@@ -1531,34 +1529,19 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
                     );
                   })}
                 </SearchableSelect>
-                {selectedVehiclePairing && (
+                {selectedVehiclePairing ? (
                   <p className="mt-1 text-[11px] text-emerald-300">
-                    Auto-linked driver: {selectedVehiclePairing.driver_name} (from Driver-Vehicle Pairing — no manual driver selection needed).
+                    Paired driver: {selectedVehiclePairing.driver_name} (derived from Vehicle–Driver Pairing).
+                  </p>
+                ) : assignmentForm.vehicle_id ? (
+                  <p className="mt-1 text-[11px] text-amber-300">
+                    No active driver is paired to this vehicle. Configure Vehicle–Driver Pairing for this duty&apos;s timestamp window first.
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Drivers are assigned automatically from Vehicle–Driver Pairing based on the duty&apos;s scheduled start time.
                   </p>
                 )}
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1">
-                  Select Driver {selectedVehiclePairing ? '(Auto-linked / Optional Override)' : '*'}
-                </label>
-                <SearchableSelect
-                  required={!selectedVehiclePairing}
-                  value={assignmentForm.driver_id || ''}
-                  onChange={(e) => setAssignmentForm({ ...assignmentForm, driver_id: e.target.value })}
-                  className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-                >
-                  <option value="">
-                    {selectedVehiclePairing
-                      ? `Use linked driver (${selectedVehiclePairing.driver_name})`
-                      : 'Select an enrolled driver...'}
-                  </option>
-                  {drivers?.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.zolexora_id || d.id} — {d.full_name} — {d.license_number} ({d.status})
-                    </option>
-                  ))}
-                </SearchableSelect>
               </div>
 
               {/* Supervisor Section */}

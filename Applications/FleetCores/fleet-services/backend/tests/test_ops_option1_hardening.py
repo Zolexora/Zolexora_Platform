@@ -173,6 +173,7 @@ async def test_duty_pin_rate_limit_locks_after_five_failures(monkeypatch):
     booking = SimpleNamespace(
         id=booking_id,
         service_provider_id=ctx.organisation_id,
+        status=BookingStatus.IN_PROGRESS,
         boarding_pin="9999",
         stops=[{"seq": 1, "address": "Pickup", "boarding_pin": "9999"}],
     )

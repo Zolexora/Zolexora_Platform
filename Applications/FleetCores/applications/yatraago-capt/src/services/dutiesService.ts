@@ -118,6 +118,7 @@ export const dutiesService = {
       end_odometer: number;
       end_location?: Record<string, unknown>;
       toll_amount?: number;
+      tolls?: Array<{ toll_name: string; amount: number; crossed_at?: string; receipt_url?: string; notes?: string }>;
       fuel_amount?: number;
       parking_amount?: number;
       waiting_minutes?: number;

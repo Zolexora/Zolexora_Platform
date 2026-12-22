@@ -234,26 +234,19 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
             detail="A vehicle is required to create a duty.",
         )
 
-    driver_id = req.driver_id
-    if req.driver_zolexora_id:
-        driver = (await ctx.db.execute(
-            select(Driver).where(
-                Driver.organisation_id == ctx.organisation_id,
-                Driver.zolexora_id == req.driver_zolexora_id.strip(),
-            )
-        )).scalars().first()
-        if not driver:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
-        driver_id = driver.id
-    await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
-    if not driver_id:
-        pairing = await resolve_driver_for_vehicle(
-            ctx.db, ctx.organisation_id, req.vehicle_id, at_time=req.scheduled_start_time
+    if req.driver_id is not None or (req.driver_zolexora_id and req.driver_zolexora_id.strip()):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "Manual driver assignment on duties is disabled. "
+                "Assign the driver in Vehicle-Driver Pairing for this duty's timestamp window."
+            ),
         )
-        if pairing:
-            driver_id = pairing.driver_id
-    if driver_id:
-        await _ensure_in_org(ctx, Driver, driver_id, "Driver")
+    await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
+    pairing = await resolve_driver_for_vehicle(
+        ctx.db, ctx.organisation_id, req.vehicle_id, at_time=req.scheduled_start_time
+    )
+    driver_id = pairing.driver_id if pairing else None
 
     duty_win = resolve_window(
         req.scheduled_start_time,
@@ -775,32 +768,28 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     duty = await _get(ctx, duty_id, scope=scope)
     if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
-    await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
-    driver_id = req.driver_id
-    auto_linked_driver = False
-    if req.driver_zolexora_id:
-        driver = (await ctx.db.execute(
-            select(Driver).where(
-                Driver.organisation_id == ctx.organisation_id,
-                Driver.zolexora_id == req.driver_zolexora_id.strip(),
-            )
-        )).scalars().first()
-        if not driver:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Driver Zolexora ID not found")
-        driver_id = driver.id
-    if not driver_id:
-        pairing = await resolve_driver_for_vehicle(
-            ctx.db, ctx.organisation_id, req.vehicle_id, at_time=duty.scheduled_start_time
-        )
-        if pairing:
-            driver_id = pairing.driver_id
-            auto_linked_driver = True
-    if not driver_id:
+    if req.driver_id is not None or (req.driver_zolexora_id and req.driver_zolexora_id.strip()):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="No active driver linked to this vehicle. Assign a driver in Driver-Vehicle Pairing or select a driver manually.",
+            detail=(
+                "Manual driver assignment on duties is disabled. "
+                "Assign the driver in Vehicle-Driver Pairing for this duty's timestamp window."
+            ),
         )
-    await _ensure_in_org(ctx, Driver, driver_id, "Driver")
+    await _ensure_vehicle_in_scope(ctx, req.vehicle_id, scope=scope)
+    pairing = await resolve_driver_for_vehicle(
+        ctx.db, ctx.organisation_id, req.vehicle_id, at_time=duty.scheduled_start_time
+    )
+    if not pairing:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=(
+                "No driver is paired to this vehicle at the duty's scheduled start time. "
+                "Add a Vehicle-Driver Pairing covering that timestamp first."
+            ),
+        )
+    driver_id = pairing.driver_id
+    auto_linked_driver = True
 
     duty_win = resolve_window(
         duty.scheduled_start_time,
@@ -1339,8 +1328,8 @@ async def driver_reject_duty(ctx: OrgContext, duty_id: uuid.UUID, reason: Option
     scope = await resolve_operational_scope(ctx, ctx.db)
     duty = await _get(ctx, duty_id, scope=scope)
     _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
-    if duty.status not in (DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING, DutyStatus.DISPATCHED):
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot reject at this stage.")
+    if duty.status not in (DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot reject a duty after it has been dispatched.")
     previous = duty.status
     rejected_driver = duty.driver_id
     duty.status = DutyStatus.UNASSIGNED
@@ -1372,6 +1361,11 @@ async def update_duty_stop(
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
+    if booking.status == BookingStatus.CANCELLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot modify stops on a CANCELLED booking.",
+        )
     stops = list(booking.stops) if isinstance(booking.stops, list) else []
     target_idx = next((i for i, s in enumerate(stops) if int(s.get("seq", -1)) == seq), None)
     if target_idx is None:
@@ -1453,6 +1447,11 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
+    if booking.status == BookingStatus.CANCELLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot verify escort on a CANCELLED booking.",
+        )
     booking.escort_guard_name = req.escort_guard_name.strip()
     append_booking_audit(booking, "ESCORT_VERIFIED", ctx.user_id)
     now = datetime.datetime.now(datetime.timezone.utc)
@@ -1492,6 +1491,11 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
     if not booking:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
 
+    if booking.status == BookingStatus.CANCELLED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cannot confirm safe drop on a CANCELLED booking.",
+        )
     if booking.boarding_pin and (scope.driver_id is not None or req.pin is not None):
         _check_duty_pin_rate_limit(duty.id, ctx.user_id)
         if str(req.pin or "").strip() != str(booking.boarding_pin).strip():

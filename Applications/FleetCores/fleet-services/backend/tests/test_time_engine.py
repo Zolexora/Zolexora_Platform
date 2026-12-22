@@ -223,10 +223,16 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
     async def _fake_enrich(_db, ds):
         return ds
 
+    async def _fake_resolve_driver(_db, _org_id, vehicle_id, *, at_time=None):
+        if vehicle_id in (veh_id, other_veh_id):
+            return SimpleNamespace(driver_id=drv_id)
+        return None
+
     monkeypatch.setattr(duty_service, "resolve_operational_scope", _noop_scope)
     monkeypatch.setattr(duty_service, "ensure_booking_access", _noop)
     monkeypatch.setattr(duty_service, "_ensure_vehicle_in_scope", _noop)
     monkeypatch.setattr(duty_service, "_ensure_in_org", _noop)
+    monkeypatch.setattr(duty_service, "resolve_driver_for_vehicle", _fake_resolve_driver)
     monkeypatch.setattr(duty_service, "_audit", lambda *_a, **_k: None)
     monkeypatch.setattr(duty_service, "enrich_duties", _fake_enrich)
     monkeypatch.setattr(duty_service, "ensure_quota_capacity", allow_quota)
@@ -234,18 +240,18 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
 
     ctx = SimpleNamespace(organisation_id=org_id, user_id=user_id, is_commander=True, db=_FakeDb())
 
-    # 1. Create Duty 1 on veh_id + drv_id [08:00, 10:00)
+    # 1. Create Duty 1 on veh_id (paired with drv_id) [08:00, 10:00)
     d1 = await duty_service.create_duty(
         ctx,
         DutyCreate(
             booking_id=b1_id,
             vehicle_id=veh_id,
-            driver_id=drv_id,
             scheduled_start_time=t0,
             scheduled_end_time=t1,
         ),
     )
     assert len(duties) == 1
+    assert d1.driver_id == drv_id
 
     # 2. Overlapping duty on SAME vehicle fails 409
     with pytest.raises(HTTPException) as veh_conflict:
@@ -261,14 +267,13 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
     assert veh_conflict.value.status_code == 409
     assert "vehicle" in str(veh_conflict.value.detail).lower()
 
-    # 3. Overlapping duty on DIFFERENT vehicle with SAME driver fails 409
+    # 3. Overlapping duty on DIFFERENT vehicle paired to SAME driver fails 409
     with pytest.raises(HTTPException) as drv_conflict:
         await duty_service.create_duty(
             ctx,
             DutyCreate(
                 booking_id=b2_id,
                 vehicle_id=other_veh_id,
-                driver_id=drv_id,
                 scheduled_start_time=t0 + datetime.timedelta(minutes=30),
                 scheduled_end_time=t1 + datetime.timedelta(minutes=30),
             ),
@@ -282,7 +287,6 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
         DutyCreate(
             booking_id=b2_id,
             vehicle_id=veh_id,
-            driver_id=drv_id,
             scheduled_start_time=t1,
             scheduled_end_time=t2,
         ),

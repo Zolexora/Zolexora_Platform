@@ -1,9 +1,54 @@
 import datetime
 from decimal import Decimal
+import os
+from urllib.parse import urlsplit
 import uuid
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from app.modules.operations.trips.models import TripStatus
+
+
+def _validate_safe_url(value: Optional[str], *, field_name: str, max_length: int = 512) -> Optional[str]:
+    if value is None:
+        return None
+    url = value.strip()
+    if not url:
+        return None
+    if len(url) > max_length:
+        raise ValueError(f"{field_name} may not exceed {max_length} characters")
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower()
+    env = (os.environ.get("ENVIRONMENT") or os.environ.get("INFISICAL_ENV") or "").strip().lower()
+    allow_local_http = env in {"dev", "development", "test"} and host in {"localhost", "127.0.0.1", "::1"}
+    if (
+        not host
+        or parsed.username is not None
+        or parsed.password is not None
+        or not (parsed.scheme == "https" or (parsed.scheme == "http" and allow_local_http))
+    ):
+        raise ValueError(f"{field_name} must be a valid https:// URL")
+    return url
+
+
+class TripTollEntry(BaseModel):
+    toll_name: str = Field(..., min_length=1, max_length=120)
+    amount: Decimal = Field(..., ge=Decimal("0.0"))
+    crossed_at: Optional[datetime.datetime] = None
+    receipt_url: Optional[str] = None
+    notes: Optional[str] = Field(None, max_length=300)
+
+    @field_validator("toll_name")
+    @classmethod
+    def strip_toll_name(cls, value: str) -> str:
+        trimmed = value.strip()
+        if not trimmed:
+            raise ValueError("toll_name cannot be empty")
+        return trimmed
+
+    @field_validator("receipt_url")
+    @classmethod
+    def validate_toll_receipt_url(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_safe_url(value, field_name="receipt_url")
 
 
 class TripStartRequest(BaseModel):
@@ -15,6 +60,7 @@ class TripCompleteRequest(BaseModel):
     end_odometer: Decimal = Field(..., ge=Decimal("0.0"))
     end_location: Dict[str, Any] = Field(default_factory=dict)
     toll_amount: Decimal = Field(default=Decimal("0.0"), ge=Decimal("0.0"))
+    tolls: List[TripTollEntry] = Field(default_factory=list, max_length=100)
     fuel_amount: Decimal = Field(default=Decimal("0.0"), ge=Decimal("0.0"))
     parking_amount: Decimal = Field(default=Decimal("0.0"), ge=Decimal("0.0"))
     waiting_minutes: int = Field(default=0, ge=0)
@@ -22,6 +68,11 @@ class TripCompleteRequest(BaseModel):
     pod_notes: Optional[str] = None
     notes: Optional[str] = None
     completion_data: Dict[str, Any] = Field(default_factory=dict, max_length=50)
+
+    @field_validator("pod_attachment_url")
+    @classmethod
+    def validate_pod_url(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_safe_url(value, field_name="pod_attachment_url")
 
     @field_validator("completion_data")
     @classmethod
@@ -40,10 +91,20 @@ class TripMilestoneRequest(BaseModel):
 
 
 class TripReceiptAddRequest(BaseModel):
-    receipt_type: str = Field(..., description="e.g. fuel, toll, parking, maintenance")
+    receipt_type: Literal["fuel", "toll", "parking", "maintenance", "other"] = Field(
+        ..., description="Receipt category: fuel, toll, parking, maintenance, or other"
+    )
     amount: Decimal = Field(..., ge=Decimal("0.0"))
     receipt_url: str = Field(..., min_length=5)
     notes: Optional[str] = None
+
+    @field_validator("receipt_url")
+    @classmethod
+    def validate_receipt_url(cls, value: str) -> str:
+        validated = _validate_safe_url(value, field_name="receipt_url")
+        if not validated:
+            raise ValueError("receipt_url must be a valid https:// URL")
+        return validated
 
 
 class TripEventResponse(BaseModel):
@@ -75,6 +136,7 @@ class TripResponse(BaseModel):
     start_location: Dict[str, Any] = Field(default_factory=dict)
     end_location: Dict[str, Any] = Field(default_factory=dict)
     toll_amount: Decimal
+    tolls: List[Dict[str, Any]] = Field(default_factory=list)
     fuel_amount: Decimal
     parking_amount: Decimal
     waiting_minutes: int
@@ -88,6 +150,11 @@ class TripResponse(BaseModel):
     notes: Optional[str] = None
     created_at: datetime.datetime
     updated_at: datetime.datetime
+
+    @field_validator("tolls", mode="before")
+    @classmethod
+    def default_tolls(cls, value: Any) -> List[Dict[str, Any]]:
+        return value or []
 
     @field_validator("completion_data", mode="before")
     @classmethod

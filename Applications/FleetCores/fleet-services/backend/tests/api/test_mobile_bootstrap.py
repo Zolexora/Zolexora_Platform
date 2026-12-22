@@ -286,12 +286,23 @@ async def test_mobile_bootstrap_and_vendor_driver_me():
         assert duty_res.status_code == 201
         duty_id = duty_res.json()["id"]
 
-        assign_res = await client.post(
-            f"/api/v1/duties/{duty_id}/assign",
-            json={"driver_id": combo_driver_id, "vehicle_id": vehicle_id},
+        pair_res = await client.post(
+            "/api/v1/operations/vehicle-driver-assignments",
+            json={
+                "vehicle_id": vehicle_id,
+                "driver_id": combo_driver_id,
+                "assigned_at": "2026-12-01T00:00:00Z",
+            },
             headers=owner_headers,
         )
-        assert assign_res.status_code == 200
+        assert pair_res.status_code == 201, pair_res.text
+
+        assign_res = await client.post(
+            f"/api/v1/duties/{duty_id}/assign",
+            json={"vehicle_id": vehicle_id},
+            headers=owner_headers,
+        )
+        assert assign_res.status_code == 200, assign_res.text
 
         # Enriched vendor-scoped duties list
         vendor_duties = await client.get(

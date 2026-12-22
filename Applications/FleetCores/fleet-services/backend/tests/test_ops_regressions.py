@@ -83,6 +83,7 @@ async def test_trip_started_broadcast_omits_share_token_and_complete_enum_is_tri
     )
     booking = SimpleNamespace(
         id=booking_id,
+        status=BookingStatus.CONFIRMED,
         service_type=SimpleNamespace(value="PASSENGER"),
         route_info={},
         audit_timestamps=None,
@@ -171,6 +172,7 @@ async def test_driver_cannot_omit_pin_to_bypass_boarded_or_safe_drop(monkeypatch
     booking = SimpleNamespace(
         id=booking_id,
         service_provider_id=org_id,
+        status=BookingStatus.IN_PROGRESS,
         boarding_pin="4321",
         stops=[{"seq": 1, "address": "Pickup", "boarding_pin": "4321"}],
     )
