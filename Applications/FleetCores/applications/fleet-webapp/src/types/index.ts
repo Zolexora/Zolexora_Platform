@@ -778,10 +778,19 @@ export interface TripStartRequest {
   start_location?: Record<string, any>;
 }
 
+export interface TripTollEntry {
+  toll_name: string;
+  amount: number | string;
+  crossed_at?: string | null;
+  receipt_url?: string | null;
+  notes?: string | null;
+}
+
 export interface TripCompleteRequest {
   end_odometer: number | string;
   end_location?: Record<string, any>;
   toll_amount?: number | string;
+  tolls?: TripTollEntry[];
   fuel_amount?: number | string;
   parking_amount?: number | string;
   waiting_minutes?: number;
@@ -806,6 +815,7 @@ export interface Trip {
   start_location: Record<string, any>;
   end_location: Record<string, any>;
   toll_amount: string;
+  tolls?: TripTollEntry[];
   fuel_amount: string;
   parking_amount: string;
   waiting_minutes: number;

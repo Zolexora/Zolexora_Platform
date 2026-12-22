@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
@@ -304,6 +304,7 @@ export function CompleteTripModal({
     waiting_minutes: 0,
     notes: '',
   }));
+  const [tolls, setTolls] = useState<Array<{ toll_name: string; amount: string }>>([]);
   const [formError, setFormError] = useState('');
   const [completionValues, setCompletionValues] = useState<Record<string, unknown>>(completionData);
   const [tripDone, setTripDone] = useState(() => tripStatus === 'TRIP_COMPLETED');
@@ -312,6 +313,11 @@ export function CompleteTripModal({
   const [safeDropJustConfirmed, setSafeDropJustConfirmed] = useState(false);
   const shouldFinalizeDuty = Boolean(canCompleteDuty && completeDutyMutation);
   const isSubmitting = completeTripMutation.isPending || Boolean(completeDutyMutation?.isPending);
+
+  const tollRowsTotal = tolls.reduce((sum, row) => {
+    const num = parseFloat(row.amount);
+    return sum + (Number.isFinite(num) && num > 0 ? num : 0);
+  }, 0);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -322,14 +328,32 @@ export function CompleteTripModal({
       );
       return;
     }
+    const normalizedTolls = tolls
+      .filter((row) => row.toll_name.trim() !== '' || row.amount.trim() !== '')
+      .map((row) => ({
+        toll_name: row.toll_name.trim(),
+        amount: row.amount.trim() || '0',
+      }));
+    if (normalizedTolls.some((row) => !row.toll_name)) {
+      setFormError('Enter a toll name for each toll row.');
+      return;
+    }
+    if (normalizedTolls.some((row) => !Number.isFinite(parseFloat(row.amount)) || parseFloat(row.amount) < 0)) {
+      setFormError('Enter a valid non-negative amount for each toll row.');
+      return;
+    }
     try {
       if (!tripDone) {
+        const computedTollAmount = normalizedTolls.length
+          ? normalizedTolls.reduce((sum, row) => sum + parseFloat(row.amount), 0).toFixed(2)
+          : form.toll_amount;
         await completeTripMutation.mutateAsync({
           tripId,
           req: {
             end_odometer: form.end_odometer,
             end_location: dropAddress ? { address: dropAddress } : {},
-            toll_amount: form.toll_amount,
+            toll_amount: computedTollAmount,
+            tolls: normalizedTolls,
             fuel_amount: form.fuel_amount,
             parking_amount: form.parking_amount,
             waiting_minutes: Number(form.waiting_minutes),
@@ -420,17 +444,73 @@ export function CompleteTripModal({
         />
       </div>
 
-      <div className="grid grid-cols-3 gap-3">
-        <div>
-          <label className="block text-xs font-medium text-slate-400 mb-1">Toll (₹)</label>
-          <input
-            type="number"
-            step="0.01"
-            value={form.toll_amount}
-            onChange={(e) => setForm({ ...form, toll_amount: e.target.value })}
-            className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
-          />
+      <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/60 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <label className="block text-xs font-medium text-slate-300">Tolls</label>
+            <p className="text-[11px] text-slate-500">
+              {tolls.length > 0
+                ? `Total: ₹${tollRowsTotal.toFixed(2)} across ${tolls.length} plaza${tolls.length === 1 ? '' : 's'}`
+                : 'Add named toll plazas or enter a flat total below.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTolls((prev) => [...prev, { toll_name: '', amount: '' }])}
+            className="inline-flex items-center gap-1 rounded-lg border border-cyan-500/30 bg-cyan-500/10 px-2.5 py-1 text-xs font-semibold text-cyan-300 hover:bg-cyan-500/20 transition"
+          >
+            <Plus className="h-3.5 w-3.5" /> Add Toll
+          </button>
         </div>
+
+        {tolls.map((row, idx) => (
+          <div key={idx} className="grid grid-cols-[1fr_110px_auto] items-center gap-2">
+            <input
+              type="text"
+              placeholder="Toll plaza name (e.g. Kherki Daula)"
+              value={row.toll_name}
+              onChange={(e) =>
+                setTolls((prev) => prev.map((item, i) => (i === idx ? { ...item, toll_name: e.target.value } : item)))
+              }
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+            />
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="Amount (₹)"
+              value={row.amount}
+              onChange={(e) =>
+                setTolls((prev) => prev.map((item, i) => (i === idx ? { ...item, amount: e.target.value } : item)))
+              }
+              className="w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-sm text-white placeholder-slate-600 focus:border-navy-500 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={() => setTolls((prev) => prev.filter((_, i) => i !== idx))}
+              aria-label={`Remove toll ${idx + 1}`}
+              className="rounded-lg border border-slate-800 p-1.5 text-slate-400 hover:border-rose-500/40 hover:text-rose-300 transition"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        ))}
+      </div>
+
+      <div className={tolls.length > 0 ? 'grid grid-cols-2 gap-3' : 'grid grid-cols-3 gap-3'}>
+        {tolls.length === 0 && (
+          <div>
+            <label className="block text-xs font-medium text-slate-400 mb-1">Toll (₹)</label>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              value={form.toll_amount}
+              onChange={(e) => setForm({ ...form, toll_amount: e.target.value })}
+              className="w-full rounded-xl border border-slate-800 bg-slate-950 px-3 py-2 text-sm text-white focus:border-navy-500 focus:outline-none"
+            />
+          </div>
+        )}
         <div>
           <label className="block text-xs font-medium text-slate-400 mb-1">Fuel (₹)</label>
           <input
