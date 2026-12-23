@@ -189,4 +189,6 @@ app.include_router(vehicle_driver_assignments_router)
 
 @app.get("/", include_in_schema=False)
 async def root():
-    return RedirectResponse(url="/docs")
+    if settings.IS_DEV_OR_TEST:
+        return RedirectResponse(url="/docs")
+    return {"service": settings.PROJECT_NAME, "status": "ok"}
