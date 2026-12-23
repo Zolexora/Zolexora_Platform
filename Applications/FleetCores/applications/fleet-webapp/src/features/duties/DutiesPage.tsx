@@ -33,6 +33,7 @@ import { apiClient } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
 import { RowActionsMenu, type RowActionItem } from '../../components/RowActionsMenu';
 import { TripLiveMapCard } from '../../components/TripLiveMapCard';
+import { TripTollReconciliationCard } from '../../components/TripTollReconciliationCard';
 import { EditDutyModal } from './EditDutyModal';
 import { downloadCsv, parseBulkEditCsv, type BulkEditCsvRow } from '../bulkEditCsv';
 import { getRouteAddresses } from '../bookings/exportBookingsCsv';
@@ -1448,7 +1449,8 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
             )}
 
             {activeViewDuty.trip && (
-              <div className="border-t border-slate-800 pt-4">
+              <div className="space-y-4 border-t border-slate-800 pt-4">
+                <TripTollReconciliationCard tripId={activeViewDuty.trip.id} />
                 <TripLiveMapCard
                   tripId={activeViewDuty.trip.id}
                   tripNumber={activeViewDuty.trip.trip_number}

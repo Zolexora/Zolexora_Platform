@@ -249,7 +249,6 @@ async def test_fastag_reconciliation_passes_duty_model_and_scopes(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_per_plaza_tolls_in_fastag_and_billing_engine(monkeypatch):
-    from app.modules.finance.billing.models import RateRuleType
     from app.modules.integrations.fastag import routes as fastag_routes
 
     org_id = uuid.uuid4()
@@ -324,7 +323,7 @@ async def test_per_plaza_tolls_in_fastag_and_billing_engine(monkeypatch):
     assert by_plaza["extra plaza"].matched is False
     assert by_plaza["extra plaza"].variance == Decimal("-50.00")
 
-    facts = BillingEngine.extract_operational_facts(duty, trip)
+    facts = FinancialEngine.extract_operational_facts(duty, trip)
     assert len(facts["tolls"]) == 2
     toll_rule = SimpleNamespace(
         id=uuid.uuid4(),
@@ -337,7 +336,7 @@ async def test_per_plaza_tolls_in_fastag_and_billing_engine(monkeypatch):
         is_percentage=False,
         conditions={},
     )
-    totals = BillingEngine._calculate_totals([toll_rule], facts)
+    totals = FinancialEngine._calculate_totals([toll_rule], facts)
     assert totals["lines"][0]["amount"] == Decimal("180.00")
     assert "Kherki Daula: ₹100.00" in totals["lines"][0]["description"]
     assert "Manesar Plaza: ₹80.00" in totals["lines"][0]["description"]
