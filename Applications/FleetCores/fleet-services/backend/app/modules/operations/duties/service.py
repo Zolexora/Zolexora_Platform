@@ -72,43 +72,6 @@ from app.modules.operations.duties.schemas import (
 logger = logging.getLogger("zolexora.duties")
 
 
-_PIN_FAILURES: OrderedDict[tuple[uuid.UUID, uuid.UUID], tuple[int, float]] = OrderedDict()
-_PIN_MAX_ATTEMPTS = 5
-_PIN_LOCKOUT_SECONDS = 900.0
-
-
-def _check_duty_pin_rate_limit(duty_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    key = (duty_id, user_id)
-    hit = _PIN_FAILURES.get(key)
-    if not hit:
-        return
-    count, expires_at = hit
-    now = time.monotonic()
-    if expires_at <= now:
-        _PIN_FAILURES.pop(key, None)
-        return
-    if count >= _PIN_MAX_ATTEMPTS:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed boarding PIN attempts. Try again later.",
-        )
-
-
-def _record_duty_pin_failure(duty_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    key = (duty_id, user_id)
-    now = time.monotonic()
-    hit = _PIN_FAILURES.get(key)
-    count = (hit[0] + 1) if hit and hit[1] > now else 1
-    while _PIN_FAILURES and next(iter(_PIN_FAILURES.values()))[1] <= now:
-        _PIN_FAILURES.popitem(last=False)
-    while len(_PIN_FAILURES) >= 10_000:
-        _PIN_FAILURES.popitem(last=False)
-    _PIN_FAILURES[key] = (count, now + _PIN_LOCKOUT_SECONDS)
-
-
-def _clear_duty_pin_failures(duty_id: uuid.UUID, user_id: uuid.UUID) -> None:
-    _PIN_FAILURES.pop((duty_id, user_id), None)
-
 
 async def _get(ctx: OrgContext, duty_id: uuid.UUID, *, scope=None, lock: bool = False) -> Duty:
     stmt = select(Duty).where(Duty.id == duty_id, Duty.organisation_id == ctx.organisation_id)
@@ -822,34 +785,6 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     return await _commit_and_broadcast(ctx, duty, "duty.assigned")
 
 
-async def ensure_safe_drop_satisfied(
-    db: AsyncSession,
-    org_id: uuid.UUID,
-    booking_id: Optional[uuid.UUID],
-    *,
-    booking: Optional[Booking] = None,
-) -> Optional[Booking]:
-    """Blocks completion of escorted night-shift duties until safe drop is confirmed."""
-    if not booking_id:
-        return None
-    booking = booking or (
-        await db.execute(
-            select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
-        )
-    ).scalars().first()
-    if booking and booking.escort_required:
-        if not (booking.escort_guard_name or "").strip():
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="NIGHT_SHIFT_ESCORT_REQUIRED: Verify escort guard check-in before completing an escorted night-shift duty.",
-            )
-        if not booking.safe_drop_confirmed_at:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="NIGHT_SHIFT_SAFE_DROP_REQUIRED: Confirm safe drop before completing an escorted night-shift duty.",
-            )
-    return booking
-
 
 async def validate_booking_completion_requirements(
     ctx: OrgContext,
@@ -1436,106 +1371,6 @@ async def update_duty_stop(
     return (await enrich_duties(ctx.db, [duty]))[0]
 
 
-async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRequest) -> DutyResponse:
-    scope = await resolve_operational_scope(ctx, ctx.db)
-    ensure_staff_duty_permission(ctx, scope, "operations.duties.edit", "operations.dispatch.assign")
-    duty = await _get(ctx, duty_id, scope=scope)
-    if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot verify escort on a {duty.status.value} duty.",
-        )
-    booking = (
-        await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
-        )
-    ).scalars().first()
-    if not booking:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
-
-    if booking.status == BookingStatus.CANCELLED:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot verify escort on a CANCELLED booking.",
-        )
-    booking.escort_guard_name = req.escort_guard_name.strip()
-    append_booking_audit(booking, "ESCORT_VERIFIED", ctx.user_id)
-    now = datetime.datetime.now(datetime.timezone.utc)
-    trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
-    if trip:
-        ctx.db.add(
-            TripEvent(
-                id=uuid.uuid4(),
-                trip_id=trip.id,
-                event_type="ESCORT_VERIFIED",
-                timestamp=now,
-                notes=f"Escort guard checked in: {booking.escort_guard_name}",
-            )
-        )
-    record_audit(
-        ctx.db, ctx.organisation_id, ctx.user_id, "DUTY_ESCORT_VERIFIED", "duty", duty.id,
-        {"escort_guard_name": booking.escort_guard_name},
-    )
-    await ctx.db.commit()
-    return (await enrich_duties(ctx.db, [duty]))[0]
-
-
-async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropConfirmRequest) -> DutyResponse:
-    scope = await resolve_operational_scope(ctx, ctx.db)
-    duty = await _get(ctx, duty_id, scope=scope)
-    if duty.status in (DutyStatus.DUTY_COMPLETED, DutyStatus.CANCELLED):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=f"Cannot confirm safe drop on a {duty.status.value} duty.",
-        )
-    _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
-    booking = (
-        await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
-        )
-    ).scalars().first()
-    if not booking:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Booking not found")
-
-    if booking.status == BookingStatus.CANCELLED:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot confirm safe drop on a CANCELLED booking.",
-        )
-    if booking.boarding_pin and (scope.driver_id is not None or req.pin is not None):
-        _check_duty_pin_rate_limit(duty.id, ctx.user_id)
-        if str(req.pin or "").strip() != str(booking.boarding_pin).strip():
-            _record_duty_pin_failure(duty.id, ctx.user_id)
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="BOARDING_PIN_INVALID: Entered confirmation PIN does not match.",
-            )
-        _clear_duty_pin_failures(duty.id, ctx.user_id)
-
-    now = datetime.datetime.now(datetime.timezone.utc)
-    booking.safe_drop_confirmed_at = now
-    append_booking_audit(booking, "SAFE_DROP_CONFIRMED", ctx.user_id)
-    trip = (await ctx.db.execute(select(Trip).where(Trip.duty_id == duty.id))).scalars().first()
-    if trip:
-        ctx.db.add(
-            TripEvent(
-                id=uuid.uuid4(),
-                trip_id=trip.id,
-                event_type="SAFE_DROP_CONFIRMED",
-                timestamp=now,
-                latitude=req.latitude,
-                longitude=req.longitude,
-                notes=req.notes or "Night-shift passenger safe reach confirmed",
-            )
-        )
-    record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "DUTY_SAFE_DROP_CONFIRMED", "duty", duty.id)
-    await ctx.db.commit()
-    await ws_manager.broadcast_to_org(
-        ctx.organisation_id,
-        "duty.safe_drop_confirmed",
-        {"duty_id": str(duty.id), "confirmed_at": now.isoformat()},
-    )
-    return (await enrich_duties(ctx.db, [duty]))[0]
 
 
 async def notify_passengers(ctx: OrgContext, duty_id: uuid.UUID, public_origin: Optional[str] = None) -> dict:
@@ -1558,133 +1393,16 @@ async def notify_passengers(ctx: OrgContext, duty_id: uuid.UUID, public_origin: 
     return result
 
 
-async def get_sla_safety_report(
-    ctx: OrgContext,
-    *,
-    date_from: Optional[datetime.datetime] = None,
-    date_to: Optional[datetime.datetime] = None,
-    customer_id: Optional[uuid.UUID] = None,
-    booking_type: Optional[str] = None,
-    limit: int = 200,
-) -> SlaSafetyReportResponse:
-    """Computes corporate ETS/cab on-time SLA, boarding/no-show, and night-shift safety compliance."""
-    scope = await resolve_operational_scope(ctx, ctx.db)
-    ensure_staff_duty_permission(
-        ctx,
-        scope,
-        "reports.sla_safety.view",
-        "reports.operations.view",
-        "operations.dispatch.view",
-        "operations.duties.edit",
-    )
-    stmt = (
-        select(Duty)
-        .join(Booking, Booking.id == Duty.booking_id)
-        .where(Duty.organisation_id == ctx.organisation_id, Duty.status != DutyStatus.CANCELLED)
-    )
-    scope_clause = duty_scope_clause(scope, ctx.organisation_id)
-    if scope_clause is not None:
-        stmt = stmt.where(scope_clause)
-    if date_from:
-        stmt = stmt.where(Duty.scheduled_start_time >= date_from)
-    if date_to:
-        stmt = stmt.where(Duty.scheduled_start_time <= date_to)
-    if customer_id:
-        stmt = stmt.where(Booking.customer_id == customer_id)
-    if booking_type and booking_type.upper() != "ALL":
-        stmt = stmt.where(Booking.booking_type == booking_type.upper())
-
-    duties = list((await ctx.db.execute(stmt.order_by(Duty.scheduled_start_time.desc()).limit(limit))).scalars().all())
-    raw_map = {duty.id: duty for duty in duties}
-    enriched = await enrich_duties(ctx.db, duties)
-
-    rows: list[SlaSafetyAuditRow] = []
-    started = 0
-    on_time_count = 0
-    completed = 0
-    escort_req = 0
-    escort_ver = 0
-    safe_drop_conf = 0
-    total_stops = 0
-    boarded_stops = 0
-    dropped_stops = 0
-    no_show_stops = 0
-
-    for d in enriched:
-        b = d.booking
-        raw_d = raw_map.get(d.id)
-        actual_start = getattr(raw_d, "actual_start_time", None) or d.start_time
-        actual_end = getattr(raw_d, "actual_end_time", None) or d.end_time
-        if d.status == DutyStatus.DUTY_COMPLETED:
-            completed += 1
-
-        delay_min: Optional[int] = None
-        on_time: Optional[bool] = None
-        if actual_start and d.scheduled_start_time:
-            started += 1
-            diff = int((actual_start - d.scheduled_start_time).total_seconds() // 60)
-            delay_min = diff
-            on_time = diff <= 15
-            if on_time:
-                on_time_count += 1
-
-        b_escort = bool(b and b.escort_required)
-        if b_escort:
-            escort_req += 1
-            if b and b.escort_guard_name:
-                escort_ver += 1
-            if b and b.safe_drop_confirmed_at:
-                safe_drop_conf += 1
-
-        stops = (b.stops if b and isinstance(b.stops, list) else [])
-        b_cnt = sum(1 for s in stops if str(s.get("status", "")).upper() == "BOARDED")
-        d_cnt = sum(1 for s in stops if str(s.get("status", "")).upper() == "DROPPED")
-        ns_cnt = sum(1 for s in stops if str(s.get("status", "")).upper() == "NO_SHOW")
-        total_stops += len(stops)
-        boarded_stops += b_cnt
-        dropped_stops += d_cnt
-        no_show_stops += ns_cnt
-
-        rows.append(
-            SlaSafetyAuditRow(
-                duty_id=d.id,
-                duty_number=d.duty_number,
-                booking_number=b.booking_number if b else None,
-                booking_type=b.booking_type if b else None,
-                customer_name=b.customer_name if b else None,
-                driver_name=d.driver.full_name if d.driver else None,
-                vehicle_registration=d.vehicle.registration_number if d.vehicle else None,
-                scheduled_start_time=d.scheduled_start_time,
-                actual_start_time=actual_start,
-                actual_end_time=actual_end,
-                delay_minutes=delay_min,
-                on_time=on_time,
-                escort_required=b_escort,
-                escort_guard_name=b.escort_guard_name if b else None,
-                safe_drop_confirmed_at=b.safe_drop_confirmed_at if b else None,
-                boarded_count=b_cnt,
-                dropped_count=d_cnt,
-                no_show_count=ns_cnt,
-                status=d.status.value if hasattr(d.status, "value") else str(d.status),
-            )
-        )
-
-    on_time_pct = round((on_time_count / started) * 100.0, 1) if started > 0 else 100.0
-    safety_pct = round((safe_drop_conf / escort_req) * 100.0, 1) if escort_req > 0 else 100.0
-
-    return SlaSafetyReportResponse(
-        total_duties=len(enriched),
-        completed_duties=completed,
-        started_duties=started,
-        on_time_start_count=on_time_count,
-        on_time_start_pct=on_time_pct,
-        escort_required_count=escort_req,
-        escort_verified_count=escort_ver,
-        safe_drop_confirmed_count=safe_drop_conf,
-        safety_compliance_pct=safety_pct,
-        total_stops=total_stops,
-        boarded_stops=boarded_stops,
-        dropped_stops=dropped_stops,
-        no_show_stops=no_show_stops,
-        rows=rows,
-    )
+# Re-exported from split modules for backwards compatibility with routes and tests.
+from app.modules.operations.duties.reports import get_sla_safety_report  # noqa: E402, F401
+from app.modules.operations.duties.safety import (  # noqa: E402, F401
+    _PIN_FAILURES,
+    _PIN_LOCKOUT_SECONDS,
+    _PIN_MAX_ATTEMPTS,
+    _check_duty_pin_rate_limit,
+    _clear_duty_pin_failures,
+    _record_duty_pin_failure,
+    confirm_safe_drop,
+    ensure_safe_drop_satisfied,
+    verify_escort,
+)
