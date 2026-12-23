@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class DutyStatus(str, enum.Enum):
     UNASSIGNED = "UNASSIGNED"
     ASSIGNED = "ASSIGNED"
+    # Deprecated: kept for PostgreSQL enum compatibility; not used in active workflows.
     DRIVER_ACCEPTANCE_PENDING = "DRIVER_ACCEPTANCE_PENDING"
     ACCEPTED = "ACCEPTED"
     DISPATCHED = "DISPATCHED"

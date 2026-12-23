@@ -182,7 +182,6 @@ function dutyStatusClass(status: DutyLifecycleStatus): string {
       return 'bg-amber-500/10 text-amber-300 border border-amber-500/20';
     case 'ASSIGNED':
     case 'ALLOCATED':
-    case 'DRIVER_ACCEPTANCE_PENDING':
       return 'bg-silver-900/30 text-silver-400 border border-silver-700/20';
     case 'ACCEPTED':
     case 'DISPATCHED':
@@ -217,7 +216,6 @@ const ASSIGNABLE_STATUSES = new Set<DutyLifecycleStatus>([
   'UNASSIGNED',
   'ASSIGNED',
   'ALLOCATED',
-  'DRIVER_ACCEPTANCE_PENDING',
 ]);
 
 // ── Main Component ───────────────────────────────────────────────────────────
@@ -445,7 +443,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
     const { escortRequired, safeDropConfirmed } = getDutySafeDropState(duty);
     const items: RowActionItem[] = [];
 
-    if (duty.status === 'ASSIGNED' || duty.status === 'DRIVER_ACCEPTANCE_PENDING') {
+    if (duty.status === 'ASSIGNED') {
       items.push({
         key: 'accept',
         label: 'Accept',
@@ -455,11 +453,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
         onClick: () => acceptMutation.mutate(duty.id),
       });
     }
-    if (
-      duty.status === 'ASSIGNED' ||
-      duty.status === 'DRIVER_ACCEPTANCE_PENDING' ||
-      duty.status === 'DISPATCHED'
-    ) {
+    if (duty.status === 'ASSIGNED') {
       items.push({
         key: 'reject',
         label: 'Reject',
@@ -1103,7 +1097,7 @@ export function DutiesPage({ clientPortal = false }: { clientPortal?: boolean } 
           })()}
         >
             {/* Mobile-style 6-Step Progress Tracker */}
-            {!['UNASSIGNED', 'DRIVER_ACCEPTANCE_PENDING', 'CANCELLED'].includes(activeViewDuty.status) && (() => {
+            {!['UNASSIGNED', 'CANCELLED'].includes(activeViewDuty.status) && (() => {
               const steps: Array<{ key: DutyLifecycleStatus; label: string }> = [
                 { key: 'DISPATCHED', label: 'Dispatched' },
                 { key: 'STARTED', label: 'Started' },

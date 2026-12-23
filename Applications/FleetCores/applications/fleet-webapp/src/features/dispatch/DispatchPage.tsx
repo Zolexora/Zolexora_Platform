@@ -155,7 +155,7 @@ interface DispatchBoardResponse {
   total_active: number;
   filtered_total: number;
   page_count: number;
-  status_counts: Partial<Record<DutyLifecycleStatus | 'ASSIGNED' | 'ACCEPTED' | 'DRIVER_ACCEPTANCE_PENDING', number>>;
+  status_counts: Partial<Record<DutyLifecycleStatus | 'ASSIGNED' | 'ACCEPTED', number>>;
   lanes: Partial<Record<DutyLifecycleStatus, DispatchBoardItem[]>>;
 }
 
@@ -357,7 +357,6 @@ export function DispatchPage() {
   const dutyCountForStage = (stage: DutyLifecycleStatus) => stage === 'ALLOCATED'
     ? (boardData?.status_counts.ASSIGNED ?? 0)
       + (boardData?.status_counts.ACCEPTED ?? 0)
-      + (boardData?.status_counts.DRIVER_ACCEPTANCE_PENDING ?? 0)
     : boardData?.status_counts[stage] ?? 0;
 
   const isBoardDutyDispatchable = (d: DispatchBoardItem) =>

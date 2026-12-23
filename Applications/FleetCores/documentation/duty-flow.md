@@ -9,13 +9,13 @@ All web (`fleet-webapp`) and mobile (`fleet-corporate`, `yatraago-capt`, `yatraa
 3. **Start Transit** (`ARRIVED_PICKUP` → `IN_TRANSIT`): passenger boarded / cargo loaded; cab departs pickup for drop.
 4. **Arrived at Drop** (`IN_TRANSIT` → `ARRIVED_DROP`): stops live GPS background tracking and marks drop arrival.
 5. **Trip closeout** (`ARRIVED_DROP` → Trip `TRIP_COMPLETED`): records the ending odometer, end location, POD, and expenses. It does not complete the Duty or Booking.
-6. **Member duty completion** (Trip `TRIP_COMPLETED` → Duty `DUTY_COMPLETED`): requires `operations.duties.complete`, safe-drop confirmation when applicable, and all booking fields configured as required for that service. This marks the booking `COMPLETED` after all active duties finish and triggers finance draft generation.
+6. **Member duty completion** (Trip `TRIP_COMPLETED` → Duty `DUTY_COMPLETED`): requires `operations.duties.complete`, escort guard check-in and safe-drop confirmation when `escort_required`, and all booking fields configured as required for that service. This marks the booking `COMPLETED` after all active duties finish and triggers finance draft generation.
 
 ### Dispatch force-completion
 
 - Members with `operations.duties.complete` can finalize duties individually or in bulk after required service fields are present. When a Trip exists, it must first be `TRIP_COMPLETED`; trip closeout itself does not mark the Duty complete.
 
-Toll statements are managed separately in the Finance **Toll Statements** board. Uploaded documents remain unlinked with `PENDING` status; toll matching and trip amount calculations are reserved for a later reconciliation engine.
+Toll statements are managed separately in the Finance **Toll Statements** board. Per-trip named tolls (`booking_trips.tolls`) are summed server-side into `toll_amount`, included in billing snapshot facts/descriptions, and compared per plaza in `GET /api/v1/integrations/fastag/trips/{trip_id}/reconciliation`.
 
 ---
 
@@ -25,8 +25,8 @@ Toll statements are managed separately in the Finance **Toll Statements** board.
 UNASSIGNED
    │  POST /api/v1/duties/{id}/assign (Ops / Dispatch)
    ▼
-ASSIGNED / DRIVER_ACCEPTANCE_PENDING
-   ├──► POST /api/v1/duties/{id}/reject   ──► UNASSIGNED (clears driver_id & vehicle_id)
+ASSIGNED
+   ├──► POST /api/v1/duties/{id}/reject   ──► UNASSIGNED (clears driver_id & vehicle_id; 409 after DISPATCHED)
    ├──► POST /api/v1/duties/{id}/accept   ──► ACCEPTED
    │
    ▼  (from ASSIGNED or ACCEPTED)
@@ -53,7 +53,7 @@ IN_TRANSIT
 ARRIVED_DROP
    ├──► Standard path (Trip exists):
    │       POST /api/v1/trips/{trip_id}/complete (end_odometer >= start_odometer, POD/expenses)
-   │       ──► Enforces safe-drop guard (`400 NIGHT_SHIFT_SAFE_DROP_REQUIRED` if missing)
+   │       ──► Enforces escort check-in (`400 NIGHT_SHIFT_ESCORT_REQUIRED`) & safe-drop (`400 NIGHT_SHIFT_SAFE_DROP_REQUIRED`) if `escort_required`
    │       ──► Marks Trip TRIP_COMPLETED and records closeout data
    │       ──► Authorized member completes Duty: POST /api/v1/duties/{id}/complete
    │       ──► Revalidates service-required booking fields and safe-drop
@@ -63,7 +63,7 @@ ARRIVED_DROP
    │
    └──► Fallback path (no Trip record created):
            POST /api/v1/duties/{id}/complete (member with operations.duties.complete)
-           ──► Enforces safe-drop guard (`400 NIGHT_SHIFT_SAFE_DROP_REQUIRED` if missing)
+           ──► Enforces escort check-in (`400 NIGHT_SHIFT_ESCORT_REQUIRED`) & safe-drop (`400 NIGHT_SHIFT_SAFE_DROP_REQUIRED`) if `escort_required`
            ──► Revalidates service-required booking fields
            ──► Marks Duty DUTY_COMPLETED, syncs Booking -> COMPLETED, generates finance drafts
 ```

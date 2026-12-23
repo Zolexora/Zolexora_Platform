@@ -30,6 +30,79 @@ def _make_scalar_result(*, first=None, all_items=None, scalar_one=None):
 
 
 @pytest.mark.asyncio
+async def test_complete_trip_blocks_missing_night_shift_escort_checkin():
+    org_id = uuid.uuid4()
+    actor_id = uuid.uuid4()
+    booking_id = uuid.uuid4()
+    duty_id = uuid.uuid4()
+    trip_id = uuid.uuid4()
+    now = datetime.datetime.now(datetime.timezone.utc)
+
+    trip = Trip(
+        id=trip_id,
+        trip_number="TR-2026-0001E",
+        organisation_id=org_id,
+        duty_id=duty_id,
+        driver_id=uuid.uuid4(),
+        vehicle_id=uuid.uuid4(),
+        start_odometer=Decimal("1200.00"),
+        start_location={},
+        toll_amount=Decimal("0.00"),
+        fuel_amount=Decimal("0.00"),
+        parking_amount=Decimal("0.00"),
+        waiting_minutes=0,
+        status=TripStatus.IN_TRANSIT,
+        operational_receipts=[],
+        created_at=now,
+        updated_at=now,
+    )
+    duty = Duty(
+        id=duty_id,
+        organisation_id=org_id,
+        booking_id=booking_id,
+        duty_number="DUTY-2026-0001E",
+        scheduled_start_time=now,
+        scheduled_end_time=now + datetime.timedelta(hours=2),
+        status=DutyStatus.ARRIVED_DROP,
+        created_at=now,
+        updated_at=now,
+    )
+    booking = Booking(
+        id=booking_id,
+        service_provider_id=org_id,
+        booking_number="BK-2026-0001E",
+        booking_type=BookingType.ETS,
+        service_type=BookingServiceType.PASSENGER,
+        duty_start_time=now,
+        status=BookingStatus.IN_PROGRESS,
+        escort_required=True,
+        escort_guard_name=None,
+        safe_drop_confirmed_at=now,
+    )
+
+    db = MagicMock()
+    db.add = MagicMock()
+    db.commit = AsyncMock()
+    db.refresh = AsyncMock()
+    db.execute = AsyncMock(
+        side_effect=[
+            _make_scalar_result(first=trip),
+            _make_scalar_result(first=duty),
+            _make_scalar_result(first=booking),
+        ]
+    )
+
+    req = TripCompleteRequest(end_odometer=Decimal("1250.00"))
+    with pytest.raises(HTTPException) as exc:
+        await complete_trip(org_id, trip_id, actor_id, req, db)
+
+    assert exc.value.status_code == 400
+    assert "NIGHT_SHIFT_ESCORT_REQUIRED" in str(exc.value.detail)
+    assert trip.status == TripStatus.IN_TRANSIT
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_complete_trip_blocks_missing_night_shift_safe_drop():
     org_id = uuid.uuid4()
     actor_id = uuid.uuid4()
@@ -76,6 +149,7 @@ async def test_complete_trip_blocks_missing_night_shift_safe_drop():
         duty_start_time=now,
         status=BookingStatus.IN_PROGRESS,
         escort_required=True,
+        escort_guard_name="Guard A",
         safe_drop_confirmed_at=None,
     )
 
@@ -152,6 +226,7 @@ async def test_complete_trip_records_closeout_without_completing_duty_or_booking
         duty_start_time=now,
         status=BookingStatus.IN_PROGRESS,
         escort_required=True,
+        escort_guard_name="Guard A",
         safe_drop_confirmed_at=now,
         route_info={"start_odometer": 500.0},
     )

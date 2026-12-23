@@ -18,7 +18,7 @@ import { Duty, DutyStatus } from '../types/fleetcores';
 
 const FILTER_OPTIONS: Array<{ label: string; value: DutyStatus | 'ALL' }> = [
   { label: 'All', value: 'ALL' },
-  { label: 'Pending', value: DutyStatus.DRIVER_ACCEPTANCE_PENDING },
+  { label: 'Assigned', value: DutyStatus.ASSIGNED },
   { label: 'Active', value: DutyStatus.IN_TRANSIT },
   { label: 'Completed', value: DutyStatus.DUTY_COMPLETED },
 ];

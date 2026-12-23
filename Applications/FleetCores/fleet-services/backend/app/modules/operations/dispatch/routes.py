@@ -90,7 +90,7 @@ async def get_dispatch_board(
     page_filters = list(base_filters)
     if stage == "ALLOCATED":
         page_filters.append(Duty.status.in_(
-            [DutyStatus.ASSIGNED, DutyStatus.ACCEPTED, DutyStatus.DRIVER_ACCEPTANCE_PENDING]
+            [DutyStatus.ASSIGNED, DutyStatus.ACCEPTED]
         ))
     elif stage:
         try:
@@ -120,7 +120,7 @@ async def get_dispatch_board(
     }
 
     # Assigned / accepted duties are not yet dispatched: show them in the ALLOCATED lane
-    allocated = {DutyStatus.ASSIGNED, DutyStatus.ACCEPTED, DutyStatus.DRIVER_ACCEPTANCE_PENDING}
+    allocated = {DutyStatus.ASSIGNED, DutyStatus.ACCEPTED}
     for d in all_duties:
         lane = "ALLOCATED" if d.status in allocated else d.status.value
         if lane in board:

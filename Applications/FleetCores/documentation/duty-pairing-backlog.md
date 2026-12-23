@@ -1,6 +1,6 @@
 # FleetCores Duty & Vehicle–Driver Pairing Backlog
 
-> **Status:** Deferred (do not implement yet). Decisions approved on 2026-12-22.
+> **Status:** Implemented (2026-12-23). Fixes 1–5 shipped in commit `3fccd3f2`; `DRIVER_ACCEPTANCE_PENDING` was retired from active backend, web, mobile, and docs on 2026-12-23 (enum value retained solely for PostgreSQL compatibility).
 
 ## Approved Decisions
 

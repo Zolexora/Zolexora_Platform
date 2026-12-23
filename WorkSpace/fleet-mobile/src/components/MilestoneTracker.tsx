@@ -21,7 +21,6 @@ export const MilestoneTracker: React.FC<MilestoneTrackerProps> = ({ currentStatu
     switch (status) {
       case DutyStatus.UNASSIGNED:
       case DutyStatus.ASSIGNED:
-      case DutyStatus.DRIVER_ACCEPTANCE_PENDING:
         return -1;
       case DutyStatus.ACCEPTED:
       case DutyStatus.DISPATCHED:

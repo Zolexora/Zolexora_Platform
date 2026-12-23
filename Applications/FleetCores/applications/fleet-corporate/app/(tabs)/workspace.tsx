@@ -380,7 +380,6 @@ export default function WorkspaceScreen() {
 
                   {(duty.status === 'UNASSIGNED' ||
                     duty.status === 'ASSIGNED' ||
-                    duty.status === 'DRIVER_ACCEPTANCE_PENDING' ||
                     duty.status === 'ACCEPTED') && (
                     <View style={styles.inlineActions}>
                       <TouchableOpacity

@@ -421,7 +421,6 @@ export type DutyLifecycleStatus =
   | 'UNASSIGNED'
   | 'ASSIGNED'
   | 'ALLOCATED'
-  | 'DRIVER_ACCEPTANCE_PENDING'
   | 'ACCEPTED'
   | 'DISPATCHED'
   | 'STARTED'

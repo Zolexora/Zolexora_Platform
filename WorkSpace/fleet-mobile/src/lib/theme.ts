@@ -77,8 +77,6 @@ export function getStatusColor(status: string): { bg: string; text: string; bord
     case 'ASSIGNED':
     case 'DISPATCHED':
       return { bg: theme.colors.warningMuted, text: theme.colors.warning, border: theme.colors.warning };
-    case 'DRIVER_ACCEPTANCE_PENDING':
-      return { bg: 'rgba(168, 85, 247, 0.15)', text: '#C084FC', border: '#A855F7' };
     case 'CANCELLED':
       return { bg: theme.colors.dangerMuted, text: theme.colors.danger, border: theme.colors.danger };
     default:

@@ -454,7 +454,6 @@ export default function DutyDetailScreen() {
 
         {/* Milestone Progress */}
         {duty.status !== DutyStatus.UNASSIGNED &&
-          duty.status !== DutyStatus.DRIVER_ACCEPTANCE_PENDING &&
           duty.status !== DutyStatus.CANCELLED && (
             <Card style={styles.section}>
               <Text style={styles.sectionTitle}>Trip Progress</Text>
@@ -1017,7 +1016,6 @@ export default function DutyDetailScreen() {
         {canDispatch &&
           (duty.status === DutyStatus.UNASSIGNED ||
             duty.status === DutyStatus.ASSIGNED ||
-            duty.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING ||
             duty.status === DutyStatus.ACCEPTED) && (
             <View style={[styles.footerRow, { marginBottom: canExecuteDriverActions ? 8 : 0 }]}>
               <Button
@@ -1042,7 +1040,7 @@ export default function DutyDetailScreen() {
         {canOperateDuty && (
           <>
             {canExecuteDriverActions &&
-              (duty.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING || duty.status === DutyStatus.ASSIGNED) && (
+              duty.status === DutyStatus.ASSIGNED && (
                 <View style={styles.footerRow}>
                   <Button
                     title="Reject"

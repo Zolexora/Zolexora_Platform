@@ -96,7 +96,6 @@ function dutyStatusClass(status: DutyLifecycleStatus): string {
       return 'bg-amber-500/10 text-amber-300 border border-amber-500/20';
     case 'ASSIGNED':
     case 'ALLOCATED':
-    case 'DRIVER_ACCEPTANCE_PENDING':
       return 'bg-silver-900/30 text-silver-400 border border-silver-700/20';
     case 'ACCEPTED':
     case 'DISPATCHED':

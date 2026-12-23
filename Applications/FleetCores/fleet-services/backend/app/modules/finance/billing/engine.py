@@ -53,6 +53,7 @@ class FinancialEngine:
             "duration_hours": Decimal("0.0"),
             "waiting_minutes": Decimal("0.0"),
             "toll_amount": Decimal("0.0"),
+            "tolls": [],
             "parking_amount": Decimal("0.0"),
             "fuel_amount": Decimal("0.0"),
             "booking_type": None,
@@ -128,6 +129,18 @@ class FinancialEngine:
                 
             facts["waiting_minutes"] = Decimal(str(trip.waiting_minutes))
             facts["toll_amount"] = Decimal(str(trip.toll_amount))
+            raw_tolls = getattr(trip, "tolls", None) or []
+            facts["tolls"] = [
+                {
+                    "toll_name": str(t.get("toll_name", "")).strip(),
+                    "amount": Decimal(str(t.get("amount", 0))),
+                    **({"crossed_at": t["crossed_at"]} if t.get("crossed_at") else {}),
+                    **({"receipt_url": t["receipt_url"]} if t.get("receipt_url") else {}),
+                    **({"notes": t["notes"]} if t.get("notes") else {}),
+                }
+                for t in raw_tolls
+                if isinstance(t, dict) and str(t.get("toll_name", "")).strip()
+            ]
             facts["parking_amount"] = Decimal(str(trip.parking_amount))
             facts["fuel_amount"] = Decimal(str(trip.fuel_amount))
             
@@ -399,9 +412,16 @@ class FinancialEngine:
             if quantity == 0 and amount == 0:
                 continue
             is_tax = rule.rule_type in (RateRuleType.TAX_CGST, RateRuleType.TAX_SGST, RateRuleType.TAX_IGST)
+            description = rule.name
+            if rule.rule_type == RateRuleType.TOLL and facts.get("tolls"):
+                plaza_breakdown = ", ".join(
+                    f"{item['toll_name']}: ₹{cls._round(item['amount'])}"
+                    for item in facts["tolls"]
+                )
+                description = f"{rule.name} ({plaza_breakdown})"
             lines.append({
                 "rule_id": rule.id,
-                "description": rule.name,
+                "description": description,
                 "rule_type": rule.rule_type,
                 "quantity": quantity,
                 "unit": unit,

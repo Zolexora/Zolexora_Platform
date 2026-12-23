@@ -64,6 +64,22 @@ class FastagTransactionResponse(BaseModel):
     reconciled: bool
 
 
+class TripTollComparisonItem(BaseModel):
+    toll_name: str
+    amount: Decimal
+    crossed_at: Optional[str] = None
+    receipt_url: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class FastagPlazaComparison(BaseModel):
+    plaza_name: str
+    driver_amount: Decimal
+    fastag_amount: Decimal
+    variance: Decimal
+    matched: bool
+
+
 class FastagReconciliationResponse(BaseModel):
     trip_id: uuid.UUID
     trip_number: str
@@ -71,6 +87,8 @@ class FastagReconciliationResponse(BaseModel):
     fastag_synced_toll: Decimal
     variance: Decimal
     duplicate_count: int
+    driver_tolls: List[TripTollComparisonItem] = Field(default_factory=list)
+    plaza_comparisons: List[FastagPlazaComparison] = Field(default_factory=list)
     transactions: List[FastagTransactionResponse]
 
 
@@ -251,6 +269,53 @@ async def get_trip_fastag_reconciliation(
 
     synced_sum = sum((tx.amount for tx in txs), Decimal("0.00"))
     manual_toll = trip.toll_amount or Decimal("0.00")
+    raw_tolls = getattr(trip, "tolls", None) or []
+    driver_tolls: List[TripTollComparisonItem] = []
+    plaza_labels: Dict[str, str] = {}
+    driver_by_plaza: Dict[str, Decimal] = {}
+    fastag_by_plaza: Dict[str, Decimal] = {}
+
+    for item in raw_tolls:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("toll_name") or "").strip()
+        if not name:
+            continue
+        amt = Decimal(str(item.get("amount", 0)))
+        driver_tolls.append(TripTollComparisonItem(
+            toll_name=name,
+            amount=amt,
+            crossed_at=str(item["crossed_at"]) if item.get("crossed_at") else None,
+            receipt_url=str(item["receipt_url"]) if item.get("receipt_url") else None,
+            notes=str(item["notes"]) if item.get("notes") else None,
+        ))
+        key = " ".join(name.casefold().split())
+        plaza_labels.setdefault(key, name)
+        driver_by_plaza[key] = driver_by_plaza.get(key, Decimal("0.00")) + amt
+
+    for tx in txs:
+        name = str(tx.plaza_name or "").strip()
+        if not name:
+            continue
+        key = " ".join(name.casefold().split())
+        plaza_labels.setdefault(key, name)
+        fastag_by_plaza[key] = fastag_by_plaza.get(key, Decimal("0.00")) + (tx.amount or Decimal("0.00"))
+
+    plaza_comparisons = [
+        FastagPlazaComparison(
+            plaza_name=plaza_labels[key],
+            driver_amount=driver_by_plaza.get(key, Decimal("0.00")),
+            fastag_amount=fastag_by_plaza.get(key, Decimal("0.00")),
+            variance=driver_by_plaza.get(key, Decimal("0.00")) - fastag_by_plaza.get(key, Decimal("0.00")),
+            matched=(
+                key in driver_by_plaza
+                and key in fastag_by_plaza
+                and driver_by_plaza[key] == fastag_by_plaza[key]
+            ),
+        )
+        for key in sorted(plaza_labels.keys())
+    ]
+
     return FastagReconciliationResponse(
         trip_id=trip.id,
         trip_number=trip.trip_number,
@@ -258,5 +323,7 @@ async def get_trip_fastag_reconciliation(
         fastag_synced_toll=synced_sum,
         variance=manual_toll - synced_sum,
         duplicate_count=sum(1 for tx in txs if tx.duplicate_flag),
+        driver_tolls=driver_tolls,
+        plaza_comparisons=plaza_comparisons,
         transactions=[FastagTransactionResponse.model_validate(tx) for tx in txs],
     )

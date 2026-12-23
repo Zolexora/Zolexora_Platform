@@ -766,7 +766,7 @@ async def assign_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyAssignReques
     scope = await resolve_operational_scope(ctx, ctx.db)
     ensure_staff_duty_permission(ctx, scope, "operations.dispatch.assign", "operations.duties.edit")
     duty = await _get(ctx, duty_id, scope=scope)
-    if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
+    if duty.status not in (DutyStatus.UNASSIGNED, DutyStatus.ASSIGNED):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Cannot assign driver to duty in status {duty.status.value}")
     if req.driver_id is not None or (req.driver_zolexora_id and req.driver_zolexora_id.strip()):
         raise HTTPException(
@@ -837,11 +837,17 @@ async def ensure_safe_drop_satisfied(
             select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
         )
     ).scalars().first()
-    if booking and booking.escort_required and not booking.safe_drop_confirmed_at:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="NIGHT_SHIFT_SAFE_DROP_REQUIRED: Confirm safe drop before completing an escorted night-shift duty.",
-        )
+    if booking and booking.escort_required:
+        if not (booking.escort_guard_name or "").strip():
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="NIGHT_SHIFT_ESCORT_REQUIRED: Verify escort guard check-in before completing an escorted night-shift duty.",
+            )
+        if not booking.safe_drop_confirmed_at:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="NIGHT_SHIFT_SAFE_DROP_REQUIRED: Confirm safe drop before completing an escorted night-shift duty.",
+            )
     return booking
 
 
@@ -1173,7 +1179,7 @@ async def bulk_dispatch_duties(
 
 
 async def driver_accept_duty(ctx: OrgContext, duty_id: uuid.UUID) -> DutyResponse:
-    return await _update_duty_status(ctx, duty_id, DutyStatus.ACCEPTED, [DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING])
+    return await _update_duty_status(ctx, duty_id, DutyStatus.ACCEPTED, [DutyStatus.ASSIGNED])
 
 
 MILESTONE_PREVIOUS = {
@@ -1328,7 +1334,7 @@ async def driver_reject_duty(ctx: OrgContext, duty_id: uuid.UUID, reason: Option
     scope = await resolve_operational_scope(ctx, ctx.db)
     duty = await _get(ctx, duty_id, scope=scope)
     _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
-    if duty.status not in (DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING):
+    if duty.status != DutyStatus.ASSIGNED:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Cannot reject a duty after it has been dispatched.")
     previous = duty.status
     rejected_driver = duty.driver_id

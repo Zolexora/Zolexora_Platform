@@ -68,7 +68,7 @@ export default function DashboardScreen() {
     (d) => d.status !== DutyStatus.DUTY_COMPLETED && d.status !== DutyStatus.CANCELLED,
   );
   const pendingDuties = duties.filter(
-    (d) => d.status === DutyStatus.DRIVER_ACCEPTANCE_PENDING || d.status === DutyStatus.UNASSIGNED,
+    (d) => d.status === DutyStatus.ASSIGNED || d.status === DutyStatus.UNASSIGNED,
   );
   const completedCount = duties.filter((d) => d.status === DutyStatus.DUTY_COMPLETED).length;
 

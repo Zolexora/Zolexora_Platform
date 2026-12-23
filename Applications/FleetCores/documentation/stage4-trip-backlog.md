@@ -1,6 +1,6 @@
 # FleetCores Stage 4 — Duty Milestones & Trip Closeout Backlog
 
-> **Status:** Deferred (do not implement yet). Audited on 2026-12-22.
+> **Status:** Implemented (2026-12-23). Items 1–5, 7–12 shipped in commits `3fccd3f2` and `44c00434`; escort check-in enforcement (#6) and downstream per-plaza toll usage in billing/FASTag reconciliation shipped on 2026-12-23. Remaining note: `confirm_safe_drop` still reuses `booking.boarding_pin` (separate safe-drop PIN can be evaluated later if needed).
 
 ## Queued Fixes
 

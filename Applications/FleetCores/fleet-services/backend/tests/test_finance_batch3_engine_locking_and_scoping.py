@@ -248,6 +248,102 @@ async def test_fastag_reconciliation_passes_duty_model_and_scopes(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_per_plaza_tolls_in_fastag_and_billing_engine(monkeypatch):
+    from app.modules.finance.billing.models import RateRuleType
+    from app.modules.integrations.fastag import routes as fastag_routes
+
+    org_id = uuid.uuid4()
+    duty_id = uuid.uuid4()
+    trip_id = uuid.uuid4()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    trip = SimpleNamespace(
+        id=trip_id,
+        duty_id=duty_id,
+        trip_number="TR-PLAZA-1",
+        toll_amount=Decimal("180.00"),
+        tolls=[
+            {"toll_name": "Kherki Daula", "amount": "100.00"},
+            {"toll_name": "Manesar Plaza", "amount": "80.00"},
+        ],
+        total_distance_km=Decimal("40.0"),
+        start_odometer=Decimal("100.0"),
+        end_odometer=Decimal("140.0"),
+        start_timestamp=now,
+        end_timestamp=now + datetime.timedelta(hours=1),
+        waiting_minutes=0,
+        parking_amount=Decimal("0.00"),
+        fuel_amount=Decimal("0.00"),
+    )
+    duty = SimpleNamespace(id=duty_id, organisation_id=org_id)
+    tx1 = SimpleNamespace(
+        id=uuid.uuid4(),
+        vehicle_id=uuid.uuid4(),
+        trip_id=trip_id,
+        transaction_ref="TX-1",
+        plaza_name="kherki  daula",
+        amount=Decimal("100.00"),
+        transacted_at=now,
+        duplicate_flag=False,
+        reconciled=False,
+    )
+    tx2 = SimpleNamespace(
+        id=uuid.uuid4(),
+        vehicle_id=uuid.uuid4(),
+        trip_id=trip_id,
+        transaction_ref="TX-2",
+        plaza_name="Extra Plaza",
+        amount=Decimal("50.00"),
+        transacted_at=now,
+        duplicate_flag=False,
+        reconciled=False,
+    )
+
+    trip_res = MagicMock()
+    trip_res.scalars.return_value.first.return_value = trip
+    duty_res = MagicMock()
+    duty_res.scalars.return_value.first.return_value = duty
+    tx_res = MagicMock()
+    tx_res.scalars.return_value.all.return_value = [tx1, tx2]
+
+    db = MagicMock()
+    db.execute = AsyncMock(side_effect=[trip_res, duty_res, tx_res])
+
+    async def fake_ensure_duty_access(ctx_arg, db_arg, duty_arg):
+        return None
+
+    monkeypatch.setattr(fastag_routes, "ensure_duty_access", fake_ensure_duty_access)
+    ctx = SimpleNamespace(organisation_id=org_id, user_id=uuid.uuid4(), is_commander=False, db=db)
+
+    recon = await get_trip_fastag_reconciliation(trip_id, ctx=ctx)
+    assert len(recon.driver_tolls) == 2
+    by_plaza = {item.plaza_name.casefold(): item for item in recon.plaza_comparisons}
+    assert by_plaza["kherki daula"].matched is True
+    assert by_plaza["kherki daula"].variance == Decimal("0.00")
+    assert by_plaza["manesar plaza"].matched is False
+    assert by_plaza["manesar plaza"].variance == Decimal("80.00")
+    assert by_plaza["extra plaza"].matched is False
+    assert by_plaza["extra plaza"].variance == Decimal("-50.00")
+
+    facts = BillingEngine.extract_operational_facts(duty, trip)
+    assert len(facts["tolls"]) == 2
+    toll_rule = SimpleNamespace(
+        id=uuid.uuid4(),
+        name="Toll Reimbursement",
+        rule_type=RateRuleType.TOLL,
+        base_amount=Decimal("0.00"),
+        rate_per_unit=Decimal("0.00"),
+        quantity_included=Decimal("0.00"),
+        percentage_value=Decimal("0.00"),
+        is_percentage=False,
+        conditions={},
+    )
+    totals = BillingEngine._calculate_totals([toll_rule], facts)
+    assert totals["lines"][0]["amount"] == Decimal("180.00")
+    assert "Kherki Daula: ₹100.00" in totals["lines"][0]["description"]
+    assert "Manesar Plaza: ₹80.00" in totals["lines"][0]["description"]
+
+
+@pytest.mark.asyncio
 async def test_reconcile_bank_statement_bom_amount_and_status(monkeypatch):
     from app.modules.finance.payments import routes as payments_routes
 

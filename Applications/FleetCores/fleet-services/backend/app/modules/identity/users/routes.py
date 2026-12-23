@@ -325,7 +325,7 @@ async def get_dashboard_summary(
                         'active_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
                         'unassigned_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
                         'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
-                        'pending_acceptance_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('ASSIGNED', 'DRIVER_ACCEPTANCE_PENDING')),
+                        'pending_acceptance_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'ASSIGNED'),
                         'dispatched_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DISPATCHED'),
                         'completed_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
                         'cancelled_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'CANCELLED'),
@@ -488,7 +488,7 @@ async def get_dashboard_summary(
     )
     pending_acceptance_duties = await _count(
         select(func.count(Duty.id)).where(
-            *duty_filters, Duty.status.in_([DutyStatus.ASSIGNED, DutyStatus.DRIVER_ACCEPTANCE_PENDING])
+            *duty_filters, Duty.status == DutyStatus.ASSIGNED
         )
     )
     dispatched_duties = await _count(

@@ -1,6 +1,7 @@
 export enum DutyStatus {
   UNASSIGNED = 'UNASSIGNED',
   ASSIGNED = 'ASSIGNED',
+  // Deprecated: kept for PostgreSQL enum compatibility; not used in active workflows.
   DRIVER_ACCEPTANCE_PENDING = 'DRIVER_ACCEPTANCE_PENDING',
   ACCEPTED = 'ACCEPTED',
   DISPATCHED = 'DISPATCHED',
