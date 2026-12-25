@@ -90,8 +90,10 @@ jobs:
             args: tests/api/test_operating_unit_scoping.py
           - shard: 2-gap
             args: tests/api/test_gap_features.py
-          - shard: 3-api
-            args: tests/api --ignore=tests/api/test_operating_unit_scoping.py --ignore=tests/api/test_gap_features.py
+          - shard: 3a-api-core
+            args: tests/api/test_mobile_bootstrap.py tests/api/test_phase7_core.py
+          - shard: 3b-api-rest
+            args: tests/api --ignore=tests/api/test_operating_unit_scoping.py --ignore=tests/api/test_gap_features.py --ignore=tests/api/test_mobile_bootstrap.py --ignore=tests/api/test_phase7_core.py
           - shard: 4-unit-and-db
             args: tests --ignore=tests/api
     steps:
@@ -175,7 +177,7 @@ jobs:
 
   migrate-staging:
     name: Migrate staging database
-    needs: images
+    needs: [verify-backend-prepare, verify-backend, verify-frontend]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: FleetCores-Staging
@@ -195,6 +197,13 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - name: Cache uv dependencies
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/uv
+          key: uv-fleetcores-${{ runner.os }}-${{ hashFiles('Applications/FleetCores/fleet-services/backend/uv.lock') }}
+          restore-keys: |
+            uv-fleetcores-${{ runner.os }}-
       - name: Install locked migration dependencies
         run: |
           python -m pip install --disable-pip-version-check 'uv==0.4.25'
