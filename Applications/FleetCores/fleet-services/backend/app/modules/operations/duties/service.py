@@ -88,7 +88,7 @@ async def _get(ctx: OrgContext, duty_id: uuid.UUID, *, scope=None, lock: bool = 
 async def _ensure_in_org(ctx: OrgContext, model, entity_id: uuid.UUID, label: str) -> None:
     org_col = getattr(model, "organisation_id", None)
     if org_col is None:
-        org_col = getattr(model, "service_provider_id")
+        org_col = getattr(model, "organisation_id")
     res = await ctx.db.execute(select(model.id).where(model.id == entity_id, org_col == ctx.organisation_id))
     if not res.scalar():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"{label} not found")
@@ -172,7 +172,7 @@ async def create_duty(ctx: OrgContext, req: DutyCreate) -> DutyResponse:
             select(Booking)
             .where(
                 Booking.id == req.booking_id,
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
                 Booking.is_template.is_(False),
             )
             .with_for_update()
@@ -424,7 +424,7 @@ def apply_duty_search_filter(stmt, organisation_id: uuid.UUID, search: Optional[
         return stmt
     q = f"%{search.strip()}%"
     matching_bookings = select(Booking.id).where(
-        Booking.service_provider_id == organisation_id,
+        Booking.organisation_id == organisation_id,
         or_(
             Booking.booking_number.ilike(q),
             Booking.route_info["route_code"].astext.ilike(q),
@@ -574,7 +574,7 @@ async def update_duty(ctx: OrgContext, duty_id: uuid.UUID, req: DutyUpdateReques
             await ctx.db.execute(
                 select(Booking).where(
                     Booking.id == duty.booking_id,
-                    Booking.service_provider_id == ctx.organisation_id,
+                    Booking.organisation_id == ctx.organisation_id,
                 )
             )
         ).scalars().first()
@@ -805,7 +805,7 @@ async def validate_booking_completion_requirements(
         await ctx.db.execute(
             select(Booking).where(
                 Booking.id == duty.booking_id,
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
             )
         )
     ).scalars().first()
@@ -865,7 +865,7 @@ async def sync_booking_status_for_duty(
         return
     booking = (
         await db.execute(
-            select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
+            select(Booking).where(Booking.id == booking_id, Booking.organisation_id == org_id)
         )
     ).scalars().first()
     if not booking:
@@ -925,7 +925,7 @@ async def _update_duty_status(ctx: OrgContext, duty_id: uuid.UUID, target: DutyS
         await ctx.db.execute(
             select(Booking.status).where(
                 Booking.id == duty.booking_id,
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
             )
         )
     ).scalar_one_or_none()
@@ -1041,7 +1041,7 @@ async def bulk_dispatch_duties(
         status_rows = (
             await ctx.db.execute(
                 select(Booking.id, Booking.status).where(
-                    Booking.service_provider_id == ctx.organisation_id,
+                    Booking.organisation_id == ctx.organisation_id,
                     Booking.id.in_(booking_ids),
                 )
             )
@@ -1154,7 +1154,7 @@ async def bulk_complete_duties(ctx: OrgContext, duty_ids: list[uuid.UUID]) -> Du
         booking.id: booking
         for booking in (await ctx.db.execute(
             select(Booking).where(
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
                 Booking.id.in_(booking_ids),
             )
         )).scalars().all()
@@ -1296,7 +1296,7 @@ async def update_duty_stop(
     _ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     booking = (
         await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
         )
     ).scalars().first()
     if not booking:

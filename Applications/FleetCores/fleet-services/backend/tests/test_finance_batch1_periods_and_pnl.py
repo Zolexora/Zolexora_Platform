@@ -63,7 +63,7 @@ async def test_closed_period_enforcement_pnl_and_overdue_payments():
                 Booking(
                     id=booking_id,
                     booking_number=f"BK-{uuid.uuid4().hex[:8].upper()}",
-                    service_provider_id=org_id,
+                    organisation_id=org_id,
                     customer_id=customer_id,
                     booking_type="SPOT",
                     service_type=BookingServiceType.PASSENGER,

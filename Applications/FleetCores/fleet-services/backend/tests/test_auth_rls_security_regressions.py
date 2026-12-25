@@ -448,7 +448,7 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
 
     uncovered = []
     for table_name, table in Base.metadata.tables.items():
-        if "organisation_id" in table.c or "service_provider_id" in table.c:
+        if "organisation_id" in table.c:
             continue
         if table_name in covered_children or table_name in non_tenant_or_explicit_tables:
             continue

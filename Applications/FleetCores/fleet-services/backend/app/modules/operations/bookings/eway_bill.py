@@ -114,7 +114,7 @@ async def check_expiring_eway_bills(ctx: OrgContext, warn_hours: int = 24) -> di
     now = datetime.datetime.now(datetime.timezone.utc)
     cutoff = now + datetime.timedelta(hours=warn_hours)
     stmt = select(Booking).where(
-        Booking.service_provider_id == ctx.organisation_id,
+        Booking.organisation_id == ctx.organisation_id,
         Booking.is_template.is_(False),
         Booking.eway_bill_number.isnot(None),
         Booking.eway_bill_valid_until.isnot(None),

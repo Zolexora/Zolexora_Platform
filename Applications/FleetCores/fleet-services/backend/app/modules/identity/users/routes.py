@@ -318,9 +318,9 @@ async def get_dashboard_summary(
                         'on_duty_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'ON_DUTY'),
                         'customers_total', (SELECT COUNT(*) FROM public.party_profiles WHERE organisation_id = :org AND is_client),
                         'vendors_total', (SELECT COUNT(*) FROM public.party_profiles WHERE organisation_id = :org AND is_vendor),
-                        'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false),
-                        'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
-                        'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status = 'CONFIRMED'),
+                        'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE organisation_id = :org AND is_template = false),
+                        'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE organisation_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
+                        'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE organisation_id = :org AND is_template = false AND status = 'CONFIRMED'),
                         'duties_total', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org),
                         'active_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
                         'unassigned_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
@@ -347,7 +347,7 @@ async def get_dashboard_summary(
                                  CASE WHEN v.registration_number IS NOT NULL THEN jsonb_build_object('registration_number', v.registration_number) ELSE NULL END AS vehicle
                           FROM public.booking_duties d
                           LEFT JOIN public.bookings b ON b.id = d.booking_id
-                          LEFT JOIN public.parties c ON c.id = b.customer_id
+                          LEFT JOIN public.parties c ON c.id = b.party_id
                           LEFT JOIN public.party_profiles cp ON cp.id = c.id AND cp.is_client
                           LEFT JOIN public.drivers dr ON dr.id = d.driver_id
                           LEFT JOIN public.vehicles v ON v.id = d.vehicle_id
@@ -369,9 +369,9 @@ async def get_dashboard_summary(
                                    'drop_address', COALESCE(b.route_info->>'drop_address', '—')
                                  ) AS route_info
                           FROM public.bookings b
-                          LEFT JOIN public.parties c ON c.id = b.customer_id
+                          LEFT JOIN public.parties c ON c.id = b.party_id
                           LEFT JOIN public.party_profiles cp ON cp.id = c.id AND cp.is_client
-                          WHERE b.service_provider_id = :org AND b.is_template = false
+                          WHERE b.organisation_id = :org AND b.is_template = false
                             AND b.status IN ('DRAFT', 'REQUESTED')
                           ORDER BY b.booking_number DESC
                           LIMIT 5
@@ -429,7 +429,7 @@ async def get_dashboard_summary(
     v_filters = [Vehicle.organisation_id == org_id] + ([v_clause] if v_clause is not None else [])
     d_filters = [Driver.organisation_id == org_id] + ([d_clause] if d_clause is not None else [])
     c_filters = [Client.organisation_id == org_id] + ([c_clause] if c_clause is not None else [])
-    b_filters = [Booking.service_provider_id == org_id, Booking.is_template.is_(False)] + (
+    b_filters = [Booking.organisation_id == org_id, Booking.is_template.is_(False)] + (
         [b_clause] if b_clause is not None else []
     )
     duty_filters = [Duty.organisation_id == org_id] + ([duty_clause] if duty_clause is not None else [])

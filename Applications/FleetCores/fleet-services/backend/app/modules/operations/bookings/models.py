@@ -14,11 +14,11 @@ from app.modules.operations.bookings.enums import BookingServiceType, BookingSta
 class BookingSequence(Base):
     __tablename__ = 'booking_sequences'
     __table_args__ = (
-        ForeignKeyConstraint(['service_provider_id'], ['organisations.id'], ondelete='CASCADE', name='fk_booking_sequences_service_provider_id_organisations'),
-        PrimaryKeyConstraint('service_provider_id', 'year', name='pk_booking_sequences'),
+        ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='CASCADE', name='fk_booking_sequences_service_provider_id_organisations'),
+        PrimaryKeyConstraint('organisation_id', 'year', name='pk_booking_sequences'),
     )
 
-    service_provider_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
+    organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True)
     year: Mapped[int] = mapped_column(Integer, primary_key=True)
     last_seq: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
@@ -26,27 +26,27 @@ class BookingSequence(Base):
 class Booking(Base):
     __tablename__ = 'bookings'
     __table_args__ = (
-        ForeignKeyConstraint(['customer_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_bookings_customer_id_clients'),
-        ForeignKeyConstraint(['service_provider_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_bookings_service_provider_id_organisations'),
-        ForeignKeyConstraint(['operating_unit_id', 'service_provider_id'], ['operating_units.id', 'operating_units.organisation_id'], ondelete='SET NULL', name='fk_bookings_ou_org'),
+        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_bookings_customer_id_clients'),
+        ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_bookings_service_provider_id_organisations'),
+        ForeignKeyConstraint(['operating_unit_id', 'organisation_id'], ['operating_units.id', 'operating_units.organisation_id'], ondelete='SET NULL', name='fk_bookings_ou_org'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='RESTRICT', name='fk_bookings_rate_card_version_id_rate_card_versions'),
         ForeignKeyConstraint(['default_driver_id'], ['drivers.id'], ondelete='SET NULL', name='fk_bookings_default_driver_id_drivers'),
         ForeignKeyConstraint(['default_vehicle_id'], ['vehicles.id'], ondelete='SET NULL', name='fk_bookings_default_vehicle_id_vehicles'),
         ForeignKeyConstraint(['parent_booking_id'], ['bookings.id'], ondelete='SET NULL', name='fk_bookings_parent_booking_id_bookings'),
         PrimaryKeyConstraint('id', name='pk_bookings'),
-        UniqueConstraint('service_provider_id', 'booking_number', name='uq_booking_sp_num'),
-        Index('ix_bookings_customer_id', 'customer_id'),
-        Index('ix_bookings_service_provider_id', 'service_provider_id'),
+        UniqueConstraint('organisation_id', 'booking_number', name='uq_booking_sp_num'),
+        Index('ix_bookings_customer_id', 'party_id'),
+        Index('ix_bookings_service_provider_id', 'organisation_id'),
         Index('ix_bookings_operating_unit_id', 'operating_unit_id'),
         Index('ix_bookings_is_template', 'is_template'),
         Index('ix_bookings_parent_booking_id', 'parent_booking_id'),
-        Index('uq_booking_sp_route_code', 'service_provider_id', 'route_code', unique=True, postgresql_where=text('is_template = true')),
+        Index('uq_booking_sp_route_code', 'organisation_id', 'route_code', unique=True, postgresql_where=text('is_template = true')),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     booking_number: Mapped[str] = mapped_column(String(64), nullable=False)
-    service_provider_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
-    customer_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    customer_id: Mapped[uuid.UUID] = mapped_column('party_id', Uuid, nullable=False)
     operating_unit_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     rate_card_version_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid, nullable=True)
     booking_type: Mapped[str] = mapped_column(String(64), nullable=False)

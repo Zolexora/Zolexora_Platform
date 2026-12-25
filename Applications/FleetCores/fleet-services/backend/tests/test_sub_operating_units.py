@@ -192,7 +192,7 @@ async def test_roster_generate_duties_requires_vehicle():
     org_id = uuid.uuid4()
     roster = SimpleNamespace(
         id=uuid.uuid4(),
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=uuid.uuid4(),
         operating_unit_id=uuid.uuid4(),
         booking_type="ETS",

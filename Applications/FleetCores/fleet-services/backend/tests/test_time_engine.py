@@ -159,7 +159,7 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
     bookings = {
         b1_id: SimpleNamespace(
             id=b1_id,
-            service_provider_id=org_id,
+            organisation_id=org_id,
             customer_id=cust_id,
             operating_unit_id=None,
             status=BookingStatus.CONFIRMED,
@@ -167,7 +167,7 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
         ),
         b2_id: SimpleNamespace(
             id=b2_id,
-            service_provider_id=org_id,
+            organisation_id=org_id,
             customer_id=cust_id,
             operating_unit_id=None,
             status=BookingStatus.CONFIRMED,
@@ -457,7 +457,7 @@ async def test_bulk_confirm_rejects_overlapping_bookings_for_same_vehicle(monkey
     b1 = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000001",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         booking_type="ETS",
         status=BookingStatus.DRAFT,
@@ -474,7 +474,7 @@ async def test_bulk_confirm_rejects_overlapping_bookings_for_same_vehicle(monkey
     b2 = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000002",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         booking_type="ETS",
         status=BookingStatus.DRAFT,

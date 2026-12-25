@@ -232,10 +232,10 @@ async def test_yatraago_corporate_and_captain_market_live_db():
                         {"org": org_id},
                     )
                     await db.execute(text("DELETE FROM payables WHERE organisation_id = :org"), {"org": org_id})
-                    await db.execute(text("DELETE FROM booking_sequences WHERE service_provider_id = :org"), {"org": org_id})
+                    await db.execute(text("DELETE FROM booking_sequences WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(text("DELETE FROM financial_snapshot_lines WHERE snapshot_id IN (SELECT id FROM financial_snapshots WHERE organisation_id = :org)"), {"org": org_id})
                     await db.execute(text("DELETE FROM financial_snapshots WHERE organisation_id = :org"), {"org": org_id})
-                    await db.execute(text("DELETE FROM bookings WHERE service_provider_id = :org"), {"org": org_id})
+                    await db.execute(text("DELETE FROM bookings WHERE organisation_id = :org"), {"org": org_id})
                     await db.execute(
                         text(
                             "DELETE FROM rate_card_rules WHERE rate_card_version_id IN "

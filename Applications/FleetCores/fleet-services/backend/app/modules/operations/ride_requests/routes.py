@@ -427,7 +427,7 @@ async def create_corporate_captain_request(
     if req.booking_id:
         booking = (
             await ctx.db.execute(
-                select(Booking).where(Booking.id == req.booking_id, Booking.service_provider_id == ctx.organisation_id)
+                select(Booking).where(Booking.id == req.booking_id, Booking.organisation_id == ctx.organisation_id)
             )
         ).scalars().first()
         if not booking:
@@ -546,7 +546,7 @@ async def _sync_corporate_captain_progress(
     booking = (
         await db.execute(
             select(Booking)
-            .where(Booking.id == ride.booking_id, Booking.service_provider_id == ride.organisation_id)
+            .where(Booking.id == ride.booking_id, Booking.organisation_id == ride.organisation_id)
             .with_for_update()
         )
     ).scalars().first()

@@ -444,7 +444,7 @@ async def assert_no_booking_vehicle_conflicts(
     from app.modules.operations.bookings.models import Booking
 
     stmt = select(Booking).where(
-        Booking.service_provider_id == org_id,
+        Booking.organisation_id == org_id,
         Booking.is_template.is_(False),
         Booking.status != BookingStatus.CANCELLED,
         Booking.default_vehicle_id == vehicle_id,

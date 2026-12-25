@@ -129,7 +129,7 @@ class BookingResponse(BaseModel):
 
     id: uuid.UUID
     booking_number: str
-    service_provider_id: uuid.UUID
+    organisation_id: uuid.UUID
     customer_id: uuid.UUID
     operating_unit_id: Optional[uuid.UUID] = None
     rate_card_version_id: Optional[uuid.UUID] = None

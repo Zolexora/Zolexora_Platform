@@ -99,12 +99,12 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 {"id": rcv_id, "rcid": rc_id},
             )
             await s.execute(
-                text("INSERT INTO booking_sequences (service_provider_id, year, last_seq) VALUES (:org, 2099, 1)"),
+                text("INSERT INTO booking_sequences (organisation_id, year, last_seq) VALUES (:org, 2099, 1)"),
                 {"org": org_id},
             )
             await s.execute(
                 text(
-                    "INSERT INTO bookings (id, booking_number, service_provider_id, customer_id, rate_card_version_id, booking_type, service_type, route_info, vehicle_requirements, driver_requirements, status, source, metadata, audit_timestamps, stops, escort_required, custom_fields) "
+                    "INSERT INTO bookings (id, booking_number, organisation_id, party_id, rate_card_version_id, booking_type, service_type, route_info, vehicle_requirements, driver_requirements, status, source, metadata, audit_timestamps, stops, escort_required, custom_fields) "
                     "VALUES (:id, :bn, :org, :cid, :rcvid, 'SPOT', 'PASSENGER', '{\"pickup_address\":\"A\",\"drop_address\":\"B\"}'::jsonb, '{}'::jsonb, '{}'::jsonb, 'CONFIRMED', 'MANUAL', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, false, '{}'::jsonb)"
                 ),
                 {"id": booking_id, "bn": f"BK-2099-{booking_id.hex[:6]}", "org": org_id, "cid": client_id, "rcvid": rcv_id},
@@ -189,7 +189,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
                 await s.execute(text("DELETE FROM booking_trips WHERE id = :id"), {"id": trip_id})
                 await s.execute(text("DELETE FROM booking_duties WHERE id = :id"), {"id": duty_id})
                 await s.execute(text("DELETE FROM bookings WHERE id = :id"), {"id": booking_id})
-                await s.execute(text("DELETE FROM booking_sequences WHERE service_provider_id = :org"), {"org": org_id})
+                await s.execute(text("DELETE FROM booking_sequences WHERE organisation_id = :org"), {"org": org_id})
                 await s.execute(text("DELETE FROM rate_card_versions WHERE id = :id"), {"id": rcv_id})
                 await s.execute(text("DELETE FROM rate_cards WHERE id = :id"), {"id": rc_id})
                 await s.execute(text("DELETE FROM drivers WHERE id = :id"), {"id": driver_id})

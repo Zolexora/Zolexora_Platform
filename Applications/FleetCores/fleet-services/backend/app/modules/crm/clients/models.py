@@ -36,6 +36,7 @@ class PartyProfile(Base, TimestampMixin):
     organisation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False)
     is_client: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_vendor: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    is_self: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
     client_code: Mapped[str | None] = mapped_column(String(64))
     vendor_code: Mapped[str | None] = mapped_column(String(64))
     zolexora_id: Mapped[str | None] = mapped_column(String(64))
@@ -58,7 +59,7 @@ class PartyProfile(Base, TimestampMixin):
     __table_args__ = (
         ForeignKeyConstraint(["id", "organisation_id"], ["parties.id", "parties.organisation_id"], ondelete="CASCADE", name="fk_party_profiles_party_org"),
         UniqueConstraint("id", "organisation_id", name="uq_party_profiles_id_organisation_id"),
-        CheckConstraint("is_client OR is_vendor", name="ck_party_profiles_has_role"),
+        CheckConstraint("is_client OR is_vendor OR is_self", name="ck_party_profiles_has_role"),
         Index("ix_party_profiles_organisation_id", "organisation_id"),
         Index("ix_party_profiles_client_status_created", "organisation_id", "client_status", text("created_at DESC"), postgresql_where=text("is_client")),
         Index("ix_party_profiles_vendor_status_created", "organisation_id", "vendor_status", text("created_at DESC"), postgresql_where=text("is_vendor")),

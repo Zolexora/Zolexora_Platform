@@ -710,7 +710,7 @@ async def bulk_create_bookings(
         booking = Booking(
             **data,
             booking_number=booking_number,
-            service_provider_id=ctx.organisation_id,
+            organisation_id=ctx.organisation_id,
             status=BookingStatus.DRAFT,
             audit_timestamps=[_svc.make_audit_entry("CREATED", ctx.user_id)],
         )
@@ -761,7 +761,7 @@ async def bulk_confirm_bookings(
     unique_ids = list(dict.fromkeys(req.booking_ids))
     rows = list((await ctx.db.execute(
         select(Booking).where(
-            Booking.service_provider_id == ctx.organisation_id,
+            Booking.organisation_id == ctx.organisation_id,
             Booking.id.in_(unique_ids),
             Booking.is_template.is_(False),
         ).order_by(Booking.id).with_for_update()
@@ -950,7 +950,7 @@ async def bulk_create_duties_for_bookings(
     unique_ids = list(dict.fromkeys(req.booking_ids))
     rows = list((await ctx.db.execute(
         select(Booking).where(
-            Booking.service_provider_id == ctx.organisation_id,
+            Booking.organisation_id == ctx.organisation_id,
             Booking.id.in_(unique_ids),
             Booking.is_template.is_(False),
         ).order_by(Booking.id).with_for_update()

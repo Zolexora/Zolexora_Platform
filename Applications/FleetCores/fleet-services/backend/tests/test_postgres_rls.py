@@ -164,7 +164,7 @@ async def test_booking_templates_rls_isolation():
         for rid, oid, cid, rcvid in [(roster_a, org_a, client_a, rcv_a), (roster_b, org_b, client_b, rcv_b)]:
             await s.execute(
                 text("INSERT INTO bookings "
-                     "(id, booking_number, service_provider_id, customer_id, rate_card_version_id, booking_type, service_type, route_info, vehicle_requirements, driver_requirements, status, source, metadata, audit_timestamps, stops, escort_required, custom_fields, is_template, active, route_code, route_name, shift_label, shift_time, duration_minutes, weekdays) "
+                     "(id, booking_number, organisation_id, party_id, rate_card_version_id, booking_type, service_type, route_info, vehicle_requirements, driver_requirements, status, source, metadata, audit_timestamps, stops, escort_required, custom_fields, is_template, active, route_code, route_name, shift_label, shift_time, duration_minutes, weekdays) "
                      "VALUES (:id, :bn, :org, :cid, :rcvid, 'ETS', 'PASSENGER', '{\"pickup_address\":\"HQ\",\"drop_address\":\"Office\"}'::jsonb, '{}'::jsonb, '{}'::jsonb, 'TEMPLATE', 'ROSTER_TEMPLATE', '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, false, '{}'::jsonb, true, true, :rc, :rn, 'Morning', '08:00', 120, '[1,2,3,4,5]'::jsonb)"),
                 {"id": rid, "bn": f"TPL-{rid.hex[:6]}", "org": oid, "cid": cid, "rcvid": rcvid, "rc": f"R-{rid.hex[:4]}", "rn": f"Route-{rid.hex[:4]}"},
             )
@@ -281,7 +281,7 @@ async def test_services_sequences_and_quotas_rls_isolation():
             )
         for oid in (org_a, org_b):
             await s.execute(
-                text("INSERT INTO booking_sequences (service_provider_id, year, last_seq) VALUES (:org, 2099, 1)"),
+                text("INSERT INTO booking_sequences (organisation_id, year, last_seq) VALUES (:org, 2099, 1)"),
                 {"org": oid},
             )
         for qid, oid in [(quota_a, org_a), (quota_b, org_b)]:
@@ -299,7 +299,7 @@ async def test_services_sequences_and_quotas_rls_isolation():
         await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
         await s.execute(text("SELECT set_config('app.current_organisation_id', :o, true)"), {"o": str(org_a)})
         svc_rows = (await s.execute(text(f"SELECT id FROM organisation_services WHERE id IN ('{svc_a}', '{svc_b}')"))).fetchall()
-        seq_rows = (await s.execute(text(f"SELECT service_provider_id FROM booking_sequences WHERE service_provider_id IN ('{org_a}', '{org_b}')"))).fetchall()
+        seq_rows = (await s.execute(text(f"SELECT organisation_id FROM booking_sequences WHERE organisation_id IN ('{org_a}', '{org_b}')"))).fetchall()
         q_rows = (await s.execute(text(f"SELECT id FROM tenant_quotas WHERE id IN ('{quota_a}', '{quota_b}')"))).fetchall()
         assert [r[0] for r in svc_rows] == [svc_a]
         assert [r[0] for r in seq_rows] == [org_a]
@@ -309,7 +309,7 @@ async def test_services_sequences_and_quotas_rls_isolation():
     async with AsyncSessionLocal() as s:
         await s.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
         assert (await s.execute(text(f"SELECT id FROM organisation_services WHERE id IN ('{svc_a}', '{svc_b}')"))).fetchall() == []
-        assert (await s.execute(text(f"SELECT service_provider_id FROM booking_sequences WHERE service_provider_id IN ('{org_a}', '{org_b}')"))).fetchall() == []
+        assert (await s.execute(text(f"SELECT organisation_id FROM booking_sequences WHERE organisation_id IN ('{org_a}', '{org_b}')"))).fetchall() == []
         assert (await s.execute(text(f"SELECT id FROM tenant_quotas WHERE id IN ('{quota_a}', '{quota_b}')"))).fetchall() == []
 
     # Cross-tenant insert rejected by WITH CHECK
@@ -330,7 +330,7 @@ async def test_services_sequences_and_quotas_rls_isolation():
     async with AsyncSessionLocal() as s:
         await s.execute(text("SELECT set_config('app.bypass_rls', 'on', true)"))
         await s.execute(text(f"DELETE FROM organisation_services WHERE id IN ('{svc_a}', '{svc_b}')"))
-        await s.execute(text(f"DELETE FROM booking_sequences WHERE service_provider_id IN ('{org_a}', '{org_b}')"))
+        await s.execute(text(f"DELETE FROM booking_sequences WHERE organisation_id IN ('{org_a}', '{org_b}')"))
         await s.execute(text(f"DELETE FROM tenant_quotas WHERE id IN ('{quota_a}', '{quota_b}')"))
         await s.execute(text(f"DELETE FROM organisations WHERE id IN ('{org_a}', '{org_b}')"))
         await s.commit()

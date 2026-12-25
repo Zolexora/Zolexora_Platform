@@ -393,7 +393,7 @@ def duty_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
         if not scope.operating_unit_ids:
             return Duty.id.is_(None)
         ou_bookings = select(Booking.id).where(
-            Booking.service_provider_id == org_id,
+            Booking.organisation_id == org_id,
             _booking_ou_clause(org_id, scope.operating_unit_ids),
         )
         clauses.append(Duty.booking_id.in_(ou_bookings))
@@ -414,7 +414,7 @@ def duty_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
         clauses.append(Duty.driver_id.in_(v_drivers))
     if scope.client_id:
         client_bookings = select(Booking.id).where(
-            Booking.service_provider_id == org_id,
+            Booking.organisation_id == org_id,
             Booking.customer_id == scope.client_id,
         )
         clauses.append(Duty.booking_id.in_(client_bookings))
@@ -446,7 +446,7 @@ async def ensure_booking_access(
 
     allowed = False
     if resolved.is_ou_restricted:
-        ou_id = await resolve_booking_operating_unit_id(db, booking.service_provider_id, booking)
+        ou_id = await resolve_booking_operating_unit_id(db, booking.organisation_id, booking)
         if resolved.allows_operating_unit(ou_id):
             allowed = True
     if resolved.client_id and booking.customer_id == resolved.client_id:
@@ -459,7 +459,7 @@ async def ensure_booking_access(
             await db.execute(
                 select(Duty.id)
                 .where(
-                    Duty.organisation_id == booking.service_provider_id,
+                    Duty.organisation_id == booking.organisation_id,
                     Duty.booking_id == booking.id,
                     or_(*driver_clauses),
                 )
@@ -470,18 +470,18 @@ async def ensure_booking_access(
             allowed = True
     if not allowed and resolved.vendor_id:
         v_vehicles = select(Vehicle.id).where(
-            Vehicle.organisation_id == booking.service_provider_id,
+            Vehicle.organisation_id == booking.organisation_id,
             Vehicle.vendor_id == resolved.vendor_id,
         )
         v_drivers = select(Driver.id).where(
-            Driver.organisation_id == booking.service_provider_id,
+            Driver.organisation_id == booking.organisation_id,
             Driver.vendor_id == resolved.vendor_id,
         )
         hit = (
             await db.execute(
                 select(Duty.id)
                 .where(
-                    Duty.organisation_id == booking.service_provider_id,
+                    Duty.organisation_id == booking.organisation_id,
                     Duty.booking_id == booking.id,
                     or_(Duty.vehicle_id.in_(v_vehicles), Duty.driver_id.in_(v_drivers)),
                 )
@@ -546,7 +546,7 @@ async def ensure_duty_access(
             await db.execute(
                 select(Booking).where(
                     Booking.id == duty.booking_id,
-                    Booking.service_provider_id == duty.organisation_id,
+                    Booking.organisation_id == duty.organisation_id,
                 )
             )
         ).scalars().first()
@@ -1017,7 +1017,7 @@ def payable_scope_clause(scope: OperationalScope, org_id: uuid.UUID):
         from app.modules.operations.ride_requests.models import RideRequest
 
         b_clause = booking_scope_clause(scope, org_id)
-        scoped_booking_ids = select(Booking.id).where(Booking.service_provider_id == org_id)
+        scoped_booking_ids = select(Booking.id).where(Booking.organisation_id == org_id)
         if b_clause is not None:
             scoped_booking_ids = scoped_booking_ids.where(b_clause)
         cap_refs = select(literal("CAP-") + RideRequest.request_number).where(

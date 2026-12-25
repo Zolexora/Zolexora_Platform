@@ -526,7 +526,7 @@ export interface BookingRouteInfo {
 export interface Booking {
   id: string;
   booking_number: string;
-  service_provider_id: string;
+  organisation_id: string;
   customer_id: string;
   operating_unit_id?: string | null;
   rate_card_version_id?: string | null;

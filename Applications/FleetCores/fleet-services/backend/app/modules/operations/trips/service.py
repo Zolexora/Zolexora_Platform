@@ -412,7 +412,7 @@ async def complete_trip(
     if duty and duty.booking_id:
         booking = (
             await db.execute(
-                select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == org_id)
+                select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == org_id)
             )
         ).scalars().first()
         if booking and getattr(booking, "status", None) == BookingStatus.CANCELLED:

@@ -69,7 +69,7 @@ async def test_complete_trip_blocks_missing_night_shift_escort_checkin():
     )
     booking = Booking(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         booking_number="BK-2026-0001E",
         booking_type=BookingType.ETS,
         service_type=BookingServiceType.PASSENGER,
@@ -142,7 +142,7 @@ async def test_complete_trip_blocks_missing_night_shift_safe_drop():
     )
     booking = Booking(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         booking_number="BK-2026-0001",
         booking_type=BookingType.ETS,
         service_type=BookingServiceType.PASSENGER,
@@ -219,7 +219,7 @@ async def test_complete_trip_records_closeout_without_completing_duty_or_booking
     )
     booking = Booking(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         booking_number="BK-2026-0002",
         booking_type=BookingType.ETS,
         service_type=BookingServiceType.PASSENGER,
@@ -325,7 +325,7 @@ async def test_start_trip_moves_dispatched_duty_to_started_before_arrived_pickup
     )
     booking = Booking(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         booking_number="BK-2026-0003",
         booking_type=BookingType.ETS,
         service_type=BookingServiceType.PASSENGER,

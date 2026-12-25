@@ -70,14 +70,14 @@ _DB_COLUMN_METADATA: List[Dict[str, Any]] = [
     {"key": "metadata", "label": "Metadata", "export": False, "system": True},
     {"key": "audit_timestamps", "label": "Audit History", "export": False, "system": True},
     {"key": "parent_booking_id", "label": "Amended From Booking ID", "export": False, "system": True},
-    {"key": "service_provider_id", "label": "Organisation ID", "export": False, "system": True},
+    {"key": "organisation_id", "label": "Organisation ID", "export": False, "system": True},
     {"key": "id", "label": "Booking ID", "export": False, "system": True},
 ]
 
 _SYSTEM_ENUM_OR_LOCKED_KEYS = frozenset({
     "id",
     "booking_number",
-    "service_provider_id",
+    "organisation_id",
     "customer_id",
     "booking_type",
     "service_type",
@@ -682,12 +682,17 @@ def _db_column_specs(category: Optional[str] = None) -> List[Dict[str, Any]]:
     )
     meta_by_key = {item["key"]: item for item in _DB_COLUMN_METADATA}
     ordered_keys = [item["key"] for item in _DB_COLUMN_METADATA]
-    remaining_keys = [col.key for col in Booking.__table__.columns if col.key not in meta_by_key]
+    column_aliases = {"customer_id": "party_id"}
+    aliased_db_cols = set(column_aliases.values())
+    remaining_keys = [
+        col.key for col in Booking.__table__.columns
+        if col.key not in meta_by_key and col.key not in aliased_db_cols
+    ]
     specs: List[Dict[str, Any]] = []
     for key in [*ordered_keys, *remaining_keys]:
         if key in excluded_keys:
             continue
-        col = Booking.__table__.columns.get(key)
+        col = Booking.__table__.columns.get(column_aliases.get(key, key))
         if col is None:
             continue
         meta = meta_by_key.get(key, {})

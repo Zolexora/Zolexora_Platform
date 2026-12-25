@@ -121,6 +121,22 @@ async def complete_onboarding(
     db.add(org)
     await db.flush()
 
+    # Create self-party identity (party_id == organisation_id) so same-org bookings keep full FK integrity.
+    from app.modules.crm.clients.models import Party, PartyProfile
+
+    db.add(Party(id=org_id, organisation_id=org_id, name=org.name))
+    await db.flush()
+    db.add(
+        PartyProfile(
+            id=org_id,
+            organisation_id=org_id,
+            is_client=False,
+            is_vendor=False,
+            is_self=True,
+        )
+    )
+    await db.flush()
+
     # 2. Infrastructure Assignment (control-plane pool rows start unassigned -> use rls_bypass)
     async with rls_bypass(db):
         # Find an AVAILABLE D1/Postgres database

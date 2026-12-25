@@ -236,7 +236,7 @@ def _to_response(b: Booking) -> ShiftRosterResponse:
     summary = extract_primary_route_summary(ri, "PASSENGER")
     return ShiftRosterResponse(
         id=b.id,
-        organisation_id=b.service_provider_id,
+        organisation_id=b.organisation_id,
         customer_id=b.customer_id,
         operating_unit_id=getattr(b, "operating_unit_id", None),
         route_code=b.route_code or "",
@@ -327,7 +327,7 @@ async def create_roster(
     dup = (
         await ctx.db.execute(
             select(Booking.id).where(
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
                 Booking.is_template.is_(True),
                 Booking.route_code == code,
             )
@@ -340,7 +340,7 @@ async def create_roster(
     roster = Booking(
         id=uuid.uuid4(),
         booking_number=f"TPL-{code}"[:64],
-        service_provider_id=ctx.organisation_id,
+        organisation_id=ctx.organisation_id,
         customer_id=req.customer_id,
         operating_unit_id=effective_ou_id,
         booking_type=req.booking_type.strip().upper(),
@@ -385,7 +385,7 @@ async def list_rosters(
     ctx: OrgContext = Depends(require_org_permission("operations.rosters.view")),
 ):
     stmt = select(Booking).where(
-        Booking.service_provider_id == ctx.organisation_id,
+        Booking.organisation_id == ctx.organisation_id,
         Booking.is_template.is_(True),
     )
     scope = await resolve_operational_scope(ctx, ctx.db)
@@ -410,7 +410,7 @@ async def update_roster(
         await ctx.db.execute(
             select(Booking).where(
                 Booking.id == roster_id,
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
                 Booking.is_template.is_(True),
             )
         )
@@ -486,7 +486,7 @@ async def generate_duties_from_roster(
         await ctx.db.execute(
             select(Booking).where(
                 Booking.id == roster_id,
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
                 Booking.is_template.is_(True),
             )
         )
@@ -619,7 +619,7 @@ async def generate_duties_from_roster(
         booking = Booking(
             id=uuid.uuid4(),
             booking_number=booking_num,
-            service_provider_id=ctx.organisation_id,
+            organisation_id=ctx.organisation_id,
             customer_id=roster.customer_id,
             operating_unit_id=effective_ou_id,
             rate_card_version_id=rate_card_ver_id,
@@ -721,7 +721,7 @@ async def import_rosters_csv(
     existing_templates = (
         await ctx.db.execute(
             select(Booking).where(
-                Booking.service_provider_id == ctx.organisation_id,
+                Booking.organisation_id == ctx.organisation_id,
                 Booking.is_template.is_(True),
                 Booking.route_code.in_(list(grouped)),
             )
@@ -822,7 +822,7 @@ async def import_rosters_csv(
             roster = Booking(
                 id=uuid.uuid4(),
                 booking_number=f"TPL-{route_code}"[:64],
-                service_provider_id=ctx.organisation_id,
+                organisation_id=ctx.organisation_id,
                 customer_id=req.customer_id,
                 operating_unit_id=effective_ou_id,
                 booking_type=b_type,

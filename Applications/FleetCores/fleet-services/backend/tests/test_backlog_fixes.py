@@ -155,7 +155,7 @@ async def test_create_and_assign_duty_reject_manual_driver(monkeypatch, manual_k
     org_id = uuid.uuid4()
     booking = SimpleNamespace(
         id=uuid.uuid4(),
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=uuid.uuid4(),
         status=BookingStatus.CONFIRMED,
         rate_card_version_id=uuid.uuid4(),
@@ -224,7 +224,7 @@ async def test_start_trip_rejects_draft_or_requested_booking(bad_status):
     )
     booking = Booking(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         booking_number="BK-2026-9991",
         booking_type=BookingType.ETS,
         service_type=BookingServiceType.PASSENGER,
@@ -309,7 +309,7 @@ async def test_complete_trip_sums_tolls_advances_duty_and_syncs_vehicle_odometer
     )
     booking = Booking(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         booking_number="BK-2026-9993",
         booking_type=BookingType.ETS,
         service_type=BookingServiceType.PASSENGER,

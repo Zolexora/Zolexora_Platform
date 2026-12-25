@@ -185,7 +185,7 @@ async def test_update_duty_blocks_confirmed_booking_pricing_fields(monkeypatch):
     )
     confirmed_booking = SimpleNamespace(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=uuid.uuid4(),
         status=BookingStatus.CONFIRMED,
     )

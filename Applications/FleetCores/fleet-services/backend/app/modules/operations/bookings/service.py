@@ -116,7 +116,7 @@ async def _preload_booking_vehicle_conflicts(
         ),
     )
     booking_stmt = select(Booking).where(
-        Booking.service_provider_id == org_id,
+        Booking.organisation_id == org_id,
         Booking.is_template.is_(False),
         Booking.status != BookingStatus.CANCELLED,
         Booking.default_vehicle_id.in_(vehicle_ids),
@@ -181,7 +181,7 @@ def _match_vehicle_id_from_vreq(
 
 async def next_booking_numbers_batch(
     db: AsyncSession,
-    service_provider_id: uuid.UUID,
+    organisation_id: uuid.UUID,
     count: int,
 ) -> list[str]:
     """Atomically allocate `count` sequential booking numbers in a single DB query (IST year)."""
@@ -190,9 +190,9 @@ async def next_booking_numbers_batch(
     year = datetime.datetime.now(IST).year
     stmt = (
         pg_insert(BookingSequence)
-        .values(service_provider_id=service_provider_id, year=year, last_seq=count)
+        .values(organisation_id=organisation_id, year=year, last_seq=count)
         .on_conflict_do_update(
-            index_elements=[BookingSequence.service_provider_id, BookingSequence.year],
+            index_elements=[BookingSequence.organisation_id, BookingSequence.year],
             set_={"last_seq": BookingSequence.last_seq + count},
         )
         .returning(BookingSequence.last_seq)
@@ -202,9 +202,9 @@ async def next_booking_numbers_batch(
     return [f"BK-{year}-{seq:06d}" for seq in range(start_seq, end_seq + 1)]
 
 
-async def next_booking_number(db: AsyncSession, service_provider_id: uuid.UUID) -> str:
+async def next_booking_number(db: AsyncSession, organisation_id: uuid.UUID) -> str:
     """Atomically allocate one sequential per-provider, per-year booking number (IST year)."""
-    return (await next_booking_numbers_batch(db, service_provider_id, 1))[0]
+    return (await next_booking_numbers_batch(db, organisation_id, 1))[0]
 
 
 def make_audit_entry(event: str, user_id: Optional[uuid.UUID]) -> dict[str, Any]:
@@ -454,7 +454,7 @@ async def _resolve_service_operating_unit_id(
 async def _get(ctx: OrgContext, booking_id: uuid.UUID, *, lock: bool = False) -> Booking:
     stmt = select(Booking).where(
         Booking.id == booking_id,
-        Booking.service_provider_id == ctx.organisation_id,
+        Booking.organisation_id == ctx.organisation_id,
         Booking.is_template.is_(False),
     )
     if lock:
@@ -802,7 +802,7 @@ async def create_booking(
     booking = Booking(
         **data,
         booking_number=booking_number,
-        service_provider_id=ctx.organisation_id,
+        organisation_id=ctx.organisation_id,
         status=req.status,
         parent_booking_id=parent_booking_id,
         audit_timestamps=[make_audit_entry(audit_event, ctx.user_id)],
@@ -873,7 +873,7 @@ async def create_amendment(ctx: OrgContext, booking_id: uuid.UUID, req: BookingC
     existing_amendment = (await ctx.db.execute(
         select(Booking.id).where(
             Booking.parent_booking_id == original.id,
-            Booking.service_provider_id == ctx.organisation_id,
+            Booking.organisation_id == ctx.organisation_id,
             Booking.source == "AMENDMENT",
             Booking.status != BookingStatus.CANCELLED,
         ).limit(1)
@@ -1090,7 +1090,7 @@ async def list_bookings(
     booking_type: Optional[str] = None,
 ) -> list[BookingResponse]:
     filters = [
-        Booking.service_provider_id == ctx.organisation_id,
+        Booking.organisation_id == ctx.organisation_id,
         Booking.is_template.is_(False),
     ]
     scope = await resolve_operational_scope(ctx, ctx.db)
@@ -1135,7 +1135,7 @@ async def list_bookings_page(
 ) -> dict[str, Any]:
     """Return a bounded, scoped booking page and matching status totals."""
     base_filters = [
-        Booking.service_provider_id == ctx.organisation_id,
+        Booking.organisation_id == ctx.organisation_id,
         Booking.is_template.is_(False),
     ]
     scope = await resolve_operational_scope(ctx, ctx.db)
@@ -1288,7 +1288,7 @@ async def _apply_amendment_supersession(ctx: OrgContext, booking: Booking) -> No
     original = (await ctx.db.execute(
         select(Booking).where(
             Booking.id == booking.parent_booking_id,
-            Booking.service_provider_id == ctx.organisation_id,
+            Booking.organisation_id == ctx.organisation_id,
         ).with_for_update()
     )).scalars().first()
     if not original or original.status != BookingStatus.CONFIRMED:

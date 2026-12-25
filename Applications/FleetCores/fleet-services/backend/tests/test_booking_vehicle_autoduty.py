@@ -38,7 +38,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     b1 = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000101",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         operating_unit_id=None,
         rate_card_version_id=rate_id,
@@ -53,7 +53,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     b2 = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000102",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         operating_unit_id=None,
         rate_card_version_id=rate_id,
@@ -68,7 +68,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     b_unreg = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000103",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         operating_unit_id=None,
         rate_card_version_id=rate_id,
@@ -83,7 +83,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     b_na = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000104",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         operating_unit_id=None,
         rate_card_version_id=rate_id,
@@ -191,7 +191,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     b_draft_valid = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000201",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         booking_type="ETS",
         status=BookingStatus.DRAFT,
@@ -208,7 +208,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
     b_draft_na = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000202",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         booking_type="ETS",
         status=BookingStatus.DRAFT,
@@ -333,7 +333,7 @@ async def test_ou_supervisor_blocked_on_cross_unit_vehicle_in_csv_and_single_con
     b_cross = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-000301",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=cust_id,
         operating_unit_id=ou_a,
         booking_type="ETS",

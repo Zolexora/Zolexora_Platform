@@ -172,7 +172,7 @@ async def test_duty_pin_rate_limit_locks_after_five_failures(monkeypatch):
     )
     booking = SimpleNamespace(
         id=booking_id,
-        service_provider_id=ctx.organisation_id,
+        organisation_id=ctx.organisation_id,
         status=BookingStatus.IN_PROGRESS,
         boarding_pin="9999",
         stops=[{"seq": 1, "address": "Pickup", "boarding_pin": "9999"}],
@@ -315,7 +315,7 @@ async def test_submit_booking_gates_auto_confirm_and_auto_duty_on_permissions(mo
     booking = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-2026-AUTO1",
-        service_provider_id=ctx_no_confirm.organisation_id,
+        organisation_id=ctx_no_confirm.organisation_id,
         customer_id=uuid.uuid4(),
         operating_unit_id=None,
         rate_card_version_id=None,
@@ -409,7 +409,7 @@ async def test_update_booking_enforces_ou_access_rate_card_and_night_escort(monk
     booking = SimpleNamespace(
         id=uuid.uuid4(),
         booking_number="BK-UPD-1",
-        service_provider_id=org_id,
+        organisation_id=org_id,
         customer_id=customer_id,
         operating_unit_id=allowed_ou,
         rate_card_version_id=None,

@@ -53,7 +53,7 @@ async def test_update_booking_blocks_completed_or_cancelled(monkeypatch):
     for terminal_status in (BookingStatus.COMPLETED, BookingStatus.CANCELLED):
         fake_booking = SimpleNamespace(
             id=booking_id,
-            service_provider_id=org_id,
+            organisation_id=org_id,
             status=terminal_status,
         )
         monkeypatch.setattr(bookings_service, "_get", AsyncMock(return_value=fake_booking))
@@ -171,7 +171,7 @@ async def test_driver_cannot_omit_pin_to_bypass_boarded_or_safe_drop(monkeypatch
     )
     booking = SimpleNamespace(
         id=booking_id,
-        service_provider_id=org_id,
+        organisation_id=org_id,
         status=BookingStatus.IN_PROGRESS,
         boarding_pin="4321",
         stops=[{"seq": 1, "address": "Pickup", "boarding_pin": "4321"}],

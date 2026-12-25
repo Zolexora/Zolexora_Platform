@@ -73,7 +73,7 @@ async def ensure_safe_drop_satisfied(
         return None
     booking = booking or (
         await db.execute(
-            select(Booking).where(Booking.id == booking_id, Booking.service_provider_id == org_id)
+            select(Booking).where(Booking.id == booking_id, Booking.organisation_id == org_id)
         )
     ).scalars().first()
     if booking and booking.escort_required:
@@ -102,7 +102,7 @@ async def verify_escort(ctx: OrgContext, duty_id: uuid.UUID, req: EscortVerifyRe
         )
     booking = (
         await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
         )
     ).scalars().first()
     if not booking:
@@ -147,7 +147,7 @@ async def confirm_safe_drop(ctx: OrgContext, duty_id: uuid.UUID, req: SafeDropCo
     _svc._ensure_driver_or_staff_duty_write(ctx, scope, duty, "operations.duties.edit", "operations.dispatch.assign")
     booking = (
         await ctx.db.execute(
-            select(Booking).where(Booking.id == duty.booking_id, Booking.service_provider_id == ctx.organisation_id)
+            select(Booking).where(Booking.id == duty.booking_id, Booking.organisation_id == ctx.organisation_id)
         )
     ).scalars().first()
     if not booking:

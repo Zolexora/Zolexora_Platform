@@ -32,8 +32,8 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
         "JOIN public.rate_cards rc ON rc.id = rcv.rate_card_id",
         "rc.organisation_id = :org_id",
     ),
-    "booking_sequences": ("public.booking_sequences t", "t.service_provider_id = :org_id"),
-    "bookings": ("public.bookings t", "t.service_provider_id = :org_id"),
+    "booking_sequences": ("public.booking_sequences t", "t.organisation_id = :org_id"),
+    "bookings": ("public.bookings t", "t.organisation_id = :org_id"),
     "ride_requests": ("public.ride_requests t", "t.organisation_id = :org_id"),
     "booking_duties": ("public.booking_duties t", "t.organisation_id = :org_id"),
     "duty_assignments": (
