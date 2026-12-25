@@ -755,7 +755,7 @@ async def test_bulk_confirm_bookings_and_create_duties(monkeypatch):
                 return _FakeExecResult([b1, b2])
             if "FROM vehicles" in sql:
                 return _FakeExecResult([SimpleNamespace(id=veh_id, organisation_id=org_id, operating_unit_id=None)])
-            if "SELECT duties.booking_id" in sql:
+            if "SELECT booking_duties.booking_id" in sql:
                 # b2 already has a duty; b1 does not
                 return _FakeExecResult([b2_id])
             return _FakeExecResult([])
