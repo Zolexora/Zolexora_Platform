@@ -1,8 +1,10 @@
 import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, Query, Request, status
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.session import get_db
+from app.modules.crm.clients.models import Party
 from app.auth.dependencies import (
     get_tenant_context,
     get_current_user,
@@ -29,6 +31,63 @@ from app.modules.crm.clients.schemas import (
 from app.modules.crm.clients.service import ClientService
 
 router = APIRouter(prefix="/api/v1/crm/clients", tags=["Clients"])
+parties_router = APIRouter(prefix="/api/v1/crm/parties", tags=["Parties"])
+
+
+@parties_router.get(
+    "",
+    dependencies=[
+        Depends(
+            require_any_permission(
+                "crm.clients.view",
+                "crm.vendors.view",
+                "operations.bookings.view",
+                "operations.bookings.create",
+                "operations.bookings.edit",
+                "finance.rate_cards.view",
+                "finance.rate_cards.create",
+                "finance.rate_cards.edit",
+                "finance.billing.view",
+            )
+        )
+    ],
+)
+async def list_parties(
+    search: Optional[str] = Query(None, min_length=1, max_length=100),
+    skip: int = Query(0, ge=0),
+    limit: int = Query(200, ge=1, le=500),
+    ctx: OrgContext = Depends(get_org_context),
+):
+    stmt = select(Party).where(Party.organisation_id == ctx.organisation_id)
+    if search:
+        term = f"%{search.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Party.name.ilike(term),
+                Party.phone.ilike(term),
+                Party.gstin.ilike(term),
+                Party.zolexora_id.ilike(term),
+                Party.client_code.ilike(term),
+                Party.vendor_code.ilike(term),
+            )
+        )
+    rows = (await ctx.db.execute(stmt.order_by(Party.name.asc()).offset(skip).limit(limit))).scalars().all()
+    return [
+        {
+            "id": p.id,
+            "name": p.name,
+            "zolexora_id": p.zolexora_id,
+            "client_code": p.client_code,
+            "vendor_code": p.vendor_code,
+            "is_client": p.is_client,
+            "is_vendor": p.is_vendor,
+            "is_self": p.is_self,
+            "phone": p.phone,
+            "email": p.email,
+            "gstin": p.gstin,
+        }
+        for p in rows
+    ]
 
 def get_client_service(
     request: Request,

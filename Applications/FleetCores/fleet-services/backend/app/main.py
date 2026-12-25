@@ -18,7 +18,7 @@ from app.modules.core.customization.routes import router as customization_router
 from app.modules.core.devices.routes import router as devices_router
 from app.modules.core.platform.admin_routes import router as admin_router
 from app.modules.core.platform.routes import router as platform_router
-from app.modules.crm.clients.routes import router as clients_router
+from app.modules.crm.clients.routes import router as clients_router, parties_router
 from app.modules.crm.vendors.routes import router as vendors_router
 from app.modules.finance.billing.routes import router as billing_router
 from app.modules.finance.expenses.routes import router as expenses_router
@@ -170,6 +170,7 @@ app.include_router(billing_router)
 app.include_router(platform_router)
 app.include_router(admin_router)
 app.include_router(clients_router)
+app.include_router(parties_router)
 app.include_router(operating_units_router)
 app.include_router(vendors_router)
 app.include_router(drivers_router)

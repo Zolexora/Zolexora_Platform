@@ -22,6 +22,7 @@ interface RateCard {
   name: string;
   customer_id: string;
   service_id?: string | null;
+  billing_model?: 'PER_DUTY' | 'PER_BOOKING';
   customer_rules?: RateRuleDraft[];
   rules?: RateRuleDraft[];
   vendor_schedules?: VendorSchedule[];
@@ -78,8 +79,8 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
     <FormModal
       onClose={onClose}
       size="wide"
-      title="Edit client rate card"
-      subtitle={`${card.name} · saving creates a new immutable client rate version`}
+      title="Edit rate card"
+      subtitle={`${card.name} · ${card.billing_model === 'PER_BOOKING' ? 'Per Booking' : 'Per Duty'} · saving creates a new immutable version`}
       error={error}
       bodyClassName="space-y-5"
       footer={
@@ -95,7 +96,7 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
             <input required type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-white" />
           </label>
           <RateRulesEditor
-            title="Client sell rates"
+            title="Party rate rules"
             rules={customerRules}
             onChange={setCustomerRules}
             pricingFields={pricingSchema?.custom_fields ?? []}

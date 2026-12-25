@@ -5,7 +5,7 @@ import decimal
 import uuid
 from decimal import Decimal
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKeyConstraint, Index, Integer, Numeric, PrimaryKeyConstraint, String, UniqueConstraint, Uuid
+from sqlalchemy import Boolean, CheckConstraint, DateTime, Enum, ForeignKeyConstraint, Index, Integer, Numeric, PrimaryKeyConstraint, String, UniqueConstraint, Uuid, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -21,12 +21,17 @@ class BillingRecord(Base):
     __tablename__ = 'billing_records'
     __table_args__ = (
         ForeignKeyConstraint(['party_id'], ['parties.id'], ondelete='RESTRICT', name='fk_billing_records_customer_id_clients'),
+        ForeignKeyConstraint(['booking_id'], ['bookings.id'], ondelete='RESTRICT', name='fk_billing_records_booking_id_bookings'),
         ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='RESTRICT', name='fk_billing_records_duty_id_duties'),
         ForeignKeyConstraint(['invoice_id'], ['invoices.id'], ondelete='SET NULL', name='fk_billing_records_invoice_id_invoices'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_billing_records_organisation_id_organisations'),
         ForeignKeyConstraint(['snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_billing_records_snapshot_id_financial_snapshots'),
+        CheckConstraint("billing_scope IN ('DUTY', 'BOOKING')", name='ck_billing_records_scope'),
+        CheckConstraint("(billing_scope = 'DUTY' AND duty_id IS NOT NULL) OR (billing_scope = 'BOOKING' AND booking_id IS NOT NULL)", name='ck_billing_records_scope_target'),
         PrimaryKeyConstraint('id', name='pk_billing_records'),
-        UniqueConstraint('duty_id', name='uq_billing_duty'),
+        Index('uq_billing_duty', 'duty_id', unique=True, postgresql_where=text("billing_scope = 'DUTY' AND duty_id IS NOT NULL")),
+        Index('uq_billing_booking', 'booking_id', unique=True, postgresql_where=text("billing_scope = 'BOOKING' AND booking_id IS NOT NULL")),
+        Index('ix_billing_records_booking_id', 'booking_id'),
         Index('ix_billing_records_customer_id', 'party_id'),
         Index('ix_billing_records_duty_id', 'duty_id'),
         Index('ix_billing_records_invoice_id', 'invoice_id'),
@@ -36,7 +41,9 @@ class BillingRecord(Base):
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     organisation_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     customer_id: Mapped[uuid.UUID] = mapped_column('party_id', Uuid, nullable=False)
-    duty_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
+    booking_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    duty_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    billing_scope: Mapped[str] = mapped_column(String(16), default='DUTY', server_default='DUTY', nullable=False)
     status: Mapped[BillingStatus] = mapped_column(Enum(BillingStatus, name='billing_status', create_type=False, values_callable=lambda e: [m.value for m in e]), default=BillingStatus.PENDING, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
@@ -115,6 +122,7 @@ class RateCard(Base):
     __tablename__ = 'rate_cards'
     __table_args__ = (
         CheckConstraint('length(TRIM(BOTH FROM name)) >= 2 AND length(TRIM(BOTH FROM name)) <= 160', name='ck_rate_cards_ck_rate_card_name_len'),
+        CheckConstraint("billing_model IN ('PER_DUTY', 'PER_BOOKING')", name='ck_rate_cards_billing_model'),
         ForeignKeyConstraint(['party_id'], ['parties.id'], ondelete='SET NULL', name='fk_rate_cards_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_rate_cards_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_rate_cards'),
@@ -127,6 +135,7 @@ class RateCard(Base):
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     booking_type: Mapped[str] = mapped_column(String(64), nullable=False)
     vehicle_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    billing_model: Mapped[str] = mapped_column(String(16), default='PER_DUTY', server_default='PER_DUTY', nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)

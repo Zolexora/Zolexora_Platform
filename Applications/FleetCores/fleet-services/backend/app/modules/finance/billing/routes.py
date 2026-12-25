@@ -13,7 +13,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.dependencies import OrgContext, require_org_any_permission, require_org_permission
 from app.core.audit import record_audit
 from app.core.time_engine import normalize_utc, resolve_window
-from app.modules.crm.clients.models import Client
+from app.modules.crm.clients.models import Client, Party
 from app.modules.crm.vendors.models import Vendor
 from app.modules.finance.billing.enums import BillingStatus, RateRuleType
 from app.modules.finance.billing.models import BillingRecord, FinancialSnapshot, RateCard, RateCardRule, RateCardVersion
@@ -242,9 +242,9 @@ async def _cards_response(
     vendor_names: dict[uuid.UUID, str] = {}
     if vendor_ids:
         v_rows = await ctx.db.execute(
-            select(Vendor.id, Vendor.name).where(
-                Vendor.organisation_id == ctx.organisation_id,
-                Vendor.id.in_(vendor_ids),
+            select(Party.id, Party.name).where(
+                Party.organisation_id == ctx.organisation_id,
+                Party.id.in_(vendor_ids),
             )
         )
         vendor_names = {vid: name for vid, name in v_rows.all()}
@@ -271,14 +271,22 @@ async def _cards_response(
                 ],
             })
         current = versions[0] if versions else {"customer_rules": [], "vendor_schedules": [], "rules": []}
+        sub_rate_cards = [
+            {"party_id": s["vendor_id"], "party_name": s["vendor_name"], "vendor_id": s["vendor_id"], "vendor_name": s["vendor_name"], "rules": s["rules"]}
+            for s in current["vendor_schedules"]
+        ]
         out.append({
-            "id": card.id, "name": card.name, "customer_id": card.customer_id,
-            "customer_name": customer_name, "currency": card.currency,
+            "id": card.id, "name": card.name,
+            "party_id": card.customer_id, "party_name": customer_name,
+            "customer_id": card.customer_id, "customer_name": customer_name,
+            "currency": card.currency,
+            "billing_model": card.billing_model,
             "service_id": service.id if service else None,
             "service_name": service.name if service else card.booking_type,
             "service_type": card.booking_type, "is_active": card.is_active,
             "rules": current["customer_rules"], "customer_rules": current["customer_rules"],
             "vendor_schedules": current["vendor_schedules"],
+            "sub_rate_cards": sub_rate_cards,
             "created_at": card.created_at, "versions": versions,
         })
     return out
@@ -300,8 +308,8 @@ async def list_rate_cards(
     if scope_clause is not None:
         filters.append(scope_clause)
     res = await ctx.db.execute(
-        select(RateCard, Client.name)
-        .outerjoin(Client, Client.id == RateCard.customer_id)
+        select(RateCard, Party.name)
+        .outerjoin(Party, Party.id == RateCard.customer_id)
         .where(*filters)
         .order_by(RateCard.created_at.desc())
         .offset(skip)
@@ -403,7 +411,7 @@ async def quote_rate_card(
     vendor_names = {}
     if vendor_ids:
         vendor_rows = await ctx.db.execute(
-            select(Vendor.id, Vendor.name).where(Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids))
+            select(Party.id, Party.name).where(Party.organisation_id == ctx.organisation_id, Party.id.in_(vendor_ids))
         )
         vendor_names = dict(vendor_rows.all())
     customer = paired["customer"]
@@ -516,17 +524,38 @@ class RateCardCreate(BaseModel):
     side: Optional[Literal["CUSTOMER", "VENDOR"]] = None
     rate_card_id: Optional[uuid.UUID] = None
     vendor_id: Optional[uuid.UUID] = None
+    party_id: Optional[uuid.UUID] = None
     service_id: Optional[uuid.UUID] = None
     customer_id: Optional[uuid.UUID] = None
+    billing_model: Literal["PER_DUTY", "PER_BOOKING"] = "PER_DUTY"
     currency: str = Field("INR", min_length=3, max_length=3, pattern="^[A-Z]{3}$")
     active: bool = True
     initial_version: VersionIn = Field(default_factory=VersionIn)
 
+    @model_validator(mode="after")
+    def sync_party_id(self) -> "RateCardCreate":
+        if self.side != "VENDOR":
+            if self.customer_id is None and self.party_id is not None:
+                self.customer_id = self.party_id
+            elif self.party_id is None and self.customer_id is not None:
+                self.party_id = self.customer_id
+        return self
+
 
 class VendorRateCardCreate(BaseModel):
-    vendor_id: uuid.UUID
+    vendor_id: Optional[uuid.UUID] = None
+    party_id: Optional[uuid.UUID] = None
     rules: List[RuleIn] = Field(min_length=1)
     effective_from: Optional[datetime.datetime] = None
+
+    @model_validator(mode="after")
+    def require_party_or_vendor(self) -> "VendorRateCardCreate":
+        target = self.party_id or self.vendor_id
+        if not target:
+            raise ValueError("Select a party for this sub rate card")
+        self.vendor_id = target
+        self.party_id = target
+        return self
 
 
 def _validate_paired_rate_card_payload(payload: RateCardCreate) -> list[RuleIn]:
@@ -534,14 +563,14 @@ def _validate_paired_rate_card_payload(payload: RateCardCreate) -> list[RuleIn]:
         if not payload.rate_card_id:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Select an existing client rate card (rate_card_id) to link this vendor rate card.",
+                detail="Select an existing rate card (rate_card_id) to link this sub rate card.",
             )
         return []
     customer_rules = payload.initial_version.customer_rules or payload.initial_version.rules
     if not payload.name or not payload.service_id or not payload.customer_id or not customer_rules:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="A rate card needs a name, client, service, and at least one customer sell rule",
+            detail="A rate card needs a name, party, service, and at least one rate rule",
         )
     vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
     if len(vendor_ids) != len(set(vendor_ids)):
@@ -560,21 +589,21 @@ async def _attach_vendor_schedules_to_rate_card(
     effective_from: Optional[datetime.datetime] = None,
 ) -> dict:
     if not vendor_schedules:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="At least one vendor schedule is required")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="At least one sub rate card schedule is required")
     if card.customer_id is None:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The linked rate card requires a client")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="The linked rate card requires a party")
     customer_name = (await ctx.db.execute(
-        select(Client.name).where(Client.id == card.customer_id, Client.organisation_id == ctx.organisation_id)
+        select(Party.name).where(Party.id == card.customer_id, Party.organisation_id == ctx.organisation_id)
     )).scalar()
 
     vendor_ids = [schedule.vendor_id for schedule in vendor_schedules]
     if len(vendor_ids) != len(set(vendor_ids)):
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A vendor can have only one schedule per rate card version")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A party can have only one sub rate card per rate card version")
     valid_vendor_rows = await ctx.db.execute(
-        select(Vendor.id).where(Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids))
+        select(Party.id).where(Party.organisation_id == ctx.organisation_id, Party.id.in_(vendor_ids))
     )
     if set(valid_vendor_rows.scalars().all()) != set(vendor_ids):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found in organisation")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Party not found in organisation")
 
     versions = await _versions(ctx, card.id)
     if not versions:
@@ -661,6 +690,7 @@ async def _attach_vendor_schedules_to_rate_card(
     return await _card_response(ctx, card, customer_name)
 
 
+@router.post("/rate-cards/{rate_card_id}/sub-rate-cards", status_code=status.HTTP_201_CREATED)
 @router.post("/rate-cards/{rate_card_id}/vendor-schedules", status_code=status.HTTP_201_CREATED)
 async def create_vendor_rate_card(
     rate_card_id: uuid.UUID,
@@ -706,13 +736,13 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
     customer_name = None
     if payload.customer_id:
         res = await ctx.db.execute(
-            select(Client.name).where(Client.id == payload.customer_id, Client.organisation_id == ctx.organisation_id)
+            select(Party.name).where(Party.id == payload.customer_id, Party.organisation_id == ctx.organisation_id)
         )
         customer_name = res.scalar()
         if customer_name is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found in organisation")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Party not found in organisation")
     else:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A client is required for a paired rate card")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="A party is required for a rate card")
     service = (await ctx.db.execute(
         select(OrganisationService).where(
             OrganisationService.id == payload.service_id,
@@ -722,7 +752,7 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
         )
     )).scalars().first()
     if service is None:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Select an active service for this client")
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Select an active service for this party")
     scope = await resolve_operational_scope(ctx, ctx.db)
     if scope.is_ou_restricted:
         await ensure_operating_unit_access(scope, service.operating_unit_id)
@@ -730,11 +760,11 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
     vendor_ids = [schedule.vendor_id for schedule in payload.initial_version.vendor_schedules]
     if vendor_ids:
         valid_vendor_rows = await ctx.db.execute(
-            select(Vendor.id).where(Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids))
+            select(Party.id).where(Party.organisation_id == ctx.organisation_id, Party.id.in_(vendor_ids))
         )
         valid_vendor_ids = set(valid_vendor_rows.scalars().all())
         if valid_vendor_ids != set(vendor_ids):
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vendor not found in organisation")
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Sub rate card party not found in organisation")
     all_new_rules = [*customer_rules, *(rule for schedule in payload.initial_version.vendor_schedules for rule in schedule.rules)]
     await _validate_custom_field_conditions(
         ctx,
@@ -753,8 +783,8 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
 
     card = RateCard(
         organisation_id=ctx.organisation_id, name=payload.name, booking_type=service.code,
-        vehicle_type="ANY", is_active=payload.active, customer_id=payload.customer_id,
-        currency=payload.currency,
+        vehicle_type="ANY", billing_model=payload.billing_model, is_active=payload.active,
+        customer_id=payload.customer_id, currency=payload.currency,
     )
     ctx.db.add(card)
     await ctx.db.flush()
@@ -1133,10 +1163,10 @@ async def update_rate_card_rules(
             raise HTTPException(status_code=422, detail="A vendor can have only one schedule per rate card version")
         if vendor_ids:
             valid_rows = await ctx.db.execute(
-                select(Vendor.id).where(Vendor.organisation_id == ctx.organisation_id, Vendor.id.in_(vendor_ids))
+                select(Party.id).where(Party.organisation_id == ctx.organisation_id, Party.id.in_(vendor_ids))
             )
             if set(valid_rows.scalars().all()) != set(vendor_ids):
-                raise HTTPException(status_code=404, detail="Vendor not found in organisation")
+                raise HTTPException(status_code=404, detail="Sub rate card party not found in organisation")
         if card.customer_id is None:
             raise HTTPException(status_code=422, detail="A paired rate card requires a client")
         await _validate_custom_field_conditions(

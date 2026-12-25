@@ -460,6 +460,12 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "ck_parties_self_matches_org" in mig_093
     assert "uq_parties_self_org" in mig_093
 
+    # Ensure rate_cards.billing_model only allows PER_DUTY / PER_BOOKING and billing_records supports both scopes.
+    mig_094 = (versions_dir / "i10000000094_rate_card_billing_model_and_scope.py").read_text()
+    assert "CHECK (billing_model IN ('PER_DUTY', 'PER_BOOKING'))" in mig_094
+    assert "uq_billing_booking" in mig_094
+    assert "fk_tenant_billing_records_booking_id_org" in mig_094
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",

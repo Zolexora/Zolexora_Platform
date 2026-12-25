@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { CheckCircle2, Link2 } from 'lucide-react';
-import { apiClient, fetchAllPages } from '../../lib/api';
+import { fetchAllPages } from '../../lib/api';
 import { FormModal } from '../../components/FormModal';
-import { useCreateVendorRateCard } from './hooks';
+import { fetchParties, type BillingModel } from './api';
+import { useCreateSubRateCard } from './hooks';
 import {
   asApiRules,
   makeDefaultRules,
@@ -15,22 +16,27 @@ import {
 import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
-interface VendorParty {
-  id: string;
-  name: string;
-  zolexora_id?: string;
-}
-
 interface LinkedRateCard {
   id: string;
   name: string;
+  party_id?: string;
+  party_name?: string | null;
   customer_id: string;
   customer_name?: string | null;
   service_id?: string | null;
   service_name: string;
   currency: string;
+  billing_model?: BillingModel;
   customer_rules: RateRuleDraft[];
-  vendor_schedules: { vendor_id: string; vendor_name?: string | null; rules: RateRuleDraft[] }[];
+  vendor_schedules: { party_id?: string; party_name?: string | null; vendor_id: string; vendor_name?: string | null; rules: RateRuleDraft[] }[];
+}
+
+function partyRoleBadge(party: { is_client?: boolean; is_vendor?: boolean; is_self?: boolean }) {
+  const roles: string[] = [];
+  if (party.is_self) roles.push('Self');
+  if (party.is_client) roles.push('Client');
+  if (party.is_vendor) roles.push('Vendor');
+  return roles.length ? ` (${roles.join('/')})` : '';
 }
 
 export function VendorRateCardForm({
@@ -40,25 +46,25 @@ export function VendorRateCardForm({
   onClose: () => void;
   initialRateCardId?: string;
 }) {
-  const createVendorMutation = useCreateVendorRateCard();
+  const createSubMutation = useCreateSubRateCard();
   const [formError, setFormError] = useState('');
   const [rateCardId, setRateCardId] = useState(initialRateCardId);
-  const [vendorId, setVendorId] = useState('');
-  const [vendorRules, setVendorRules] = useState(makeDefaultRules());
+  const [partyId, setPartyId] = useState('');
+  const [subRules, setSubRules] = useState(makeDefaultRules());
 
   const { data: rateCards = [] } = useQuery({
     queryKey: ['rate-cards'],
     queryFn: () => fetchAllPages<LinkedRateCard>('/api/v1/rate-cards', 200, 100),
   });
-  const { data: vendors = [] } = useQuery({
-    queryKey: ['rate-card-vendors'],
-    queryFn: () => apiClient<VendorParty[]>('/api/v1/vendors?limit=200'),
+  const { data: parties = [] } = useQuery({
+    queryKey: ['rate-card-parties'],
+    queryFn: fetchParties,
   });
 
   const selectedCard = rateCards.find((card) => card.id === rateCardId);
-  const linkedVendorIds = new Set((selectedCard?.vendor_schedules ?? []).map((schedule) => schedule.vendor_id));
-  const availableVendors = vendors.filter((vendor) => !linkedVendorIds.has(vendor.id));
-  const selectedVendor = vendors.find((vendor) => vendor.id === vendorId);
+  const linkedPartyIds = new Set((selectedCard?.vendor_schedules ?? []).map((schedule) => schedule.party_id || schedule.vendor_id));
+  const availableParties = parties.filter((party) => !linkedPartyIds.has(party.id));
+  const selectedParty = parties.find((party) => party.id === partyId);
 
   const { data: pricingSchema } = useQuery({
     queryKey: ['rate-card-pricing-fields', selectedCard?.customer_id, selectedCard?.service_id],
@@ -76,22 +82,22 @@ export function VendorRateCardForm({
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setFormError('');
-    if (!rateCardId) return setFormError('Select the client rate card to link this vendor rate card to.');
-    if (!vendorId) return setFormError('Select the vendor for this vendor rate card.');
-    const rulesError = validateRateRules(vendorRules, 'creating the vendor rate card');
+    if (!rateCardId) return setFormError('Select the parent rate card to link this Sub ratecard to.');
+    if (!partyId) return setFormError('Select the party for this Sub ratecard.');
+    const rulesError = validateRateRules(subRules, 'creating the Sub ratecard');
     if (rulesError) return setFormError(rulesError);
 
     try {
-      await createVendorMutation.mutateAsync({
+      await createSubMutation.mutateAsync({
         rateCardId,
         payload: {
-          vendor_id: vendorId,
-          rules: asApiRules(vendorRules),
+          party_id: partyId,
+          rules: asApiRules(subRules),
         },
       });
       onClose();
     } catch (error) {
-      setFormError(error instanceof Error ? error.message : 'Failed to create vendor rate card.');
+      setFormError(error instanceof Error ? error.message : 'Failed to create Sub ratecard.');
     }
   };
 
@@ -100,8 +106,8 @@ export function VendorRateCardForm({
       onClose={onClose}
       size="wide"
       zIndexClass="z-[60]"
-      title="Create vendor rate card"
-      subtitle="Link a vendor cost schedule to an existing client rate card using the same Rate Card ID."
+      title="Add Sub ratecard"
+      subtitle="Link a Sub ratecard for a party to an existing rate card under the same Rate Card ID."
       error={formError}
       onSubmit={submit}
       noValidate
@@ -117,53 +123,53 @@ export function VendorRateCardForm({
           </button>
           <button
             type="submit"
-            disabled={createVendorMutation.isPending || !rateCards.length || !availableVendors.length}
+            disabled={createSubMutation.isPending || !rateCards.length || !availableParties.length}
             className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-bold text-white hover:bg-navy-500 disabled:opacity-50 transition"
           >
-            <CheckCircle2 className="h-4 w-4" /> {createVendorMutation.isPending ? 'Linking…' : 'Create vendor rate card'}
+            <CheckCircle2 className="h-4 w-4" /> {createSubMutation.isPending ? 'Saving…' : 'Add Sub ratecard'}
           </button>
         </>
       }
     >
       <div className="grid gap-4 md:grid-cols-2">
         <label className="text-sm text-slate-400">
-          Linked Client Rate Card (Rate Card ID)
+          Parent Rate Card (Rate Card ID)
           <SearchableSelect
             value={rateCardId}
             onChange={(event) => {
               setRateCardId(event.target.value);
-              setVendorId('');
-              setVendorRules(makeDefaultRules());
+              setPartyId('');
+              setSubRules(makeDefaultRules());
             }}
             className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white"
           >
-            <option value="">{rateCards.length ? 'Select client rate card' : 'Create a client rate card first'}</option>
+            <option value="">{rateCards.length ? 'Select rate card' : 'Create a rate card first'}</option>
             {rateCards.map((card) => (
               <option key={card.id} value={card.id}>
-                {card.name} · {card.customer_name || 'Client'} · {card.service_name} ({card.id})
+                {card.name} · {card.party_name || card.customer_name || 'Party'} · {card.service_name} ({card.id})
               </option>
             ))}
           </SearchableSelect>
         </label>
 
         <label className="text-sm text-slate-400">
-          Vendor
+          Party
           <SearchableSelect
-            value={vendorId}
+            value={partyId}
             disabled={!rateCardId}
-            onChange={(event) => setVendorId(event.target.value)}
+            onChange={(event) => setPartyId(event.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
           >
             <option value="">
               {!rateCardId
-                ? 'Select client rate card first'
-                : availableVendors.length
-                  ? 'Select vendor'
-                  : 'All vendors are already linked to this rate card'}
+                ? 'Select parent rate card first'
+                : availableParties.length
+                  ? 'Select party'
+                  : 'All parties already have a Sub ratecard on this rate card'}
             </option>
-            {availableVendors.map((vendor) => (
-              <option key={vendor.id} value={vendor.id}>
-                {vendor.zolexora_id || vendor.id} — {vendor.name}
+            {availableParties.map((party) => (
+              <option key={party.id} value={party.id}>
+                {party.zolexora_id || party.id} — {party.name}{partyRoleBadge(party)}
               </option>
             ))}
           </SearchableSelect>
@@ -173,18 +179,19 @@ export function VendorRateCardForm({
       {selectedCard && (
         <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-4 py-3 text-xs text-slate-300">
           <span className="inline-flex items-center gap-1.5 font-semibold text-cyan-300">
-            <Link2 className="h-3.5 w-3.5" /> Linked Rate Card ID: <code className="font-mono">{selectedCard.id}</code>
+            <Link2 className="h-3.5 w-3.5" /> Rate Card ID: <code className="font-mono">{selectedCard.id}</code>
           </span>
-          <span>Client: <strong className="text-white">{selectedCard.customer_name || 'Client'}</strong></span>
+          <span>Party: <strong className="text-white">{selectedCard.party_name || selectedCard.customer_name || '—'}</strong></span>
           <span>Service: <strong className="text-white">{selectedCard.service_name}</strong></span>
+          <span>Billing model: <strong className="text-white">{selectedCard.billing_model === 'PER_BOOKING' ? 'Per Booking' : 'Per Duty'}</strong></span>
           <span>Currency: <strong className="text-white">{selectedCard.currency}</strong></span>
         </div>
       )}
 
       <RateRulesEditor
-        title={selectedVendor ? `${selectedVendor.name} cost rates` : 'Vendor cost rates'}
-        rules={vendorRules}
-        onChange={setVendorRules}
+        title={selectedParty ? `${selectedParty.name} Sub ratecard rules` : 'Sub ratecard rules'}
+        rules={subRules}
+        onChange={setSubRules}
         pricingFields={pricingSchema?.custom_fields ?? []}
         decidingFactorFields={pricingSchema?.deciding_factor_fields ?? []}
         valueStoringFields={pricingSchema?.value_storing_fields ?? []}

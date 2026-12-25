@@ -232,8 +232,8 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
       locked={upload.isPending}
       size="compact"
       zIndexClass="z-[60]"
-      title={mode === 'CLIENT' ? 'Import client rate card CSV' : 'Import vendor rate card CSV'}
-      subtitle="Upload client and vendor rate CSVs separately. Vendor CSV imports link to an existing Rate Card ID."
+      title={mode === 'CLIENT' ? 'Import rate card CSV' : 'Import Sub ratecard CSV'}
+      subtitle="Upload rate card and Sub ratecard CSVs separately. Sub ratecard CSV imports link to an existing Rate Card ID."
       error={error}
       footer={
         <>
@@ -244,7 +244,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
             onClick={() => upload.mutate()}
             className="inline-flex items-center gap-2 rounded-xl bg-navy-600 px-5 py-2 text-sm font-bold text-white disabled:opacity-50 transition"
           >
-            <FileUp className="h-4 w-4" /> {upload.isPending ? 'Importing…' : mode === 'CLIENT' ? 'Import client rate card' : 'Import & link vendor rate card'}
+            <FileUp className="h-4 w-4" /> {upload.isPending ? 'Importing…' : mode === 'CLIENT' ? 'Import rate card' : 'Import Sub ratecard'}
           </button>
         </>
       }
@@ -255,22 +255,22 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
           onClick={() => switchMode('CLIENT')}
           className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${mode === 'CLIENT' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white'}`}
         >
-          1. Client Rate Card CSV
+          1. Rate Card CSV
         </button>
         <button
           type="button"
           onClick={() => switchMode('VENDOR')}
           className={`rounded-lg px-3 py-2 text-xs font-semibold transition ${mode === 'VENDOR' ? 'bg-navy-600 text-white' : 'text-slate-400 hover:text-white'}`}
         >
-          2. Vendor Rate Card CSV (Link ID)
+          2. Sub ratecard CSV (Link ID)
         </button>
       </div>
 
       {mode === 'CLIENT' ? (
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-xs text-slate-400">Client
+          <label className="text-xs text-slate-400">Party
             <SearchableSelect value={clientId} onChange={(event) => { setClientId(event.target.value); setServiceId(''); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
-              <option value="">Select client</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.zolexora_id || client.id} — {client.name}</option>)}
+              <option value="">Select party</option>{clients.map((client) => <option key={client.id} value={client.id}>{client.zolexora_id || client.id} — {client.name}</option>)}
             </SearchableSelect>
           </label>
           <label className="text-xs text-slate-400">Service
@@ -281,15 +281,15 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-xs text-slate-400">Linked Client Rate Card (Rate Card ID)
+          <label className="text-xs text-slate-400">Parent Rate Card (Rate Card ID)
             <SearchableSelect value={linkedRateCardId} onChange={(event) => { setLinkedRateCardId(event.target.value); setVendorId(''); setTemplateColumnKeys([]); setOutputFieldKey(''); }} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white">
-              <option value="">{rateCards.length ? 'Select client rate card' : 'Create a client rate card first'}</option>
+              <option value="">{rateCards.length ? 'Select rate card' : 'Create a rate card first'}</option>
               {rateCards.map((card) => <option key={card.id} value={card.id}>{card.name} ({card.id})</option>)}
             </SearchableSelect>
           </label>
-          <label className="text-xs text-slate-400">Vendor
+          <label className="text-xs text-slate-400">Party
             <SearchableSelect value={vendorId} disabled={isVendorsLoading || Boolean(vendorsError) || !availableVendors.length} onChange={(event) => setVendorId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white disabled:opacity-50">
-              <option value="">{isVendorsLoading ? 'Loading vendors…' : vendorsError ? 'Unable to load vendors' : availableVendors.length ? 'Select vendor' : vendors.length ? 'All vendors are already linked to this rate card' : 'No vendors found'}</option>{availableVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.zolexora_id || vendor.id} — {vendor.name}</option>)}
+              <option value="">{isVendorsLoading ? 'Loading parties…' : vendorsError ? 'Unable to load parties' : availableVendors.length ? 'Select party' : vendors.length ? 'All parties already have a Sub ratecard on this rate card' : 'No parties found'}</option>{availableVendors.map((vendor) => <option key={vendor.id} value={vendor.id}>{vendor.zolexora_id || vendor.id} — {vendor.name}</option>)}
             </SearchableSelect>
           </label>
         </div>
@@ -405,7 +405,7 @@ export function RateCardCsvImport({ onClose }: { onClose: () => void }) {
     </FormModal>
     <CsvImportProgressOverlay
       active={upload.isPending}
-      title={mode === 'CLIENT' ? 'Importing Client Rate Card CSV' : 'Importing Vendor Rate Card CSV'}
+      title={mode === 'CLIENT' ? 'Importing Rate Card CSV' : 'Importing Sub ratecard CSV'}
       subtitle={mode === 'CLIENT' ? clientFile?.name : vendorFile?.name}
       stages={[
         'Uploading and validating rate card CSV...',

@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { createRateCard, createVendorRateCard } from './api';
+import { createRateCard, createSubRateCard } from './api';
 
 export const useCreateRateCard = () => {
   const queryClient = useQueryClient();
@@ -11,12 +11,14 @@ export const useCreateRateCard = () => {
   });
 };
 
-export const useCreateVendorRateCard = () => {
+export const useCreateSubRateCard = () => {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: createVendorRateCard,
+    mutationFn: createSubRateCard,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['rate-cards'] });
     },
   });
 };
+
+export const useCreateVendorRateCard = useCreateSubRateCard;

@@ -84,7 +84,7 @@ const SECTION_DEFINITIONS: SettingsSectionDefinition[] = [
   {
     key: 'rate-cards',
     label: 'Rate Cards',
-    description: 'Manage client pricing and linked vendor rate cards.',
+    description: 'Manage party rate cards (Per Duty / Per Booking) and Sub ratecards.',
     icon: FileText,
     allow: canViewRateCardSettings,
     group: 'Workspace',

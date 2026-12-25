@@ -80,7 +80,7 @@ def test_client_and_vendor_calculated_fields_remain_separate():
 
 
 def test_rate_card_api_rejects_missing_customer_rules_before_database_access():
-    with pytest.raises(HTTPException, match="at least one customer sell rule"):
+    with pytest.raises(HTTPException, match="at least one rate rule"):
         _validate_paired_rate_card_payload(RateCardCreate(
             name="Incomplete rate card",
             service_id=uuid.uuid4(),
