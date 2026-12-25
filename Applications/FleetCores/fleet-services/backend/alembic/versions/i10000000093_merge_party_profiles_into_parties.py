@@ -107,31 +107,17 @@ def upgrade() -> None:
         """
     )
 
-    op.execute(
-        """
-        CREATE INDEX IF NOT EXISTS ix_parties_client_status_created
-            ON public.parties (organisation_id, client_status, created_at DESC) WHERE is_client;
-        CREATE INDEX IF NOT EXISTS ix_parties_vendor_status_created
-            ON public.parties (organisation_id, vendor_status, created_at DESC) WHERE is_vendor;
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_self_org
-            ON public.parties (organisation_id) WHERE is_self;
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_client_code
-            ON public.parties (organisation_id, upper(btrim(client_code)))
-            WHERE is_client AND client_code IS NOT NULL AND btrim(client_code) <> '';
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_vendor_code
-            ON public.parties (organisation_id, upper(btrim(vendor_code)))
-            WHERE is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> '';
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_zolexora_id
-            ON public.parties (organisation_id, lower(btrim(zolexora_id)))
-            WHERE zolexora_id IS NOT NULL AND btrim(zolexora_id) <> '';
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_gstin
-            ON public.parties (organisation_id, upper(btrim(gstin)))
-            WHERE gstin IS NOT NULL AND btrim(gstin) <> '';
-        CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_pan
-            ON public.parties (organisation_id, upper(btrim(pan)))
-            WHERE pan IS NOT NULL AND btrim(pan) <> '';
-        """
-    )
+    for stmt in (
+        "CREATE INDEX IF NOT EXISTS ix_parties_client_status_created ON public.parties (organisation_id, client_status, created_at DESC) WHERE is_client;",
+        "CREATE INDEX IF NOT EXISTS ix_parties_vendor_status_created ON public.parties (organisation_id, vendor_status, created_at DESC) WHERE is_vendor;",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_self_org ON public.parties (organisation_id) WHERE is_self;",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_client_code ON public.parties (organisation_id, upper(btrim(client_code))) WHERE is_client AND client_code IS NOT NULL AND btrim(client_code) <> '';",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_vendor_code ON public.parties (organisation_id, upper(btrim(vendor_code))) WHERE is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> '';",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_zolexora_id ON public.parties (organisation_id, lower(btrim(zolexora_id))) WHERE zolexora_id IS NOT NULL AND btrim(zolexora_id) <> '';",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_gstin ON public.parties (organisation_id, upper(btrim(gstin))) WHERE gstin IS NOT NULL AND btrim(gstin) <> '';",
+        "CREATE UNIQUE INDEX IF NOT EXISTS uq_parties_pan ON public.parties (organisation_id, upper(btrim(pan))) WHERE pan IS NOT NULL AND btrim(pan) <> '';",
+    ):
+        op.execute(stmt)
 
     # 4. Update enforce_party_profile_role() to read from public.parties.
     op.execute(
@@ -249,22 +235,27 @@ def downgrade() -> None:
             CONSTRAINT ck_party_profiles_credit_limit_non_neg CHECK (credit_limit IS NULL OR credit_limit >= 0),
             CONSTRAINT ck_party_profiles_payment_terms_non_neg CHECK (payment_terms_days IS NULL OR payment_terms_days >= 0)
         );
-        CREATE INDEX ix_party_profiles_organisation_id ON public.party_profiles (organisation_id);
-        CREATE INDEX ix_party_profiles_client_status_created ON public.party_profiles (organisation_id, client_status, created_at DESC) WHERE is_client;
-        CREATE INDEX ix_party_profiles_vendor_status_created ON public.party_profiles (organisation_id, vendor_status, created_at DESC) WHERE is_vendor;
-        CREATE UNIQUE INDEX uq_party_profiles_self_org ON public.party_profiles (organisation_id) WHERE is_self;
-        CREATE UNIQUE INDEX uq_party_profiles_client_code ON public.party_profiles (organisation_id, upper(btrim(client_code))) WHERE is_client AND client_code IS NOT NULL AND btrim(client_code) <> '';
-        CREATE UNIQUE INDEX uq_party_profiles_vendor_code ON public.party_profiles (organisation_id, upper(btrim(vendor_code))) WHERE is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> '';
-        CREATE UNIQUE INDEX uq_party_profiles_zolexora_id ON public.party_profiles (organisation_id, lower(btrim(zolexora_id))) WHERE zolexora_id IS NOT NULL AND btrim(zolexora_id) <> '';
-        CREATE UNIQUE INDEX uq_party_profiles_gstin ON public.party_profiles (organisation_id, upper(btrim(gstin))) WHERE gstin IS NOT NULL AND btrim(gstin) <> '';
-        CREATE UNIQUE INDEX uq_party_profiles_pan ON public.party_profiles (organisation_id, upper(btrim(pan))) WHERE pan IS NOT NULL AND btrim(pan) <> '';
-        ALTER TABLE public.party_profiles ENABLE ROW LEVEL SECURITY;
-        ALTER TABLE public.party_profiles FORCE ROW LEVEL SECURITY;
+        """
+    )
+    for stmt in (
+        "CREATE INDEX ix_party_profiles_organisation_id ON public.party_profiles (organisation_id);",
+        "CREATE INDEX ix_party_profiles_client_status_created ON public.party_profiles (organisation_id, client_status, created_at DESC) WHERE is_client;",
+        "CREATE INDEX ix_party_profiles_vendor_status_created ON public.party_profiles (organisation_id, vendor_status, created_at DESC) WHERE is_vendor;",
+        "CREATE UNIQUE INDEX uq_party_profiles_self_org ON public.party_profiles (organisation_id) WHERE is_self;",
+        "CREATE UNIQUE INDEX uq_party_profiles_client_code ON public.party_profiles (organisation_id, upper(btrim(client_code))) WHERE is_client AND client_code IS NOT NULL AND btrim(client_code) <> '';",
+        "CREATE UNIQUE INDEX uq_party_profiles_vendor_code ON public.party_profiles (organisation_id, upper(btrim(vendor_code))) WHERE is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> '';",
+        "CREATE UNIQUE INDEX uq_party_profiles_zolexora_id ON public.party_profiles (organisation_id, lower(btrim(zolexora_id))) WHERE zolexora_id IS NOT NULL AND btrim(zolexora_id) <> '';",
+        "CREATE UNIQUE INDEX uq_party_profiles_gstin ON public.party_profiles (organisation_id, upper(btrim(gstin))) WHERE gstin IS NOT NULL AND btrim(gstin) <> '';",
+        "CREATE UNIQUE INDEX uq_party_profiles_pan ON public.party_profiles (organisation_id, upper(btrim(pan))) WHERE pan IS NOT NULL AND btrim(pan) <> '';",
+        "ALTER TABLE public.party_profiles ENABLE ROW LEVEL SECURITY;",
+        "ALTER TABLE public.party_profiles FORCE ROW LEVEL SECURITY;",
+        """
         CREATE POLICY party_profiles_tenant_policy ON public.party_profiles
             FOR ALL USING ((SELECT is_app_bypass_rls()) OR organisation_id = (SELECT current_app_organisation_id()))
             WITH CHECK ((SELECT is_app_bypass_rls()) OR organisation_id = (SELECT current_app_organisation_id()));
-        """
-    )
+        """,
+    ):
+        op.execute(stmt)
 
     cols_list = ", ".join(("id", "organisation_id", *_MERGED_COLS, "created_at", "updated_at"))
     op.execute(
