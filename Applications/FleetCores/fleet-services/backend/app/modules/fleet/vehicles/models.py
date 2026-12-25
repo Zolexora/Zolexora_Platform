@@ -24,6 +24,7 @@ class Vehicle(Base, TimestampMixin):
         index=True,
     )
     vendor_id: Mapped[uuid.UUID] = mapped_column(
+        "party_id",
         UUID(as_uuid=True),
         ForeignKey("party_profiles.id", ondelete="RESTRICT"),
         nullable=False,

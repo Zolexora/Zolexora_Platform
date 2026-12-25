@@ -141,7 +141,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                    "INSERT INTO vehicles (id, organisation_id, party_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
                     "VALUES (:id, :org, :vendor, :reg, 'SEDAN', 'ATTACHED', 'DIESEL', 0, 'AVAILABLE', '{}', NOW(), NOW())"
                 ),
                 {"id": vehicle_id, "org": org_id, "vendor": vendor_id, "reg": f"KA01{vehicle_id.hex[:6].upper()}"},

@@ -44,12 +44,12 @@ async def test_postgres_engine_row_level_security():
         veh_a_id = uuid.uuid4()
         veh_b_id = uuid.uuid4()
         await session.execute(
-            text("INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+            text("INSERT INTO vehicles (id, organisation_id, party_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
                  "VALUES (:id, :org_id, :vendor_id, :reg, 'TRUCK', 'ATTACHED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
             {"id": veh_a_id, "org_id": org_a, "vendor_id": vendor_a, "reg": f"DL-{org_a.hex[:4]}"}
         )
         await session.execute(
-            text("INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+            text("INSERT INTO vehicles (id, organisation_id, party_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
                  "VALUES (:id, :org_id, :vendor_id, :reg, 'TRUCK', 'ATTACHED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
             {"id": veh_b_id, "org_id": org_b, "vendor_id": vendor_b, "reg": f"MH-{org_b.hex[:4]}"}
         )
@@ -93,7 +93,7 @@ async def test_postgres_engine_row_level_security():
         tamper_id = uuid.uuid4()
         with pytest.raises(Exception) as excinfo:
             await session.execute(
-                text("INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                text("INSERT INTO vehicles (id, organisation_id, party_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
                      "VALUES (:id, :org_id, :vendor_id, 'HACK-01', 'TRUCK', 'ATTACHED', 'DIESEL', 0.0, 'AVAILABLE', '{}', NOW(), NOW())"),
                 {"id": tamper_id, "org_id": org_b, "vendor_id": vendor_b}
             )

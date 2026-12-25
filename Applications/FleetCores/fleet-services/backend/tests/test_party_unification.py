@@ -223,13 +223,13 @@ async def test_db_enforces_party_role_and_same_organisation_fk():
             await db.commit()
 
     try:
-        # 1. Client-only party cannot be assigned to vehicles.vendor_id.
+        # 1. Client-only party cannot be assigned to vehicles.party_id.
         async with AsyncSessionLocal() as db:
             async with rls_bypass(db):
                 with pytest.raises(IntegrityError):
                     await db.execute(
                         text(
-                            "INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                            "INSERT INTO vehicles (id, organisation_id, party_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
                             "VALUES (:id, :o, :v, :reg, 'SEDAN', 'ATTACHED', 'DIESEL', 0, 'AVAILABLE', '{}', NOW(), NOW())"
                         ),
                         {"id": uuid.uuid4(), "o": org_a, "v": client_only_a, "reg": f"KA01{uuid.uuid4().hex[:5].upper()}"},
@@ -243,7 +243,7 @@ async def test_db_enforces_party_role_and_same_organisation_fk():
                 with pytest.raises(IntegrityError):
                     await db.execute(
                         text(
-                            "INSERT INTO vehicles (id, organisation_id, vendor_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
+                            "INSERT INTO vehicles (id, organisation_id, party_id, registration_number, vehicle_type, ownership_type, fuel_type, odometer_km, status, documents, created_at, updated_at) "
                             "VALUES (:id, :o, :v, :reg, 'SEDAN', 'ATTACHED', 'DIESEL', 0, 'AVAILABLE', '{}', NOW(), NOW())"
                         ),
                         {"id": uuid.uuid4(), "o": org_a, "v": vendor_b, "reg": f"MH01{uuid.uuid4().hex[:5].upper()}"},

@@ -20,6 +20,7 @@ class Driver(Base, TimestampMixin):
     # Stable public identity shared with AuthGuard. Keep `id` as the internal FK.
     zolexora_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
+        "party_id",
         UUID(as_uuid=True),
         ForeignKey("party_profiles.id", ondelete="RESTRICT"),
         nullable=True,

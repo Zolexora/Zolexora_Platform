@@ -447,6 +447,12 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "ck_party_profiles_payment_terms_non_neg" in mig_091
     assert "trg_party_role_party_settlement_statements_party_id" in mig_091
 
+    # Ensure drivers, vehicles, and organisation_services use party_id with preserved role checks.
+    mig_092 = (versions_dir / "i10000000092_rename_remaining_fks_to_party_id.py").read_text()
+    assert "trg_party_role_drivers_party_id" in mig_092
+    assert "trg_party_role_vehicles_party_id" in mig_092
+    assert "trg_party_role_organisation_services_party_id" in mig_092
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",
