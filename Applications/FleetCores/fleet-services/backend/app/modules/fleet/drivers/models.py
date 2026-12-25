@@ -22,7 +22,7 @@ class Driver(Base, TimestampMixin):
     vendor_id: Mapped[uuid.UUID | None] = mapped_column(
         "party_id",
         UUID(as_uuid=True),
-        ForeignKey("party_profiles.id", ondelete="RESTRICT"),
+        ForeignKey("parties.id", ondelete="RESTRICT"),
         nullable=True,
         index=True,
     )

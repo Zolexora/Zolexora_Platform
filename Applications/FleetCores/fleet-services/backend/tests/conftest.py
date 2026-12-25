@@ -87,7 +87,6 @@ _DIRECT_ORG_DELETES: tuple[tuple[str, str], ...] = (
     ("drivers", "organisation_id"),
     ("party_operating_units", "organisation_id"),
     ("party_locations", "organisation_id"),
-    ("party_profiles", "organisation_id"),
     ("parties", "organisation_id"),
     ("operating_units_history", "organisation_id"),
     ("operating_unit_members", "organisation_id"),

@@ -122,14 +122,13 @@ async def complete_onboarding(
     await db.flush()
 
     # Create self-party identity (party_id == organisation_id) so same-org bookings keep full FK integrity.
-    from app.modules.crm.clients.models import Party, PartyProfile
+    from app.modules.crm.clients.models import Party
 
-    db.add(Party(id=org_id, organisation_id=org_id, name=org.name))
-    await db.flush()
     db.add(
-        PartyProfile(
+        Party(
             id=org_id,
             organisation_id=org_id,
+            name=org.name,
             is_client=False,
             is_vendor=False,
             is_self=True,

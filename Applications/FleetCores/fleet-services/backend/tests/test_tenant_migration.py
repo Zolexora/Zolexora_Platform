@@ -74,14 +74,9 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO parties (id, organisation_id, name, created_at, updated_at) "
-                    "VALUES (:id, :org, 'Mig Client', NOW(), NOW())"
+                    "INSERT INTO parties (id, organisation_id, name, is_client, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Client', true, 'ACTIVE', 30, 0, NOW(), NOW())"
                 ),
-                {"id": client_id, "org": org_id},
-            )
-            await s.execute(
-                text("INSERT INTO party_profiles (id, organisation_id, is_client, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
-                     "VALUES (:id, :org, true, 'ACTIVE', 30, 0, NOW(), NOW())"),
                 {"id": client_id, "org": org_id},
             )
             await s.execute(
@@ -121,14 +116,8 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             vendor_id = uuid4()
             await s.execute(
                 text(
-                    "INSERT INTO parties (id, organisation_id, name, created_at, updated_at) "
-                    "VALUES (:id, :org, 'Mig Fleet Supplier', NOW(), NOW())"
-                ),
-                {"id": vendor_id, "org": org_id},
-            )
-            await s.execute(
-                text("INSERT INTO party_profiles (id, organisation_id, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
-                     "VALUES (:id, :org, true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
+                    "INSERT INTO parties (id, organisation_id, name, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
+                    "VALUES (:id, :org, 'Mig Fleet Supplier', true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
                 ),
                 {"id": vendor_id, "org": org_id},
             )

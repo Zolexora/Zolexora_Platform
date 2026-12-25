@@ -1,4 +1,4 @@
-"""Regression tests for unified Party/PartyProfile client & vendor roles."""
+"""Regression tests for unified Party client & vendor roles."""
 
 from decimal import Decimal
 import uuid
@@ -43,7 +43,6 @@ async def _cleanup_orgs(org_ids: list[uuid.UUID]) -> None:
             for org_id in org_ids:
                 await db.execute(text("DELETE FROM audit_logs WHERE organisation_id = :o"), {"o": org_id})
                 await db.execute(text("DELETE FROM vehicles WHERE organisation_id = :o"), {"o": org_id})
-                await db.execute(text("DELETE FROM party_profiles WHERE organisation_id = :o"), {"o": org_id})
                 await db.execute(text("DELETE FROM parties WHERE organisation_id = :o"), {"o": org_id})
                 await db.execute(text("DELETE FROM organisations WHERE id = :o"), {"o": org_id})
             await db.commit()
@@ -99,7 +98,7 @@ async def test_dual_role_party_links_updates_and_soft_deactivates_independently(
                         text(
                             "SELECT is_client, is_vendor, client_status, vendor_status, "
                             "payment_terms_days, bank_account_number "
-                            "FROM public.party_profiles WHERE id = :id AND organisation_id = :o"
+                            "FROM public.parties WHERE id = :id AND organisation_id = :o"
                         ),
                         {"id": client.id, "o": org_id},
                     )
@@ -138,7 +137,7 @@ async def test_dual_role_party_links_updates_and_soft_deactivates_independently(
                         text(
                             "SELECT is_client, is_vendor, client_status, vendor_status, "
                             "payment_terms_days, bank_name "
-                            "FROM public.party_profiles WHERE id = :id AND organisation_id = :o"
+                            "FROM public.parties WHERE id = :id AND organisation_id = :o"
                         ),
                         {"id": client.id, "o": org_id},
                     )
@@ -199,24 +198,16 @@ async def test_db_enforces_party_role_and_same_organisation_fk():
             await _create_org(db, org_a, "OrgA")
             await _create_org(db, org_b, "OrgB")
             await db.execute(
-                text("INSERT INTO parties (id, organisation_id, name, created_at, updated_at) VALUES (:id, :o, 'Client Only', NOW(), NOW())"),
-                {"id": client_only_a, "o": org_a},
-            )
-            await db.execute(
                 text(
-                    "INSERT INTO party_profiles (id, organisation_id, is_client, is_vendor, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
-                    "VALUES (:id, :o, true, false, 'ACTIVE', 30, 0, NOW(), NOW())"
+                    "INSERT INTO parties (id, organisation_id, name, is_client, is_vendor, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
+                    "VALUES (:id, :o, 'Client Only', true, false, 'ACTIVE', 30, 0, NOW(), NOW())"
                 ),
                 {"id": client_only_a, "o": org_a},
             )
             await db.execute(
-                text("INSERT INTO parties (id, organisation_id, name, created_at, updated_at) VALUES (:id, :o, 'Vendor B', NOW(), NOW())"),
-                {"id": vendor_b, "o": org_b},
-            )
-            await db.execute(
                 text(
-                    "INSERT INTO party_profiles (id, organisation_id, is_client, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
-                    "VALUES (:id, :o, false, true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
+                    "INSERT INTO parties (id, organisation_id, name, is_client, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
+                    "VALUES (:id, :o, 'Vendor B', false, true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"
                 ),
                 {"id": vendor_b, "o": org_b},
             )

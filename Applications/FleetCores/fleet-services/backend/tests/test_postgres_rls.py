@@ -30,13 +30,8 @@ async def test_postgres_engine_row_level_security():
         )
         for vendor_id, org_id in [(vendor_a, org_a), (vendor_b, org_b)]:
             await session.execute(
-                text("INSERT INTO parties (id, organisation_id, name, created_at, updated_at) "
-                     "VALUES (:id, :org, 'Test Fleet Supplier', NOW(), NOW())"),
-                {"id": vendor_id, "org": org_id},
-            )
-            await session.execute(
-                text("INSERT INTO party_profiles (id, organisation_id, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
-                     "VALUES (:id, :org, true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"),
+                text("INSERT INTO parties (id, organisation_id, name, is_vendor, vendor_type, vendor_status, created_at, updated_at) "
+                     "VALUES (:id, :org, 'Test Fleet Supplier', true, 'FLEET_SUPPLIER', 'ACTIVE', NOW(), NOW())"),
                 {"id": vendor_id, "org": org_id},
             )
 
@@ -140,14 +135,9 @@ async def test_booking_templates_rls_isolation():
         rcv_b = uuid.uuid4()
         for cid, oid, rcid, rcvid in [(client_a, org_a, rc_a, rcv_a), (client_b, org_b, rc_b, rcv_b)]:
             await s.execute(
-                text("INSERT INTO parties (id, organisation_id, name, created_at, updated_at) "
-                     "VALUES (:id, :org, :name, NOW(), NOW())"),
+                text("INSERT INTO parties (id, organisation_id, name, is_client, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
+                     "VALUES (:id, :org, :name, true, 'ACTIVE', 30, 0, NOW(), NOW())"),
                 {"id": cid, "org": oid, "name": f"Client-{cid.hex[:6]}"},
-            )
-            await s.execute(
-                text("INSERT INTO party_profiles (id, organisation_id, is_client, client_status, payment_terms_days, credit_limit, created_at, updated_at) "
-                     "VALUES (:id, :org, true, 'ACTIVE', 30, 0, NOW(), NOW())"),
-                {"id": cid, "org": oid},
             )
             await s.execute(
                 text("INSERT INTO rate_cards (id, organisation_id, party_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "

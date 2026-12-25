@@ -54,7 +54,6 @@ def get_tenant_tables():
         "drivers",
         "party_operating_units",
         "party_locations",
-        "party_profiles",
         "parties",
         "operating_units_history",
         "operating_unit_members",

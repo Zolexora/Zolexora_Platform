@@ -12,7 +12,6 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
     "operating_unit_members": ("public.operating_unit_members t", "t.organisation_id = :org_id"),
     "operating_units_history": ("public.operating_units_history t", "t.organisation_id = :org_id"),
     "parties": ("public.parties t", "t.organisation_id = :org_id"),
-    "party_profiles": ("public.party_profiles t", "t.organisation_id = :org_id"),
     "party_locations": ("public.party_locations t", "t.organisation_id = :org_id"),
     "party_operating_units": ("public.party_operating_units t", "t.organisation_id = :org_id"),
     "drivers": ("public.drivers t", "t.organisation_id = :org_id"),

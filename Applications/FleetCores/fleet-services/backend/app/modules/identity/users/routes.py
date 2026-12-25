@@ -316,8 +316,8 @@ async def get_dashboard_summary(
                         'drivers_total', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org),
                         'available_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'AVAILABLE'),
                         'on_duty_drivers', (SELECT COUNT(*) FROM public.drivers WHERE organisation_id = :org AND status = 'ON_DUTY'),
-                        'customers_total', (SELECT COUNT(*) FROM public.party_profiles WHERE organisation_id = :org AND is_client),
-                        'vendors_total', (SELECT COUNT(*) FROM public.party_profiles WHERE organisation_id = :org AND is_vendor),
+                        'customers_total', (SELECT COUNT(*) FROM public.parties WHERE organisation_id = :org AND is_client),
+                        'vendors_total', (SELECT COUNT(*) FROM public.parties WHERE organisation_id = :org AND is_vendor),
                         'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE organisation_id = :org AND is_template = false),
                         'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE organisation_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
                         'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE organisation_id = :org AND is_template = false AND status = 'CONFIRMED'),
@@ -348,7 +348,6 @@ async def get_dashboard_summary(
                           FROM public.booking_duties d
                           LEFT JOIN public.bookings b ON b.id = d.booking_id
                           LEFT JOIN public.parties c ON c.id = b.party_id
-                          LEFT JOIN public.party_profiles cp ON cp.id = c.id AND cp.is_client
                           LEFT JOIN public.drivers dr ON dr.id = d.driver_id
                           LEFT JOIN public.vehicles v ON v.id = d.vehicle_id
                           WHERE d.organisation_id = :org
@@ -370,7 +369,6 @@ async def get_dashboard_summary(
                                  ) AS route_info
                           FROM public.bookings b
                           LEFT JOIN public.parties c ON c.id = b.party_id
-                          LEFT JOIN public.party_profiles cp ON cp.id = c.id AND cp.is_client
                           WHERE b.organisation_id = :org AND b.is_template = false
                             AND b.status IN ('DRAFT', 'REQUESTED')
                           ORDER BY b.booking_number DESC

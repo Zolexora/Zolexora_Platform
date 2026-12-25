@@ -453,6 +453,13 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "trg_party_role_vehicles_party_id" in mig_092
     assert "trg_party_role_organisation_services_party_id" in mig_092
 
+    # Ensure party_profiles is merged into parties and all inbound FKs/triggers target parties.
+    mig_093 = (versions_dir / "i10000000093_merge_party_profiles_into_parties.py").read_text()
+    assert "FROM public.parties profile" in mig_093
+    assert "DROP TABLE public.party_profiles;" in mig_093
+    assert "ck_parties_self_matches_org" in mig_093
+    assert "uq_parties_self_org" in mig_093
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",

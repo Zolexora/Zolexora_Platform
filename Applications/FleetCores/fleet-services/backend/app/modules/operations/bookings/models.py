@@ -26,7 +26,7 @@ class BookingSequence(Base):
 class Booking(Base):
     __tablename__ = 'bookings'
     __table_args__ = (
-        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_bookings_customer_id_clients'),
+        ForeignKeyConstraint(['party_id'], ['parties.id'], ondelete='RESTRICT', name='fk_bookings_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_bookings_service_provider_id_organisations'),
         ForeignKeyConstraint(['operating_unit_id', 'organisation_id'], ['operating_units.id', 'operating_units.organisation_id'], ondelete='SET NULL', name='fk_bookings_ou_org'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='RESTRICT', name='fk_bookings_rate_card_version_id_rate_card_versions'),

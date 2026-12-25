@@ -19,7 +19,7 @@ def _now() -> datetime.datetime:
 class Invoice(Base):
     __tablename__ = 'invoices'
     __table_args__ = (
-        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_invoices_customer_id_clients'),
+        ForeignKeyConstraint(['party_id'], ['parties.id'], ondelete='RESTRICT', name='fk_invoices_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_invoices_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_invoices'),
         Index('ix_invoices_customer_id', 'party_id'),
@@ -95,7 +95,7 @@ class InvoiceTaxLine(Base):
 class FinancialAdjustmentNote(Base):
     __tablename__ = 'financial_adjustment_notes'
     __table_args__ = (
-        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_financial_adjustment_notes_customer_id_clients'),
+        ForeignKeyConstraint(['party_id'], ['parties.id'], ondelete='RESTRICT', name='fk_financial_adjustment_notes_customer_id_clients'),
         ForeignKeyConstraint(['invoice_id'], ['invoices.id'], ondelete='RESTRICT', name='fk_financial_adjustment_notes_invoice_id_invoices'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_financial_adjustment_notes_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_financial_adjustment_notes'),

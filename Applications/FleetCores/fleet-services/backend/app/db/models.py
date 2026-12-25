@@ -57,7 +57,6 @@ from app.modules.core.audit.models import AuditLog
 from app.modules.core.compliance.models import ComplianceRequirement, ComplianceRecord, ComplianceVerification
 from app.modules.crm.clients.models import (
     Party,
-    PartyProfile,
     Client,
     PartyLocation,
     PartyOperatingUnit,
@@ -153,7 +152,6 @@ __all__ = [
 __all__.extend([
     "Client",
     "Party",
-    "PartyProfile",
     "ClientLocation",
     "ClientOperatingUnit",
     "ClientLocationOUHistory",

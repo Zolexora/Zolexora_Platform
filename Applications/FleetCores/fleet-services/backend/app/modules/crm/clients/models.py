@@ -14,7 +14,7 @@ class ClientStatus(str, enum.Enum):
 
 
 class Party(Base, TimestampMixin):
-    """Shared legal identity referenced by role-specific CRM records."""
+    """Unified legal identity and role-aware CRM record (client, vendor, and/or self)."""
     __tablename__ = "parties"
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -25,16 +25,6 @@ class Party(Base, TimestampMixin):
     phone: Mapped[str | None] = mapped_column(String(32))
     address: Mapped[str | None] = mapped_column(String)
     billing_address: Mapped[str | None] = mapped_column(String)
-
-    __table_args__ = (UniqueConstraint("id", "organisation_id", name="uq_parties_id_organisation_id"),)
-
-
-class PartyProfile(Base, TimestampMixin):
-    """Single role-aware profile for a shared Party identity."""
-    __tablename__ = "party_profiles"
-
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
-    organisation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("organisations.id", ondelete="CASCADE"), nullable=False)
     is_client: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_vendor: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_self: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
@@ -58,33 +48,32 @@ class PartyProfile(Base, TimestampMixin):
     vendor_notes: Mapped[str | None] = mapped_column(String)
 
     __table_args__ = (
-        ForeignKeyConstraint(["id", "organisation_id"], ["parties.id", "parties.organisation_id"], ondelete="CASCADE", name="fk_party_profiles_party_org"),
-        UniqueConstraint("id", "organisation_id", name="uq_party_profiles_id_organisation_id"),
-        CheckConstraint("is_client OR is_vendor OR is_self", name="ck_party_profiles_has_role"),
-        CheckConstraint("NOT is_self OR id = organisation_id", name="ck_party_profiles_self_matches_org"),
-        CheckConstraint("credit_limit IS NULL OR credit_limit >= 0", name="ck_party_profiles_credit_limit_non_neg"),
-        CheckConstraint("payment_terms_days IS NULL OR payment_terms_days >= 0", name="ck_party_profiles_payment_terms_non_neg"),
-        Index("ix_party_profiles_organisation_id", "organisation_id"),
-        Index("ix_party_profiles_client_status_created", "organisation_id", "client_status", text("created_at DESC"), postgresql_where=text("is_client")),
-        Index("ix_party_profiles_vendor_status_created", "organisation_id", "vendor_status", text("created_at DESC"), postgresql_where=text("is_vendor")),
-        Index("uq_party_profiles_self_org", "organisation_id", unique=True, postgresql_where=text("is_self")),
-        Index("uq_party_profiles_client_code", "organisation_id", text("upper(btrim(client_code))"), unique=True, postgresql_where=text("is_client AND client_code IS NOT NULL AND btrim(client_code) <> ''")),
-        Index("uq_party_profiles_vendor_code", "organisation_id", text("upper(btrim(vendor_code))"), unique=True, postgresql_where=text("is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> ''")),
-        Index("uq_party_profiles_zolexora_id", "organisation_id", text("lower(btrim(zolexora_id))"), unique=True, postgresql_where=text("zolexora_id IS NOT NULL AND btrim(zolexora_id) <> ''")),
-        Index("uq_party_profiles_gstin", "organisation_id", text("upper(btrim(gstin))"), unique=True, postgresql_where=text("gstin IS NOT NULL AND btrim(gstin) <> ''")),
-        Index("uq_party_profiles_pan", "organisation_id", text("upper(btrim(pan))"), unique=True, postgresql_where=text("pan IS NOT NULL AND btrim(pan) <> ''")),
+        UniqueConstraint("id", "organisation_id", name="uq_parties_id_organisation_id"),
+        CheckConstraint("is_client OR is_vendor OR is_self", name="ck_parties_has_role"),
+        CheckConstraint("NOT is_self OR id = organisation_id", name="ck_parties_self_matches_org"),
+        CheckConstraint("credit_limit IS NULL OR credit_limit >= 0", name="ck_parties_credit_limit_non_neg"),
+        CheckConstraint("payment_terms_days IS NULL OR payment_terms_days >= 0", name="ck_parties_payment_terms_non_neg"),
+        Index("ix_parties_client_status_created", "organisation_id", "client_status", text("created_at DESC"), postgresql_where=text("is_client")),
+        Index("ix_parties_vendor_status_created", "organisation_id", "vendor_status", text("created_at DESC"), postgresql_where=text("is_vendor")),
+        Index("uq_parties_self_org", "organisation_id", unique=True, postgresql_where=text("is_self")),
+        Index("uq_parties_client_code", "organisation_id", text("upper(btrim(client_code))"), unique=True, postgresql_where=text("is_client AND client_code IS NOT NULL AND btrim(client_code) <> ''")),
+        Index("uq_parties_vendor_code", "organisation_id", text("upper(btrim(vendor_code))"), unique=True, postgresql_where=text("is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> ''")),
+        Index("uq_parties_zolexora_id", "organisation_id", text("lower(btrim(zolexora_id))"), unique=True, postgresql_where=text("zolexora_id IS NOT NULL AND btrim(zolexora_id) <> ''")),
+        Index("uq_parties_gstin", "organisation_id", text("upper(btrim(gstin))"), unique=True, postgresql_where=text("gstin IS NOT NULL AND btrim(gstin) <> ''")),
+        Index("uq_parties_pan", "organisation_id", text("upper(btrim(pan))"), unique=True, postgresql_where=text("pan IS NOT NULL AND btrim(pan) <> ''")),
     )
+
 
 _client_selectable = select(
     Party.id.label("id"), Party.organisation_id.label("organisation_id"), Party.name.label("name"),
     Party.contact_person.label("contact_person"), Party.email.label("email"), Party.phone.label("phone"),
-    Party.billing_address.label("billing_address"), PartyProfile.zolexora_id.label("zolexora_id"),
-    PartyProfile.client_code.label("client_code"), PartyProfile.gstin.label("gstin"), PartyProfile.pan.label("pan"),
-    PartyProfile.payment_terms_days.label("payment_terms_days"), PartyProfile.credit_limit.label("credit_limit"),
-    PartyProfile.client_status.label("status"), PartyProfile.is_zolexora_user.label("is_zolexora_user"),
-    PartyProfile.zolexora_org_id.label("zolexora_org_id"), PartyProfile.client_notes.label("notes"),
+    Party.billing_address.label("billing_address"), Party.zolexora_id.label("zolexora_id"),
+    Party.client_code.label("client_code"), Party.gstin.label("gstin"), Party.pan.label("pan"),
+    Party.payment_terms_days.label("payment_terms_days"), Party.credit_limit.label("credit_limit"),
+    Party.client_status.label("status"), Party.is_zolexora_user.label("is_zolexora_user"),
+    Party.zolexora_org_id.label("zolexora_org_id"), Party.client_notes.label("notes"),
     Party.created_at.label("created_at"), Party.updated_at.label("updated_at"),
-).join(PartyProfile, (PartyProfile.id == Party.id) & (PartyProfile.organisation_id == Party.organisation_id)).where(PartyProfile.is_client.is_(True)).subquery("client_party_records")
+).where(Party.is_client.is_(True)).subquery("client_party_records")
 
 
 class Client(Base):
