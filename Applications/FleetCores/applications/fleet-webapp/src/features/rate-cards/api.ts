@@ -52,7 +52,7 @@ export const createSubRateCard = async ({
   payload,
 }: {
   rateCardId: string;
-  payload: { party_id: string; rules: any[]; effective_from?: string };
+  payload: { party_id: string; billing_model?: BillingModel; rules: any[]; effective_from?: string };
 }): Promise<RateCard> => {
   return apiClient<RateCard>(`/api/v1/rate-cards/${encodeURIComponent(rateCardId)}/sub-rate-cards`, {
     method: 'POST',

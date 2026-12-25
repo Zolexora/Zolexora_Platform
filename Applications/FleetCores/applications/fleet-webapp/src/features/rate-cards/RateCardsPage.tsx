@@ -15,6 +15,7 @@ interface RateCardSubSchedule {
   party_name?: string | null;
   vendor_id: string;
   vendor_name?: string | null;
+  billing_model?: BillingModel;
   rules: RateRuleDraft[];
 }
 
@@ -145,7 +146,7 @@ export function RateCardsPage() {
                     <span className="font-medium text-slate-300">{card.vendor_schedules.length}</span>
                   </div>
                   <p className="text-xs text-slate-500">
-                    {card.vendor_schedules.map((schedule) => schedule.party_name || schedule.vendor_name || 'Party').join(', ') || 'No Sub ratecards yet'}
+                    {card.vendor_schedules.map((schedule) => `${schedule.party_name || schedule.vendor_name || 'Party'} (${billingModelLabel(schedule.billing_model ?? card.billing_model)})`).join(', ') || 'No Sub ratecards yet'}
                   </p>
                 </div>
               </div>

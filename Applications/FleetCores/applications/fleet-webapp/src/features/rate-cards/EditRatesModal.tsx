@@ -15,6 +15,7 @@ import { resolveBookingFieldSchema } from '../booking-field-schemas/api';
 interface VendorSchedule {
   vendor_id: string;
   vendor_name?: string | null;
+  billing_model?: 'PER_DUTY' | 'PER_BOOKING';
   rules: RateRuleDraft[];
 }
 interface RateCard {
@@ -53,6 +54,7 @@ export function EditRatesModal({ card, onClose }: { card: RateCard; onClose: () 
         customer_rules: asApiRules(customerRules),
         vendor_schedules: vendorSchedules.map((schedule) => ({
           vendor_id: schedule.vendor_id,
+          billing_model: schedule.billing_model,
           rules: asApiRules(schedule.rules),
         })),
         effective_from: new Date(effectiveFrom).toISOString(),

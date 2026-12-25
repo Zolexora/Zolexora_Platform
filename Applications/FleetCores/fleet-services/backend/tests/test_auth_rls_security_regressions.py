@@ -466,6 +466,10 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "uq_billing_booking" in mig_094
     assert "fk_tenant_billing_records_booking_id_org" in mig_094
 
+    # Ensure Sub ratecards (rate_card_rules) can override billing_model independently.
+    mig_095 = (versions_dir / "i10000000095_sub_rate_card_billing_model.py").read_text()
+    assert "CHECK (billing_model IN ('PER_DUTY', 'PER_BOOKING'))" in mig_095
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",

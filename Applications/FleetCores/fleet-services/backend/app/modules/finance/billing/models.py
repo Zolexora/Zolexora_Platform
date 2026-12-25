@@ -169,6 +169,7 @@ class RateCardRule(Base):
         ForeignKeyConstraint(['party_id'], ['parties.id'], ondelete='RESTRICT', name='fk_rate_card_rules_vendor_id_vendors'),
         CheckConstraint("side IN ('CUSTOMER', 'VENDOR')", name='ck_rate_card_rules_side'),
         CheckConstraint("(side = 'CUSTOMER' AND party_id IS NULL) OR (side = 'VENDOR' AND party_id IS NOT NULL)", name='ck_rate_card_rules_side_vendor'),
+        CheckConstraint("billing_model IN ('PER_DUTY', 'PER_BOOKING')", name='ck_rate_card_rules_billing_model'),
         CheckConstraint("application_mode IN ('STACK', 'EXCLUSIVE')", name='ck_rate_card_rules_application_mode'),
         CheckConstraint("application_mode = 'STACK' OR (conflict_group IS NOT NULL AND length(trim(conflict_group)) > 0)", name='ck_rate_card_rules_exclusive_group'),
         PrimaryKeyConstraint('id', name='pk_rate_card_rules'),
@@ -180,6 +181,7 @@ class RateCardRule(Base):
     rate_card_version_id: Mapped[uuid.UUID] = mapped_column(Uuid, nullable=False)
     side: Mapped[str] = mapped_column(String(16), default='CUSTOMER', nullable=False)
     vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column('party_id', Uuid)
+    billing_model: Mapped[str] = mapped_column(String(16), default='PER_DUTY', server_default='PER_DUTY', nullable=False)
     rule_type: Mapped[RateRuleType] = mapped_column(Enum(RateRuleType, name='rate_rule_type', create_type=False, values_callable=lambda e: [m.value for m in e]), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     base_amount: Mapped[decimal.Decimal] = mapped_column(Numeric(10, 2), default=Decimal('0'), nullable=False)

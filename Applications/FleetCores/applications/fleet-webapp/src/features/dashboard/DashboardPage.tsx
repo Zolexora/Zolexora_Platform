@@ -226,7 +226,7 @@ export function DashboardPage() {
             </span>
           </div>
           {canDuties && unassignedDutiesCount > 0 && (
-            <Link to="/duties" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition">
+            <Link to="/bookings" className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-amber-500/30 bg-amber-500/15 px-2.5 py-1 text-xs font-semibold text-amber-300 hover:bg-amber-500/25 transition">
               <Clock className="h-3 w-3" />
               {unassignedDutiesCount} duties need crew
             </Link>
@@ -292,7 +292,7 @@ export function DashboardPage() {
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {canDuties && (
             <>
-              <Link to="/duties" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-navy-600/40 transition">
+              <Link to="/bookings" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-navy-600/40 transition">
                 <div className="flex items-center justify-between">
                   <div className="rounded-xl bg-navy-600/15 p-2.5 text-silver-400"><ClipboardList className="h-5 w-5" /></div>
                   <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-silver-400 transition" />
@@ -306,7 +306,7 @@ export function DashboardPage() {
                 </div>
               </Link>
 
-              <Link to="/duties?status=IN_TRANSIT" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-indigo-500/40 transition">
+              <Link to="/bookings" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-indigo-500/40 transition">
                 <div className="flex items-center justify-between">
                   <div className="rounded-xl bg-indigo-500/15 p-2.5 text-indigo-400"><Navigation className="h-5 w-5" /></div>
                   <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-indigo-400 transition" />
@@ -320,7 +320,7 @@ export function DashboardPage() {
                 </div>
               </Link>
 
-              <Link to="/duties?status=DUTY_COMPLETED" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-emerald-500/40 transition">
+              <Link to="/bookings" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-emerald-500/40 transition">
                 <div className="flex items-center justify-between">
                   <div className="rounded-xl bg-emerald-500/15 p-2.5 text-emerald-400"><CheckCircle2 className="h-5 w-5" /></div>
                   <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-emerald-400 transition" />
@@ -334,7 +334,7 @@ export function DashboardPage() {
                 </div>
               </Link>
 
-              <Link to="/duties" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-rose-500/40 transition">
+              <Link to="/bookings" className="group rounded-2xl border border-slate-800 bg-slate-900/60 p-5 hover:border-rose-500/40 transition">
                 <div className="flex items-center justify-between">
                   <div className="rounded-xl bg-rose-500/15 p-2.5 text-rose-400"><XCircle className="h-5 w-5" /></div>
                   <ArrowRight className="h-4 w-4 text-slate-600 group-hover:text-rose-400 transition" />
@@ -530,7 +530,7 @@ export function DashboardPage() {
                         )}
                       </button>
                       <Link
-                        to="/duties"
+                        to="/bookings"
                         onClick={() => setIsQueueFullscreen(false)}
                         className="text-xs font-semibold text-silver-400 hover:text-silver-300 inline-flex items-center gap-1"
                       >
@@ -558,7 +558,7 @@ export function DashboardPage() {
                           key={duty.id}
                           onClick={() => {
                             setIsQueueFullscreen(false);
-                            navigate(`/duties?dutyId=${duty.id}`);
+                            navigate('/bookings');
                           }}
                           className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 px-6 py-4 hover:bg-slate-800/35 transition cursor-pointer"
                         >

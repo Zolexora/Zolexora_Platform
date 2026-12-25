@@ -200,18 +200,21 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const [requestForm, setRequestForm] = useState<BookingCreate>(() => createEmptyRequest(defaultServiceType, initialStatus));
   const [requestCustomValues, setRequestCustomValues] = useState<Record<string, string>>({});
 
-  // Queries
+  // Queries — when modalOnly is true, skip table/list fetches not required by the active modal
   const { data: customers } = useQuery({
     queryKey: ['customers'],
     queryFn: () => fetchAllPages<Customer>('/api/v1/crm/clients', 500),
+    enabled: !modalOnly || Boolean(selectedBooking || amendingBooking || isRequestModalOpen || isCreateSetupOpen || isBulkOpen || isBulkEditOpen || showExportMenu),
   });
   const { data: exportServices = [] } = useQuery({
     queryKey: ['organisation-services', 'booking-export-settings'],
     queryFn: () => apiClient<OrganisationService[]>('/api/v1/services'),
+    enabled: !modalOnly || initialAction === 'export' || showExportMenu,
   });
   const { data: exportTemplates = [] } = useQuery({
     queryKey: ['booking-export-templates'],
     queryFn: () => apiClient<BookingExportTemplate[]>('/api/v1/booking-export-templates'),
+    enabled: !modalOnly || initialAction === 'export' || showExportMenu || isBulkEditOpen,
   });
   const passengerExportModes = Object.fromEntries(
     exportServices.map((service) => [service.code, service.passenger_export_mode ?? 'MERGED']),
@@ -328,7 +331,8 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     queryKey: ['vehicles', 'bookings-limit-1000'],
     queryFn: () => apiClient<Vehicle[]>('/api/v1/vehicles?limit=1000'),
     enabled:
-      Boolean(selectedBooking?.status === 'CONFIRMED' || canConfirmBookings || canBulkCreateDuties) ||
+      (!modalOnly && (canConfirmBookings || canBulkCreateDuties)) ||
+      selectedBooking?.status === 'CONFIRMED' ||
       (isRequestModalOpen &&
         (isRecurringRoster || isSubFieldVisible('vehicle_requirements', 'vehicle_requirements.vehicle_registration_number'))),
   });
@@ -353,7 +357,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const { data: bookingPage, isLoading: isBookingsLoading } = useQuery({
     queryKey: ['bookings', 'page', activeTab, statusFilter, debouncedSearch, bookingsSkip],
     queryFn: () => apiClient<BookingPageResponse>(`/api/v1/bookings/page?${bookingPageParams.toString()}`),
-    enabled: true,
+    enabled: !modalOnly,
   });
   const bookings = bookingPage?.items ?? [];
   const editRangeParams = new URLSearchParams({
@@ -413,11 +417,13 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   const { data: passengerMasterSheet } = useQuery({
     queryKey: ['master-sheet', 'PASSENGER'],
     queryFn: () => getMasterSheet('PASSENGER'),
+    enabled: !modalOnly || isRequestModalOpen || isBulkOpen || isBulkEditOpen || showExportMenu,
   });
 
   const { data: cargoMasterSheet } = useQuery({
     queryKey: ['master-sheet', 'CARGO'],
     queryFn: () => getMasterSheet('CARGO'),
+    enabled: !modalOnly || isRequestModalOpen || isBulkOpen || isBulkEditOpen || showExportMenu,
   });
 
   const bookingRequests = bookings;
@@ -979,21 +985,29 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
   }, [initialAction, canCreateBookings, canViewBookings, canAccessRosters, canEditBookings]);
 
   useEffect(() => {
-    if (handledInitialBookingIds.current || initialBookingIds.length === 0 || !bookingPage) return;
+    if (handledInitialBookingIds.current || initialBookingIds.length === 0 || (!modalOnly && !bookingPage)) return;
     handledInitialBookingIds.current = true;
-    const currentBookings = new Map(bookings.map((booking) => [booking.id, booking]));
+    const cachedBookings = queryClient.getQueryData<Booking[]>(['bookings']) ?? [];
+    const currentBookings = new Map([...cachedBookings, ...bookings].map((booking) => [booking.id, booking]));
     const missingIds = initialBookingIds.filter((id) => !currentBookings.has(id));
     void Promise.allSettled(missingIds.map((id) => apiClient<Booking>(`/api/v1/bookings/${id}`))).then((results) => {
       const external = results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : []);
+      const externalFromCache = initialBookingIds
+        .map((id) => currentBookings.get(id))
+        .filter((item): item is Booking => Boolean(item) && !bookings.some((b) => b.id === item!.id));
       const availableIds = new Set([...currentBookings.keys(), ...external.map((booking) => booking.id)]);
-      setExternalSelectedBookings(external);
+      setExternalSelectedBookings([...externalFromCache, ...external]);
       setSelectedBookingIds(initialBookingIds.filter((id) => availableIds.has(id)));
     });
-  }, [initialBookingIds, bookingPage, bookings]);
+  }, [initialBookingIds, modalOnly, bookingPage, bookings, queryClient]);
 
   useEffect(() => {
-    if (!initialBookingId || handledInitialBookingId.current === initialBookingId || !bookingPage || isBookingsLoading) return;
-    const booking = bookings.find((item) => item.id === initialBookingId);
+    if (!initialBookingId || handledInitialBookingId.current === initialBookingId) return;
+    if (!modalOnly && (!bookingPage || isBookingsLoading)) return;
+    const cachedBookings = queryClient.getQueryData<Booking[]>(['bookings']) ?? [];
+    const booking =
+      bookings.find((item) => item.id === initialBookingId) ??
+      cachedBookings.find((item) => item.id === initialBookingId);
     handledInitialBookingId.current = initialBookingId;
     const openInitialBooking = (item: Booking) => {
       if (canEditBookings && item.status === 'CONFIRMED') openAmendment(item);
@@ -1003,7 +1017,7 @@ export function BookingsPage({ initialStatus = 'DRAFT', initialAction, initialBo
     else void apiClient<Booking>(`/api/v1/bookings/${initialBookingId}`).then(openInitialBooking).catch(() => {
       toast.error('Could not load the requested booking');
     });
-  }, [initialBookingId, bookingPage, isBookingsLoading, bookings, canEditBookings]);
+  }, [initialBookingId, modalOnly, bookingPage, isBookingsLoading, bookings, canEditBookings, queryClient]);
 
   // Passenger & cargo row helpers
   const passengers = requestForm.route_info?.passengers || [];

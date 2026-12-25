@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ComponentType } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ZolexoraAuthProvider } from '@zolexora/auth-client/react';
@@ -83,13 +83,6 @@ function RouteLoader() {
       Loading view...
     </div>
   );
-}
-
-function LegacyOperationsRedirect({ view }: { view: 'all' | 'duties' }) {
-  const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  params.set('view', view);
-  return <Navigate to={`/bookings?${params.toString()}`} replace />;
 }
 
 function AuthPageWrapper({ children, showBack = false }: { children: React.ReactNode; showBack?: boolean }) {
@@ -181,8 +174,8 @@ export function App() {
                   <Route element={<ApplicationRuntimeProvider><DashboardLayout /></ApplicationRuntimeProvider>}>
                     <Route path="/dashboard" element={<DashboardPage />} />
                     <Route path="/bookings" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'bookings', 'view'], ['operations', 'bookings', 'create'], ['operations', 'bookings', 'edit'], ['operations', 'bookings', 'confirm'], ['operations', 'duties', 'view'], ['operations', 'duties', 'create'], ['operations', 'duties', 'edit'], ['operations', 'duties', 'assign'], ['operations', 'duties', 'complete'], ['operations', 'dispatch', 'view'], ['operations', 'dispatch', 'assign']])}><BookingsWorkspacePage /></PermissionRoute>} />
-                    <Route path="/operations" element={<LegacyOperationsRedirect view="all" />} />
-                    <Route path="/duties" element={<LegacyOperationsRedirect view="duties" />} />
+                    <Route path="/operations" element={<Navigate to="/bookings" replace />} />
+                    <Route path="/duties" element={<Navigate to="/bookings" replace />} />
                     <Route path="/dispatch" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'dispatch', 'view']])}><DispatchPage /></PermissionRoute>} />
                     <Route path="/driver-vehicle-assignments" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'vehicle_driver_assignments', 'view'], ['operations', 'vehicle_driver_assignments', 'assign']])}><VehicleDriverAssignmentsPage /></PermissionRoute>} />
                     <Route path="/tracking" element={<PermissionRoute allow={(a) => hasAnyPermission(a, [['operations', 'tracking', 'view'], ['operations', 'dispatch', 'view'], ['operations', 'devices', 'view'], ['operations', 'devices', 'manage'], ['operations', 'bookings', 'view']])}><TrackingWorkspacePage /></PermissionRoute>} />

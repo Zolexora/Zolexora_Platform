@@ -50,6 +50,8 @@ export function VendorRateCardForm({
   const [formError, setFormError] = useState('');
   const [rateCardId, setRateCardId] = useState(initialRateCardId);
   const [partyId, setPartyId] = useState('');
+  const [billingModel, setBillingModel] = useState<BillingModel>('PER_DUTY');
+  const [billingModelTouched, setBillingModelTouched] = useState(false);
   const [subRules, setSubRules] = useState(makeDefaultRules());
 
   const { data: rateCards = [] } = useQuery({
@@ -62,6 +64,9 @@ export function VendorRateCardForm({
   });
 
   const selectedCard = rateCards.find((card) => card.id === rateCardId);
+  const effectiveBillingModel: BillingModel = billingModelTouched
+    ? billingModel
+    : (selectedCard?.billing_model ?? billingModel);
   const linkedPartyIds = new Set((selectedCard?.vendor_schedules ?? []).map((schedule) => schedule.party_id || schedule.vendor_id));
   const availableParties = parties.filter((party) => !linkedPartyIds.has(party.id));
   const selectedParty = parties.find((party) => party.id === partyId);
@@ -92,6 +97,7 @@ export function VendorRateCardForm({
         rateCardId,
         payload: {
           party_id: partyId,
+          billing_model: effectiveBillingModel,
           rules: asApiRules(subRules),
         },
       });
@@ -131,7 +137,7 @@ export function VendorRateCardForm({
         </>
       }
     >
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-3">
         <label className="text-sm text-slate-400">
           Parent Rate Card (Rate Card ID)
           <SearchableSelect
@@ -139,6 +145,7 @@ export function VendorRateCardForm({
             onChange={(event) => {
               setRateCardId(event.target.value);
               setPartyId('');
+              setBillingModelTouched(false);
               setSubRules(makeDefaultRules());
             }}
             className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white"
@@ -173,6 +180,22 @@ export function VendorRateCardForm({
               </option>
             ))}
           </SearchableSelect>
+        </label>
+
+        <label className="text-sm text-slate-400">
+          Sub ratecard Billing Model
+          <select
+            value={effectiveBillingModel}
+            disabled={!rateCardId}
+            onChange={(event) => {
+              setBillingModel(event.target.value as BillingModel);
+              setBillingModelTouched(true);
+            }}
+            className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-white disabled:opacity-50"
+          >
+            <option value="PER_DUTY">Per Duty</option>
+            <option value="PER_BOOKING">Per Booking</option>
+          </select>
         </label>
       </div>
 

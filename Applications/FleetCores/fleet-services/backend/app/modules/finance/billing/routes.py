@@ -40,6 +40,7 @@ def _rule_dict(rule: RateCardRule) -> dict:
     d = {f: getattr(rule, f) for f in RULE_FIELDS}
     d.update(id=rule.id, rate_card_version_id=rule.rate_card_version_id,
              side=rule.side, vendor_id=rule.vendor_id,
+             billing_model=rule.billing_model,
              rate=rule.rate_per_unit, parameter=rule.name)  # aliases used by older clients
     return d
 
@@ -266,13 +267,25 @@ async def _cards_response(
                 "rules": customer_rules,
                 "customer_rules": customer_rules,
                 "vendor_schedules": [
-                    {"vendor_id": vid, "vendor_name": vendor_names.get(vid), "rules": vrules}
+                    {
+                        "vendor_id": vid,
+                        "vendor_name": vendor_names.get(vid),
+                        "billing_model": vrules[0].get("billing_model") or card.billing_model,
+                        "rules": vrules,
+                    }
                     for vid, vrules in by_vendor.items()
                 ],
             })
         current = versions[0] if versions else {"customer_rules": [], "vendor_schedules": [], "rules": []}
         sub_rate_cards = [
-            {"party_id": s["vendor_id"], "party_name": s["vendor_name"], "vendor_id": s["vendor_id"], "vendor_name": s["vendor_name"], "rules": s["rules"]}
+            {
+                "party_id": s["vendor_id"],
+                "party_name": s["vendor_name"],
+                "vendor_id": s["vendor_id"],
+                "vendor_name": s["vendor_name"],
+                "billing_model": s.get("billing_model") or card.billing_model,
+                "rules": s["rules"],
+            }
             for s in current["vendor_schedules"]
         ]
         out.append({
@@ -507,6 +520,7 @@ class RuleIn(BaseModel):
 
 class VendorScheduleIn(BaseModel):
     vendor_id: uuid.UUID
+    billing_model: Optional[Literal["PER_DUTY", "PER_BOOKING"]] = None
     rules: List[RuleIn] = Field(min_length=1)
 
 
@@ -545,6 +559,7 @@ class RateCardCreate(BaseModel):
 class VendorRateCardCreate(BaseModel):
     vendor_id: Optional[uuid.UUID] = None
     party_id: Optional[uuid.UUID] = None
+    billing_model: Optional[Literal["PER_DUTY", "PER_BOOKING"]] = None
     rules: List[RuleIn] = Field(min_length=1)
     effective_from: Optional[datetime.datetime] = None
 
@@ -663,14 +678,16 @@ async def _attach_vendor_schedules_to_rate_card(
 
     for rule in existing_rules:
         data = {f: getattr(rule, f) for f in RULE_FIELDS}
-        data.update(side=rule.side, vendor_id=rule.vendor_id)
+        data.update(side=rule.side, vendor_id=rule.vendor_id, billing_model=rule.billing_model)
         ctx.db.add(RateCardRule(rate_card_version_id=new_version.id, **data))
     for schedule in vendor_schedules:
+        schedule_model = schedule.billing_model or card.billing_model
         for i, rule in enumerate(schedule.rules):
             ctx.db.add(RateCardRule(
                 rate_card_version_id=new_version.id,
                 side="VENDOR",
                 vendor_id=schedule.vendor_id,
+                billing_model=schedule_model,
                 **{**rule.model_dump(), "sequence": rule.sequence or i},
             ))
 
@@ -706,7 +723,7 @@ async def create_vendor_rate_card(
     return await _attach_vendor_schedules_to_rate_card(
         ctx,
         card,
-        [VendorScheduleIn(vendor_id=payload.vendor_id, rules=payload.rules)],
+        [VendorScheduleIn(vendor_id=payload.vendor_id, billing_model=payload.billing_model, rules=payload.rules)],
         effective_from=payload.effective_from,
     )
 
@@ -797,12 +814,15 @@ async def create_rate_card(payload: RateCardCreate, ctx: OrgContext = Depends(re
     for i, rule in enumerate(customer_rules):
         ctx.db.add(RateCardRule(
             rate_card_version_id=version.id, side="CUSTOMER", vendor_id=None,
+            billing_model=card.billing_model,
             **{**rule.model_dump(), "sequence": rule.sequence or i},
         ))
     for schedule in payload.initial_version.vendor_schedules:
+        schedule_model = schedule.billing_model or card.billing_model
         for i, rule in enumerate(schedule.rules):
             ctx.db.add(RateCardRule(
                 rate_card_version_id=version.id, side="VENDOR", vendor_id=schedule.vendor_id,
+                billing_model=schedule_model,
                 **{**rule.model_dump(), "sequence": rule.sequence or i},
             ))
     record_audit(ctx.db, ctx.organisation_id, ctx.user_id, "RATE_CARD_CREATED", "rate_card", card.id, {"name": card.name})
@@ -1201,13 +1221,14 @@ async def update_rate_card_rules(
         current.effective_to = new_version.effective_from
         ctx.db.add(new_version)
         await ctx.db.flush()
-        for side, vendor_id, side_rules in [
-            ("CUSTOMER", None, payload.customer_rules),
-            *(("VENDOR", schedule.vendor_id, schedule.rules) for schedule in vendor_schedules),
+        for side, vendor_id, side_model, side_rules in [
+            ("CUSTOMER", None, card.billing_model, payload.customer_rules),
+            *(("VENDOR", schedule.vendor_id, schedule.billing_model or card.billing_model, schedule.rules) for schedule in vendor_schedules),
         ]:
             for i, rule in enumerate(side_rules):
                 ctx.db.add(RateCardRule(
                     rate_card_version_id=new_version.id, side=side, vendor_id=vendor_id,
+                    billing_model=side_model,
                     **{**rule.model_dump(), "sequence": rule.sequence or i},
                 ))
         version_number = new_version.version_number
