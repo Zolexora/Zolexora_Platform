@@ -426,6 +426,12 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "is_app_bypass_rls()" in mig_086
     assert "public.booking_trips" in mig_086
 
+    # Ensure booking/rate-card/party-role triggers match the renamed organisation_id and party_id columns.
+    mig_089 = (versions_dir / "i10000000089_fix_booking_triggers_after_org_party_rename.py").read_text()
+    assert "NEW.organisation_id" in mig_089
+    assert "booking.organisation_id" in mig_089
+    assert "enforce_party_profile_role('party_id', 'PARTY', 'organisation_id')" in mig_089
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",
