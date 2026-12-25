@@ -451,7 +451,7 @@ async def test_bulk_confirm_rejects_overlapping_bookings_for_same_vehicle(monkey
     user_id = uuid.uuid4()
     cust_id = uuid.uuid4()
     rate_id = uuid.uuid4()
-    veh = SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, registration_number="HR55AP8407", operating_unit_id=None, vendor_id=None)
+    veh = SimpleNamespace(id=uuid.uuid4(), organisation_id=org_id, registration_number="HR55AP8407", operating_unit_id=uuid.uuid4(), vendor_id=None)
     t0 = datetime.datetime(2026, 12, 12, 9, 0, tzinfo=datetime.timezone.utc)
 
     b1 = SimpleNamespace(

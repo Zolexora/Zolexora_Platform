@@ -831,6 +831,11 @@ async def bulk_confirm_bookings(
                     label = raw_reg or "no vehicle"
                     skipped_reasons.append(f"{b.booking_number} ({label})")
                     continue
+                if getattr(chosen, "operating_unit_id", None) is None:
+                    skipped_reasons.append(
+                        f"{b.booking_number} ({raw_reg or chosen.registration_number}: no operating unit)"
+                    )
+                    continue
                 try:
                     await _svc.ensure_vehicle_access(ctx, ctx.db, chosen, scope=scope)
                 except HTTPException:

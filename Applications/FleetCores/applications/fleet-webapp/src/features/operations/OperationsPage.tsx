@@ -17,6 +17,44 @@ import type { Booking, BookingExportTemplate, Customer, Duty, OrganisationServic
 
 type OperationsRow = { booking: Booking | null; duties: Duty[]; key: string };
 type OperationsTab = 'bookings' | 'requests';
+type ConfirmIssueRow = {
+  bookingNumber: string;
+  status: string;
+  vehicle: string;
+  startTime: string;
+  remark: string;
+};
+
+function toActionableRemark(rawReason: string): string {
+  const inner = rawReason.match(/\(([^)]+)\)\s*$/)?.[1]?.trim() ?? rawReason;
+  if (inner === 'no operating unit' || inner.endsWith(': no operating unit')) {
+    return 'Assign an operating unit to vehicle';
+  }
+  if (inner === 'missing client') return 'Select a client/party on this booking';
+  if (inner.endsWith(': outside unit scope')) {
+    return 'Vehicle belongs to an operating unit outside your access scope';
+  }
+  if (inner === 'no vehicle' || ['NA', 'N/A', 'NONE', 'NULL', 'TBD', '-'].includes(inner.toUpperCase())) {
+    return `Assign a registered vehicle to this booking (currently "${inner}")`;
+  }
+  return `Register or assign a valid vehicle (currently "${inner}")`;
+}
+
+function downloadConfirmIssuesCsv(items: ConfirmIssueRow[]) {
+  const escape = (val: string) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+  const header = ['Booking Number', 'Status', 'Vehicle', 'Start Time', 'Fleetcores Remark'];
+  const lines = [
+    header.map(escape).join(','),
+    ...items.map((item) => [item.bookingNumber, item.status, item.vehicle, item.startTime, item.remark].map(escape).join(',')),
+  ];
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `booking-confirm-issues-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
 
 function formatDate(value?: string | null) {
   if (!value) return '—';
@@ -60,8 +98,10 @@ export function OperationsPage() {
     setConfirmCancelBooking(null);
   };
   const [activeTab, setActiveTab] = useState<OperationsTab>('bookings');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'DRAFT_OR_REQ' | 'CONFIRMED' | 'DUTIES'>('ALL');
   const [selectedBookingIds, setSelectedBookingIds] = useState<string[]>([]);
   const [bulkCreateDutiesOnConfirm, setBulkCreateDutiesOnConfirm] = useState(true);
+  const [confirmIssues, setConfirmIssues] = useState<{ title: string; items: ConfirmIssueRow[] } | null>(null);
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [exportFrom, setExportFrom] = useState('');
   const [exportTo, setExportTo] = useState('');
@@ -188,13 +228,73 @@ export function OperationsPage() {
         (res.skipped_count ? ` (${res.skipped_count} skipped)` : '');
       toast.success(msg);
       if (res.skipped_reasons && res.skipped_reasons.length > 0) {
+        const byNumber = new Map(
+          (bookingsQuery.data ?? []).map((b) => [b.booking_number, b]),
+        );
+        const items: ConfirmIssueRow[] = res.skipped_reasons.map((entry) => {
+          const bookingNumber = entry.split(' (')[0]?.trim() || entry;
+          const b = byNumber.get(bookingNumber);
+          return {
+            bookingNumber,
+            status: b?.status ?? 'DRAFT',
+            vehicle: String(b?.vehicle_requirements?.vehicle_registration_number ?? '—'),
+            startTime: formatDate(b?.duty_start_time),
+            remark: toActionableRemark(entry),
+          };
+        });
+        setConfirmIssues({
+          title: `${res.skipped_reasons.length} booking(s) could not be confirmed with duties`,
+          items,
+        });
         const preview = res.skipped_reasons.slice(0, 5).join(', ');
         const extra = res.skipped_reasons.length > 5 ? ` +${res.skipped_reasons.length - 5} more` : '';
         toast.warning(`Skipped booking(s): ${preview}${extra}`);
+      } else {
+        setConfirmIssues(null);
       }
       if (activeTab === 'requests' && res.confirmed_count > 0) setActiveTab('bookings');
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, variables) => {
+      toast.error(err.message);
+      const byId = new Map((bookingsQuery.data ?? []).map((b) => [b.id, b]));
+      const prefix = 'No selected bookings could be confirmed with duties:';
+      const perBookingReason = new Map<string, string>();
+      if (err.message.includes(prefix)) {
+        const listPart = err.message.split(prefix)[1] ?? '';
+        for (const chunk of listPart.split(',')) {
+          const trimmed = chunk.trim();
+          const bNum = trimmed.split(' (')[0]?.trim();
+          if (bNum) perBookingReason.set(bNum, trimmed);
+        }
+      }
+      const items: ConfirmIssueRow[] = variables.bookingIds.map((id) => {
+        const b = byId.get(id);
+        const bNum = b?.booking_number ?? id;
+        const reg = String(b?.vehicle_requirements?.vehicle_registration_number ?? '').trim();
+        const ownEntry = perBookingReason.get(bNum);
+        let remark: string;
+        if (ownEntry) {
+          remark = toActionableRemark(ownEntry);
+        } else if (err.message.includes('A vehicle is required') || !reg || ['NA', 'N/A', 'NONE', 'NULL', 'TBD', '-'].includes(reg.toUpperCase())) {
+          remark = `Assign a registered vehicle to this booking (currently "${reg || 'none'}")`;
+        } else if (err.message.includes('no operating unit')) {
+          remark = 'Assign an operating unit to vehicle';
+        } else {
+          remark = err.message;
+        }
+        return {
+          bookingNumber: bNum,
+          status: b?.status ?? '—',
+          vehicle: reg || '—',
+          startTime: formatDate(b?.duty_start_time),
+          remark,
+        };
+      });
+      setConfirmIssues({
+        title: `${items.length} booking(s) could not be confirmed with duties. Download CSV to resolve the issue.`,
+        items,
+      });
+    },
   });
 
   const bulkCreateDutiesMutation = useMutation({
@@ -248,9 +348,15 @@ export function OperationsPage() {
   const requestRows = rows.filter(({ booking }) => booking && ['DRAFT', 'REQUESTED'].includes(booking.status));
   const tabRows = activeTab === 'requests' ? requestRows : rows;
   const filteredRows = useMemo(() => {
+    const statusFiltered = tabRows.filter(({ booking, duties }) => {
+      if (statusFilter === 'DRAFT_OR_REQ') return Boolean(booking && ['DRAFT', 'REQUESTED'].includes(booking.status));
+      if (statusFilter === 'CONFIRMED') return Boolean(booking && booking.status === 'CONFIRMED' && duties.length === 0);
+      if (statusFilter === 'DUTIES') return duties.length > 0;
+      return true;
+    });
     const needle = search.trim().toLowerCase();
-    if (!needle) return tabRows;
-    return tabRows.filter(({ booking, duties }) => {
+    if (!needle) return statusFiltered;
+    return statusFiltered.filter(({ booking, duties }) => {
       const bookingRoute = booking ? getRouteAddresses(booking) : { pickup: '', drop: '' };
       const values = [booking?.booking_number, booking?.customer_id, booking?.service_type, booking?.booking_type,
         booking?.status, bookingRoute.pickup, bookingRoute.drop,
@@ -258,7 +364,7 @@ export function OperationsPage() {
           duty.vehicle?.registration_number, duty.booking?.customer_name, duty.booking?.passenger_name])];
       return values.some((value) => String(value ?? '').toLowerCase().includes(needle));
     });
-  }, [tabRows, search]);
+  }, [tabRows, statusFilter, search]);
 
   const loading = (canViewBookings && bookingsQuery.isLoading) || (canViewDuties && dutiesQuery.isLoading);
   const error = (canViewBookings && bookingsQuery.isError) || (canViewDuties && dutiesQuery.isError);
@@ -290,7 +396,9 @@ export function OperationsPage() {
   const visibleDraftOrReqIds = filteredRows
     .flatMap(({ booking }) => booking && ['DRAFT', 'REQUESTED'].includes(booking.status) ? [booking.id] : []);
   const visibleConfirmedIds = filteredRows
-    .flatMap(({ booking }) => booking && booking.status === 'CONFIRMED' ? [booking.id] : []);
+    .flatMap(({ booking, duties }) => booking && booking.status === 'CONFIRMED' && duties.length === 0 ? [booking.id] : []);
+  const visibleHasDutiesIds = filteredRows
+    .flatMap(({ booking, duties }) => booking && duties.length > 0 ? [booking.id] : []);
   const selectedDraftOrReqIds = visibleDraftOrReqIds.filter((id) => selectedIdSet.has(id));
   const selectedConfirmedIds = visibleConfirmedIds.filter((id) => selectedIdSet.has(id));
   const bulkActionPending = bulkConfirmMutation.isPending || bulkCreateDutiesMutation.isPending;
@@ -319,36 +427,75 @@ export function OperationsPage() {
 
       {error && <div className="flex items-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 p-3 text-sm text-rose-300"><CircleAlert className="h-4 w-4" />Could not load operations data. Check your permission or refresh.</div>}
 
+      {confirmIssues && confirmIssues.items.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+          <div className="flex items-center gap-2 font-semibold text-amber-100">
+            <CircleAlert className="h-4 w-4 shrink-0 text-amber-400" />
+            <span>{confirmIssues.title}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadConfirmIssuesCsv(confirmIssues.items)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/40 bg-amber-500/20 px-2.5 py-1 font-semibold text-amber-100 hover:bg-amber-500/30"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download CSV (Fleetcores Remark)
+            </button>
+            <button
+              type="button"
+              onClick={() => setConfirmIssues(null)}
+              aria-label="Dismiss confirm issues"
+              className="rounded p-1 text-amber-300 hover:bg-amber-500/20"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {canSelectBookings && filteredRows.some(({ booking }) => Boolean(booking)) && (
         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
               <span className="mr-1 font-semibold uppercase tracking-wide text-[var(--muted)]">Select</span>
-              {visibleDraftOrReqIds.length > 0 && (
+              <button
+                type="button"
+                disabled={bulkActionPending || visibleBookingIds.length === 0}
+                onClick={() => { setStatusFilter('ALL'); setSelectedBookingIds(visibleBookingIds); }}
+                className={`rounded-lg border px-2.5 py-1 font-medium hover:opacity-80 disabled:opacity-40 ${statusFilter === 'ALL' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--ink)]' : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--ink)]'}`}
+              >
+                All ({visibleBookingIds.length})
+              </button>
+              <button
+                type="button"
+                disabled={bulkActionPending || visibleDraftOrReqIds.length === 0}
+                onClick={() => { setStatusFilter('DRAFT_OR_REQ'); setSelectedBookingIds(visibleDraftOrReqIds); }}
+                className={`rounded-lg border px-2.5 py-1 font-medium hover:opacity-80 disabled:opacity-40 ${statusFilter === 'DRAFT_OR_REQ' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--ink)]' : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--ink)]'}`}
+              >
+                Draft / Requested ({visibleDraftOrReqIds.length})
+              </button>
+              <button
+                type="button"
+                disabled={bulkActionPending || visibleConfirmedIds.length === 0}
+                onClick={() => { setStatusFilter('CONFIRMED'); setSelectedBookingIds(visibleConfirmedIds); }}
+                className={`rounded-lg border px-2.5 py-1 font-medium hover:opacity-80 disabled:opacity-40 ${statusFilter === 'CONFIRMED' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--ink)]' : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--ink)]'}`}
+              >
+                Confirmed ({visibleConfirmedIds.length})
+              </button>
+              <button
+                type="button"
+                disabled={bulkActionPending || visibleHasDutiesIds.length === 0}
+                onClick={() => { setStatusFilter('DUTIES'); setSelectedBookingIds(visibleHasDutiesIds); }}
+                className={`rounded-lg border px-2.5 py-1 font-medium hover:opacity-80 disabled:opacity-40 ${statusFilter === 'DUTIES' ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--ink)]' : 'border-[var(--border)] bg-[var(--page-bg)] text-[var(--ink)]'}`}
+              >
+                Ready to Dispatch ({visibleHasDutiesIds.length})
+              </button>
+              {(selectedBookingIds.length > 0 || statusFilter !== 'ALL') && (
                 <button
                   type="button"
                   disabled={bulkActionPending}
-                  onClick={() => setSelectedBookingIds(visibleDraftOrReqIds)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 py-1 font-medium text-[var(--ink)] hover:opacity-80 disabled:opacity-40"
-                >
-                  Draft / Requested ({visibleDraftOrReqIds.length})
-                </button>
-              )}
-              {visibleConfirmedIds.length > 0 && (
-                <button
-                  type="button"
-                  disabled={bulkActionPending}
-                  onClick={() => setSelectedBookingIds(visibleConfirmedIds)}
-                  className="rounded-lg border border-[var(--border)] bg-[var(--page-bg)] px-2.5 py-1 font-medium text-[var(--ink)] hover:opacity-80 disabled:opacity-40"
-                >
-                  Confirmed ({visibleConfirmedIds.length})
-                </button>
-              )}
-              {selectedBookingIds.length > 0 && (
-                <button
-                  type="button"
-                  disabled={bulkActionPending}
-                  onClick={() => setSelectedBookingIds([])}
+                  onClick={() => { setStatusFilter('ALL'); setSelectedBookingIds([]); }}
                   className="px-1.5 text-[var(--muted)] hover:text-[var(--ink)] disabled:opacity-40"
                 >
                   Clear

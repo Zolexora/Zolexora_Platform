@@ -1424,6 +1424,11 @@ async def _validate_bulk_duty_inputs(
         ).scalars().first()
         if not fallback_vehicle:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        if getattr(fallback_vehicle, "operating_unit_id", None) is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Vehicle {fallback_vehicle.registration_number} must have an operating unit assigned before creating duties.",
+            )
         await ensure_vehicle_access(ctx, ctx.db, fallback_vehicle, scope=scope)
         if driver_id is not None:
             drv = (
@@ -1441,6 +1446,11 @@ async def _validate_bulk_duty_inputs(
         fallback_vehicle = vehicles_by_id.get(vehicle_id)
         if not fallback_vehicle:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Vehicle not found")
+        if getattr(fallback_vehicle, "operating_unit_id", None) is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Vehicle {fallback_vehicle.registration_number} must have an operating unit assigned before creating duties.",
+            )
         await ensure_vehicle_access(ctx, ctx.db, fallback_vehicle, scope=scope)
 
     booking_vehicle_map: dict[uuid.UUID, uuid.UUID] = {}
@@ -1464,6 +1474,11 @@ async def _validate_bulk_duty_inputs(
         if chosen is None:
             missing_vehicle_refs.append(b.booking_number)
             continue
+        if getattr(chosen, "operating_unit_id", None) is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"Vehicle {chosen.registration_number} (booking {b.booking_number}) must have an operating unit assigned before creating duties.",
+            )
         await ensure_vehicle_access(ctx, ctx.db, chosen, scope=scope)
         booking_vehicle_map[b.id] = chosen.id
 
