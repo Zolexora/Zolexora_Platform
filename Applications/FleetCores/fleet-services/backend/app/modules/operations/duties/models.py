@@ -15,7 +15,7 @@ def _now() -> datetime.datetime:
 
 
 class Duty(Base):
-    __tablename__ = 'duties'
+    __tablename__ = 'booking_duties'
     __table_args__ = (
         CheckConstraint('scheduled_end_time >= scheduled_start_time', name='ck_duties_ck_duty_time_range'),
         ForeignKeyConstraint(['booking_id'], ['bookings.id'], ondelete='RESTRICT', name='fk_duties_booking_id_bookings'),
@@ -56,7 +56,7 @@ class DutyAssignment(Base):
     __tablename__ = 'duty_assignments'
     __table_args__ = (
         ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='RESTRICT', name='fk_duty_assignments_driver_id_drivers'),
-        ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='CASCADE', name='fk_duty_assignments_duty_id_duties'),
+        ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='CASCADE', name='fk_duty_assignments_duty_id_duties'),
         ForeignKeyConstraint(['vehicle_id'], ['vehicles.id'], ondelete='RESTRICT', name='fk_duty_assignments_vehicle_id_vehicles'),
         PrimaryKeyConstraint('id', name='pk_duty_assignments'),
         Index('ix_duty_assignments_driver_id', 'driver_id'),

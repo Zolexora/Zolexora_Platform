@@ -39,7 +39,7 @@ def get_tenant_tables():
         "booking_trips",
         "booking_trip_sequences",
         "duty_assignments",
-        "duties",
+        "booking_duties",
         "ride_requests",
         "bookings",
         "booking_sequences",

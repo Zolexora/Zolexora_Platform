@@ -111,7 +111,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO duties (id, duty_number, organisation_id, booking_id, scheduled_start_time, scheduled_end_time, status, created_at, updated_at) "
+                    "INSERT INTO booking_duties (id, duty_number, organisation_id, booking_id, scheduled_start_time, scheduled_end_time, status, created_at, updated_at) "
                     "VALUES (:id, :dn, :org, :bid, NOW(), NOW() + interval '1 hour', 'UNASSIGNED', NOW(), NOW())"
                 ),
                 {"id": duty_id, "dn": f"DTY-{duty_id.hex[:6]}", "org": org_id, "bid": booking_id},
@@ -187,7 +187,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             async with rls_bypass(s):
                 await s.execute(text("DELETE FROM booking_trip_events WHERE id = :id"), {"id": event_id})
                 await s.execute(text("DELETE FROM booking_trips WHERE id = :id"), {"id": trip_id})
-                await s.execute(text("DELETE FROM duties WHERE id = :id"), {"id": duty_id})
+                await s.execute(text("DELETE FROM booking_duties WHERE id = :id"), {"id": duty_id})
                 await s.execute(text("DELETE FROM bookings WHERE id = :id"), {"id": booking_id})
                 await s.execute(text("DELETE FROM booking_sequences WHERE service_provider_id = :org"), {"org": org_id})
                 await s.execute(text("DELETE FROM rate_card_versions WHERE id = :id"), {"id": rcv_id})

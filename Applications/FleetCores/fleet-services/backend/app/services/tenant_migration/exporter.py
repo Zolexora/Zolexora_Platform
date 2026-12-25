@@ -35,9 +35,9 @@ TENANT_TABLE_QUERIES: Dict[str, tuple[str, str]] = {
     "booking_sequences": ("public.booking_sequences t", "t.service_provider_id = :org_id"),
     "bookings": ("public.bookings t", "t.service_provider_id = :org_id"),
     "ride_requests": ("public.ride_requests t", "t.organisation_id = :org_id"),
-    "duties": ("public.duties t", "t.organisation_id = :org_id"),
+    "booking_duties": ("public.booking_duties t", "t.organisation_id = :org_id"),
     "duty_assignments": (
-        "public.duty_assignments t JOIN public.duties d ON d.id = t.duty_id",
+        "public.duty_assignments t JOIN public.booking_duties d ON d.id = t.duty_id",
         "d.organisation_id = :org_id",
     ),
     "booking_trip_sequences": ("public.booking_trip_sequences t", "t.organisation_id = :org_id"),

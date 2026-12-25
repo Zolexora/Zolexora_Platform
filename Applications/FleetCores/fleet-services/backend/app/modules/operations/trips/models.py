@@ -37,7 +37,7 @@ class Trip(Base):
     __table_args__ = (
         CheckConstraint('end_odometer IS NULL OR end_odometer >= start_odometer', name='ck_trips_ck_trip_odometer_valid'),
         ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='RESTRICT', name='fk_trips_driver_id_drivers'),
-        ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='RESTRICT', name='fk_trips_duty_id_duties'),
+        ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='RESTRICT', name='fk_trips_duty_id_duties'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_trips_organisation_id_organisations'),
         ForeignKeyConstraint(['vehicle_id'], ['vehicles.id'], ondelete='RESTRICT', name='fk_trips_vehicle_id_vehicles'),
         PrimaryKeyConstraint('id', name='pk_trips'),

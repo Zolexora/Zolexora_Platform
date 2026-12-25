@@ -113,7 +113,7 @@ async def test_resolve_duty_vehicle_and_bulk_duties_use_booking_vehicle(monkeypa
                     elif isinstance(val, uuid.UUID) and val in bookings_by_id:
                         ids.append(val)
                 return _ScalarResult([bookings_by_id[i] for i in ids if i in bookings_by_id])
-            if "FROM duties" in sql:
+            if "FROM booking_duties" in sql:
                 return _ScalarResult([])
             return _ScalarResult([])
 

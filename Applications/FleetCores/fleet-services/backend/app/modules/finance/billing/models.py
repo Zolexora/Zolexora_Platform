@@ -21,7 +21,7 @@ class BillingRecord(Base):
     __tablename__ = 'billing_records'
     __table_args__ = (
         ForeignKeyConstraint(['customer_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_billing_records_customer_id_clients'),
-        ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='RESTRICT', name='fk_billing_records_duty_id_duties'),
+        ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='RESTRICT', name='fk_billing_records_duty_id_duties'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_billing_records_organisation_id_organisations'),
         ForeignKeyConstraint(['snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_billing_records_snapshot_id_financial_snapshots'),
         PrimaryKeyConstraint('id', name='pk_billing_records'),
@@ -49,7 +49,7 @@ class FinancialSnapshot(Base):
     __tablename__ = 'financial_snapshots'
     __table_args__ = (
         ForeignKeyConstraint(['booking_id'], ['bookings.id'], ondelete='SET NULL', name='fk_financial_snapshots_booking_id_bookings'),
-        ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='SET NULL', name='fk_financial_snapshots_duty_id_duties'),
+        ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='SET NULL', name='fk_financial_snapshots_duty_id_duties'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_financial_snapshots_organisation_id_organisations'),
         ForeignKeyConstraint(['rate_card_version_id'], ['rate_card_versions.id'], ondelete='RESTRICT', name='fk_financial_snapshots_rate_card_version_id_rate_card_versions'),
         ForeignKeyConstraint(['trip_id'], ['booking_trips.id'], ondelete='SET NULL', name='fk_financial_snapshots_trip_id_trips'),

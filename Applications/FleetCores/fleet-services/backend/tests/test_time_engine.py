@@ -79,7 +79,7 @@ async def test_bulk_booking_conflicts_are_preloaded_once_per_table_and_indexed()
 
         async def execute(self, stmt):
             sql = str(stmt).lower()
-            if "from duties" in sql:
+            if "from booking_duties" in sql:
                 self.calls["duties"] += 1
                 return _ScalarResult([duty])
             if "from bookings" in sql:
@@ -188,7 +188,7 @@ async def test_duty_overlap_checks_block_vehicle_and_driver_double_booking(monke
                 return _ScalarResult([bookings[bid]] if bid else [])
             if "FROM drivers" in sql:
                 return _ScalarResult([SimpleNamespace(id=drv_id, organisation_id=org_id)])
-            if "FROM duties" in sql:
+            if "FROM booking_duties" in sql:
                 # Filter by exclude_duty_id if present in params (`id_1`)
                 excl_id = params.get("id_1")
                 return _ScalarResult([

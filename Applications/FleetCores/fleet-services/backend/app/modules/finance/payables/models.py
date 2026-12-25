@@ -20,7 +20,7 @@ class Payable(Base):
     __tablename__ = 'payables'
     __table_args__ = (
         ForeignKeyConstraint(['driver_id'], ['drivers.id'], ondelete='RESTRICT', name='fk_payables_driver_id_drivers'),
-        ForeignKeyConstraint(['duty_id'], ['duties.id'], ondelete='SET NULL', name='fk_payables_duty_id_duties'),
+        ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='SET NULL', name='fk_payables_duty_id_duties'),
         ForeignKeyConstraint(['financial_snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_payables_financial_snapshot_id_financial_snapshots'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payables_organisation_id_organisations'),
         ForeignKeyConstraint(['vendor_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payables_vendor_id_vendors'),

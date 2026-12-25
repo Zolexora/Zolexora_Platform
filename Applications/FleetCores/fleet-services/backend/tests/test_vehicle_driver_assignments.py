@@ -457,7 +457,7 @@ async def test_pairing_auto_syncs_open_unassigned_duties():
                     ])
                 did = next((v for v in params.values() if isinstance(v, uuid.UUID) and v in drivers), None)
                 return _ScalarResult([drivers[did]] if did else list(drivers.values()))
-            if "FROM duties" in sql:
+            if "FROM booking_duties" in sql:
                 target_vids = next((v for v in params.values() if isinstance(v, (list, tuple, set))), [])
                 matches = [
                     d for d in duties

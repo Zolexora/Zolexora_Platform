@@ -185,7 +185,7 @@ def test_all_declarative_models_are_registered_for_tests():
     required_tables = {
         "organisations",
         "bookings",
-        "duties",
+        "booking_duties",
         "booking_trips",
         "rate_cards",
         "rate_card_versions",

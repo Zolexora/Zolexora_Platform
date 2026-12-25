@@ -321,14 +321,14 @@ async def get_dashboard_summary(
                         'bookings_total', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false),
                         'pending_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status IN ('DRAFT', 'REQUESTED')),
                         'confirmed_bookings', (SELECT COUNT(*) FROM public.bookings WHERE service_provider_id = :org AND is_template = false AND status = 'CONFIRMED'),
-                        'duties_total', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org),
-                        'active_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
-                        'unassigned_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
-                        'live_on_road_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status IN ('STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
-                        'pending_acceptance_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'ASSIGNED'),
-                        'dispatched_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DISPATCHED'),
-                        'completed_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
-                        'cancelled_duties', (SELECT COUNT(*) FROM public.duties WHERE organisation_id = :org AND status = 'CANCELLED'),
+                        'duties_total', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org),
+                        'active_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status NOT IN ('DUTY_COMPLETED', 'CANCELLED')),
+                        'unassigned_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status = 'UNASSIGNED'),
+                        'live_on_road_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status IN ('STARTED', 'ARRIVED_PICKUP', 'IN_TRANSIT', 'ARRIVED_DROP')),
+                        'pending_acceptance_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status = 'ASSIGNED'),
+                        'dispatched_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status = 'DISPATCHED'),
+                        'completed_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status = 'DUTY_COMPLETED'),
+                        'cancelled_duties', (SELECT COUNT(*) FROM public.booking_duties WHERE organisation_id = :org AND status = 'CANCELLED'),
                         'rejected_duties', (SELECT COUNT(*) FROM public.audit_logs WHERE organisation_id = :org AND action = 'DUTY_REJECTED'),
                         'compliance_attention', (SELECT COUNT(*) FROM public.compliance_records WHERE organisation_id = :org AND status IN ('EXPIRED', 'EXPIRING_SOON', 'MISSING', 'VERIFICATION_REQUIRED', 'REJECTED')),
                         'invoices_total', (SELECT COUNT(*) FROM public.invoices WHERE organisation_id = :org),
@@ -345,7 +345,7 @@ async def get_dashboard_summary(
                                  ) AS booking,
                                  CASE WHEN dr.full_name IS NOT NULL THEN jsonb_build_object('full_name', dr.full_name) ELSE NULL END AS driver,
                                  CASE WHEN v.registration_number IS NOT NULL THEN jsonb_build_object('registration_number', v.registration_number) ELSE NULL END AS vehicle
-                          FROM public.duties d
+                          FROM public.booking_duties d
                           LEFT JOIN public.bookings b ON b.id = d.booking_id
                           LEFT JOIN public.parties c ON c.id = b.customer_id
                           LEFT JOIN public.party_profiles cp ON cp.id = c.id AND cp.is_client
