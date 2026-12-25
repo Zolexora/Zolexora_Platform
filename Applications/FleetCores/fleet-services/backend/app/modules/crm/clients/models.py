@@ -1,6 +1,7 @@
+from decimal import Decimal
 import enum
 import uuid
-from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, ForeignKeyConstraint, Index, String, UniqueConstraint, DECIMAL, Integer, text, select
+from sqlalchemy import Boolean, CheckConstraint, Enum, ForeignKey, ForeignKeyConstraint, Index, Integer, Numeric, String, UniqueConstraint, select, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship, foreign
 from app.db.base import Base, TimestampMixin
@@ -43,7 +44,7 @@ class PartyProfile(Base, TimestampMixin):
     gstin: Mapped[str | None] = mapped_column(String(15))
     pan: Mapped[str | None] = mapped_column(String(10))
     payment_terms_days: Mapped[int | None] = mapped_column(Integer)
-    credit_limit: Mapped[float | None] = mapped_column(DECIMAL)
+    credit_limit: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     client_status: Mapped[ClientStatus | None] = mapped_column(Enum(ClientStatus, name="client_status", create_type=False))
     is_zolexora_user: Mapped[bool | None] = mapped_column(Boolean)
     zolexora_org_id: Mapped[str | None] = mapped_column(String(64))
@@ -60,11 +61,15 @@ class PartyProfile(Base, TimestampMixin):
         ForeignKeyConstraint(["id", "organisation_id"], ["parties.id", "parties.organisation_id"], ondelete="CASCADE", name="fk_party_profiles_party_org"),
         UniqueConstraint("id", "organisation_id", name="uq_party_profiles_id_organisation_id"),
         CheckConstraint("is_client OR is_vendor OR is_self", name="ck_party_profiles_has_role"),
+        CheckConstraint("NOT is_self OR id = organisation_id", name="ck_party_profiles_self_matches_org"),
+        CheckConstraint("credit_limit IS NULL OR credit_limit >= 0", name="ck_party_profiles_credit_limit_non_neg"),
+        CheckConstraint("payment_terms_days IS NULL OR payment_terms_days >= 0", name="ck_party_profiles_payment_terms_non_neg"),
         Index("ix_party_profiles_organisation_id", "organisation_id"),
         Index("ix_party_profiles_client_status_created", "organisation_id", "client_status", text("created_at DESC"), postgresql_where=text("is_client")),
         Index("ix_party_profiles_vendor_status_created", "organisation_id", "vendor_status", text("created_at DESC"), postgresql_where=text("is_vendor")),
-        Index("uq_party_profiles_client_code", "organisation_id", "client_code", unique=True, postgresql_where=text("is_client AND client_code IS NOT NULL")),
-        Index("uq_party_profiles_vendor_code", "organisation_id", "vendor_code", unique=True, postgresql_where=text("is_vendor AND vendor_code IS NOT NULL")),
+        Index("uq_party_profiles_self_org", "organisation_id", unique=True, postgresql_where=text("is_self")),
+        Index("uq_party_profiles_client_code", "organisation_id", text("upper(btrim(client_code))"), unique=True, postgresql_where=text("is_client AND client_code IS NOT NULL AND btrim(client_code) <> ''")),
+        Index("uq_party_profiles_vendor_code", "organisation_id", text("upper(btrim(vendor_code))"), unique=True, postgresql_where=text("is_vendor AND vendor_code IS NOT NULL AND btrim(vendor_code) <> ''")),
         Index("uq_party_profiles_zolexora_id", "organisation_id", text("lower(btrim(zolexora_id))"), unique=True, postgresql_where=text("zolexora_id IS NOT NULL AND btrim(zolexora_id) <> ''")),
         Index("uq_party_profiles_gstin", "organisation_id", text("upper(btrim(gstin))"), unique=True, postgresql_where=text("gstin IS NOT NULL AND btrim(gstin) <> ''")),
         Index("uq_party_profiles_pan", "organisation_id", text("upper(btrim(pan))"), unique=True, postgresql_where=text("pan IS NOT NULL AND btrim(pan) <> ''")),

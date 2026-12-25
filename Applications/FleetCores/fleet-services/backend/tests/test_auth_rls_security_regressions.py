@@ -439,6 +439,14 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "fk_tenant_financial_snapshots_booking_id_org" in mig_090
     assert "enforce_party_profile_role('party_id', 'PARTY', 'organisation_id')" in mig_090
 
+    # Ensure party_profiles hardening constraints, unique self-party index, and settlement trigger exist.
+    mig_091 = (versions_dir / "i10000000091_harden_party_profiles.py").read_text()
+    assert "uq_party_profiles_self_org" in mig_091
+    assert "ck_party_profiles_self_matches_org" in mig_091
+    assert "ck_party_profiles_credit_limit_non_neg" in mig_091
+    assert "ck_party_profiles_payment_terms_non_neg" in mig_091
+    assert "trg_party_role_party_settlement_statements_party_id" in mig_091
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",
