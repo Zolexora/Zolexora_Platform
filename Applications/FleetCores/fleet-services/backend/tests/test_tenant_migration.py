@@ -86,7 +86,7 @@ async def test_tenant_exporter_and_reconciler_handle_bookings_and_child_tables(t
             )
             await s.execute(
                 text(
-                    "INSERT INTO rate_cards (id, organisation_id, customer_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "
+                    "INSERT INTO rate_cards (id, organisation_id, party_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "
                     "VALUES (:id, :org, :cid, 'Mig RC', 'SPOT', 'SEDAN', true, NOW(), NOW())"
                 ),
                 {"id": rc_id, "org": org_id, "cid": client_id},

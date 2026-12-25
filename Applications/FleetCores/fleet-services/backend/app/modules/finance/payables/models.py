@@ -23,12 +23,12 @@ class Payable(Base):
         ForeignKeyConstraint(['duty_id'], ['booking_duties.id'], ondelete='SET NULL', name='fk_payables_duty_id_duties'),
         ForeignKeyConstraint(['financial_snapshot_id'], ['financial_snapshots.id'], ondelete='RESTRICT', name='fk_payables_financial_snapshot_id_financial_snapshots'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payables_organisation_id_organisations'),
-        ForeignKeyConstraint(['vendor_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payables_vendor_id_vendors'),
+        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payables_vendor_id_vendors'),
         PrimaryKeyConstraint('id', name='pk_payables'),
         Index('ix_payables_driver_id', 'driver_id'),
         Index('ix_payables_organisation_id', 'organisation_id'),
         Index('ix_payables_reference_number', 'reference_number'),
-        Index('ix_payables_vendor_id', 'vendor_id'),
+        Index('ix_payables_vendor_id', 'party_id'),
         Index('uq_payables_financial_snapshot_id', 'financial_snapshot_id', unique=True)
     )
 
@@ -43,7 +43,7 @@ class Payable(Base):
     status: Mapped[PayableStatus] = mapped_column(Enum(PayableStatus, name='payable_status', create_type=False, values_callable=lambda e: [m.value for m in e]), default=PayableStatus.DRAFT, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
-    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    vendor_id: Mapped[Optional[uuid.UUID]] = mapped_column('party_id', Uuid)
     driver_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     duty_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
     financial_snapshot_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)

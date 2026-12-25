@@ -161,8 +161,8 @@ async def test_rate_card_selection_uses_exact_client_service_and_effective_time(
     ) is None
 
     sql = str(db.statement.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}))
-    assert "rate_cards.customer_id =" in sql
-    assert "rate_cards.customer_id IS NULL" not in sql
+    assert "rate_cards.party_id =" in sql
+    assert "rate_cards.party_id IS NULL" not in sql
     assert "rate_cards.booking_type =" in sql
     assert "rate_card_versions.effective_from <=" in sql
     assert "rate_card_versions.effective_to >" in sql

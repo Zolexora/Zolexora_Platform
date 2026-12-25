@@ -20,10 +20,10 @@ def _now() -> datetime.datetime:
 class Payment(Base):
     __tablename__ = 'payments'
     __table_args__ = (
-        ForeignKeyConstraint(['customer_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payments_customer_id_clients'),
+        ForeignKeyConstraint(['party_id'], ['party_profiles.id'], ondelete='RESTRICT', name='fk_payments_customer_id_clients'),
         ForeignKeyConstraint(['organisation_id'], ['organisations.id'], ondelete='RESTRICT', name='fk_payments_organisation_id_organisations'),
         PrimaryKeyConstraint('id', name='pk_payments'),
-        Index('ix_payments_customer_id', 'customer_id'),
+        Index('ix_payments_customer_id', 'party_id'),
         Index('ix_payments_organisation_id', 'organisation_id'),
         Index('ix_payments_org_provider_reconciled', 'organisation_id', 'provider_transaction_id', 'reconciled_at')
     )
@@ -39,7 +39,7 @@ class Payment(Base):
     metadata_: Mapped[object] = mapped_column('metadata', JSONB, default=dict, nullable=False)
     created_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, nullable=False)
     updated_at: Mapped[datetime.datetime] = mapped_column(DateTime(True), default=_now, onupdate=_now, nullable=False)
-    customer_id: Mapped[Optional[uuid.UUID]] = mapped_column(Uuid)
+    customer_id: Mapped[Optional[uuid.UUID]] = mapped_column('party_id', Uuid)
     provider_transaction_id: Mapped[Optional[str]] = mapped_column(String(128))
     payment_method: Mapped[Optional[str]] = mapped_column(String(64))
     notes: Mapped[Optional[str]] = mapped_column(Text)

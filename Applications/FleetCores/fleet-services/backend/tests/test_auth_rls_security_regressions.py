@@ -432,6 +432,13 @@ def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
     assert "booking.organisation_id" in mig_089
     assert "enforce_party_profile_role('party_id', 'PARTY', 'organisation_id')" in mig_089
 
+    # Ensure finance counterparty columns, missing FKs, and party-role triggers are unified to party_id.
+    mig_090 = (versions_dir / "i10000000090_unify_finance_party_id_and_fks.py").read_text()
+    assert "fk_billing_records_invoice_id_invoices" in mig_090
+    assert "fk_tenant_billing_records_invoice_id_org" in mig_090
+    assert "fk_tenant_financial_snapshots_booking_id_org" in mig_090
+    assert "enforce_party_profile_role('party_id', 'PARTY', 'organisation_id')" in mig_090
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",

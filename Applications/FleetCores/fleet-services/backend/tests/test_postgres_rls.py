@@ -150,7 +150,7 @@ async def test_booking_templates_rls_isolation():
                 {"id": cid, "org": oid},
             )
             await s.execute(
-                text("INSERT INTO rate_cards (id, organisation_id, customer_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "
+                text("INSERT INTO rate_cards (id, organisation_id, party_id, name, booking_type, vehicle_type, is_active, created_at, updated_at) "
                      "VALUES (:rcid, :org, :cid, 'RLS RC', 'ETS', 'STANDARD', true, NOW(), NOW())"),
                 {"rcid": rcid, "org": oid, "cid": cid},
             )
