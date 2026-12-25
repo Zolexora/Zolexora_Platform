@@ -186,7 +186,7 @@ def test_all_declarative_models_are_registered_for_tests():
         "organisations",
         "bookings",
         "duties",
-        "trips",
+        "booking_trips",
         "rate_cards",
         "rate_card_versions",
         "rate_card_rules",

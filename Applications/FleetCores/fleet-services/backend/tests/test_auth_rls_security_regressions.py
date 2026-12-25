@@ -381,18 +381,51 @@ async def test_captain_market_blocks_self_accept_masks_open_pii_and_rate_limits_
 
 
 def test_rls_migration_covers_every_tenant_child_table_and_device_tokens():
-    mig_path = (
-        Path(__file__).resolve().parents[1]
-        / "alembic"
-        / "versions"
-        / "i10000000058_harden_rls_child_tables_and_policies.py"
-    )
+    import ast
+    from alembic.config import Config
+    from alembic.script import ScriptDirectory
+
+    backend_dir = Path(__file__).resolve().parents[1]
+    versions_dir = backend_dir / "alembic" / "versions"
+    mig_path = versions_dir / "i10000000058_harden_rls_child_tables_and_policies.py"
     spec = importlib.util.spec_from_file_location("rls_mig_058", mig_path)
     mod = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
     spec.loader.exec_module(mod)
 
+    # Walk migrations applied after i10000000058 so table renames preserve coverage tracking.
     covered_children = {tbl for tbl, _, _ in mod._CHILD_POLICIES}
+    alembic_cfg = Config(str(backend_dir / "alembic.ini"))
+    alembic_cfg.set_main_option("script_location", str(backend_dir / "alembic"))
+    script = ScriptDirectory.from_config(alembic_cfg)
+    lineage = list(reversed(list(script.walk_revisions(base="i10000000058", head="heads"))))
+    for rev in lineage:
+        if rev.revision == "i10000000058":
+            continue
+        tree = ast.parse(Path(rev.path).read_text())
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef) and node.name == "upgrade":
+                for call in ast.walk(node):
+                    if (
+                        isinstance(call, ast.Call)
+                        and isinstance(call.func, ast.Attribute)
+                        and isinstance(call.func.value, ast.Name)
+                        and call.func.value.id == "op"
+                        and call.func.attr == "rename_table"
+                        and len(call.args) >= 2
+                        and all(isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in call.args[:2])
+                    ):
+                        old_name, new_name = call.args[0].value, call.args[1].value
+                        if old_name in covered_children:
+                            covered_children.discard(old_name)
+                            covered_children.add(new_name)
+
+    # Ensure the follow-up migration keeps booking_trip_events RLS policy aligned and bypass-safe.
+    mig_086 = (versions_dir / "i10000000086_fix_booking_trip_events_rls_policy.py").read_text()
+    assert "booking_trip_events_tenant_policy" in mig_086
+    assert "is_app_bypass_rls()" in mig_086
+    assert "public.booking_trips" in mig_086
+
     non_tenant_or_explicit_tables = {
         "organisations",
         "device_tokens",

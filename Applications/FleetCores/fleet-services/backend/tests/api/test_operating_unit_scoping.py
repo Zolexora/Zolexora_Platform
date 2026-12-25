@@ -329,13 +329,13 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         driver_a_id = (await client.post("/api/v1/drivers", json={"full_name": "SubA Driver", "phone": "+919900002222", "email": "drva@test.com"}, headers=cdr_headers)).json()["id"]
         pair_a_res = await client.post(
             "/api/v1/operations/vehicle-driver-assignments",
-            json={"vehicle_id": vehicle_a_id, "driver_id": driver_a_id},
+            json={"vehicle_id": vehicle_a_id, "driver_id": driver_a_id, "assigned_at": now.isoformat()},
             headers=sub_a_headers,
         )
         assert pair_a_res.status_code == 201, pair_a_res.text
         pair_b_res = await client.post(
             "/api/v1/operations/vehicle-driver-assignments",
-            json={"vehicle_id": vehicle_b_id, "driver_id": driver_id},
+            json={"vehicle_id": vehicle_b_id, "driver_id": driver_id, "assigned_at": now.isoformat()},
             headers=cdr_headers,
         )
         assert pair_b_res.status_code == 201, pair_b_res.text
@@ -362,7 +362,6 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
             json={
                 "booking_id": booking_b_id,
                 "vehicle_id": vehicle_b_id,
-                "driver_id": driver_id,
                 "scheduled_start_time": now.isoformat(),
                 "scheduled_end_time": end.isoformat(),
             },
@@ -370,6 +369,7 @@ async def test_operating_unit_scoping_and_client_vehicle_required_for_duty():
         )
         assert duty_b_res.status_code == 201, duty_b_res.text
         duty_b_id = duty_b_res.json()["id"]
+        assert duty_b_res.json()["driver_id"] == driver_id
 
         # Sub-A staff ONLY sees Duty A, gets 403 on Duty B detail, and dashboard KPIs reflect only Sub-A
         assert {d["id"] for d in (await client.get("/api/v1/duties", headers=sub_a_headers)).json()} == {duty_a_id}
