@@ -34,13 +34,15 @@ def upgrade() -> None:
         sa.Column("is_self", sa.Boolean(), nullable=False, server_default=sa.text("false")),
         schema="public" if is_pg else None,
     )
-    op.drop_constraint("ck_party_profiles_has_role", "party_profiles", type_="check", schema="public" if is_pg else None)
-    op.create_check_constraint(
-        "ck_party_profiles_has_role",
-        "party_profiles",
-        "is_client OR is_vendor OR is_self",
-        schema="public" if is_pg else None,
-    )
+    if is_pg:
+        op.execute("ALTER TABLE public.party_profiles DROP CONSTRAINT IF EXISTS ck_party_profiles_has_role;")
+        op.execute(
+            "ALTER TABLE public.party_profiles "
+            "ADD CONSTRAINT ck_party_profiles_has_role CHECK (is_client OR is_vendor OR is_self);"
+        )
+    else:
+        op.drop_constraint("ck_party_profiles_has_role", "party_profiles", type_="check")
+        op.create_check_constraint("ck_party_profiles_has_role", "party_profiles", "is_client OR is_vendor OR is_self")
 
     if is_pg:
         # Backfill a self-party identity for every existing organisation (id == organisation_id).
@@ -142,11 +144,13 @@ def downgrade() -> None:
             "AND NOT EXISTS (SELECT 1 FROM public.party_profiles pp WHERE pp.id = p.id);"
         )
 
-    op.drop_constraint("ck_party_profiles_has_role", "party_profiles", type_="check", schema="public" if is_pg else None)
-    op.create_check_constraint(
-        "ck_party_profiles_has_role",
-        "party_profiles",
-        "is_client OR is_vendor",
-        schema="public" if is_pg else None,
-    )
+    if is_pg:
+        op.execute("ALTER TABLE public.party_profiles DROP CONSTRAINT IF EXISTS ck_party_profiles_has_role;")
+        op.execute(
+            "ALTER TABLE public.party_profiles "
+            "ADD CONSTRAINT ck_party_profiles_has_role CHECK (is_client OR is_vendor);"
+        )
+    else:
+        op.drop_constraint("ck_party_profiles_has_role", "party_profiles", type_="check")
+        op.create_check_constraint("ck_party_profiles_has_role", "party_profiles", "is_client OR is_vendor")
     op.drop_column("party_profiles", "is_self", schema="public" if is_pg else None)
